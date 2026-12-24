@@ -295,14 +295,9 @@ Not on Textual.
 - **A warning when the tab closes** (Next). The browser's "Leave site?" prompt while the study
   has unsaved changes, but not on Save or the app's own reloads, nor when one of two tabs that
   share a session closes. First measure what the flag costs per request.
-- **A display delay per task** (Now). A job or a task says how often the page shows its
-  changes, below the 300 ms of the jobs' poll, down to a lower limit. The page polls at the
-  shortest delay of the running jobs. Only the web uses it: Qt and Textual show a result at
-  once.
 - **Push from the server** (When needed). Server-Sent Events or websockets, if polling
-  `/_composeui/jobs` is not enough, even with a delay per task: changes shown sooner than its
-  300 ms while jobs run, or 2 s while a page follows other sessions, or too many polls for the
-  server.
+  `/_composeui/jobs` is not enough: changes shown sooner than a `DisplayDelay` allows (0.02 s at
+  least), or than the 2 s of a page that follows other sessions, or too many polls for the server.
 - **htmx 4** (Next). The page moves to htmx 4, which swaps the fragments of one answer together:
   1,000 out-of-band fragments take 80 ms, against 270 ms with htmx 2 patched (see
   [Requests and updates](docs/technical-guide/web-backend.md#requests-and-updates)). The post

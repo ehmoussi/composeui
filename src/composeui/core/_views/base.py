@@ -64,7 +64,7 @@ if TYPE_CHECKING:
 
     # attrs resolves it at run time: `main`, which imports this module, sets it here
     from composeui.core._views.main import MainView  # noqa: TC004
-    from composeui.core.jobs import Job, P, ProgressT, R
+    from composeui.core.jobs import DisplayDelay, Job, P, ProgressT, R
 
 
 LOGGER = logging.getLogger("COMPOSEUI_VIEW")
@@ -882,6 +882,7 @@ class View:
         backoff: float = 2.0,
         max_wait: float | None = None,
         asks_before_close: bool = False,
+        display_delay: DisplayDelay | None = None,
     ) -> Task[R, P, ProgressT]:
         """Build a reusable task for `work`, run by the jobs of this view's main view.
 
@@ -890,7 +891,8 @@ class View:
         `debounce` is the seconds `Task.start_latest` waits for a newer call. With `every`,
         the task repeats its runs, `every` seconds apart, with `backoff` and `max_wait` after
         failures (see `Task`). With `asks_before_close`, New, Open and Exit ask before they
-        stop a run.
+        stop a run. On the web, `display_delay` says how soon and how often the page shows
+        what a run changes.
         """
         _check_main_thread("View.build_task")
         jobs = None if self._task_jobs is None else self._task_jobs()
@@ -902,6 +904,7 @@ class View:
             backoff=backoff,
             max_wait=max_wait,
             asks_before_close=asks_before_close,
+            display_delay=display_delay,
         )
         if jobs is not None:
             jobs._adopt(task)  # noqa: SLF001 (shared task lifecycle)

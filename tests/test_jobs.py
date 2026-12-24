@@ -5,6 +5,7 @@ from __future__ import annotations
 import functools
 import gc
 import logging
+import math
 import subprocess
 import sys
 import threading
@@ -17,7 +18,13 @@ import pytest
 from typing_extensions import override
 
 from composeui.core.application import Application, ModelApplication
-from composeui.core.jobs import CalledInJobError, JobCanceledError, repeat_wait, starting_study
+from composeui.core.jobs import (
+    CalledInJobError,
+    DisplayDelay,
+    JobCanceledError,
+    repeat_wait,
+    starting_study,
+)
 from composeui.core.model import Model, RefusedError
 from composeui.core.reactivity import batch, reactive, start_reactions
 from composeui.core.registry import RendererType
@@ -1566,10 +1573,65 @@ def test_a_repeating_task_waits_longer_after_each_failure_in_a_row(
     assert repeat_wait(1.0, 2.0, max_wait, failures) == wait
 
 
+def test_a_task_that_repeats_in_centuries_lets_the_others_repeat() -> None:
+    main_view = MainView()
+    runs: list[int] = []
+    # longer than a thread can wait: 292 years at most on Linux, 49 days on Windows
+    rare = main_view.jobs.task(lambda _job: None, every=2 * threading.TIMEOUT_MAX)
+    often = main_view.jobs.task(lambda _job: runs.append(len(runs)), every=0.001)
+
+    rare.start()
+    main_view.jobs.wait(until=lambda: rare.has_result)
+    often.start()
+    main_view.jobs.wait(until=lambda: len(runs) > 5)
+
+    main_view.jobs.cancel()
+    main_view.jobs.wait()
+
+
+@pytest.mark.parametrize(
+    ("delay", "elapsed", "wait"),
+    [
+        (DisplayDelay(), 0.0, 0.05),
+        (DisplayDelay(), 0.2, 0.1),  # half of the time since the start
+        (DisplayDelay(), 60.0, 0.3),
+        (DisplayDelay(first=0.2, growth=2.0, longest=5.0), 0.05, 0.2),
+        (DisplayDelay(first=0.2, growth=2.0, longest=5.0), 1.0, 2.0),
+        (DisplayDelay(growth=0.0), 60.0, 0.05),  # never longer
+        (DisplayDelay(), -0.2, 0.25),  # the run starts in 0.2 s
+        (DisplayDelay(first=0.02, longest=0.02), 60.0, 0.02),  # the same each time, the least
+    ],
+)
+def test_a_display_delay_grows_from_first_to_longest(
+    delay: DisplayDelay, elapsed: float, wait: float
+) -> None:
+    assert delay.after(elapsed) == pytest.approx(wait)
+
+
+@pytest.mark.parametrize(
+    ("values", "message"),
+    [
+        ({"first": 0.01}, "first must be 0.02 seconds or more, not 0.01"),
+        ({"first": float("nan")}, "first must be"),
+        ({"growth": -1.0}, "growth must be"),
+        ({"growth": float("inf")}, "growth must be"),
+        ({"longest": 0.04}, r"longest \(0.04 s\) must be a number, first \(0.05 s\) or more"),
+        ({"longest": float("inf")}, "longest"),
+    ],
+)
+def test_a_display_delay_refuses_waits_that_a_page_can_t_follow(
+    values: dict[str, float], message: str
+) -> None:
+    with pytest.raises(ValueError, match=message):
+        DisplayDelay(**values)
+
+
 @pytest.mark.parametrize(
     ("every", "backoff", "max_wait", "message"),
     [
         (0.0, 2.0, None, "every must be more than 0 seconds"),
+        (math.inf, 2.0, None, "every must be more than 0 seconds"),
+        (math.nan, 2.0, None, "every must be more than 0 seconds"),
         (1.0, 0.5, None, "backoff must be 1 or more"),
         (2.0, 2.0, 1.0, "must be every"),
     ],

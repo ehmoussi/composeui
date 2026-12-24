@@ -195,20 +195,31 @@ a form. `jobs_poll` runs no event: its response sends the changes that the threa
 - **Changes from threads.** `call_on_main_thread` runs its callback under the session's lock,
   and keeps what it changed in the session's `pending`. They are sent with the next event's
   response or fetch (a full page drops them). While the main view's jobs run, the page's
-  `cui-jobs` poller fetches `/_composeui/jobs` every `JOBS_POLL_MS`, which brings them. The
+  `cui-jobs` poller fetches `/_composeui/jobs` again and again, which brings them. The
   server pushes nothing, so an idle page sends nothing, unless it follows other sessions (below).
-  A response whose event starts or ends the jobs swaps the poller in, as it does the page's
-  marker.
-- **Polls after a Stop.** Once a job is canceled, the poller waits as long as the time since the
-  cancel, between `STOP_POLL_MS` and `JOBS_POLL_MS` (`jobs_poll_delay`). The response to the click
-  on Stop swaps this poller in, so the page doesn't wait out the delay under way. A process that
-  ends at once is most often over before the first of these polls: `Job.run_program` and
-  `Job.call_in_process` see the cancel within 50 ms. A job that ignores its cancel costs 2 or 3
-  polls more, then one every `JOBS_POLL_MS` as before.
+  A response whose event starts jobs swaps the poller in. Once they end, the answer of the next
+  poll brings one that asks nothing.
+- **When the page asks.** `jobs_poll_delay` gives the poller the shortest wait that a job or a task
+  needs (`Jobs._display_waits`). A running job's wait is its task's `DisplayDelay`, from the start
+  of its function: 50 ms, then half of the time since the start, up to 300 ms by default. So a
+  result shows late by half of the run's time or 50 ms, whichever is more, and never by more than
+  300 ms, plus the request. A long run costs about 5 polls more than one poll every 300 ms does. A
+  job that the user doesn't start, but the end of another job, a repeating task's timer or another
+  session's write (`_without_the_user`), counts from the last job that the user started. Else runs
+  of 0.1 s that follow each other would each start again from 50 ms: 18 polls per second, not 3. The
+  response to the click that starts a job swaps the poller in, so the page doesn't wait out the
+  delay under way.
+- **Polls after a Stop.** From a job's cancel, its wait is also at most the time since the cancel,
+  between 50 and 300 ms (`_DELAY_AFTER_CANCEL`), whatever its `DisplayDelay`. A process that ends at
+  once is most often over before the first of these polls: `Job.run_program` and
+  `Job.call_in_process` see the cancel within 50 ms.
 - **A poller waits for the poll under way.** When a response brings a poller while the one shown is
   asking, `page.js` swaps the new one in only once the answer came, or failed. Two polls under way
-  could answer in another order, and leave the older text on the page. The poll that follows a Save
-  waits in the same way. After a poll that didn't reach the server, the page asks again 2 s later.
+  could answer in another order, and leave the older text on the page. Of the new poller and that
+  answer's own, the one that asks sooner stays, as either can be the older. The poll that follows a
+  Save waits in the same way. Between two polls too, a response's poller replaces the one shown only
+  if it asks sooner: a poll too soon costs one request, and its answer brings the right wait. After
+  a poll without an answer, or with an error (4xx or 5xx), the page asks again 2 s later at most.
 - **Other sessions' changes.** A session whose model holds a `shared` database that sessions write
   to follows the other sessions' writes (`Jobs.follows_others`). A write only counts itself, per
   table, in the shared store: it calls no code of another session, and takes no other session's
@@ -239,8 +250,8 @@ a form. `jobs_poll` runs no event: its response sends the changes that the threa
   process (`_Timer` in `core/jobs.py`) keeps the next runs of every session in a heap, by the time
   they are due, and posts each one to its session. The post runs in a short thread of its own, as it
   waits for the session's lock, which a long request can hold: the other sessions' runs don't wait
-  behind it. While a task only waits, the poller fetches once each `every` (`jobs_poll_delay`), not
-  every `JOBS_POLL_MS`. A session that only waits for a task's next run can
+  behind it. While a task only waits, the poller fetches once each `every`, or each `longest` of its
+  `DisplayDelay` if that is longer. A session that only waits for a task's next run can
   [hibernate](web-sessions.md#sessions-on-disk): the timer isn't in its saved state, but waking
   opens the study again, which emits `loaded`, and the app's callback starts the task again. A
   session that ends or hibernates leaves its next run in the timer: the run's post finds the session

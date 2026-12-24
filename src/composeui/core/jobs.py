@@ -11,6 +11,7 @@ import functools
 import heapq
 import itertools
 import logging
+import math
 import operator
 import os
 import queue
@@ -22,6 +23,7 @@ import time
 import weakref
 from typing import IO, TYPE_CHECKING, Any, Callable, Generic, Optional, overload
 
+import attrs
 from typing_extensions import (
     Concatenate,
     ParamSpec,
@@ -46,7 +48,15 @@ if TYPE_CHECKING:
     from composeui.core.services import RunningServices
     from composeui.core.view import ActionView, ButtonView, LabelView, MainView, View
 
-__all__ = ["CalledInJobError", "Job", "JobCanceledError", "JobSlots", "Jobs", "Task"]
+__all__ = [
+    "CalledInJobError",
+    "DisplayDelay",
+    "Job",
+    "JobCanceledError",
+    "JobSlots",
+    "Jobs",
+    "Task",
+]
 
 LOGGER = logging.getLogger("COMPOSEUI")
 
@@ -73,6 +83,9 @@ _SLOT_POLL = 0.1
 #: seconds between two looks of a Qt or Textual app at what other sessions changed, such as
 #: the writes of another thread on a shared database (`Jobs.follows_others`)
 FOLLOW_SECONDS = 2.0
+
+#: the least seconds of `DisplayDelay.first`: a page that asks more often keeps the server busy
+_LEAST_DISPLAY_DELAY = 0.02
 
 #: seconds between two looks of `Jobs.wait` at its `until()` while no result comes
 _UNTIL_POLL = 0.05
@@ -134,9 +147,27 @@ def _as_main_thread(callback: Callable[[], None]) -> None:
     job = current_job()
     _CURRENT.job = None
     try:
-        callback()
+        with _without_the_user():
+            callback()
     finally:
         _CURRENT.job = job
+
+
+@contextlib.contextmanager
+def _without_the_user() -> Iterator[None]:
+    """Tell `Jobs._new_job` that a job, a timer or another session starts the block's jobs."""
+    was_without = _runs_without_the_user()
+    _CURRENT.without_the_user = True
+    try:
+        yield
+    finally:
+        _CURRENT.without_the_user = was_without
+
+
+def _runs_without_the_user() -> bool:
+    """Tell whether this thread runs a block of `_without_the_user`."""
+    without: bool = getattr(_CURRENT, "without_the_user", False)
+    return without
 
 
 @batch()
@@ -164,6 +195,53 @@ def _check_main_thread(method: str) -> None:
         raise CalledInJobError(msg)
 
 
+@attrs.frozen
+class DisplayDelay:
+    """How long a web page waits, while a task runs, before it asks for what the run changed.
+
+    The server can't tell the page that a run ended or reported progress: the page asks. It
+    asks after `first` seconds, then waits longer as the run goes on, up to `longest`. So a
+    short run shows soon, and a long one costs few requests. For a run that the user doesn't
+    start, such as one that the end of another run starts, or a repeating task's next one, the
+    time counts from the last run that the user started. Qt and Textual show each change at once:
+    they don't use it.
+    """
+
+    #: seconds from the start of a run to the first request, 0.02 or more, and the least
+    #: seconds between two requests, except after a cancel
+    first: float = 0.05
+    #: the part of the time since the start to wait before the next request: 0.5 for a half
+    growth: float = 0.5
+    #: the most seconds between two requests, e.g. 0.1 for a chart that changes all the time
+    longest: float = 0.3
+
+    def __attrs_post_init__(self) -> None:
+        # written so that a NaN is refused too
+        if not self.first >= _LEAST_DISPLAY_DELAY:
+            msg = f"first must be {_LEAST_DISPLAY_DELAY} seconds or more, not {self.first}"
+            raise ValueError(msg)
+        if not 0 <= self.growth < math.inf:
+            msg = f"growth must be a number that is 0 or more, not {self.growth}"
+            raise ValueError(msg)
+        if not self.first <= self.longest < math.inf:
+            msg = f"longest ({self.longest} s) must be a number, first ({self.first} s) or more"
+            raise ValueError(msg)
+
+    def after(self, elapsed: float) -> float:
+        """Get the seconds to wait before the next request, `elapsed` seconds after the start.
+
+        Before the start (`elapsed` below 0), the first request comes `first` seconds after it.
+        """
+        if elapsed < 0:
+            return self.first - elapsed
+        return min(max(self.first, elapsed * self.growth), self.longest)
+
+
+#: once a job is canceled, from its cancel: most stop at once, e.g. the process of
+#: `Job.run_program`
+_DELAY_AFTER_CANCEL = DisplayDelay(growth=1.0)
+
+
 class Job(Generic[R, ProgressT]):
     """A function running in a thread of its own, started by `Jobs.start`.
 
@@ -182,8 +260,16 @@ class Job(Generic[R, ProgressT]):
         #: progress values reported by the worker, on the main thread
         self.progress = Signal[ProgressT]()
         self._canceled = threading.Event()
-        # when `cancel` was first called (`Jobs._seconds_since_cancel`), None before
+        # when its function starts: at once, or for `Task.start_latest`, after its wait for a
+        # newer call
+        self._starts_at = time.monotonic()
+        # from when a page's waits grow (`DisplayDelay`) once it started: the start of the
+        # user's last job, itself or one before it (`Jobs._new_job`)
+        self._waits_grow_from = self._starts_at
+        # when `cancel` was first called, None before
         self._canceled_at: float | None = None
+        # its task's, if one runs it (`Jobs._new_job`)
+        self._display_delay = DisplayDelay()
         # set by `Jobs.drop`: its outcome no longer counts, though its thread goes on
         self._dropped = False
         # set before `_canceled` when a newer run replaces it (`Task.start_latest`)
@@ -226,6 +312,15 @@ class Job(Generic[R, ProgressT]):
         if self._canceled_at is None:
             self._canceled_at = time.monotonic()
         self._canceled.set()
+
+    def _display_wait(self) -> float:
+        """Get the seconds that a page waits before it asks again what this job changed."""
+        now = time.monotonic()
+        grows_from = self._starts_at if now < self._starts_at else self._waits_grow_from
+        wait = self._display_delay.after(now - grows_from)
+        if self._canceled_at is not None:
+            wait = min(wait, _DELAY_AFTER_CANCEL.after(now - self._canceled_at))
+        return wait
 
     def sleep(self, seconds: float) -> bool:
         """Wait `seconds`, in the job's thread; False if it was canceled meanwhile."""
@@ -411,6 +506,8 @@ class Task(Generic[R, P, ProgressT]):
 
     With `asks_before_close`, e.g. for a long calculation, New, Open and Exit ask the user
     before they stop a run (`MainView.ask_discard_changes`), unless it was asked to stop.
+
+    On the web, `display_delay` says how soon and how often the page shows what a run changes.
     """
 
     def __init__(  # noqa: PLR0913 (the options of a task, each by its name)
@@ -423,9 +520,10 @@ class Task(Generic[R, P, ProgressT]):
         backoff: float = 2.0,
         max_wait: float | None = None,
         asks_before_close: bool = False,
+        display_delay: DisplayDelay | None = None,
     ) -> None:
-        if every is not None and every <= 0:
-            msg = f"every must be more than 0 seconds, not {every}"
+        if every is not None and not 0 < every < math.inf:  # nor NaN
+            msg = f"every must be more than 0 seconds, and finite, not {every}"
             raise ValueError(msg)
         if backoff < 1:
             msg = f"backoff must be 1 or more, not {backoff}"
@@ -440,6 +538,9 @@ class Task(Generic[R, P, ProgressT]):
         self.debounce = debounce
         #: whether New, Open and Exit ask the user before they stop a run
         self.asks_before_close = asks_before_close
+        #: how long a web page waits before it asks for what a run changed: a run in progress
+        #: keeps the one that it started with
+        self.display_delay = display_delay or DisplayDelay()
         # read-only: a repeat in progress counts on them, checked here
         self._every = every
         self._backoff = backoff
@@ -574,7 +675,7 @@ class Task(Generic[R, P, ProgressT]):
         check_change(self._source, f"starts the task {self._name}")
         jobs = self._bound_jobs()
         old, progress, error = self._job, self._progress, self._error
-        job = jobs._new_job(self._work)  # noqa: SLF001 (shared job lifecycle)
+        job = jobs._new_job(self._work, self.display_delay, self.debounce)  # noqa: SLF001 (shared job lifecycle)
         self._job = job
         self._progress = None
         self._error = None
@@ -736,7 +837,7 @@ class Task(Generic[R, P, ProgressT]):
         kwargs: dict[str, Any],
     ) -> None:
         """Start a run of `work`, the task's state left as it is: `start` resets it first."""
-        job = jobs._new_job(self._work)  # noqa: SLF001 (shared job lifecycle)
+        job = jobs._new_job(self._work, self.display_delay)  # noqa: SLF001 (shared job lifecycle)
         if self._repeat_args is not None:
             job._is_the_study_s = self._repeat_is_the_study_s  # noqa: SLF001 (shared job lifecycle)
         self._job = job
@@ -1116,7 +1217,11 @@ class _Timer:
                 now = time.monotonic()
                 if self._heap and self._heap[0][0] <= now:
                     return heapq.heappop(self._heap)[2]
-                self._condition.wait(self._heap[0][0] - now if self._heap else None)
+                # a longer wait than the platform's most, 49 days on Windows, would raise: it
+                # then looks at the time again
+                self._condition.wait(
+                    min(self._heap[0][0] - now, threading.TIMEOUT_MAX) if self._heap else None
+                )
 
 
 _TIMER = _Timer()
@@ -1438,6 +1543,9 @@ class Jobs:
         #: the blocks starting a study (`starting_study`), by thread: Textual's Open runs on a
         #: worker, while the main thread starts jobs of its own
         self._starting_study: dict[int, int] = {}
+        # when the last job that the user started did, or will: those that the jobs' ends, a
+        # timer or another session start follow it
+        self._user_started_at = time.monotonic()
 
     @property
     def is_running(self) -> bool:
@@ -1460,13 +1568,15 @@ class Jobs:
         backoff: float = 2.0,
         max_wait: float | None = None,
         asks_before_close: bool = False,
+        display_delay: DisplayDelay | None = None,
     ) -> Task[R, P, ProgressT]:
         """Build a reusable task for `work`, without starting it; call on the main thread.
 
         `debounce` is the seconds `Task.start_latest` waits for a newer call. With `every`,
         the task repeats its runs, `every` seconds apart, with `backoff` and `max_wait` after
         failures (see `Task`). With `asks_before_close`, New, Open and Exit ask before they
-        stop a run.
+        stop a run. On the web, `display_delay` says how soon and how often the page shows
+        what a run changes.
         """
         _check_main_thread("Jobs.task")
         task = Task(
@@ -1477,6 +1587,7 @@ class Jobs:
             backoff=backoff,
             max_wait=max_wait,
             asks_before_close=asks_before_close,
+            display_delay=display_delay,
         )
         self._adopt(task)
         return task
@@ -1514,11 +1625,19 @@ class Jobs:
         jobs = {task: task._job for task in self._live_tasks() if task.asks_before_close}  # noqa: SLF001 (shared task lifecycle)
         return {task: job for task, job in jobs.items() if job is not None and not job.is_canceled}
 
-    @property
-    def _seconds_since_cancel(self) -> float | None:
-        """Get the seconds since the last cancel of a job still running, or None without one."""
-        times = [job._canceled_at for job in self._running if job._canceled_at is not None]  # noqa: SLF001 (the jobs' own bookkeeping)
-        return time.monotonic() - max(times) if len(times) > 0 else None
+    def _display_waits(self) -> list[float]:
+        """Get how long a page waits before it asks again, for each job and task that needs it.
+
+        A repeating task's next run starts `every` seconds after the one before: a page that
+        asks once a wait shows its start at most one wait late.
+        """
+        waits = [job._display_wait() for job in self._running]  # noqa: SLF001 (the jobs' own bookkeeping)
+        waits.extend(
+            max(task.every, task.display_delay.longest)
+            for task in self._live_tasks()
+            if task.every is not None and task._repeat_args is not None  # noqa: SLF001 (shared task lifecycle)
+        )
+        return waits
 
     @property
     def repeat_every(self) -> float | None:
@@ -1553,7 +1672,7 @@ class Jobs:
         `CalledInJobError` in a job's thread.
         """
         _check_main_thread("Jobs.start")
-        job = self._new_job(work)
+        job = self._new_job(work, DisplayDelay())
         self._start_job(job, work, args, kwargs)
         return job
 
@@ -1567,8 +1686,21 @@ class Jobs:
         if model is not None:
             signal.set_model(model)
 
-    def _new_job(self, work: Callable[Concatenate[Job[R, ProgressT], P], R]) -> Job[R, ProgressT]:
+    def _new_job(
+        self,
+        work: Callable[Concatenate[Job[R, ProgressT], P], R],
+        display_delay: DisplayDelay,
+        starts_in: float = 0.0,
+    ) -> Job[R, ProgressT]:
         job: Job[R, ProgressT] = Job(self._hand_over)
+        job._display_delay = display_delay  # noqa: SLF001 (its jobs)
+        job._starts_at += starts_in  # noqa: SLF001 (its jobs)
+        # else short jobs one after another would each have the page ask as soon as the first:
+        # many more requests, for as long as they go on
+        if not _runs_without_the_user():
+            self._user_started_at = job._starts_at  # noqa: SLF001 (its jobs)
+        # not after its own start: the user's last job can still wait for a newer call
+        job._waits_grow_from = min(self._user_started_at, job._starts_at)  # noqa: SLF001 (its jobs)
         job._services = self._services  # noqa: SLF001 (its jobs)
         job._is_the_study_s = threading.get_ident() in self._starting_study  # noqa: SLF001 (set by the jobs for the study's job)
         name = getattr(work, "__name__", "job")
@@ -1837,7 +1969,8 @@ class Jobs:
         model = None if self._model is None else self._model()
         changes = [] if model is None else model._take_others_changes()  # noqa: SLF001 (its session's model)
         if len(changes) > 0:
-            self._keep_saved(functools.partial(_call_all, changes))
+            with _without_the_user():
+                self._keep_saved(functools.partial(_call_all, changes))
 
     def _has_results_to_come(self) -> bool:
         """Get whether a job runs, or a result is on its way or queued, for `wait`."""

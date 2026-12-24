@@ -47,6 +47,7 @@ from composeui.core.application import WebSettings
 from composeui.core.chartcolors import series_color
 from composeui.core.client import ClientCapabilities
 from composeui.core.colorscale import ColorScale
+from composeui.core.jobs import DisplayDelay
 from composeui.core.sqlitemodel import DatabaseModel, SqliteDatabase, SqliteTable, shared, table
 from composeui.core.view import (
     FILL,
@@ -97,6 +98,7 @@ from composeui.core.view import (
     Series,
     SidebarView,
     SliderView,
+    StatusBar,
     StreamContent,
     TableView,
     TextAreaView,
@@ -3578,7 +3580,9 @@ class _StoppedRunMainView(MainView):
     @override
     def __attrs_post_init__(self) -> None:
         super().__attrs_post_init__()
-        self.solver = self.build_task(self._compute)
+        # each wait the same, so that the tests tell this poller from Stop's
+        delay = DisplayDelay(first=0.3, longest=0.3)
+        self.solver = self.build_task(self._compute, display_delay=delay)
         self.solver.cancel_with(self.stop)
         self.solver.progress_reported.connect(self._show_progress)
         self.solver.failed.connect(self._show_stop)
@@ -3600,12 +3604,17 @@ class _StoppedRunMainView(MainView):
         self.status.text = "Stopped"
 
 
-def _wait_for_held(page: Page, held: list[tuple[Route, APIResponse]], count: int) -> None:
-    """Wait, bounded, until `count` answers are held: Playwright calls the routes between calls."""
+def _wait_for(page: Page, is_true: Callable[[], bool]) -> None:
+    """Wait, bounded, until `is_true`: Playwright calls a page's routes between calls."""
     deadline = time.monotonic() + 10
-    while len(held) != count and time.monotonic() < deadline:
+    while not is_true() and time.monotonic() < deadline:
         page.evaluate("() => new Promise(requestAnimationFrame)")
-    assert len(held) == count
+    assert is_true()
+
+
+def _wait_for_held(page: Page, held: list[tuple[Route, APIResponse]], count: int) -> None:
+    """Wait until `count` answers are held."""
+    _wait_for(page, lambda: len(held) == count)
 
 
 class _HeldPolls:
@@ -3633,6 +3642,17 @@ class _HeldPolls:
             route.abort()
         else:
             route.fulfill(response=answer)
+
+    def fail(self, number: int, status: int) -> None:
+        _fail(self._held[number][0], status)
+
+
+def _fail(route: Route, status: int) -> None:
+    """Answer with an error `status`, or not at all for 0."""
+    if status == 0:
+        route.abort()
+    else:
+        route.fulfill(status=status)
 
 
 @pytest.mark.parametrize("fails", [False, True])
@@ -3698,7 +3718,8 @@ def test_a_save_during_a_poll_asks_for_its_changes_after_the_poll_s_answer(
         expect(page.get_by_text("Stopped")).to_be_visible()
 
 
-def test_a_page_asks_again_after_a_poll_that_did_not_reach_the_server(browser: Browser) -> None:
+@pytest.mark.parametrize("status", [0, 403, 500])  # 0 for no answer
+def test_a_page_asks_again_after_a_poll_that_failed(browser: Browser, status: int) -> None:
     app = WebApplication(build_main_view=_StoppedRunMainView).create_starlette_app()
     with _serve(app) as url, browser.new_context(base_url=url) as context:
         page = context.new_page()
@@ -3707,9 +3728,204 @@ def test_a_page_asks_again_after_a_poll_that_did_not_reach_the_server(browser: B
         page.get_by_role("button", name="Run").click()
         polls.wait_for(1)
 
-        polls.let_go(0, fails=True)
+        polls.fail(0, status)
 
         polls.wait_for(2)  # no click asked for it
+
+
+@define_view
+class _NextRunMainView(MainView):
+    """A long run, shown each minute, that starts a short one."""
+
+    run: ButtonView = child(ButtonView, text="Run")
+    note: ButtonView = child(ButtonView, text="Note")
+    status: LabelView = child(LabelView, text="Ready")
+
+    @override
+    def __attrs_post_init__(self) -> None:
+        super().__attrs_post_init__()
+        self.first_ends, self.next_starts, self.next_ends = (threading.Event() for _ in range(3))
+        minute = DisplayDelay(first=60.0, longest=60.0)
+        self.long = self.build_task(self._report_once, display_delay=minute)
+        self.long.progress_reported.connect(self._start_next)
+        self.first = self.build_task(lambda _job: self.first_ends.wait(30))
+        self.next = self.build_task(
+            lambda _job: self.next_ends.wait(30), display_delay=DisplayDelay(first=2.0, longest=2.0)
+        )
+        self.next.finished.connect(self._show_end)
+        self.run.clicked.connect(self._start)
+
+    def _report_once(self, job: Job[None, str]) -> None:
+        self.next_starts.wait(30)
+        job.report_progress("ready")
+        job.sleep(30)
+
+    def _start(self) -> None:
+        self.long.start()
+        self.first.start()  # the page asks soon
+
+    def _start_next(self, _text: str) -> None:
+        self.next.start()
+
+    def _show_end(self, _result: object) -> None:
+        self.status.text = "Next run over"
+
+
+@contextlib.contextmanager
+def _long_wait_answered_during_a_poll(
+    browser: Browser, *, comes_late: bool
+) -> Generator[tuple[Page, list[Route], _NextRunMainView, Callable[[], None]]]:
+    """Give a page whose first poll is held, once a click's answer said to wait for a minute.
+
+    A short run started since. With `comes_late`, the answer comes to the page only at the
+    call of the function given last. The polls after the first go on.
+    """
+    views: list[_NextRunMainView] = []
+
+    def build() -> _NextRunMainView:
+        views.append(_NextRunMainView())
+        return views[-1]
+
+    app = WebApplication(build_main_view=build).create_starlette_app()
+    with _serve(app) as url, browser.new_context(base_url=url) as context:
+        page = context.new_page()
+        polls: list[Route] = []
+        answers: list[tuple[Route, APIResponse]] = []
+
+        def hold_first(route: Route) -> None:
+            polls.append(route)
+            if len(polls) > 1:
+                route.continue_()
+
+        def hold_answer(route: Route) -> None:
+            answers.append((route, route.fetch()))
+
+        def let_answer_go() -> None:
+            ((route, answer),) = answers
+            with page.expect_response("**/_composeui/widget/**"):
+                route.fulfill(response=answer)
+
+        page.route("**/_composeui/jobs", hold_first)
+        page.goto("/")
+        page.get_by_role("button", name="Run").click()
+        _wait_for(page, lambda: len(polls) == 1)
+        view = views[-1]
+        view.first_ends.set()
+        _wait_for(page, lambda: not view.first.is_running)
+        # only the long run goes on: this answer's poller waits for a minute
+        page.route("**/_composeui/widget/**", hold_answer)
+        page.get_by_role("button", name="Note").click()
+        _wait_for_held(page, answers, 1)
+        assert "load delay:60000ms" in answers[0][1].text()
+        if not comes_late:
+            let_answer_go()
+        view.next_starts.set()
+        _wait_for(page, lambda: view.next.is_running)
+        yield page, polls, view, let_answer_go
+
+
+@pytest.mark.parametrize("comes_late", [False, True])
+def test_an_older_answer_s_long_wait_doesn_t_replace_the_poll_s_shorter_one(
+    browser: Browser, *, comes_late: bool
+) -> None:
+    held = _long_wait_answered_during_a_poll(browser, comes_late=comes_late)
+    with held as (page, polls, view, let_answer_go):
+        polls[0].continue_()  # its answer's poller asks in 2 s, for the run just started
+        if comes_late:  # between two polls
+            poller = page.locator("[hx-get='/_composeui/jobs']:not(.htmx-request)")
+            expect(poller).to_have_attribute("hx-trigger", "load delay:2000ms")
+            let_answer_go()
+        view.next_ends.set()
+
+        expect(page.get_by_text("Next run over")).to_be_visible(timeout=10_000)
+
+
+@pytest.mark.parametrize("status", [0, 500])
+def test_a_page_asks_again_soon_after_a_failed_poll_whatever_an_older_answer_s_wait(
+    browser: Browser, status: int
+) -> None:
+    held = _long_wait_answered_during_a_poll(browser, comes_late=False)
+    with held as (page, polls, view, _let_answer_go):
+        view.next_ends.set()
+        _fail(polls[0], status)
+
+        expect(page.get_by_text("Next run over")).to_be_visible(timeout=10_000)
+
+
+@define_view
+class _MessageRunsMainView(MainView):
+    """A run with a message that fades, and a second run that another button starts."""
+
+    run: ButtonView = child(ButtonView, text="Run")
+    again: ButtonView = child(ButtonView, text="Run again")
+    status: LabelView = child(LabelView, text="Ready")
+    status_bar: StatusBar = child(StatusBar, timeout=3.0)
+
+    @override
+    def __attrs_post_init__(self) -> None:
+        super().__attrs_post_init__()
+        self.first_ends = threading.Event()
+        self.first = self.build_task(lambda _job: self.first_ends.wait(30))
+        self.second = self.build_task(lambda _job: None)
+        self.second.finished.connect(self._show_end)
+        self.run.clicked.connect(self._start_first)
+        self.again.clicked.connect(self._start_second)
+
+    def _start_first(self) -> None:
+        self.status_bar.show_message("Started")
+        self.first.start()
+
+    def _start_second(self) -> None:
+        self.second.start()
+
+    def _show_end(self, _result: object) -> None:
+        self.status.text = "Second run over"
+
+
+def test_the_page_asks_for_a_run_whose_click_answers_after_a_later_request(
+    browser: Browser,
+) -> None:
+    views: list[_MessageRunsMainView] = []
+
+    def build() -> _MessageRunsMainView:
+        views.append(_MessageRunsMainView())
+        return views[-1]
+
+    app = WebApplication(build_main_view=build).create_starlette_app()
+    with _serve(app) as url, browser.new_context(base_url=url) as context:
+        page = context.new_page()
+        page.goto("/")
+        polls: list[Route] = []
+        sent: list[Route] = []
+
+        def hold_first(route: Route) -> None:
+            polls.append(route)
+            if len(polls) > 1:
+                route.continue_()
+
+        def hold_click(route: Route) -> None:
+            sent.append(route)
+            if route.request.method == "GET":
+                route.continue_()
+
+        page.route("**/_composeui/jobs", hold_first)
+        page.get_by_role("button", name="Run", exact=True).click()
+        _wait_for(page, lambda: len(polls) == 1)
+        views[-1].first_ends.set()
+        _wait_for(page, lambda: not views[-1].first.is_running)
+
+        page.route("**/_composeui/widget/**", hold_click)
+        page.get_by_role("button", name="Run again").click()
+        # the message fades: this later request says first that no job runs any more
+        with page.expect_response("**/_composeui/widget/**"):
+            _wait_for(page, lambda: len(sent) == 2)
+        assert [route.request.method for route in sent] == ["POST", "GET"]
+        with page.expect_response("**/_composeui/jobs"):
+            polls[0].continue_()
+        expect(page.locator("[hx-get='/_composeui/jobs']")).to_have_count(0)
+        sent[0].continue_()
+
+        expect(page.get_by_text("Second run over")).to_be_visible()
 
 
 class _ChosenRunsApp(WebApplication[PagesMainView]):

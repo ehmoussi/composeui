@@ -311,6 +311,8 @@ A new `series` list keeps the user's zoom, and the series that the user hid (see
 example when a job adds the next point of a residual, the page updates the chart without drawing it
 again. Stacked bars and histograms are the exception: a change of their points draws the chart
 again.
+To show the points more often than about 3 times per second, see
+[Show a run sooner on the web](../user-guide/tasks.md#show-a-run-sooner-on-the-web).
 
 [`src/examples/heatsink/study.py`](../../src/examples/heatsink/study.py) plots the highest
 temperature of a heat sink against one of its inputs, a curve for each value of another, and its

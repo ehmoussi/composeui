@@ -2,8 +2,9 @@
 
 A `Task` is an object that a view keeps: it starts new jobs for the same function, such as an import
 that the user runs again, and tracks their progress and results. These sections show how to make
-one, show its state, ask before it is stopped, and repeat it. To choose between a
-job and a task, see [Job or task](threads.md#job-or-task-which-should-you-use).
+one, show its state, ask before it is stopped, show its runs sooner on the web, and repeat it. To
+choose between a job and a task, see
+[Job or task](threads.md#job-or-task-which-should-you-use).
 [Progress and canceling](threads.md#progress-and-canceling) explains the jobs that a task runs.
 For a long computation in Python, see
 [Call a function in another process](threads.md#call-a-function-in-another-process).
@@ -398,6 +399,88 @@ main_view.jobs.wait()  # Only for a main view with no toolkit.
 - **On the web,** New and Open ask. Closing the tab does not: the run goes on as long as the
   session.
 
+## Show a run sooner on the web
+
+On the web, the server can't tell the page that a run ended or reported progress: the page asks.
+It asks 0.05 seconds after the start of the run. Between two requests, it then waits half of the
+time since the start: 0.05 seconds at least, and 0.3 seconds at most. So a short run shows soon, and
+a long one costs few requests.
+
+For a run that changes the page all the time, such as a chart that follows a simulation, give the
+task a `DisplayDelay` with a shorter `longest`:
+
+```python
+import composeui as cui
+
+
+def simulate(job: cui.Job[None, float]) -> None:
+    temperature = 20.0
+    while job.sleep(0.02):
+        temperature += (80.0 - temperature) * 0.01
+        job.report_progress(temperature)
+
+
+@cui.define_view
+class SimulationView(cui.MainView):
+    run: cui.ButtonView = cui.child(cui.ButtonView, text="Run")
+    stop: cui.ButtonView = cui.child(cui.ButtonView, text="Stop")
+    temperature: cui.LabelView = cui.child(cui.LabelView, text="20.0 °C")
+
+    def __attrs_post_init__(self) -> None:
+        super().__attrs_post_init__()
+        delay = cui.DisplayDelay(longest=0.1)
+        self.simulation = self.jobs.task(simulate, display_delay=delay)
+        self.simulation.cancel_with(self.stop)
+        self.simulation.progress_reported.connect(self.show_temperature)
+        self.run.clicked.connect(self.start)
+
+    def start(self) -> None:
+        self.simulation.start()
+
+    def show_temperature(self, value: float) -> None:
+        self.temperature.text = f"{value:.1f} °C"
+
+
+main_view = SimulationView()
+main_view.run.clicked.emit()
+main_view.jobs.wait(until=lambda: main_view.temperature.text != "20.0 °C")
+main_view.stop.clicked.emit()
+main_view.jobs.wait()  # Only for a main view with no toolkit.
+assert not main_view.simulation.is_running
+```
+
+The page then shows about 9 values per second, instead of 3.
+
+- **`first`** is the number of seconds from the start of the run to the first request, 0.05 by
+  default. It is also the least wait between two requests, except after a cancel. It is 0.02 or
+  more.
+- **`growth`** is the part of the time since the start that the page waits before the next request,
+  0.5 by default. With 0.25, the page asks more often at the start of a run.
+- **`longest`** is the most seconds between two requests, 0.3 by default. For a calculation of
+  several hours, a longer one such as 2 seconds costs the server less. It is `first` or more: for a
+  `longest` below 0.05, set `first` too.
+- **The same wait each time.** Give `first` and `longest` the same value.
+- **Several runs at once.** Each run has its own waits. The page asks after the shortest one. A job
+  that `jobs.start` runs has the default waits.
+- **A wait under way.** The page can't shorten it, unless the user acts. When a callback of a run
+  starts another job, the page asks for the first time after the wait that the first run left, up to
+  its `longest`.
+- **After a cancel,** the page asks after 0.05 seconds, then waits up to 0.3 seconds. A longer
+  `DisplayDelay` doesn't change this, and a shorter one still applies.
+- **With `start_latest`,** the first request comes `first` seconds after the `debounce` wait. This
+  first wait can thus be longer than `longest`.
+- **The server's load.** Each request sends what changed since the one before. A short `longest`
+  makes the server send a chart or a table more often, for each session.
+- **Runs that the user doesn't start.** When a callback of a run starts the next one, a task
+  repeats, or another session's change starts a run, the time counts from the last run that the user
+  started. So 100 files read one after another cost no more requests than one long run. A run that
+  the user starts, such as with a click, always shows soon.
+- **On Qt and Textual,** a run's changes show at once. These backends don't use `display_delay`.
+
+In another view, `self.build_task(work, display_delay=...)` takes it too. To change it later, set
+`task.display_delay`: the next run uses it. A repeating task that waits for its next run uses its
+`longest` at once.
+
 ## Repeat a task
 
 A task built with `every` runs again and again, with the same arguments, until it stops. Use it to
@@ -471,10 +554,11 @@ main_view.checker.cancel()
 - **Start again.** While the task repeats, `start` returns `False`. `start_latest` replaces the
   current run and the arguments of the next ones, and the waits start again from its run.
 - **On the web.** While a task only waits, the page asks the server for its changes once each
-  `every`, and every 300 ms during a run, or sooner just after the run is canceled. A run then
-  shows on the page at most one `every` after it starts. A session that goes to
-  disk (`session_idle`) or ends starts no more runs. When a session comes back from disk, its
-  `loaded` callbacks start its tasks again: start a repeating task there, not only from a button.
+  `every`, or each `longest` of its [`DisplayDelay`](#show-a-run-sooner-on-the-web) when that is
+  longer: 0.3 seconds by default. For a shorter `every`, set a shorter `longest`. During a run,
+  the page asks as for any other run. A session that goes to disk (`session_idle`) or ends starts
+  no more runs. When a session comes back from disk, its `loaded` callbacks start its tasks again:
+  start a repeating task there, not only from a button.
 - **Without a toolkit.** `jobs.wait()` emits the outcome of the run in progress. A later call
   starts a run that is due. To wait for a later run, give `wait` a condition that the run
   makes true, such as `jobs.wait(until=lambda: len(values) == 3)` for a `finished` callback

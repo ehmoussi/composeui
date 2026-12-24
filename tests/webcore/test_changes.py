@@ -14,6 +14,10 @@ pytest.importorskip("starlette")
 # Starlette's test client: httpx2, which needs Python 3.11, or httpx before it
 pytest.importorskip("httpx2" if sys.version_info >= (3, 11) else "httpx")
 
+from typing_extensions import override
+
+from composeui.core.jobs import DisplayDelay
+from composeui.core.model import Model
 from composeui.core.view import (
     ButtonView,
     LabelView,
@@ -24,7 +28,6 @@ from composeui.core.view import (
     define_view,
 )
 from composeui.webcore.changes import collect_dirty
-from composeui.webcore.page import JOBS_POLL_MS
 from composeui.webcore.session import WebSession
 from composeui.webcore.webrenderer import (
     WebRenderer,
@@ -34,7 +37,7 @@ from composeui.webcore.webrenderer import (
 if TYPE_CHECKING:
     from starlette.testclient import TestClient
 
-    from composeui.core.jobs import Job
+    from composeui.core.jobs import Job, Jobs
     from tests.hello import HelloMainView
     from tests.horizontal import HorizontalMainView
     from tests.pages import PagesMainView
@@ -145,7 +148,6 @@ def test_the_page_asks_for_what_jobs_change_while_they_run(
     )
     poller = _swapped(response.text, "cui-jobs").attributes
     assert poller["hx-get"] == "/_composeui/jobs"
-    assert poller["hx-trigger"] == f"load delay:{JOBS_POLL_MS}ms"
     assert poller["hx-swap"] == "outerHTML"
     assert "hx-get" in _element(pages_client.get("/_composeui/jobs").text, "cui-jobs").attributes
 
@@ -159,12 +161,288 @@ def test_the_page_asks_for_what_jobs_change_while_they_run(
     assert _swapped(polled, total_id).text == "Total: 7"
 
 
-def test_the_page_asks_soon_after_a_stop_then_less_and_less_often(
-    pages_views: list[PagesMainView], pages_client: TestClient, monkeypatch: pytest.MonkeyPatch
-) -> None:
+@pytest.fixture
+def clock(monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
+    """Return the clock of the jobs, whose `now` only the test moves."""
     clock = SimpleNamespace(now=100.0)
     fake_time = SimpleNamespace(monotonic=lambda: clock.now, sleep=time.sleep)
     monkeypatch.setattr("composeui.core.jobs.time", fake_time)
+    return clock
+
+
+def _polled_trigger(client: TestClient) -> str | None:
+    """Return when the page asks again for what the jobs changed, as a poll's answer says."""
+    poller = _element(client.get("/_composeui/jobs").text, "cui-jobs")
+    return poller.attributes.get("hx-trigger")
+
+
+def _wait_until(is_done: Callable[[], bool]) -> None:
+    deadline = time.monotonic() + 10
+    while not is_done():
+        assert time.monotonic() < deadline
+        time.sleep(0.01)
+
+
+def _wait_for_threads(jobs: Jobs) -> None:
+    _wait_until(lambda: not jobs.has_workers)
+
+
+def test_the_page_asks_soon_after_a_start_then_as_often_as_the_shortest_display_delay(
+    pages_views: list[PagesMainView], pages_client: TestClient, clock: SimpleNamespace
+) -> None:
+    pages_client.get("/results")
+    (main_view,) = pages_views
+    release, release_live = threading.Event(), threading.Event()
+    slow = main_view.jobs.task(lambda _job: release.wait(10))
+    live = main_view.build_task(
+        lambda _job: release_live.wait(10),
+        display_delay=DisplayDelay(first=0.08, growth=0.25, longest=0.1),
+    )
+    submit = main_view.router.inputs.submit
+
+    def start() -> None:
+        slow.start()
+
+    submit.clicked.connect(start)
+    try:
+        click = f"/_composeui/widget/{_widget_id(submit.renderer)}"
+        answer = pages_client.post(click, data={"event": "click"}).text
+        assert _swapped(answer, "cui-jobs").attributes["hx-trigger"] == "load delay:50ms"
+        clock.now += 0.4
+        assert _polled_trigger(pages_client) == "load delay:200ms"  # half of the time since
+        clock.now += 60.0
+        assert _polled_trigger(pages_client) == "load delay:300ms"
+
+        live.start()
+        assert _polled_trigger(pages_client) == "load delay:80ms"  # the shortest of the two
+        clock.now += 60.0
+        assert _polled_trigger(pages_client) == "load delay:100ms"
+        release_live.set()
+        deadline = time.monotonic() + 10
+        while live.is_running and time.monotonic() < deadline:
+            time.sleep(0.01)
+        assert _polled_trigger(pages_client) == "load delay:300ms"  # the first one's again
+    finally:
+        release.set()
+        release_live.set()
+        _wait_for_threads(main_view.jobs)
+
+
+def test_the_page_first_asks_for_a_run_that_waits_for_a_newer_call_once_it_started(
+    pages_views: list[PagesMainView], pages_client: TestClient, clock: SimpleNamespace
+) -> None:
+    pages_client.get("/results")
+    (main_view,) = pages_views
+    release = threading.Event()
+    task = main_view.jobs.task(
+        lambda _job, _value: release.wait(10), debounce=20.0, display_delay=DisplayDelay(first=0.1)
+    )
+
+    try:
+        task.start_latest(1)
+        assert _polled_trigger(pages_client) == "load delay:20100ms"
+        clock.now += 15.0
+        assert _polled_trigger(pages_client) == "load delay:5100ms"
+        clock.now += 5.0  # the function starts: its wait is no part of its time
+        assert _polled_trigger(pages_client) == "load delay:100ms"
+        task.start_latest(2)  # it waits from this call
+        assert _polled_trigger(pages_client) == "load delay:20100ms"
+        task.cancel()  # the wait for a newer call ends with it
+        assert _polled_trigger(pages_client) == "load delay:50ms"
+    finally:
+        task.cancel()
+        release.set()
+        _wait_for_threads(main_view.jobs)
+
+
+def test_the_waits_go_on_through_the_runs_that_a_run_s_end_starts(
+    pages_views: list[PagesMainView], pages_client: TestClient, clock: SimpleNamespace
+) -> None:
+    pages_client.get("/results")
+    (main_view,) = pages_views
+    ends = [threading.Event() for _ in range(3)]
+    task = main_view.jobs.task(lambda _job, number: ends[number].wait(10))
+    # a run waits for a newer call: the page first asks once it is over
+    late = main_view.jobs.task(lambda _job: None, debounce=20.0)
+    started: list[int] = []
+
+    def start(number: int) -> None:
+        task.start(number)
+        started.append(number)
+
+    def start_next(_result: object) -> None:
+        if started == [0]:
+            start(1)
+        elif started == [0, 1]:
+            late.start_latest()
+
+    task.finished.connect(start_next)
+    submit = main_view.router.inputs.submit
+    submit.clicked.connect(lambda: start(2))
+
+    clock.now += 60.0  # long after the app's start
+    try:
+        start(0)
+        clock.now += 0.4
+        ends[0].set()
+        _wait_until(lambda: started == [0, 1])
+        assert _polled_trigger(pages_client) == "load delay:200ms"  # from the first run's start
+        clock.now += 60.0
+        ends[1].set()
+        _wait_until(lambda: late.is_running)
+        assert _polled_trigger(pages_client) == "load delay:20050ms"
+        # a click is the user's: its run shows soon
+        click = f"/_composeui/widget/{_widget_id(submit.renderer)}"
+        answer = pages_client.post(click, data={"event": "click"}).text
+        assert _swapped(answer, "cui-jobs").attributes["hx-trigger"] == "load delay:50ms"
+    finally:
+        late.cancel()
+        for end in ends:
+            end.set()
+        _wait_for_threads(main_view.jobs)
+
+
+def test_a_run_s_end_starts_one_while_the_user_s_waits_for_a_newer_call(
+    pages_views: list[PagesMainView], pages_client: TestClient, clock: SimpleNamespace
+) -> None:
+    pages_client.get("/results")
+    (main_view,) = pages_views
+    first_ends, next_ends = threading.Event(), threading.Event()
+    search = main_view.jobs.task(lambda _job: None, debounce=20.0)
+    following = main_view.jobs.task(lambda _job: next_ends.wait(10))
+
+    def start_following(_result: object) -> None:
+        following.start()
+
+    main_view.jobs.start(lambda _job: first_ends.wait(10)).finished.connect(start_following)
+    try:
+        clock.now += 60.0
+        search.start_latest()
+        first_ends.set()
+        _wait_until(lambda: following.is_running)
+        assert _polled_trigger(pages_client) == "load delay:50ms"  # not after the search's wait
+    finally:
+        search.cancel()
+        first_ends.set()
+        next_ends.set()
+        _wait_for_threads(main_view.jobs)
+
+
+def test_the_waits_go_on_through_the_runs_of_a_task_that_repeats(
+    pages_views: list[PagesMainView], pages_client: TestClient, clock: SimpleNamespace
+) -> None:
+    pages_client.get("/results")
+    (main_view,) = pages_views
+    runs: list[float] = []
+    release = threading.Event()
+
+    def work(_job: Job[None, object]) -> None:
+        runs.append(clock.now)
+        if len(runs) > 1:
+            release.wait(10)
+
+    task = main_view.jobs.task(work, every=0.001)
+    try:
+        task.start()
+        _wait_until(lambda: task.has_result)
+        _polled_trigger(pages_client)  # its answer comes once the run's callback is over
+        clock.now += 60.0  # the next run is due
+        _wait_until(lambda: len(runs) > 1)
+        assert _polled_trigger(pages_client) == "load delay:300ms"
+    finally:
+        task.cancel()
+        release.set()
+        _wait_for_threads(main_view.jobs)
+
+
+class _FollowingModel(Model):
+    """A model to which another session writes before each request."""
+
+    def __init__(self, on_write: Callable[[], None]) -> None:
+        super().__init__()
+        self._on_write = on_write
+
+    @override
+    def _take_others_changes(self) -> list[Callable[[], None]]:
+        return [self._on_write]
+
+
+def test_a_run_that_another_session_s_write_starts_doesn_t_have_the_page_ask_soon(
+    pages_views: list[PagesMainView], pages_client: TestClient, clock: SimpleNamespace
+) -> None:
+    pages_client.get("/results")
+    (main_view,) = pages_views
+    release = threading.Event()
+    task = main_view.jobs.task(lambda _job: release.wait(10), debounce=0.0)
+    model = _FollowingModel(task.start_latest)
+    main_view.jobs.set_model(model)
+
+    try:
+        clock.now += 60.0
+        assert _polled_trigger(pages_client) == "load delay:300ms"
+    finally:
+        release.set()
+        _wait_for_threads(main_view.jobs)
+
+
+def test_a_run_keeps_the_display_delay_that_it_started_with(
+    pages_views: list[PagesMainView], pages_client: TestClient, clock: SimpleNamespace
+) -> None:
+    pages_client.get("/results")
+    (main_view,) = pages_views
+    release = threading.Event()
+    task = main_view.jobs.task(lambda _job: release.wait(10))
+
+    try:
+        task.start()
+        clock.now += 60.0
+        task.display_delay = DisplayDelay(longest=2.0)
+        assert _polled_trigger(pages_client) == "load delay:300ms"
+        main_view.jobs.drop()
+        task.start()
+        clock.now += 60.0
+        assert _polled_trigger(pages_client) == "load delay:2000ms"
+    finally:
+        release.set()
+        _wait_for_threads(main_view.jobs)
+
+
+@pytest.mark.parametrize(
+    ("delay", "before", "later"),
+    [
+        (DisplayDelay(first=1.0, longest=5.0), 5000, 300),
+        (DisplayDelay(longest=0.1), 100, 100),  # no less often than before the stop
+    ],
+)
+def test_a_stop_shows_soon_whatever_the_display_delay(  # noqa: PLR0913 (a case's delays)
+    pages_views: list[PagesMainView],
+    pages_client: TestClient,
+    clock: SimpleNamespace,
+    delay: DisplayDelay,
+    before: int,
+    later: int,
+) -> None:
+    pages_client.get("/results")
+    (main_view,) = pages_views
+    release = threading.Event()
+    task = main_view.jobs.task(lambda _job: release.wait(10), display_delay=delay)
+
+    try:
+        task.start()
+        clock.now += 60.0
+        assert _polled_trigger(pages_client) == f"load delay:{before}ms"
+        task.cancel()
+        assert _polled_trigger(pages_client) == "load delay:50ms"
+        clock.now += 60.0  # it takes long to stop
+        assert _polled_trigger(pages_client) == f"load delay:{later}ms"
+    finally:
+        release.set()
+        _wait_for_threads(main_view.jobs)
+
+
+def test_the_page_asks_soon_after_a_stop_then_less_and_less_often(
+    pages_views: list[PagesMainView], pages_client: TestClient, clock: SimpleNamespace
+) -> None:
     pages_client.get("/results")
     (main_view,) = pages_views
     release = threading.Event()
@@ -173,13 +451,9 @@ def test_the_page_asks_soon_after_a_stop_then_less_and_less_often(
     submit = main_view.router.inputs.submit
     submit.clicked.connect(canceled.cancel)
 
-    def polled_trigger() -> str | None:
-        poller = _element(pages_client.get("/_composeui/jobs").text, "cui-jobs")
-        return poller.attributes.get("hx-trigger")
-
     try:
         clock.now += 5.0
-        assert polled_trigger() == "load delay:300ms"  # no stop yet
+        assert _polled_trigger(pages_client) == "load delay:300ms"  # no stop yet
 
         stop = f"/_composeui/widget/{_widget_id(submit.renderer)}"
         answer = pages_client.post(stop, data={"event": "click"}).text
@@ -187,27 +461,41 @@ def test_the_page_asks_soon_after_a_stop_then_less_and_less_often(
         assert _swapped(answer, "cui-jobs").attributes["hx-trigger"] == "load delay:50ms"
 
         clock.now += 0.125
-        assert polled_trigger() == "load delay:125ms"
+        assert _polled_trigger(pages_client) == "load delay:125ms"
         pages_client.post(stop, data={"event": "click"})  # a second click on Stop
-        assert polled_trigger() == "load delay:125ms"
+        assert _polled_trigger(pages_client) == "load delay:125ms"
         clock.now += 60.0
-        assert polled_trigger() == "load delay:300ms"
+        assert _polled_trigger(pages_client) == "load delay:300ms"
         other.cancel()  # the last job canceled counts, the first one still going on
-        assert polled_trigger() == "load delay:50ms"
+        assert _polled_trigger(pages_client) == "load delay:50ms"
     finally:
         release.set()
-    deadline = time.monotonic() + 10
-    while main_view.jobs.has_workers and time.monotonic() < deadline:
-        time.sleep(0.01)
-    assert polled_trigger() is None
+        _wait_for_threads(main_view.jobs)
+    assert _polled_trigger(pages_client) is None
 
 
+@pytest.mark.usefixtures("clock")  # the next run never comes
+@pytest.mark.parametrize(
+    ("every", "longest", "trigger"),
+    [
+        (2.5, 0.3, "load delay:2500ms"),  # not every 300 ms until the next run
+        (0.1, 0.3, "load delay:300ms"),
+        (0.1, 0.1, "load delay:100ms"),
+        (1e9, 0.3, f"load delay:{2**31 - 1}ms"),  # a browser runs a longer timer at once
+    ],
+)
 def test_the_page_asks_once_a_wait_while_a_task_only_waits_for_its_next_run(
-    pages_views: list[PagesMainView], pages_client: TestClient
+    pages_views: list[PagesMainView],
+    pages_client: TestClient,
+    every: float,
+    longest: float,
+    trigger: str,
 ) -> None:
     pages_client.get("/results")
     (main_view,) = pages_views
-    task = main_view.jobs.task(lambda _job: 7, every=2.5)
+    task = main_view.jobs.task(
+        lambda _job: 7, every=every, display_delay=DisplayDelay(longest=longest)
+    )
     submit = main_view.router.inputs.submit
 
     def start() -> None:
@@ -218,14 +506,11 @@ def test_the_page_asks_once_a_wait_while_a_task_only_waits_for_its_next_run(
     deadline = time.monotonic() + 10
     while not task.has_result and time.monotonic() < deadline:
         time.sleep(0.01)
-    poller = _element(pages_client.get("/_composeui/jobs").text, "cui-jobs").attributes
 
-    assert poller["hx-trigger"] == "load delay:2500ms"  # not every 300 ms until the next run
+    assert _polled_trigger(pages_client) == trigger
 
     task.cancel()
-    assert (
-        "hx-get" not in _element(pages_client.get("/_composeui/jobs").text, "cui-jobs").attributes
-    )
+    assert _polled_trigger(pages_client) is None
 
 
 @define_view

@@ -277,6 +277,9 @@ The user selects and copies the text on each backend. What each backend shows:
     match.
 - **The web** shows a box of preformatted text, and wraps a long line. A change sends only the
   new lines.
+  - While a job appends output, the new lines show at each request of the page, 0.3 s apart at most
+    by default (see
+    [Show a run sooner on the web](../user-guide/tasks.md#show-a-run-sooner-on-the-web)).
   - A "Save output" link above the text downloads it.
   - A "Copy all" button copies the text. After a successful copy, it briefly shows "Copied"
     (`texts["copied"]`). To write to the clipboard, the web needs a secure page (HTTPS or

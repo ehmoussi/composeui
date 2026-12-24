@@ -91,6 +91,9 @@ acknowledges.
     together. `job.progress` emits each one, and the reactive methods that they change run
     once after them, not once per value. So a job can report often, such as after each file
     that it copies.
+  - On the web, the values show at the page's next request (see
+    [How jobs behave](#how-jobs-behave)). A task can
+    [make the page ask more often](tasks.md#show-a-run-sooner-on-the-web).
   - `job.call_on_main_thread(callback)` runs a callback in order with progress reports,
     before the job's outcome. It uses the same [thread as the job's signals](#how-jobs-behave).
     A dropped job does not run pending callbacks.
@@ -471,10 +474,10 @@ These rules hold for every job, and for the jobs of a task.
   long function, or it delays the end of the process. After 5 seconds, the app logs a warning and
   ends without it. When the user closes the window on Qt, the tasks emit no `changed`: the app
   has ended. `MainView.close`, as the Exit action, emits it.
-- **On the web,** while any job runs, the page asks the server every 300 ms for the changes
-  of the jobs. It stops once they are over. When a click cancels a job, such as on a Stop button,
-  the page asks again after 50 ms, so that it shows soon that the job stopped. While the job goes
-  on, the page then waits longer each time, up to 300 ms.
+- **On the web,** while any job runs, the page asks the server for the changes of the jobs. It asks
+  50 ms after the user starts a job, then waits longer each time, up to 300 ms. It does the same
+  when a click cancels a job, such as on a Stop button. It stops once the jobs are over. A task can
+  choose [its own waits](tasks.md#show-a-run-sooner-on-the-web).
 - **Tests.** When no toolkit shows a main view, its jobs emit their results when the test
   calls `main_view.jobs.wait()`, on the thread of the test (see
   [Test the jobs](testing.md#test-the-jobs)).
