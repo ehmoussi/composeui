@@ -103,8 +103,9 @@ class _Cells(pg.GraphicsObject):  # type: ignore[misc]
         painter.resetTransform()
         # the widget's pixels to the screen's, which can be smaller, e.g. at a scale of 150%
         screen = painter.deviceTransform()
+        # pyqtgraph's SVG export paints each item alone, without a clip or a size
         painted = screen.mapRect(
-            painter.clipBoundingRect() if painter.hasClipping() else QRectF(painter.viewport())
+            painter.clipBoundingRect() if painter.hasClipping() else view.mapRect(self.viewRect())
         ).toAlignedRect()
         left, columns = _cells_shown(
             self._columns,

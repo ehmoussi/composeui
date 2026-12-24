@@ -340,9 +340,13 @@ Each backend offers this as Save Image. Its text is translated like the other bu
 - **The web** offers it in the toolbar, with a format to pick, at the user's zoom.
 - **Textual** offers it with the `s` key on a chart or a heatmap.
 
-Without the `report` extra, the toolbar of Qt has no Save Image, and the context menu keeps the
-Export of pyqtgraph. The web page draws a PNG of the chart itself. A pie chart then has no Save
-Image on any backend, nor a toolbar on Qt, and a heatmap no image.
+Without the `report` extra, Qt has no Save Image, in the toolbar or in the context menu. The web
+page draws a PNG of the chart itself. A pie chart then has no Save Image on any backend, nor a
+toolbar on Qt, and a heatmap no image.
+
+On Qt, the context menu of a chart or a heatmap also has the Export of pyqtgraph, with or without
+the extra. With PySide 6.11 or later, the SVG export of pyqtgraph 0.14.0 fails and writes no file.
+Save Image, which needs the extra, writes SVG files without pyqtgraph.
 
 ## More about charts
 
