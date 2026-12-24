@@ -45,8 +45,7 @@ backends' modules included, can change in any release without an entry here.
 - On the web, a `GridView` or a `HorizontalView` that holds only form fields shows them in as many
   columns as fit when it is narrower than 42rem. Each column is at least 11rem wide. It stacked
   them in one column, also in a panel of a large screen. With another view, such as a chart or a
-  button, it still stacks. A hidden field of such a row now leaves its width to the others, at any
-  width of the row.
+  button, it still stacks.
 - A `ListSource` filters a column of numbers, dates, durations or booleans about twice as fast.
   `Filter.matches` can now take a cell's value without its text: the filter then writes the text
   itself, only when its operator reads it.
@@ -60,6 +59,9 @@ backends' modules included, can change in any release without an entry here.
 - On the web, the list of a `MultiComboBoxView` stayed open after the focus left it, when a choice
   in it changed a view around it, such as the title of its `ExpanderView`. It now closes when the
   focus leaves it.
+- On the web, a hidden form field, such as a `FormInputView`, leaves no empty place in its form, its
+  group, its row or its narrow grid. A row kept the width of the field, and a form or a grid its
+  gap.
 - On the web, the long name of a file that a `FileUploadView` holds goes on several lines. It
   covered the button and widened the page on a phone. In a narrow drop area, the button now goes
   under the texts. It squeezed them.

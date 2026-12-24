@@ -131,7 +131,9 @@ a form. `jobs_poll` runs no event: its response sends the changes that the threa
   [Downloads on the web](web-file-transfers.md#downloads-on-the-web)), and the static files come
   compressed once (see [How the scripts load](web-scripts.md#how-the-scripts-load)).
 - **Hidden fragments keep their id.** A hidden fragment's root keeps its id (`hidden`
-  attribute), so a later swap has a target.
+  attribute), so a later swap has a target. A form row's label, field and message hide each on their
+  own. Once all three are hidden, a rule of `app.css` hides the row (`data-cui="row"`) and its cell
+  in a row or a grid (`cui-cell`), which would otherwise leave a gap.
 - **A swapped fragment keeps its root.** A renderer shown plainly keeps the attributes of its
   root as a swap writes them, its id and its role, from its first swap (`_root_attributes`):
   a fragment swapped once, such as a form check's message, is often swapped again. Not from

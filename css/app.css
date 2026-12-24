@@ -247,8 +247,10 @@ html {
     }
   }
 }
-/* a cell hides with its field, whose parts hide each on their own: no hole among the others */
-:is(.cui-field-row, .cui-field-grid) > :not(:has(> [data-cui="row"] > :not([hidden]))) {
+/* a form row's parts hide each on their own: the row hides with them, and its cell in a row or a
+   grid, which leave no gap or share for it */
+[data-cui="row"]:not(:has(> :not([hidden]))),
+.cui-cell:has(> [data-cui="row"]):not(:has(> [data-cui="row"] > :not([hidden]))) {
   display: none;
 }
 
