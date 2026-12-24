@@ -289,8 +289,12 @@ docs/            # user guide, widget pages, deploying, examples guide, technica
 - When the user did not understand, do not repeat the plan or make it vaguer. Explain only the
   part that they did not understand, with a more concrete example.
 - Once the user approves the plan, do all of it, tests and documentation included, without
-  asking again. Ask again only when the work must leave the plan: another design, or a test or
-  a page to delete.
+  asking again. Ask again only when the work must leave the plan: another design, a test or a page
+  to delete, or a limitation that you would leave.
+- Fix a limitation or a defect that you find in what the change touches, even an old one, in the
+  same pull request. If you can't, say what prevents it: "it is rare" or "it was there before" is
+  not a reason. Ask the user before you leave one that can be fixed: the final report is too late.
+  When another rule or a skill says to propose a fix first, propose it.
 - Before you report the work done, start subagents to review the branch's whole diff
   (`git diff origin/main...`), not only the last step. Give each subagent the diff and its
   task, not your conclusions, so that it does not only confirm them:
