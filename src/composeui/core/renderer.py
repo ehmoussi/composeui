@@ -58,9 +58,11 @@ class MissingRefreshAttributeFunctionError(Exception):
     """A changed field of a view that its renderer has no handler for."""
 
     def __init__(self, renderer: Renderer[Any, Any], attr_name: str) -> None:
+        view = type(renderer._view).__name__  # noqa: SLF001 (its renderer, of this module)
         super().__init__(
-            f"The attribute {attr_name} don't have a corresponding "
-            f"refresh function in {type(renderer)}"
+            f"{view}.{attr_name} can't change once the view is shown: {type(renderer).__name__}"
+            " has no handler to show the change. If it holds a child view, change the child's"
+            " fields, or show and hide it with is_visible, rather than set another view."
         )
 
 
@@ -277,6 +279,10 @@ class RendererContainer(Generic[TView]):
         """Show every field of the view that a renderer has a handler for."""
         for renderer in self._renderers.values():
             renderer.refresh()
+
+    def has_attr(self, attr_name: str) -> bool:
+        """Check if a renderer has a handler for the field `attr_name`."""
+        return any(renderer.has_attr(attr_name) for renderer in self._renderers.values())
 
     def refresh_attribute(self, attr_name: str, value: Any) -> None:
         """Show `value` with each renderer that has a handler for the field `attr_name`."""

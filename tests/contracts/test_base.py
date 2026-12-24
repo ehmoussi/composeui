@@ -7,19 +7,26 @@ from typing import TYPE_CHECKING
 import pytest
 from attrs import Factory
 
+from composeui.core.reactivity import reactive, start_reactions
+from composeui.core.renderer import MissingRefreshAttributeFunctionError
 from composeui.core.view import (
     ActionView,
     ButtonView,
+    CheckBoxView,
     FormInputView,
     FormLabel,
     FormView,
+    InputView,
     MainView,
     ToolBar,
     VerticalView,
+    child,
     define_view,
 )
 
 if TYPE_CHECKING:
+    from pathlib import Path
+
     from tests.contracts.support import Driver
 
 
@@ -50,6 +57,81 @@ class _MeshForm(FormView):
 @define_view
 class _LabelMainView(MainView):
     form: _MeshForm = Factory(_MeshForm)
+
+
+@define_view
+class _CounterPanel(VerticalView):
+    """A panel with data of the app's own, which no renderer shows."""
+
+    count: int = 0
+    add: CheckBoxView = child(CheckBoxView, text="Add")
+    total: InputView = child(InputView)
+
+    @reactive
+    def show(self) -> None:
+        self.total.text = f"Total: {self.count}"
+
+
+@define_view
+class _CounterMainView(MainView):
+    panel: _CounterPanel = child(_CounterPanel)
+
+
+@pytest.mark.asyncio
+async def test_a_field_of_the_app_s_own_data_changes_once_shown_and_runs_its_reactive_method(
+    driver: Driver,
+) -> None:
+    view = _CounterMainView()
+    panel = view.panel
+
+    def add() -> None:
+        panel.count += 1
+
+    panel.add.toggled.connect(add)
+    start_reactions(view)
+
+    async with driver.open(view):
+        assert driver.shown_text(panel.total) == "Total: 0"
+
+        await driver.toggle(panel.add)
+
+        assert driver.shown_text(panel.total) == "Total: 1"
+
+
+@pytest.mark.asyncio
+async def test_opening_a_study_sets_the_data_that_a_view_shown_keeps(
+    driver: Driver, tmp_path: Path
+) -> None:
+    study = tmp_path / "study.json"
+    saved = _CounterMainView()
+    saved.panel.count = 5
+    saved.save_state(study)
+    view = _CounterMainView()
+    start_reactions(view)
+
+    async with driver.open(view):
+        async with driver.by_code():
+            view.load_state(study)
+
+        assert driver.shown_text(view.panel.total) == "Total: 5"
+
+
+@pytest.mark.parametrize("text", ["Total: 1", "Total: 0"], ids=["other", "same-fields"])
+@pytest.mark.asyncio
+async def test_a_view_shown_refuses_another_child_view_in_place_of_its_own(
+    driver: Driver, text: str
+) -> None:
+    view = _CounterMainView()
+    total = view.panel.total
+    total.text = "Total: 0"
+
+    async with driver.open(view):
+        async with driver.by_code():
+            with pytest.raises(MissingRefreshAttributeFunctionError, match=r"_CounterPanel\.total"):
+                view.panel.total = InputView(text=text)
+
+        assert view.panel.total is total  # as the screen, which still shows it
+        assert driver.shown_text(total) == "Total: 0"
 
 
 @pytest.mark.asyncio

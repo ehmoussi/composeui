@@ -80,10 +80,10 @@ The views are the view-models of MVVM, and the toolkit objects are the views. Th
 are the binding between them. See
 [How ComposeUI maps to MVVM](../user-guide/core-concepts.md#how-composeui-maps-to-mvvm).
 
-A view is an `attrs` class. `@define_view` adds the `notify_renderer` hook to the
-`on_setattr` of its fields. When code sets a public attribute to a new value, the hook calls
-`refresh_attribute(name, value)` on the renderer of the view. Do not add manual `update()`
-or `refresh()` calls.
+A view is an `attrs` class. `@define_view` adds the `notify_renderer` hook to the `on_setattr` of
+its fields. When code sets a public attribute to a new value, the hook calls
+`refresh_attribute(name, value)` on the renderer of the view, except for a field that the app
+added to hold data (see below). Do not add manual `update()` or `refresh()` calls.
 
 `composeui.core.view` is the public module of the views: it imports them and lists them in
 `__all__`, and its last line sets up the `Shape` union, once every class it needs exists. Each
@@ -129,11 +129,30 @@ rendered object. It syncs them in both directions:
 | `refresh_attribute(name, value)` | view to toolkit | Calls the handler of one attribute. |
 | A handler of a widget signal, connected in `render()` | toolkit to view | Sets the view attribute inside `stop_refresh()`. |
 
-`_refresh_dispatcher` maps each view attribute that the renderer cares about to its
-handler. When a view attribute changes and it has no handler,
-`refresh_attribute` raises `MissingRefreshAttributeFunctionError`. Register every handler in
-`__init__`: once it ends, `_refresh_dispatcher` is read-only. The renderers that register the
-same methods for the same attributes then share one table.
+`_refresh_dispatcher` maps each view attribute that the renderer cares about to its handler. When
+a view attribute changes and it has no handler, `refresh_attribute` raises
+`MissingRefreshAttributeFunctionError`: a backend forgot it, or the app replaced a child view (see
+below).
+
+`notify_renderer` doesn't ask the renderer to show data that an app adds to a view, such as
+`count: int = 0` in a subclass of `VerticalView`. A field holds such data when these conditions
+are true:
+
+- The class that sets the renderer key doesn't have the field (`_added_fields` in
+  `core/_views/base.py`). That class is the nearest one among the view's class and its bases that
+  sets `_renderer_key`, here `VerticalView`. A subclass whose fields the renderer must show sets
+  the same key again, as `RecordTableView` does with the key of `TableView`. Without the key, a
+  forgotten handler raises no error.
+- The renderer has no handler for the field.
+- The field holds no view, before or after the change. A view shown can't show another child view
+  in place of its own, so this change raises the error too. `notify_renderer` compares two
+  views by identity: a new view equal to the old one is another view.
+
+A form row has a renderer for each part (`RendererContainer`), which skips a field without a
+handler: a form row never raises this error.
+
+Register every handler in `__init__`: once it ends, `_refresh_dispatcher` is read-only. The
+renderers that register the same methods for the same attributes then share one table.
 
 Inside `stop_refresh()`, `is_updating_state()` is true. `notify_renderer` then does not
 refresh the toolkit with the values that came from it.

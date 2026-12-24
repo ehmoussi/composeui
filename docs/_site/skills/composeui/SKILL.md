@@ -158,12 +158,17 @@ See https://ehmoussi.github.io/composeui/user-guide/building-views.html#structur
 - **Decorate every view class with `@define_view`,** and give it typed fields. Fields are
   keyword-only. A class variable such as `app_title`, `extension`, `align`, or `width`
   configures the class and is not state.
+- **Keep a view's own value in a plain field,** such as `count: int = 0`: `self.count += 1` runs the
+  reactive methods that read it, and no widget shows it. Tag it `OMIT` if a study must not save it,
+  or can't, such as an array or a dataframe. The data that the whole app works on stays in the
+  model.
 - **A child view is a field that builds it:** `cui.child(MyView)`, or
   `cui.child(MyView, label="Name")` to set fields. With metadata, write
   `attrs.field(default=cui.child(MyView), metadata={cui.STRETCH: 2})`. `Factory`, from `attrs`, is
   only for a field that is not a view, such as a signal or a list. Never share one instance
   between views, nor between main views: on the web, each session has its own main view, and
   refuses another's view.
+  Never set another view in the place of a child view shown: it raises an error.
 - **Wire a view in `__attrs_post_init__`.** Call `super().__attrs_post_init__()` first,
   then set values and connect signals.
 - **Views are reactive.** Set an attribute (`view.text = "..."`) and the renderer shows it.

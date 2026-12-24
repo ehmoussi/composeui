@@ -1972,6 +1972,8 @@ class RecordTableView(TableView, Generic[RecordT]):
     the table, each with its row's text as its title.
     """
 
+    _renderer_key = "table"
+
     def _reconcile_columns(
         self, _attribute: attrs.Attribute[Any], columns: list[Column]
     ) -> list[Column]:

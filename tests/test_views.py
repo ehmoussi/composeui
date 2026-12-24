@@ -37,6 +37,7 @@ from composeui.core._views.inputs import (
 from composeui.core._views.main import load_session_data, session_data
 from composeui.core.application import Application
 from composeui.core.model import RefusedError
+from composeui.core.reactivity import reactive, start_reactions
 from composeui.core.view import (
     OMIT,
     SESSION,
@@ -125,6 +126,35 @@ def test_a_view_s_own_on_setattr_hooks_run_before_its_renderer_hears(
     view.text = "  Ready  "
 
     assert view.text == "Ready"
+
+
+@define_view
+class _NoHookView(View):
+    """A field whose hooks its `on_setattr` leaves out."""
+
+    names: list[str] = attrs.field(factory=list, on_setattr=attrs.setters.NO_OP)
+    counts: dict[str, int] = attrs.field(factory=dict, on_setattr=attrs.setters.NO_OP)
+    runs: list[int] = attrs.field(factory=list, metadata={OMIT: True})
+
+    @reactive
+    def follow(self) -> None:
+        self.runs = [len(self.names), len(self.counts)]
+
+
+def test_a_list_or_a_dict_without_hooks_still_changes_by_a_new_one_only() -> None:
+    view = _NoHookView()
+    start_reactions(view)
+
+    view.names += ["a"]
+    view.names += ["b"]
+    view.counts |= {"a": 1}
+    view.counts |= {"b": 2}
+
+    assert view.runs == [2, 2]  # after each change, not the first only
+    with pytest.raises(TypeError, match=r"_NoHookView\.names can't change in place"):
+        view.names.append("c")
+    with pytest.raises(TypeError, match=r"_NoHookView\.counts can't change in place"):
+        view.counts["c"] = 3
 
 
 def _not_negative(_view: object, _attribute: object, value: int) -> None:

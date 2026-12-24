@@ -221,6 +221,8 @@ class PickFileAction(ActionView):
     study.
     """
 
+    _renderer_key = "action"
+
     #: the file types the picker offers, by name: ``{"Markdown": (".md", ".markdown")}``;
     #: on the web, a file of another type is refused
     extensions: dict[str, tuple[str, ...]] = attrs.field(
@@ -301,6 +303,8 @@ class FileMenu(Menu):
 
     An app without studies sets `MainView.has_file_menu` to False to leave it out.
     """
+
+    _renderer_key = "menu"
 
     new: NewAction = attrs.Factory(NewAction)
     open_file: OpenFileAction = attrs.Factory(OpenFileAction)
@@ -388,6 +392,8 @@ class LanguageMenu(Menu):
     language in itself, whatever the language shown. The language isn't study data:
     never saved, loaded or reset.
     """
+
+    _renderer_key = "menu"
 
     title: str = attrs.field(default=T("Language"), metadata={UI_TEXT: True})
     #: each language's action, its code as `data`; set with `set_languages`

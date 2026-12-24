@@ -13,7 +13,7 @@
 
 - [User guide](https://ehmoussi.github.io/composeui/user-guide.html): index of the pages below
 - [Core concepts](https://ehmoussi.github.io/composeui/user-guide/core-concepts.html): views, signals, the model, studies (a user's work, which the File menu saves in a file and opens again), and the backends, the `import composeui as cui` namespace, and how ComposeUI maps to MVVM
-- [Building views](https://ehmoussi.github.io/composeui/user-guide/building-views.html): define views and their child views, tooltips, compose views from mixins, structure an app in components
+- [Building views](https://ehmoussi.github.io/composeui/user-guide/building-views.html): define views, their data and their child views, tooltips, compose views from mixins, structure an app in components
 - [Laying out views](https://ehmoussi.github.io/composeui/user-guide/laying-out-views.html): rows, columns, and grids, optional frames tinted by a tone or drawn as cards, a view that fills the window's height, a view that the user enlarges to the window
 - [Forms](https://ehmoussi.github.io/composeui/user-guide/forms.html): forms with their fields, a number's unit, choices in a row or a column, the help of a row, and the checks of a form
 - [Reactive methods](https://ehmoussi.github.io/composeui/user-guide/reactive-methods.html): view methods that run again when a view field they read changes, with slow work in a task

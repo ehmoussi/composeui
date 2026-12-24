@@ -35,6 +35,7 @@ not in the package: run them from a clone of the repository (see
   - [Studies](user-guide/core-concepts.md#studies)
 - [Building views](user-guide/building-views.md)
   - [Define a view](user-guide/building-views.md#define-a-view)
+  - [Data of a view](user-guide/building-views.md#data-of-a-view)
   - [Child views](user-guide/building-views.md#child-views)
   - [Tooltips](user-guide/building-views.md#tooltips)
   - [Compose views from mixins](user-guide/building-views.md#compose-views-from-mixins)
