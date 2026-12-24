@@ -38,6 +38,9 @@ backends' modules included, can change in any release without an entry here.
 - On the web, the list of a `MultiComboBoxView` stayed open after the focus left it, when a choice
   in it changed a view around it, such as the title of its `ExpanderView`. It now closes when the
   focus leaves it.
+- On Qt, the Export of a `HeatmapView`'s context menu writes the cells and their values to an SVG
+  file. It wrote the axes only. With PySide 6.11 or later, pyqtgraph 0.14.0 still fails to write an
+  SVG file, for every chart: use Save Image instead, with the `report` extra.
 
 ## [0.6.0] - 2026-12-23
 

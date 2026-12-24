@@ -5,6 +5,7 @@ from __future__ import annotations
 import datetime
 import itertools
 import math
+import re
 import warnings
 from typing import TYPE_CHECKING
 
@@ -13,7 +14,7 @@ import numpy as np
 import pyqtgraph as pg
 import pytest
 from pyqtgraph.graphicsItems.ViewBox.ViewBoxMenu import ViewBoxMenu
-from qtpy.QtCore import QEvent, QObject, QPoint, QPointF, QRectF, Qt
+from qtpy.QtCore import QBuffer, QByteArray, QEvent, QObject, QPoint, QPointF, QRectF, Qt
 from qtpy.QtGui import (
     QColor,
     QFont,
@@ -23,6 +24,7 @@ from qtpy.QtGui import (
     QPainter,
     QPalette,
 )
+from qtpy.QtSvg import QSvgGenerator, QSvgRenderer
 from qtpy.QtTest import QTest
 from qtpy.QtWidgets import (
     QApplication,
@@ -2417,6 +2419,61 @@ def test_a_heatmap_shows_the_colors_of_another_scale_and_theme(qtbot: QtBot) -> 
     heatmap.setPalette(palette)
 
     assert shown() == ["#000000", "#808080", "#123456"]
+
+
+def _exported_plot(heatmap: QHeatmap) -> tuple[str, NDArray[np.uint32]]:
+    """Get the cells' SVG and its picture, painted as pyqtgraph's export does: alone, no size.
+
+    Not with the export itself, which fails on every closed path of PySide 6.11 and later.
+    """
+    cells = _plot_item(heatmap.plot).items[0]
+    content = QByteArray()
+    buffer = QBuffer(content)
+    generator = QSvgGenerator()
+    generator.setOutputDevice(buffer)
+    painter = QPainter(generator)
+    painter.setTransform(cells.sceneTransform())
+    cells.paint(painter, QStyleOptionGraphicsItem())
+    painter.end()
+    viewport = heatmap.plot.viewport()
+    image = QImage(viewport.size(), QImage.Format.Format_ARGB32)
+    image.fill(heatmap.palette().color(QPalette.ColorRole.Window))
+    renderer = QSvgRenderer(content)
+    renderer.setViewBox(QRectF(viewport.rect()))
+    painter = QPainter(image)
+    renderer.render(painter)
+    painter.end()
+    channels = pg.functions.ndarray_from_qimage(image)
+    pixels: NDArray[np.uint32] = np.ascontiguousarray(channels).view(np.uint32)[..., 0].copy()
+    return bytes(content.data()).decode(), pixels
+
+
+@pytest.mark.parametrize(
+    ("region", "texts"),
+    [
+        (ChartRegion(), ["0", "5", "3", "7"]),
+        (ChartRegion(x=(0.5, 1.5), y=(-0.5, 0.5)), ["5"]),
+    ],
+    ids=["whole", "zoomed"],
+)
+def test_a_heatmap_exported_as_svg_holds_the_cells_and_values_shown(
+    qtbot: QtBot, region: ChartRegion, texts: list[str]
+) -> None:
+    grid = HeatmapGrid([[0, 5], [3, 7]], columns=["a", "b"], rows=["r", "s"])
+    heatmap = _shown_heatmap(qtbot, grid)
+    heatmap.set_region(region)
+    shown = _painted_plot(heatmap)
+    heatmap.set_values_shown(shown=True, value_format="", color=None)
+
+    svg, _ = _exported_plot(heatmap)
+
+    assert re.findall(r">([^<>\s]+)</text>", svg) == texts
+    heatmap.set_values_shown(shown=False, value_format="", color=None)
+    _, exported = _exported_plot(heatmap)
+    plot = _heatmap_box(heatmap).sceneBoundingRect().toAlignedRect().adjusted(1, 1, -1, -1)
+    inside = np.s_[plot.top() : plot.bottom(), plot.left() : plot.right()]
+    assert len(np.unique(exported[inside])) == len(texts)
+    assert np.array_equal(exported[inside], shown[inside])
 
 
 def test_a_heatmap_s_paint_takes_as_long_for_many_cells_as_for_a_few(qtbot: QtBot) -> None:
