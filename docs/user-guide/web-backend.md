@@ -92,7 +92,7 @@ for a server that you start yourself, such as `uvicorn examples.velib:create_app
 - **No push from the server.** The page changes in response to the user's own actions, with two
   exceptions. A status bar message clears itself after its timeout. While
   [jobs](threads.md) run, the page asks every 300 ms for the
-  changes from their results.
+  changes from their results, and sooner just after a job is canceled.
 
 ## A session per tab
 

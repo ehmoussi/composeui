@@ -215,6 +215,8 @@ if TYPE_CHECKING:
     from starlette.requests import Request
     from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
+    from composeui.core.jobs import Job
+
 pytestmark = pytest.mark.browser
 
 #: how long the status bar of `_ClearingHelloApp` shows a message, short to see it clear soon
@@ -3538,6 +3540,152 @@ def test_a_job_s_navigation_changes_the_address_and_back_goes_to_the_page_before
             expect(page.get_by_role("textbox")).to_be_visible()
     finally:
         release.set()
+
+
+@define_view
+class _StoppedRunMainView(MainView):
+    """A run that reports once, then goes on until Stop."""
+
+    run: ButtonView = child(ButtonView, text="Run")
+    stop: ButtonView = child(ButtonView, text="Stop")
+    status: LabelView = child(LabelView, text="Ready")
+    done: LabelView = child(LabelView, text="Nothing done")
+
+    @override
+    def __attrs_post_init__(self) -> None:
+        super().__attrs_post_init__()
+        self.solver = self.build_task(self._compute)
+        self.solver.cancel_with(self.stop)
+        self.solver.progress_reported.connect(self._show_progress)
+        self.solver.failed.connect(self._show_stop)
+        self.run.clicked.connect(self._start)
+
+    @staticmethod
+    def _compute(job: Job[None, str]) -> None:
+        job.report_progress("Half done")
+        job.sleep(30)
+        job.raise_if_canceled()
+
+    def _start(self) -> None:
+        self.solver.start()
+
+    def _show_progress(self, text: str) -> None:
+        self.done.text = text
+
+    def _show_stop(self, _error: Exception) -> None:
+        self.status.text = "Stopped"
+
+
+def _wait_for_held(page: Page, held: list[tuple[Route, APIResponse]], count: int) -> None:
+    """Wait, bounded, until `count` answers are held: Playwright calls the routes between calls."""
+    deadline = time.monotonic() + 10
+    while len(held) != count and time.monotonic() < deadline:
+        page.evaluate("() => new Promise(requestAnimationFrame)")
+    assert len(held) == count
+
+
+class _HeldPolls:
+    """The answers to a page's polls of the jobs, held from the one that says "Half done"."""
+
+    def __init__(self, page: Page) -> None:
+        self._page = page
+        self._held: list[tuple[Route, APIResponse]] = []
+        page.route("**/_composeui/jobs", self._hold)
+
+    def _hold(self, route: Route) -> None:
+        answer = route.fetch()
+        count = len(self._held)
+        if count == 1 or (count == 0 and "Half done" in answer.text()):
+            self._held.append((route, answer))  # until the test lets it through
+        else:
+            route.fulfill(response=answer)
+
+    def wait_for(self, count: int) -> None:
+        _wait_for_held(self._page, self._held, count)
+
+    def let_go(self, number: int, *, fails: bool = False) -> None:
+        (route, answer) = self._held[number]
+        if fails:
+            route.abort()
+        else:
+            route.fulfill(response=answer)
+
+
+@pytest.mark.parametrize("fails", [False, True])
+def test_a_stop_during_a_poll_asks_again_soon_after_its_answer_not_before(
+    browser: Browser, *, fails: bool
+) -> None:
+    app = WebApplication(build_main_view=_StoppedRunMainView).create_starlette_app()
+    with _serve(app) as url, browser.new_context(base_url=url) as context:
+        page = context.new_page()
+        polls = _HeldPolls(page)
+        page.goto("/")
+        stop = page.get_by_role("button", name="Stop")
+        poller = page.locator("[hx-get='/_composeui/jobs']")
+        page.get_by_role("button", name="Run").click()
+        polls.wait_for(1)
+        stop.click()
+        expect(stop).to_be_disabled()  # its answer came, with a poller that asks sooner
+        expect(poller).to_have_attribute("hx-trigger", "load delay:300ms")  # not swapped yet
+
+        polls.let_go(0, fails=fails)
+        if not fails:
+            expect(page.get_by_text("Half done")).to_be_visible()
+        polls.wait_for(2)
+        # it asked from the poller of Stop's answer, not from the one of the older answer
+        expect(poller).not_to_have_attribute("hx-trigger", "load delay:300ms")
+
+        polls.let_go(1)
+        expect(page.get_by_text("Stopped")).to_be_visible()
+
+
+def test_a_save_during_a_poll_asks_for_its_changes_after_the_poll_s_answer(
+    browser: Browser,
+) -> None:
+    app = WebApplication(build_main_view=_StoppedRunMainView).create_starlette_app()
+    with _serve(app) as url, browser.new_context(base_url=url) as context:
+        page = context.new_page()
+        polls = _HeldPolls(page)
+        page.goto("/")
+        stop = page.get_by_role("button", name="Stop")
+        poller = page.locator("[hx-get='/_composeui/jobs']")
+        page.get_by_role("button", name="Run").click()
+        polls.wait_for(1)
+        # Stop's answer, from before Save, comes after Save's file
+        stops: list[tuple[Route, APIResponse]] = []
+        page.route("**/_composeui/widget/**", lambda route: stops.append((route, route.fetch())))
+        stop.click()
+        _wait_for_held(page, stops, 1)
+        with page.expect_download():
+            page.get_by_role("button", name="Save").click()
+        # the page saw that the file came: it drops the cookie that says so, then asks
+        page.wait_for_function("() => !document.cookie.includes('cui-saved-')")
+        expect(poller).to_have_attribute("hx-trigger", "load delay:300ms")  # not swapped yet
+        (route, answer) = stops[0]
+        route.fulfill(response=answer)
+        expect(stop).to_be_disabled()
+
+        polls.let_go(0)
+        expect(page.get_by_text("Half done")).to_be_visible()
+        polls.wait_for(2)
+        expect(poller).to_have_attribute("hx-trigger", "load")  # Save's, which asks at once
+
+        polls.let_go(1)
+        expect(page.get_by_text("Stopped")).to_be_visible()
+
+
+def test_a_page_asks_again_after_a_poll_that_did_not_reach_the_server(browser: Browser) -> None:
+    app = WebApplication(build_main_view=_StoppedRunMainView).create_starlette_app()
+    with _serve(app) as url, browser.new_context(base_url=url) as context:
+        page = context.new_page()
+        polls = _HeldPolls(page)
+        page.goto("/")
+        page.get_by_role("button", name="Run").click()
+        polls.wait_for(1)
+
+        polls.let_go(0, fails=True)
+
+        polls.wait_for(2)  # no click asked for it
 
 
 class _ChosenRunsApp(WebApplication[PagesMainView]):

@@ -25,6 +25,10 @@ backends' modules included, can change in any release without an entry here.
   a search. With 10,000 rows, a click took 6 s and now takes 2.3 s. With 2,000 rows, it took 0.6 s
   and now takes 0.5 s. A `SourceTableView` still suits a long table better: it sends only the rows
   around those shown.
+- On the web, the page shows sooner that a job stopped once it is canceled, such as by a Stop
+  button. For a program that `Job.run_program` runs, it takes about 0.09 s instead of about 0.2 s,
+  and up to 0.4 s, before. On every backend, on Linux and macOS, `Job.run_program` also ends up to
+  0.05 s sooner when the program that it stops ends at once.
 - On Textual, an app with many views starts faster. Each view that has a key of its own, such as
   Enlarge, reports it as the app starts. The footer now makes its keys again once for a burst of
   reports, not once per report. The widget gallery starts about twice as fast.
@@ -45,6 +49,8 @@ backends' modules included, can change in any release without an entry here.
 
 ### Fixed
 
+- On the web, a page stopped showing what a job does, until the user's next action, when one of its
+  requests didn't reach the server, such as during a short network cut. It now asks again after 2 s.
 - On the web, the list of a `MultiComboBoxView` stayed open after the focus left it, when a choice
   in it changed a view around it, such as the title of its `ExpanderView`. It now closes when the
   focus leaves it.

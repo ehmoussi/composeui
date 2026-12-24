@@ -5,6 +5,7 @@ from __future__ import annotations
 import sys
 import threading
 import time
+from types import SimpleNamespace
 from typing import TYPE_CHECKING, Callable
 
 import pytest
@@ -156,6 +157,49 @@ def test_the_page_asks_for_what_jobs_change_while_they_run(
 
     assert "hx-get" not in _element(polled, "cui-jobs").attributes  # over: done asking
     assert _swapped(polled, total_id).text == "Total: 7"
+
+
+def test_the_page_asks_soon_after_a_stop_then_less_and_less_often(
+    pages_views: list[PagesMainView], pages_client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    clock = SimpleNamespace(now=100.0)
+    fake_time = SimpleNamespace(monotonic=lambda: clock.now, sleep=time.sleep)
+    monkeypatch.setattr("composeui.core.jobs.time", fake_time)
+    pages_client.get("/results")
+    (main_view,) = pages_views
+    release = threading.Event()
+    other = main_view.jobs.start(lambda _job: release.wait(10))
+    canceled = main_view.jobs.start(lambda _job: release.wait(10))  # it takes long to stop
+    submit = main_view.router.inputs.submit
+    submit.clicked.connect(canceled.cancel)
+
+    def polled_trigger() -> str | None:
+        poller = _element(pages_client.get("/_composeui/jobs").text, "cui-jobs")
+        return poller.attributes.get("hx-trigger")
+
+    try:
+        clock.now += 5.0
+        assert polled_trigger() == "load delay:300ms"  # no stop yet
+
+        stop = f"/_composeui/widget/{_widget_id(submit.renderer)}"
+        answer = pages_client.post(stop, data={"event": "click"}).text
+        # the answer itself brings it: the page doesn't wait for the poll under way
+        assert _swapped(answer, "cui-jobs").attributes["hx-trigger"] == "load delay:50ms"
+
+        clock.now += 0.125
+        assert polled_trigger() == "load delay:125ms"
+        pages_client.post(stop, data={"event": "click"})  # a second click on Stop
+        assert polled_trigger() == "load delay:125ms"
+        clock.now += 60.0
+        assert polled_trigger() == "load delay:300ms"
+        other.cancel()  # the last job canceled counts, the first one still going on
+        assert polled_trigger() == "load delay:50ms"
+    finally:
+        release.set()
+    deadline = time.monotonic() + 10
+    while main_view.jobs.has_workers and time.monotonic() < deadline:
+        time.sleep(0.01)
+    assert polled_trigger() is None
 
 
 def test_the_page_asks_once_a_wait_while_a_task_only_waits_for_its_next_run(

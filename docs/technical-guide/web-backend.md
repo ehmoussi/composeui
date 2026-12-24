@@ -197,6 +197,16 @@ a form. `jobs_poll` runs no event: its response sends the changes that the threa
   server pushes nothing, so an idle page sends nothing, unless it follows other sessions (below).
   A response whose event starts or ends the jobs swaps the poller in, as it does the page's
   marker.
+- **Polls after a Stop.** Once a job is canceled, the poller waits as long as the time since the
+  cancel, between `STOP_POLL_MS` and `JOBS_POLL_MS` (`jobs_poll_delay`). The response to the click
+  on Stop swaps this poller in, so the page doesn't wait out the delay under way. A process that
+  ends at once is most often over before the first of these polls: `Job.run_program` and
+  `Job.call_in_process` see the cancel within 50 ms. A job that ignores its cancel costs 2 or 3
+  polls more, then one every `JOBS_POLL_MS` as before.
+- **A poller waits for the poll under way.** When a response brings a poller while the one shown is
+  asking, `page.js` swaps the new one in only once the answer came, or failed. Two polls under way
+  could answer in another order, and leave the older text on the page. The poll that follows a Save
+  waits in the same way. After a poll that didn't reach the server, the page asks again 2 s later.
 - **Other sessions' changes.** A session whose model holds a `shared` database that sessions write
   to follows the other sessions' writes (`Jobs.follows_others`). A write only counts itself, per
   table, in the shared store: it calls no code of another session, and takes no other session's

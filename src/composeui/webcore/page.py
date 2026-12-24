@@ -266,6 +266,10 @@ def get_notice_page(  # noqa: PLR0913 (each is a part of the page)
 #: milliseconds the page waits, while jobs run, before asking for what they changed
 JOBS_POLL_MS = 300
 
+#: the least milliseconds the page waits, once a job is asked to stop, before asking whether it
+#: has: the process of `Job.run_program` or `Job.call_in_process` is most often stopped by then
+STOP_POLL_MS = 50
+
 #: milliseconds the page waits, while its session follows other sessions' changes, such as
 #: a shared database's writes, before asking for them
 FOLLOW_POLL_MS = 2000
@@ -277,13 +281,18 @@ FOLLOW_QUERY = "follow"
 def jobs_poll_delay(jobs: Jobs) -> int | None:
     """Get the milliseconds the jobs' poller waits before its next fetch, or None for none.
 
-    `JOBS_POLL_MS` while a job runs. While a repeating task only waits for its next run,
+    `JOBS_POLL_MS` while a job runs. Once one is asked to stop, the time since then, between
+    `STOP_POLL_MS` and `JOBS_POLL_MS`: the page shows soon that it stopped, and asks less and
+    less often for a job that goes on. While a repeating task only waits for its next run,
     its `every`: that run's start then shows at most one wait late, and an idle dashboard
     asks once a wait rather than every `JOBS_POLL_MS`. At most `FOLLOW_POLL_MS` while other
     sessions' changes reach this one (`Jobs.follows_others`).
     """
     if jobs.is_running:
-        return JOBS_POLL_MS
+        stopping = jobs._seconds_since_cancel  # noqa: SLF001 (the poller follows the jobs)
+        if stopping is None:
+            return JOBS_POLL_MS
+        return min(max(STOP_POLL_MS, round(stopping * 1000)), JOBS_POLL_MS)
     waits: list[int] = []
     every = jobs.repeat_every
     if every is not None:
