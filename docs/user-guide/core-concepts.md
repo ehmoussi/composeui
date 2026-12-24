@@ -105,9 +105,9 @@ same. A copy, such as `dict(view.filters)`, is a plain dict that you can change.
 `dict`, such as a `defaultdict`, keeps its own behavior, so the view does not watch it: set a
 new one to change it.
 
-This applies to any field of a view, also one that no renderer shows, such as
-`ActionView.data`. To change data in place, keep it out of the view's fields, for example in
-the model.
+This applies to any field of a view, also one that no renderer shows, such as `ActionView.data` or
+[data of your own](building-views.md#data-of-a-view). To change data in place, keep it out of the
+view's fields, for example in the model.
 
 A list can hold items that do not change, such as a chart's `Series` or a drawing's shapes.
 Their own lists and dicts, such as a series' `x`, raise a `TypeError` on a change in place too.

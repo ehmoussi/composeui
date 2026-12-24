@@ -9,6 +9,8 @@ ComposeUI adds a widget.
    the `__all__` of `core/view.py`. See [Views and renderers](architecture.md#views-and-renderers).
    Set its `_renderer_key` and give it a class docstring: the
    [widget catalog](docs-site-ci-and-releases.md#documentation-site) shows its first paragraph.
+   A view that adds fields to another view of ComposeUI sets the same `_renderer_key` again.
+   Without it, a handler that a backend forgot raises no error.
 
    The examples below show only parts of `LabelView` and its Qt renderer. They omit imports,
    style handling, and line wrapping.
@@ -142,6 +144,15 @@ The backends then find the view's renderer:
   the rendering of its own views and their check by `renders`, not of other views. To make a
   native library optional, the package leaves the key out of its mapping when the library is
   missing: the backend then doesn't show the view, and `renders` returns `False`.
+- **A handler for each field of a view with a key.** A field that changes without one raises
+  `MissingRefreshAttributeFunctionError`, as for ComposeUI's views. For a field of the view that
+  holds data and that no widget shows, set `on_setattr=attrs.setters.NO_OP`:
+  `count: int = attrs.field(default=0, on_setattr=attrs.setters.NO_OP)`. The reactive methods
+  that read it still run again. A list or a dict in such a field still changes by a new one only.
+- **Data in a subclass without a key.** A subclass of the view can add plain fields for its data,
+  such as `count: int = 0`, which need no handler. When the renderer must show a field that the
+  subclass adds, write its handler, and give the subclass the same `renderer_key`. Without the
+  key, a forgotten handler raises no error: the screen keeps the old value.
 - **Loaded again for each lookup.** The backend finds the entry points once, but it loads the
   package's renderers again for each lookup. So a reload shows a package installed from the
   program's folder as changed.

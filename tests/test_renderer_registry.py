@@ -18,6 +18,7 @@ from typing import TYPE_CHECKING
 import pytest
 from attrs import Factory
 
+from composeui.core._views.base import _added_fields
 from composeui.core.application import logs_in_file
 from composeui.core.registry import RendererType, _entry_points, create_renderer
 from composeui.core.reload import rerun_program
@@ -55,6 +56,29 @@ def test_every_backend_registers_the_same_renderer_keys_except_graphical_views()
     """Textual omits street maps and 3D meshes; the rest render everywhere."""
     assert set(QT_RENDERERS) == set(WEB_RENDERERS) == set(TEXTUAL_RENDERERS) | {"map", "mesh"}
     assert "markdown" in QT_RENDERERS
+
+
+def test_a_view_of_composeui_that_adds_fields_sets_its_renderer_key_again() -> None:
+    """Else a backend that forgets to show one raises no error: the field looks like data."""
+
+    def subclasses(cls: type[View]) -> Iterator[type[View]]:
+        for subclass in cls.__subclasses__():
+            yield subclass
+            yield from subclasses(subclass)
+
+    views = {
+        cls
+        for cls in subclasses(View)
+        if cls.__module__.startswith("composeui.") and cls._renderer_key is not None
+    }
+
+    assert LabelView in views
+    assert {
+        f"{cls.__name__}.{name}"
+        for cls in views
+        for name in _added_fields(cls)
+        if not name.startswith("_")  # a private field never reaches the renderer
+    } == set()
 
 
 def test_loading_the_qt_backend_without_maps_or_meshes_does_not_load_qt_quick_or_vtk() -> None:

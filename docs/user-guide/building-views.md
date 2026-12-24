@@ -85,8 +85,10 @@ and the status bar.
 ## Define a view
 
 - **`@define_view` makes an `attrs` class of a view.** A field set with a view is a child
-  view. A field set with a plain value, such as `text` or `value`, is state that the
+  view. A plain field of a ComposeUI view, such as `text` or `value`, is state that the
   renderer shows. The fields are keyword-only.
+- **A plain field that you add holds data of your own.** No widget shows it by itself. See
+  [Data of a view](#data-of-a-view).
 - **A class variable configures the class,** such as `app_title`, `extension`, or `align`.
   It is not a field, so the state does not save it.
 - **`__attrs_post_init__` wires the view once it is built.** Call
@@ -95,6 +97,56 @@ and the status bar.
   guide write their text so, for example `cui.Column("radius", cui.T("Radius"))`. Until the
   app has catalogs, the text shows as written. See
   [Translating the app](translation.md).
+
+## Data of a view
+
+A view can keep data that no widget shows, such as a count or the id of the record being edited.
+Declare it as a field, and change it as any other field. A
+[reactive method](reactive-methods.md) that reads it runs again:
+
+```python
+import composeui as cui
+
+
+@cui.define_view
+class CounterView(cui.MainView):
+    count: int = 0
+    add: cui.ButtonView = cui.child(cui.ButtonView, text="Add")
+    total: cui.LabelView = cui.child(cui.LabelView)
+
+    def __attrs_post_init__(self) -> None:
+        super().__attrs_post_init__()
+        self.add.clicked.connect(self._add_one)
+
+    def _add_one(self) -> None:
+        self.count += 1
+
+    @cui.reactive
+    def show_total(self) -> None:
+        self.total.text = f"Total: {self.count}"
+
+
+if __name__ == "__main__":
+    cui.run(CounterView)
+```
+
+- **A study saves the field,** as it saves the other fields. Tag the field with
+  [`OMIT`](saving-and-loading-state.md#what-a-session-keeps) to leave it out:
+  `attrs.field(default=None, metadata={cui.OMIT: True})`. Do so for a value that a study can't
+  hold, such as a NumPy array or a dataframe. Without the tag, the study can't be saved, nor
+  compared to find unsaved changes.
+- **A list or a dict changes by a new one,** as in any field of a view. See
+  [Views are reactive](core-concepts.md#views-are-reactive). The view copies it each time that you
+  set it, so keep a list of hundreds of thousands of items as an array or a dataframe, or in the
+  model.
+- **A child view is not data.** Once the view is shown, don't set another view in its place: the
+  screen would keep the old one. This raises `MissingRefreshAttributeFunctionError`. Change the
+  fields of the child view, or show and hide it with `is_visible`. To show a view per record, use a
+  [list of views](../widgets/tabs-and-panes.md#a-list-of-views).
+
+Keep the data that the whole app works on, such as the rows of a database, in the
+[model](#structure-an-app). The [application.py](../../src/examples/earthquakes/application.py)
+example keeps the sequences that its pages show in a field of its main view.
 
 ## Child views
 

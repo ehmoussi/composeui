@@ -339,12 +339,12 @@ class EarthquakesApplication(cui.DashboardView):
     confirmation: DeleteDialog = attrs.field(
         default=cui.child(DeleteDialog), metadata={cui.OMIT: True}
     )
-    # App state can trigger reactions without asking the main renderer to display it.
+    # the app's data, which no widget shows by itself: setting it runs the methods that read it
     annotations: dict[str, Annotation] = attrs.field(
-        factory=dict, init=False, on_setattr=attrs.setters.NO_OP, metadata={cui.OMIT: True}
+        factory=dict, init=False, metadata={cui.OMIT: True}
     )
     sequences: list[AftershockSequence] = attrs.field(
-        factory=list, init=False, on_setattr=attrs.setters.NO_OP, metadata={cui.OMIT: True}
+        factory=list, init=False, metadata={cui.OMIT: True}
     )
 
     @override

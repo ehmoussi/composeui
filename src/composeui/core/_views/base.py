@@ -153,18 +153,45 @@ class Tone(enum.Enum):
 def notify_renderer(instance: View, attribute: Any, value: Any) -> Any:
     """Push the new `value` of a view's field to its renderer, if the value changed.
 
-    The ``on_setattr`` hook of every view field (see `define_view`). Return `value`.
+    The ``on_setattr`` hook of every view field (see `define_view`). Return `value`. A
+    plain field that a subclass adds without a renderer key of its own holds data: the renderer
+    hears of it only if it has a handler for it.
     """
     attribute_name = str(attribute.name)
     if not attribute_name.startswith("_") and hasattr(instance, attribute_name):
         old_value = getattr(instance, attribute_name)
-        if (
-            old_value != value
-            and isinstance(instance.renderer, (Renderer, RendererContainer))
-            and not instance.renderer.is_updating_state()
+        renderer = instance.renderer
+        if isinstance(old_value, View) or isinstance(value, View):
+            # not equality: the screen shows the old view, whatever the new one's fields
+            changed = old_value is not value
+        elif attribute_name in _added_fields(type(instance)) and not (
+            renderer is not None and renderer.has_attr(attribute_name)
         ):
-            instance.renderer.refresh_attribute(attribute.name, value)
+            return value  # data, not compared: an array's `!=` gives an array
+        else:
+            changed = old_value != value
+        if changed and renderer is not None and not renderer.is_updating_state():
+            renderer.refresh_attribute(attribute.name, value)
     return value
+
+
+_ADDED_FIELDS: dict[type[View], frozenset[str]] = {}
+
+
+def _added_fields(cls: type[View]) -> frozenset[str]:
+    """Get the names of the fields that `cls` adds to those of the class setting its renderer key.
+
+    They hold data unless the renderer has a handler for them. A field of the class that sets
+    the key needs a handler: a missing one raises. A subclass whose fields need one too sets the
+    key again.
+    """
+    names = _ADDED_FIELDS.get(cls)
+    if names is None:
+        keyed = next(base for base in cls.__mro__ if "_renderer_key" in vars(base))
+        shown = {f.name for f in getattr(keyed, "__attrs_attrs__", ())}
+        names = frozenset(f.name for f in view_fields(cls) if f.name not in shown)
+        _ADDED_FIELDS[cls] = names
+    return names
 
 
 def _attach_jobs(root: View, jobs: Jobs) -> None:
@@ -675,16 +702,18 @@ def _inherit_redeclared(cls: type, fields: list[Any]) -> list[Any]:
 
 
 def _fix_collections_on_set(_cls: type, fields: list[Any]) -> list[Any]:
-    """Run `_fix_collections` first among the hooks of each field that has hooks of its own."""
+    """Run `_fix_collections` first among the hooks of each field that has hooks of its own.
+
+    Alone for `NO_OP`, which would leave it out: a list that `+=` set would be a plain one,
+    changed in place by the next `+=`, which nothing would see.
+    """
     fields = _lazy_signals_on_set(_cls, _inherit_redeclared(_cls, fields))
     fixed = []
     for field in fields:
         hooks = field.on_setattr
-        if (
-            hooks is not None
-            and hooks is not attrs.setters.NO_OP
-            and hooks is not attrs.setters.frozen
-        ):
+        if hooks is attrs.setters.NO_OP:
+            field = field.evolve(on_setattr=_fix_collections)  # noqa: PLW2901 (the field, replaced by its changed copy)
+        elif hooks is not None and hooks is not attrs.setters.frozen:
             field = field.evolve(on_setattr=attrs.setters.pipe(_fix_collections, hooks))  # noqa: PLW2901 (the field, replaced by its changed copy)
         fixed.append(field)
     return fixed
@@ -715,8 +744,13 @@ def define_view(
     after the base's, and the metadata, which adds to the base's. The field keeps its
     base's place among the fields.
 
+    A plain field that an app adds to a view of ComposeUI holds the app's data: no widget shows
+    it, and the reactive methods that read it run again when it changes.
+
     `renderer_key` names the renderer that shows the view, for a view that a package outside
-    ComposeUI adds with its renderers (see `composeui.core.registry`).
+    ComposeUI adds with its renderers (see `composeui.core.registry`). The renderer must then
+    show each field of the view that changes. A subclass without `renderer_key` can add fields
+    for data. Give it the same `renderer_key` if the renderer must show its fields too.
     """
 
     def wrap(cls: _ClassT) -> _ClassT:

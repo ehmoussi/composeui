@@ -247,7 +247,7 @@ from __future__ import annotations
 
 from typing import Optional
 
-from attrs import field, setters
+from attrs import field
 
 import composeui as cui
 
@@ -281,9 +281,7 @@ class DeliveryForm(cui.FormView):
 @cui.define_view
 class DeliveryDialog(cui.TypedFormDialogView[DeliveryForm]):
     form: DeliveryForm = cui.child(DeliveryForm)
-    order_id: Optional[int] = field(
-        default=None, init=False, on_setattr=setters.NO_OP, metadata={cui.OMIT: True},
-    )
+    order_id: Optional[int] = field(default=None, init=False, metadata={cui.OMIT: True})
 
 
 @cui.define_view
@@ -328,8 +326,9 @@ if __name__ == "__main__":
 ```
 
 The table's `row_activated` signal gives `edit_order` the row's id. The callback reads the
-delivery city and stores the id in `dialog.order_id`. `OMIT` excludes the id from the saved
-study. `setters.NO_OP` skips renderer updates for that field.
+delivery city and stores the id in `dialog.order_id`, a field that holds
+[data of the view](../user-guide/building-views.md#data-of-a-view). `OMIT` excludes the id from the
+saved study.
 
 When the user clicks "Save" and the checks pass, the dialog emits `accepting`.
 `save_order` uses the stored id in the `UPDATE` query. If the order has been deleted,

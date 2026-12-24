@@ -148,7 +148,10 @@ docs/            # user guide, widget pages, deploying, examples guide, technica
   need changes.
 - **Renderer contract:** implement `render`, `refresh_attribute` and the
   `_refresh_dispatcher` (one handler per view attribute the renderer cares about; a missing
-  handler raises `MissingRefreshAttributeFunctionError`). The user's changes reach the view
+  handler raises `MissingRefreshAttributeFunctionError`, except for a field that a subclass
+  adds without a `_renderer_key` of its own, which holds data: `_added_fields` in
+  `core/_views/base.py`). So a view of ComposeUI that adds fields to another sets
+  `_renderer_key` again (`tests/test_renderer_registry.py`). The user's changes reach the view
   from the widget's signals, set inside `stop_refresh()`.
 - Views are reactive: setting a view attribute pushes the change to its renderer. Don't add
   manual `update()`/`refresh()` calls.

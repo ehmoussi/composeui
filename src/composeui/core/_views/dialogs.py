@@ -300,6 +300,8 @@ class OkCancelDialogView(DialogView):
     tells the user something else there, e.g. that Apply saved the changes.
     """
 
+    _renderer_key = "dialog"
+
     #: a confirmation by default, OK and Cancel; a message shows OK alone (`ContentDialogView`)
     kind: DialogKind = attrs.field(default=DialogKind.CONFIRM)
     #: whether OK can be pressed, as the app or the form says; a failing check also stops it

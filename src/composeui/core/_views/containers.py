@@ -465,6 +465,8 @@ class PageAction(ActionView):
     `PageView` sets it from its own `section` and `badge`; an app sets those on the page.
     """
 
+    _renderer_key = "action"
+
     #: the heading of the group of entries in a side list (`PageNavigation.SIDE_LIST`); the
     #: pages that follow one another with the same section go under one heading. Empty, the
     #: entry has no heading. A toolbar shows no section

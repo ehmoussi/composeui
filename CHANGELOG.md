@@ -42,6 +42,10 @@ backends' modules included, can change in any release without an entry here.
 - A `ListSource` filters a column of numbers, dates, durations or booleans about twice as fast.
   `Filter.matches` can now take a cell's value without its text: the filter then writes the text
   itself, only when its operator reads it.
+- **Breaking:** a list or a dict in a view's field with `on_setattr=attrs.setters.NO_OP` can no
+  longer change in place, as in any other field: `view.items.append(1)` raises `TypeError`. Set a
+  new one, for example with `view.items += [1]`. Before, only the first `+=` of a list ran the
+  reactive methods that read it.
 
 ### Fixed
 
@@ -55,6 +59,12 @@ backends' modules included, can change in any release without an entry here.
   without a sign, with the columns' labels. The labels and the titles now stay in view. Only
   the cells in view are drawn: a new grid of 240 rows of 240 cells takes about 40 ms instead of
   390 ms.
+- A plain field that an app adds to a view for its own data, such as `count: int = 0`, can change
+  once the view is shown: `view.count += 1` runs the reactive methods that read it, without
+  `on_setattr=attrs.setters.NO_OP`. Before, it raised `MissingRefreshAttributeFunctionError`: the
+  web answered with an HTTP error 500, Textual ended the app, and Qt kept the old value. Such a
+  field also takes a NumPy array, which raised `ValueError`. The error stays for a child view
+  replaced by another one, and its message now says what to do.
 
 ## [0.6.0] - 2026-12-23
 
