@@ -5,6 +5,7 @@ from __future__ import annotations
 import datetime
 import itertools
 import math
+import warnings
 from typing import TYPE_CHECKING
 
 import attrs
@@ -12,7 +13,7 @@ import numpy as np
 import pyqtgraph as pg
 import pytest
 from pyqtgraph.graphicsItems.ViewBox.ViewBoxMenu import ViewBoxMenu
-from qtpy.QtCore import QEvent, QPoint, QPointF, QRectF, Qt
+from qtpy.QtCore import QEvent, QObject, QPoint, QPointF, QRectF, Qt
 from qtpy.QtGui import (
     QColor,
     QFont,
@@ -34,9 +35,11 @@ from qtpy.QtWidgets import (
     QToolTip,
     QWidget,
 )
+from typing_extensions import override
 
 from composeui.core import chartimage
 from composeui.core.chartcolors import OVERLAID_OPACITY, REST_COLORS, SERIES_COLORS
+from composeui.core.colorscale import ColorScale
 from composeui.core.registry import RendererType
 from composeui.core.view import (
     Axis,
@@ -70,6 +73,7 @@ if TYPE_CHECKING:
     from collections.abc import Callable
     from pathlib import Path
 
+    from numpy.typing import NDArray
     from pyqtgraph.graphicsItems.LegendItem import ItemSample
     from pytestqt.qtbot import QtBot
 
@@ -2019,6 +2023,8 @@ def test_hovering_a_heatmap_s_cell_shows_it_and_a_left_click_emits_it(qtbot: QtB
         _cell_scene_point(sweep, 3.9, 19),
         ["Length (m): 4", "Load (kN): 20", "Stress (MPa): 2"],
     )
+    view.heatmaps.pickups.value_format = "{:.1f}"
+    hover(pickups, _cell_scene_point(pickups, 2, 1), ["Hour: 12h", "Day: Tue", "Pickups: 70.0"])
     view.heatmaps.sweep.grid = attrs.evolve(SWEEP, values=[[0.0] * 3] * 2)
     assert sweep.hover_text() == ""  # its value no longer the cell's
     hover(pickups, QPointF(1, 1), [])  # over the title, off the cells
@@ -2188,3 +2194,241 @@ def test_a_heatmap_takes_the_height_it_is_given(qtbot: QtBot) -> None:
     view.heatmaps.pickups.height = None
 
     assert pickups.maximumHeight() > 300
+
+
+def _shown_heatmap(qtbot: QtBot, grid: HeatmapGrid) -> QHeatmap:
+    heatmap = QHeatmap()
+    qtbot.addWidget(heatmap)
+    heatmap.resize(420, 380)
+    heatmap.set_grid(grid)
+    with qtbot.waitExposed(heatmap):
+        heatmap.show()
+    # over the cells, a tick's label or an axis' line would hide them
+    for side in ("bottom", "left"):
+        _plot_item(heatmap.plot).hideAxis(side)
+    qtbot.waitUntil(lambda: _fits(heatmap, grid))
+    return heatmap
+
+
+def _painted_plot(heatmap: QHeatmap, ratio: float = 1) -> NDArray[np.uint32]:
+    """Paint the plot as on a screen of `ratio` pixels per widget pixel, e.g. 1.5 at 150%."""
+    viewport = heatmap.plot.viewport()
+    image = QImage(
+        math.ceil(viewport.width() * ratio),
+        math.ceil(viewport.height() * ratio),
+        QImage.Format.Format_ARGB32,
+    )
+    image.setDevicePixelRatio(ratio)
+    viewport.render(image)
+    channels = pg.functions.ndarray_from_qimage(image)
+    pixels: NDArray[np.uint32] = np.ascontiguousarray(channels).view(np.uint32)[..., 0].copy()
+    return pixels
+
+
+def _wrong_pixels(heatmap: QHeatmap, grid: HeatmapGrid, ratio: float) -> int:
+    """Count the plot's pixels that don't have the color of the cell at their center.
+
+    The cell is the one that a hover there names. A cell's edge exactly at a pixel's center can
+    round to either side: that pixel can have the color of either cell.
+    """
+    background = heatmap.palette().color(QPalette.ColorRole.Window).rgb()
+    # the background after the last column and row: where `cell_at` finds no cell, at -1
+    colors = np.full((len(grid.rows) + 1, len(grid.columns) + 1), background, dtype=np.uint32)
+    for row, row_colors in enumerate(HeatmapView.cell_colors(grid, ColorScale.sequential())):
+        for column, color in enumerate(row_colors):
+            if color is not None:
+                colors[row, column] = QColor(color).rgb()
+    box = _heatmap_box(heatmap)
+    plot = box.sceneBoundingRect()
+    xs = range(math.ceil(plot.left() * ratio), int(plot.right() * ratio))
+    ys = range(math.ceil(plot.top() * ratio), int(plot.bottom() * ratio))
+
+    def cells_at(shift: float) -> tuple[list[int], list[int]]:
+        """Get the column of each pixel across, and the row of each pixel down."""
+
+        def point(x: float, y: float) -> QPointF:
+            place = QPointF((x + 0.5 + shift) / ratio, (y + 0.5 + shift) / ratio)
+            found = box.mapSceneToView(heatmap.plot.mapToScene(0, 0) + place)
+            assert isinstance(found, QPointF)
+            return found
+
+        columns = [grid.cell_at(point(x, ys[0]).x(), grid.row_edges()[0]) for x in xs]
+        rows = [grid.cell_at(grid.column_edges()[0], point(xs[0], y).y()) for y in ys]
+        return (
+            [-1 if cell is None else cell[0] for cell in columns],
+            [-1 if cell is None else cell[1] for cell in rows],
+        )
+
+    painted = _painted_plot(heatmap, ratio)[ys[0] : ys[-1] + 1, xs[0] : xs[-1] + 1]
+    before, after = cells_at(-1e-6), cells_at(1e-6)
+    is_right = np.zeros(painted.shape, dtype=bool)
+    for (columns, _), (_, rows) in itertools.product((before, after), repeat=2):
+        is_right |= painted == colors[np.ix_(rows, columns)]
+    return int(np.count_nonzero(~is_right))
+
+
+def _values(rows: int, columns: int) -> list[list[float]]:
+    """Get values far from their neighbours', some missing."""
+    return [
+        [
+            math.nan if (7 * row + column) % 11 == 0 else (row * 37 + column * 53) % 101
+            for column in range(columns)
+        ]
+        for row in range(rows)
+    ]
+
+
+@pytest.mark.parametrize("ratio", [1, 1.25, 1.5, 2])
+@pytest.mark.parametrize("named", [False, True])
+def test_each_pixel_of_a_heatmap_has_the_color_of_the_cell_there(
+    qtbot: QtBot, ratio: float, *, named: bool
+) -> None:
+    """Cells of uneven sizes too, cut by the zoom, at each scale of the screen."""
+    columns: list[str] | list[float] = [f"c{index}" for index in range(31)]
+    rows: list[str] | list[float] = [f"r{index}" for index in range(23)]
+    if not named:
+        columns = [index + index * index / 40 for index in range(31)]
+        rows = [index + index * index / 40 for index in range(23)]
+    grid = HeatmapGrid(_values(23, 31), columns=columns, rows=rows)
+    heatmap = _shown_heatmap(qtbot, grid)
+
+    assert _wrong_pixels(heatmap, grid, ratio) == 0
+
+    # past the first column, on the background, and through the last ones
+    heatmap.set_region(ChartRegion(x=(-1.3, grid.column_edges()[-4] + 0.3), y=(2.17, 9.4)))
+
+    assert _wrong_pixels(heatmap, grid, ratio) == 0
+
+
+def test_a_heatmap_of_more_cells_than_pixels_shows_the_cell_at_each_pixel_s_center(
+    qtbot: QtBot,
+) -> None:
+    grid = HeatmapGrid(_values(20, 900), columns=range(900), rows=range(20))
+
+    assert _wrong_pixels(_shown_heatmap(qtbot, grid), grid, 1) == 0
+
+
+@pytest.mark.parametrize(
+    ("columns", "region"),
+    [
+        ([1.0, 2.0, 3.0], ChartRegion(x=(0, 1e-17))),
+        ([1.7e18, 1.7e18 + 1e9], ChartRegion(x=(0, 1))),  # another unit's, e.g. nanoseconds
+        ([1e-310, 2e-310], None),  # no float holds their scale
+    ],
+)
+def test_a_heatmap_whose_cells_are_out_of_reach_shows_its_background(
+    qtbot: QtBot, columns: list[float], region: ChartRegion | None
+) -> None:
+    """An error in a paint would end the app."""
+    grid = HeatmapGrid(_values(2, len(columns)), columns=columns, rows=[0, 1])
+    heatmap = _shown_heatmap(qtbot, grid)
+    heatmap.set_region(region)
+
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        painted = _painted_plot(heatmap)
+
+    assert [str(warning.message) for warning in caught] == []
+    background = heatmap.palette().color(QPalette.ColorRole.Window).rgb()
+    assert painted[painted.shape[0] // 2, painted.shape[1] // 2] == background
+
+
+@pytest.mark.parametrize("ratio", [1, 1.5])
+def test_a_zoom_into_many_cells_writes_the_values_that_fit_in_their_cells(
+    qtbot: QtBot, ratio: float
+) -> None:
+    grid = HeatmapGrid(
+        [[(row + column) % 2 for column in range(100)] for row in range(100)],
+        columns=range(100),
+        rows=range(100),
+    )
+    heatmap = _shown_heatmap(qtbot, grid)
+
+    def written_cells(value_format: str) -> set[tuple[int, int]]:
+        """Get the cells that writing the values changes, as columns and rows."""
+        heatmap.set_values_shown(shown=False, value_format=value_format, color="#ff0000")
+        without = _painted_plot(heatmap, ratio)
+        heatmap.set_values_shown(shown=True, value_format=value_format, color="#ff0000")
+        box = _heatmap_box(heatmap)
+        found = set()
+        for y, x in np.argwhere(_painted_plot(heatmap, ratio) != without).tolist():
+            place = QPointF((x + 0.5) / ratio, (y + 0.5) / ratio)
+            point = box.mapSceneToView(heatmap.plot.mapToScene(0, 0) + place)
+            cell = grid.cell_at(point.x(), point.y())
+            assert cell is not None
+            found.add(cell)
+        return found
+
+    assert written_cells("{:.0f}") == set()  # too small for any text
+
+    heatmap.set_region(ChartRegion(x=(49.5, 53.5)))
+
+    assert written_cells("{:.0f}") == set()  # wide enough, not tall enough
+
+    heatmap.set_region(ChartRegion(x=(49.5, 53.5), y=(19.5, 22.5)))
+
+    assert written_cells("{:.0f}") == set(itertools.product(range(50, 54), range(20, 23)))
+    assert written_cells("{:.60f}") == set()  # wider than the cells
+
+
+class _PaintWatch(QObject):
+    """Tell whether Qt painted a widget: an image taken of it paints it anyway."""
+
+    def __init__(self, widget: QWidget) -> None:
+        super().__init__(widget)
+        self.has_painted = False
+        widget.installEventFilter(self)
+
+    @override
+    def eventFilter(self, _watched: QObject, event: QEvent) -> bool:
+        self.has_painted = self.has_painted or event.type() == QEvent.Type.Paint
+        return False
+
+
+def test_a_heatmap_paints_again_for_another_scale_grid_or_way_to_write(qtbot: QtBot) -> None:
+    grid = HeatmapGrid([[0, 5]], columns=["a", "b"], rows=["r"])
+    heatmap = _shown_heatmap(qtbot, grid)
+    watch = _PaintWatch(heatmap.plot.viewport())
+    changes: list[Callable[[], None]] = [
+        lambda: heatmap.set_scale(ColorScale.diverging()),
+        lambda: heatmap.set_grid(attrs.evolve(grid, values=[[5, 0]])),
+        lambda: heatmap.set_values_shown(shown=True, value_format="", color=None),
+    ]
+    for change in changes:
+        QApplication.processEvents()  # the paints asked before
+        watch.has_painted = False
+        change()
+        qtbot.waitUntil(lambda: watch.has_painted)
+
+
+def test_a_heatmap_shows_the_colors_of_another_scale_and_theme(qtbot: QtBot) -> None:
+    grid = HeatmapGrid([[0, 5, None]], columns=["a", "b", "c"], rows=["r"])
+    heatmap = _shown_heatmap(qtbot, grid)
+
+    def shown() -> list[str]:
+        return [_cell_pixels(heatmap, column, 0)[0].name() for column in range(3)]
+
+    background = heatmap.palette().color(QPalette.ColorRole.Window).name()
+    assert shown() == ["#440154", "#fde725", background]
+
+    heatmap.set_scale(ColorScale(["#000000", "#ffffff"], low=0, high=10))
+    palette = heatmap.palette()
+    palette.setColor(QPalette.ColorRole.Window, QColor("#123456"))
+    heatmap.setPalette(palette)
+
+    assert shown() == ["#000000", "#808080", "#123456"]
+
+
+def test_a_heatmap_s_paint_takes_as_long_for_many_cells_as_for_a_few(qtbot: QtBot) -> None:
+    def make_paint(rows: int) -> Callable[[], object]:
+        heatmap = _shown_heatmap(
+            qtbot, HeatmapGrid(_values(rows, 60), columns=range(60), rows=range(rows))
+        )
+        heatmap.set_values_shown(shown=True, value_format="", color=None)  # too small for any
+        background = heatmap.palette().color(QPalette.ColorRole.Window).rgb()
+        assert np.count_nonzero(_painted_plot(heatmap) != background) > 0
+        # not `repaint`, which paints nothing in a window not exposed
+        return lambda: _painted_plot(heatmap)
+
+    # a rectangle per cell gave about 16
+    assert growth(make_paint, 60, factor=16) < 6

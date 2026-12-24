@@ -1613,6 +1613,11 @@ class HeatmapGrid:
         return label if isinstance(label, str) else f"{label:.6g}"
 
 
+#: the cells from which NumPy, if installed, colors a heatmap: loading it costs more than it
+#: gains on a smaller one
+_MANY_CELLS = 2_000
+
+
 def _index_at(edges: list[float], value: float) -> Optional[int]:
     if len(edges) == 0 or not edges[0] <= value <= edges[-1]:
         return None
@@ -1742,6 +1747,16 @@ class HeatmapView(EnlargeMixin, View):
         span = HeatmapView.color_range(grid, scale)
         if span is None:
             return [[None] * len(row) for row in grid.values]
+        width = len(grid.columns)
+        if width * len(grid.rows) >= _MANY_CELLS:
+            try:
+                import numpy as np  # noqa: PLC0415 (optional: colors many cells 10 times faster)
+            except ImportError:  # pragma: no cover (NumPy is in every test environment)
+                pass
+            else:
+                values = np.array(grid.values, dtype=float).ravel()
+                colors = scale.colors_of(values, low=span[0], high=span[1])
+                return [colors[start : start + width] for start in range(0, len(colors), width)]
         return [scale.colors_of(row, low=span[0], high=span[1]) for row in grid.values]
 
     @staticmethod
