@@ -423,7 +423,9 @@
      the field or presses Enter, and before any other post, such as a click's, the text goes at
      once, also while an older one waits for its answer: a copy of the field posts it, as htmx
      sends one request at a time per element. So the server, which handles the posts in their
-     order, always has the text typed before the click. */
+     order, always has the text typed before the click.
+     A slider's handle (`data-moved-pause`) posts in the same way, its value as its text: after
+     a pause of its own, or on release. */
   var TYPING_PAUSE_MS = 300;
   /* An answer to a field's post is slow above this time, its swap included: the callback or the
      page is heavy, or the network slow. The next keys then wait for the pause, rather than make
@@ -470,15 +472,16 @@
   function postAfterPause(id, text) {
     clearTimeout(text.timer);
     var typed = typedField(id);
-    var isLive = typed !== null && "liveText" in typed.dataset && !text.isSlow &&
-      !text.isComposing;
+    if (typed === null) return;
+    var isLive = "liveText" in typed.dataset && !text.isSlow && !text.isComposing;
+    var pause = Number(typed.dataset.movedPause || TYPING_PAUSE_MS);
     text.timer = window.setTimeout(function () {
       var field = typedField(id);
       /* the page left, and shown again since, has another text */
       if (field === null || typedTexts.get(id) !== text) return;
       if (text.posts.length > 0 || field.value === text.sent) return;
       htmx.trigger(field, "typed");
-    }, isLive ? 0 : Math.max(text.typedAt + TYPING_PAUSE_MS - performance.now(), 0));
+    }, isLive ? 0 : Math.max(text.typedAt + pause - performance.now(), 0));
   }
   /* The fields swapped in with a text to post: htmx takes their `typed` event only once
      they settled. An answer can swap a thousand elements: look at these fields only. */
@@ -502,6 +505,12 @@
     var text = typedTexts.get(field.id);
     if (text === undefined || !text.isEdited || isSwapping) return;
     text.isEdited = false;
+    if ("movedPause" in field.dataset) {
+      /* released, or moved by a key, which can repeat: no pause, but still a post at a time */
+      text.typedAt = -Infinity;
+      postAfterPause(field.id, text);
+      return;
+    }
     postTypedCopy(field, "change");
   }
   document.addEventListener("change", finishEdit);
@@ -527,6 +536,14 @@
       var value = field.getAttribute(name);
       if (value !== null) copy.setAttribute(name, value);
     });
+    var track = field.closest(".cui-range-track");
+    if (track !== null) {
+      /* both ends, as the handle's own post includes them */
+      /** @type {Record<string, string>} */
+      var ends = {};
+      track.querySelectorAll("input").forEach(function (end) { ends[end.name] = end.value; });
+      copy.setAttribute("hx-vals", JSON.stringify(ends));
+    }
     copy.setAttribute("hx-trigger", type);
     copy.dataset.typedCopy = field.id;
     document.body.append(copy);
@@ -575,6 +592,8 @@
     var known = swapped === null ? 0 : swapped.composeuiPost || 0;
     var number = swapped === null ? 0 : swapped.composeuiNumber || 0;
     if (typedTexts.size === 0) return;
+    /** @type {HTMLInputElement[]} */
+    var kept = [];
     event.detail.fragment.querySelectorAll("[data-typed-text]").forEach(function (element) {
       var next = /** @type {HTMLInputElement} */ (element);
       var id = next.id;
@@ -590,12 +609,16 @@
       var isKnown = field.value === text.sent && text.answered <= number &&
         text.posts.every(function (post) { return (post.composeuiPost || 0) <= known; });
       if (isKnown) {
-        text.sent = next.defaultValue;
+        /* as the browser reads it: a decimal slider's "3.0" is "3" there */
+        text.sent = next.value;
       } else {
         next.defaultValue = field.value;
         fieldsToSettle.add(id);
+        kept.push(next);
       }
     });
+    /* once each has its value: a range slider's handle stops on the other */
+    kept.forEach(showMove);
   });
   /* each request names the session that served the page (`SESSION_TAG_HEADER`): a tab left
      open on a page of an ended session (e.g. before the server restarted) shares its cookie
@@ -1144,10 +1167,9 @@
     field.dispatchEvent(new Event("search"));
   });
   /* a slider's value follows its handle while it is dragged: the server only hears of the
-     moves debounced (see `WebSliderRenderer`), and its answer never swaps the slider back */
-  document.addEventListener("input", function (event) {
-    var slider = /** @type {HTMLInputElement} */ (event.target);
-    if (!("slider" in slider.dataset)) return;
+     moves once the handle rests, and its answer never swaps the slider back */
+  /** @param {HTMLInputElement} slider */
+  function showSliderMove(slider) {
     var output = /** @type {HTMLOutputElement} */ (
       /** @type {HTMLElement} */ (slider.parentElement).querySelector("output")
     );
@@ -1161,13 +1183,11 @@
       var part = span > 0 ? (Number(slider.value) - Number(slider.min)) / span : 0;
       slider.style.setProperty("--slider-fill", String(part));
     }
-  });
+  }
   /* a range slider's handles, two range inputs on one track: the one dragged stops on the
-     other, and the fill and the ends follow, as for a slider; the server hears of them
-     debounced (see `WebRangeSliderRenderer`) */
-  document.addEventListener("input", function (event) {
-    var input = /** @type {HTMLInputElement} */ (event.target);
-    if (!("rangeEnd" in input.dataset)) return;
+     other, and the fill and the ends follow, as for a slider */
+  /** @param {HTMLInputElement} input */
+  function showRangeMove(input) {
     var track = /** @type {HTMLElement} */ (input.parentElement);
     var low = /** @type {HTMLInputElement} */ (track.querySelector('[data-range-end="low"]'));
     var high = /** @type {HTMLInputElement} */ (track.querySelector('[data-range-end="high"]'));
@@ -1188,6 +1208,14 @@
       /** @type {HTMLElement} */ (track.parentElement).querySelector("output")
     );
     output.value = texts.join(" \u2013 ");
+  }
+  /** @param {HTMLInputElement} input a slider's handle, or another field: nothing to show */
+  function showMove(input) {
+    if ("slider" in input.dataset) showSliderMove(input);
+    else if ("rangeEnd" in input.dataset) showRangeMove(input);
+  }
+  document.addEventListener("input", function (event) {
+    showMove(/** @type {HTMLInputElement} */ (event.target));
   });
   /* the date fields' calendar, Cally's `<calendar-date>`: the page loads it only once it
      shows its first date field, from a swap too, as it does uPlot */

@@ -144,7 +144,8 @@ the checklist; the [OWASP Top 10](https://owasp.org/Top10/) is the overview.
    without `allowEval`. Put the behavior in the page's scripts in `static/` (`page.js`, or
    `tables.js`, `charts.js`, `maps.js` for their domain), keyed on a `data-*`
    attribute. A script that makes an element for `htmx.process`, as `postTypedCopy` does, copies a
-   fixed list of the server's attributes, and never takes one from a text that the user typed.
+   fixed list of the server's attributes, and never takes one from a text that the user typed. A
+   range slider's copy also has its two ends' positions, as `JSON.stringify` writes them.
    `test_no_markup_runs_code` checks the markup of the main views it lists.
 9. **Don't frame the app**, not even from itself. If a feature needs a frame, ask the user
    first: it means `frame-ancestors 'self'` and `SAMEORIGIN` instead.
