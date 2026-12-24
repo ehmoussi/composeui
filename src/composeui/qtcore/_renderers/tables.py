@@ -236,7 +236,7 @@ class QtSourceTableRenderer(QtWidgetRenderer[SourceTableViewLike, QDataFilterTab
     def _reset(view: SourceTableViewLike, rendered_object: QDataFilterTable, _value: Any) -> None:
         """Show a new order of the rows: the sort indicator, the count, and no row if none."""
         table = rendered_object.table
-        table.data_model.reset()
+        table.reset_rows()
         sort = SourceTableByPosition(view).sort
         table.set_sort_indicator(sort)
         rendered_object.bar.set_count(view.count_text)

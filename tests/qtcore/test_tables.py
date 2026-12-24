@@ -1477,6 +1477,44 @@ def test_a_large_table_s_clicks_select_its_rows_and_a_double_click_activates_one
     assert activated == [6, 0]
 
 
+def test_a_large_table_s_new_data_keeps_the_row_of_the_keyboard_and_the_scroll(
+    qtbot: QtBot,
+) -> None:
+    view = MillionRowsMainView()
+    view.render(RendererType.QT)
+    window = _widget(view)
+    qtbot.addWidget(window)
+    window.show()
+    qtbot.waitExposed(window)
+    container = _widget(view.table)
+    assert isinstance(container, QDataFilterTable)
+    table = container.table
+    source = view.table.source
+    assert isinstance(source, MillionSource)
+    activated: list[Any] = []
+    view.table.row_activated.connect(activated.append)
+    table.setCurrentIndex(table.model().index(4, 1))
+    # the wheel or the scroll bar leaves the current row where it is, out of view
+    table.verticalScrollBar().setValue(500)
+
+    source.size += 1
+    source.changed.emit()
+    assert table.verticalScrollBar().value() == 500
+    qtbot.keyClick(table, Qt.Key.Key_Down)
+    qtbot.keyClick(table, Qt.Key.Key_Return)
+    assert activated == [5]
+    assert table.currentIndex().column() == 1
+
+    source.size = 3  # fewer rows: the last one
+    source.changed.emit()
+    qtbot.keyClick(table, Qt.Key.Key_Return)
+    assert activated == [5, 2]
+    source.size = 0
+    source.changed.emit()
+    qtbot.keyClick(table, Qt.Key.Key_Return)
+    assert activated == [5, 2]
+
+
 def test_a_large_table_s_bar_searches_and_filters_its_columns_by_name(qtbot: QtBot) -> None:
     view = RoomsDataMainView()
     view.render(RendererType.QT)
