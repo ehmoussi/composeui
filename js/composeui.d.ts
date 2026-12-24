@@ -15,6 +15,8 @@ declare global {
     fetch(url: string): Promise<Response>;
     /* downloads a file that the page made, such as a chart's image */
     saveFile(blob: Blob, name: string): void;
+    /* the event that a request gets once its answer shows, or once it failed */
+    ANSWER_SHOWN: string;
     /* added by `charts.js`; `drawn`: each element drawn, or waiting for a width (null) */
     charts?: { sync(): void; redraw(): void; drawn: Map<HTMLElement, uPlot | null> };
     /* added by `maps.js` */
@@ -35,8 +37,6 @@ declare global {
     widestValue?: number;
   }
   interface XMLHttpRequest {
-    /* the page's number of the request (`page.js`) */
-    composeuiNumber?: number;
     /* its number among the page's posts, which the server handles in order */
     composeuiPost?: number;
   }
@@ -46,6 +46,7 @@ declare global {
     elt: HTMLElement;
     xhr: XMLHttpRequest;
     requestConfig: { verb: string };
+    target: Element;
   }
   interface DocumentEventMap {
     "htmx:configRequest": CustomEvent<{
@@ -58,7 +59,7 @@ declare global {
     "htmx:beforeSend": CustomEvent<HtmxRequestDetail>;
     "htmx:afterRequest": CustomEvent<HtmxRequestDetail>;
     "htmx:beforeOnLoad": CustomEvent<HtmxRequestDetail>;
-    "htmx:beforeSwap": CustomEvent<HtmxRequestDetail & { serverResponse: string }>;
+    "htmx:beforeSwap": CustomEvent<HtmxRequestDetail>;
     /* `target`: the element that the fragment replaces */
     "htmx:oobBeforeSwap": CustomEvent<{ fragment: Element; target: Element }>;
     "htmx:afterSettle": CustomEvent<{ elt: HTMLElement }>;

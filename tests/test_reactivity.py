@@ -1135,7 +1135,7 @@ def test_a_web_event_s_response_carries_what_the_methods_changed() -> None:
     response = session.handle_event(box_id, "change", {"checked": "on"})
 
     assert response is not None
-    body, _path = response
+    body = response.body
     assert f'id="{cast("WebRenderer[Any]", shown).widget_id}"' in body
     assert "11:00" in body
 

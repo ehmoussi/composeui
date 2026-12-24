@@ -301,7 +301,8 @@ Not on Textual.
 - **htmx 4** (Next). The page moves to htmx 4, which swaps the fragments of one answer together:
   1,000 out-of-band fragments take 80 ms, against 270 ms with htmx 2 patched (see
   [Requests and updates](docs/technical-guide/web-backend.md#requests-and-updates)). The post
-  numbers and the protection against stale fragments move from XHR to `fetch`. The events and
+  numbers and the order of the answers move from XHR to `fetch`: `page.js` holds an answer back
+  in the request's `onload`, and reads its `progress` events. The events and
   the settings change names, error answers swap, and a swap settles after 1 ms by default: it
   must still settle at once, else a click on a new fragment can be lost.
   Remove the two patches of htmx 2 then. The one of a new element's look stays useless only while

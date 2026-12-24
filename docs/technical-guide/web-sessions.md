@@ -1,6 +1,7 @@
 # Sessions on the web
 
-These sections cover the order of a page's posts, the sessions, reloaded pages, cookies, the user
+These sections cover the order of a page's posts and of its answers, the sessions,
+reloaded pages, cookies, the user
 and Log out, and the sessions on disk.
 
 The server handles the posts of a page in order, in the session that its cookie or its
@@ -8,14 +9,17 @@ address names.
 
 - **Order.** The server handles a page's posts in the order that the page sends them (`order.py`).
   Without it, a field's value, posted as a click on a button blurs the field, can reach the server
-  after the click. `page.js` sets a page id and a number on each post in `htmx:beforeSend`. The
+  after the click. In `htmx:beforeSend`, `page.js` sets the page's id on each
+  request, and a number on each post. The
   routes await its turn on the event loop, no thread held, for at most `ORDER_TIMEOUT` (2 s) for a
   post that never comes. The posts that came after the missing one wait for it together: when
   their waits end, they still start in their order, so a text goes before the click that followed
   it. While a callback is slow, the posts that wait behind it start one by one, `ORDER_TIMEOUT`
   apart. A change wakes only the lowest post that waits: to wake them all costs the square of
-  their number. Scroll windows (`hx-sync="this:replace"`) carry none: one that is replaced may
-  never be sent. A session keeps the order of `MAX_PAGES` (32) pages. For each page, it keeps up
+  their number. No post replaces one under way (`hx-sync` with `replace`): the page would drop the
+  answer of a post that the server handled, with every change that it holds. A large table sends
+  each place that the user scrolls to from a copy of its field, as htmx sends one request at a time
+  per element. A session keeps the order of `MAX_PAGES` (32) pages. For each page, it keeps up
   to 64 numbers that later posts overtook, however far below the highest number they are. The post
   of a large upload takes its turn once received: the user may have typed hundreds of keys since,
   a post each. Save's form (`cui-save`), submitted without htmx, carries no header: `page.js` sets
@@ -24,6 +28,29 @@ address names.
   types](web-scripts.md#listeners-tables-and-types)). Holding the posts back in `page.js` fails
   instead: htmx drops a held request whose element a swap has since replaced, and gives no promise
   to wait on for a trigger's request.
+- **The order of the answers.** An answer can reach the page after a later one. Shown as they
+  come, the earlier one would put older rows over newer ones, or the lines of a console in another
+  order. So each htmx request carries the page's id, and the session numbers its answers to each
+  page as it makes them, under its lock (`ANSWER_HEADER`, `AnswerOrder`). `page.js` shows them in
+  this order. The page can't number its requests instead: a poll that leaves while a large file
+  goes up is answered before the file. A session keeps the numbers of `MAX_ANSWERED_PAGES` (256)
+  pages: the answers to one forgotten start again at 1, and the page, which sees it, follows.
+- **An answer that comes too early.** Such an answer waits for the earlier ones, and htmx takes its
+  request as still under way: a text field's next post waits too (`ANSWER_SHOWN`). It waits only
+  while a request under way may bring a missing number, and for `ANSWER_WAIT_MS` (5 s) at most. The
+  page counts this time again from each part that it receives of an earlier answer.
+- **An answer that comes after the wait.** The page went on without it, and only the server has
+  every change. So the page doesn't show it, and loads again, at the address that the answer
+  gave, if it opened a page. Before that, it waits until the user has left the field, the form of a
+  table's filter or the slider that they edit, and until no post, such as a file's, and no Save is
+  under way.
+- **A small change shows at once.** A click must not wait for the thousands of rows of the click
+  before it. So the page also shows an answer of at most `EARLY_LENGTH` (20,000 characters) as it
+  comes, then again in its turn, over the earlier ones. It does so only when each part replaces a
+  whole widget that the page shows, such as a text or a button: shown twice, such a part looks as if
+  shown once. Lines added to a console would show twice, so their answer waits. So does an answer
+  that holds a dialog, a new address for the page, or a field, which the user can edit between the
+  two swaps.
 - **Sessions.** A signed cookie maps to a `WebSession`, which holds its renderers by id and an
   `RLock` (the timers of the status bar and of the notification take it through
   `call_on_main_thread`). A request whose session is gone answers `HX-Refresh`. The tabs of a

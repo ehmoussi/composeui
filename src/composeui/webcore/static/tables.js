@@ -263,7 +263,39 @@
     held.value = String(drawn);
     var start = /** @type {HTMLInputElement} */ (frame.querySelector("[data-scroll-start]"));
     start.value = String(Math.min(Math.max(Math.floor(shown), 0), Math.max(count - 1, 0)));
-    window.ComposeUI.dispatch(start, "scroll-window");
+    postWindow(start);
+  }
+  /** A copy of the field posts it, as htmx sends one request at a time per element: a post waits
+     for no answer, nor drops the one under way, which can hold other changes. The rows of the
+     place posted already come with its answer.
+     @param {HTMLInputElement} start */
+  function postWindow(start) {
+    var frame = /** @type {Element} */ (start.closest("[data-virtual-scroll]"));
+    /* not by the row, which the page finds again as other rows come (a filler's scale) */
+    var place = String(frame.scrollTop);
+    var values = start.getAttribute("hx-vals");
+    var isPosted = Array.from(document.querySelectorAll("[data-scroll-copy]")).some(
+      function (element) {
+        var other = /** @type {HTMLInputElement} */ (element);
+        return other.dataset.scrollCopy === frame.id && other.dataset.scrollPlace === place &&
+          other.getAttribute("hx-vals") === values;
+      }
+    );
+    if (isPosted) return;
+    var copy = /** @type {HTMLInputElement} */ (start.cloneNode());
+    copy.value = start.value;
+    copy.removeAttribute("data-scroll-start");
+    copy.dataset.scrollCopy = frame.id;
+    copy.dataset.scrollPlace = place;
+    copy.addEventListener("htmx:beforeSend", function (event) {
+      var request = /** @type {CustomEvent<{xhr: XMLHttpRequest}>} */ (event).detail.xhr;
+      request.addEventListener(window.ComposeUI.ANSWER_SHOWN, function () {
+        copy.remove();
+      });
+    });
+    document.body.append(copy);
+    htmx.process(copy);
+    window.ComposeUI.dispatch(copy, "scroll-window");
   }
   /** @param {HTMLElement} frame */
   function fetchWindowSoon(frame) {
@@ -314,8 +346,8 @@
     if (!isLoaded) loadScrolled();  // the page's own first load
     placeFrames(elt);
     /* the rows alone, new ones or those around where another tab of the session scrolled. This
-       tab's frame can have the headers of an older sort, or a late answer brings the rows of
-       one: the page then asks for the frame, whichever of the two is the older */
+       tab's frame has the headers of an older sort, when another tab sorted since: the page then
+       asks for the frame */
     if (elt.matches("[data-virtual-scroll] tbody")) {
       var rows = /** @type {HTMLElement} */ (elt);
       var frame = /** @type {HTMLElement} */ (rows.closest("[data-virtual-scroll]"));
@@ -324,9 +356,9 @@
       if (rows.dataset.asked === frame.dataset.virtualScroll) {
         fetchWindowSoon(frame);
       } else {
-        var start = /** @type {Element} */ (frame.querySelector("[data-scroll-start]"));
+        var start = /** @type {HTMLInputElement} */ (frame.querySelector("[data-scroll-start]"));
         start.setAttribute("hx-vals", '{"event": "scroll", "asked": ""}');  // no sort's number
-        window.ComposeUI.dispatch(start, "scroll-window");
+        postWindow(start);
       }
     }
   });

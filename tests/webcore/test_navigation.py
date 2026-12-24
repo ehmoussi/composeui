@@ -921,7 +921,9 @@ def test_an_event_s_work_doesn_t_grow_with_the_main_view_s_children() -> None:
         def clicks() -> None:
             # several clicks: a time long enough to measure
             for _ in range(20):
-                assert session.handle_event(button_id, "click", {}) == ("", None)
+                answer = session.handle_event(button_id, "click", {})
+                assert answer is not None
+                assert (answer.body, answer.moved) == ("", None)
 
         return clicks
 

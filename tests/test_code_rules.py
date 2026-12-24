@@ -254,6 +254,17 @@ def test_a_request_finds_its_widget_only_through_the_lookups_that_check_it() -> 
     assert wrong == []
 
 
+def test_no_request_of_the_page_replaces_one_under_way() -> None:
+    # the server handled the one dropped: what its answer holds would never show
+    wrong = [
+        f"{path.relative_to(SOURCE).as_posix()}: {value}"
+        for path in sorted((SOURCE / "composeui" / "webcore").rglob("*.py"))
+        for value in re.findall(r'hx-sync="([^"]*)"', path.read_text(encoding="utf-8"))
+        if not value.endswith(":queue last")  # which drops only those not sent yet
+    ]
+    assert wrong == []
+
+
 def _unseen_writes(tree: ast.Module) -> Iterator[ast.AST]:
     """Give the writes of a public field that no hook sees.
 

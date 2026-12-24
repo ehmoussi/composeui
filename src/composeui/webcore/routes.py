@@ -23,8 +23,9 @@ from composeui.core.view import StreamContent
 from composeui.webcore.cookies import cookies_needed_page, cookies_needed_text
 from composeui.webcore.icons import icon_path
 from composeui.webcore.limits import read_fields
-from composeui.webcore.order import form_order, post_of
+from composeui.webcore.order import form_order, page_of, post_of
 from composeui.webcore.page import (
+    ANSWER_HEADER,
     FOLLOW_QUERY,
     SAVED_COOKIE,
     SESSION_TAG_FIELD,
@@ -34,7 +35,7 @@ from composeui.webcore.page import (
     ReloadReason,
 )
 from composeui.webcore.rendertarget import SESSION_QUERY, TAB_QUERY
-from composeui.webcore.session import MAX_STATE_SIZE
+from composeui.webcore.session import MAX_STATE_SIZE, answering
 from composeui.webcore.stale import (
     ENDED_HEADING,
     ENDED_MESSAGE,
@@ -62,7 +63,7 @@ if TYPE_CHECKING:
     from starlette.requests import Request
 
     from composeui.core.client import User
-    from composeui.webcore.session import Moved, SessionStore, WebSession
+    from composeui.webcore.session import Answer, SessionStore, WebSession
     from composeui.webcore.style import StyleFiles
     from composeui.webcore.users import UserHeaders
 
@@ -438,7 +439,7 @@ async def widget_event(request: Request) -> Response:
     session = await _session_off_loop(request)
     if session is None:
         return _gone_reload(request)
-    with session.held():
+    with session.held(), answering(page_of(request.headers)):
         fields = await read_fields(request)
         event = fields.pop("event", "")
         widget_id = request.path_params["widget_id"]
@@ -452,7 +453,7 @@ async def widget_event(request: Request) -> Response:
         if result is None:
             return PlainTextResponse("Unknown widget", status_code=404)
         # held still: Exit drops it, which a session being saved would ignore
-        return _widget_response(request, session, *result)
+        return _widget_response(request, session, result)
 
 
 # Log out's flag, and the answers that check it, are modelled in specs/LogOut.tla, which
@@ -469,10 +470,10 @@ async def log_out(request: Request) -> Response:
     session = await _session_off_loop(request)
     if session is None:
         return Response(headers={**_NO_STORE, "HX-Redirect": logout_url})
-    with session.held():
+    with session.held(), answering(page_of(request.headers)):
         async with session.post_order.turn(request.headers):
             result = await run_in_threadpool(session.log_out_clicked)
-        return _widget_response(request, session, *result)
+        return _widget_response(request, session, result)
 
 
 def _leave(request: Request, session: WebSession, url: str, *, is_page: bool = False) -> Response:
@@ -501,22 +502,23 @@ def _page_response(request: Request, session: WebSession, html: str) -> Response
     return HTMLResponse(html, headers=_NO_STORE)
 
 
-def _widget_response(
-    request: Request, session: WebSession, body: str, moved: Moved | None
-) -> Response:
-    """Answer a widget request with the fragments it changed, `body`, and its page."""
+def _widget_response(request: Request, session: WebSession, answer: Answer) -> Response:
+    """Answer a widget request with the fragments it changed, and its page."""
     logout_url = session.take_log_out()
     if session.closed or logout_url is not None:
         return _leave(request, session, logout_url or "/")
-    return HTMLResponse(body, headers=_pushed(session, moved))
+    return _answered(session, answer)
 
 
-def _pushed(session: WebSession, moved: Moved | None) -> dict[str, str]:
-    """Get a response's headers: a navigation puts the new page's address in the history."""
-    if moved is None:
-        return _NO_STORE
-    header = "HX-Replace-Url" if moved.replaces else "HX-Push-Url"
-    return {**_NO_STORE, header: session.url(moved.path)}
+def _answered(session: WebSession, answer: Answer) -> Response:
+    """Send the fragments of `answer`; a navigation puts its page's address in the history."""
+    headers = dict(_NO_STORE)
+    if answer.number is not None:
+        headers[ANSWER_HEADER] = str(answer.number)
+    if answer.moved is not None:
+        header = "HX-Replace-Url" if answer.moved.replaces else "HX-Push-Url"
+        headers[header] = session.url(answer.moved.path)
+    return HTMLResponse(answer.body, headers=headers)
 
 
 #: the digits of the most files a page's `count` can say
@@ -547,7 +549,7 @@ async def widget_file(request: Request) -> Response:
     session = await _session_off_loop(request)
     if session is None:
         return _gone_reload(request)
-    with session.held():
+    with session.held(), answering(page_of(request.headers)):
         return await _receive_file(request, session)
 
 
@@ -597,7 +599,7 @@ async def _receive_file(request: Request, session: WebSession) -> Response:
             return PlainTextResponse(str(e), status_code=400)
     if result is None:
         return PlainTextResponse("Unknown widget", status_code=404)
-    return _widget_response(request, session, *result)
+    return _widget_response(request, session, result)
 
 
 def widget_fragment(request: Request) -> Response:
@@ -605,15 +607,15 @@ def widget_fragment(request: Request) -> Response:
     session = _session(request)
     if session is None:
         return _gone_reload(request)
-    fragment = session.fragment(request.path_params["widget_id"])
-    if fragment is None:
+    with answering(page_of(request.headers)):
+        answer = session.fragment(request.path_params["widget_id"])
+    if answer is None:
         return PlainTextResponse("Unknown widget", status_code=404)
     # what changed outside any request came along, e.g. a job's callback that logged out
     logout_url = session.take_log_out()
     if logout_url is not None:
         return _leave(request, session, logout_url)
-    body, moved = fragment
-    return HTMLResponse(body, headers=_pushed(session, moved))
+    return _answered(session, answer)
 
 
 async def chart_image(request: Request) -> Response:
@@ -803,7 +805,9 @@ def jobs_poll(request: Request) -> Response:
     session = _session(request)
     if session is None:
         return _gone_reload(request)
-    return _polled(request, session, *session.poll_jobs())
+    with answering(page_of(request.headers)):
+        answer = session.poll_jobs()
+    return _polled(request, session, answer)
 
 
 def _follow_poll(request: Request) -> Response:
@@ -821,26 +825,27 @@ def _follow_poll(request: Request) -> Response:
     tag = request.headers.get(SESSION_TAG_HEADER)
     followed = None
     if session is not None and (tag is None or tag == session.page_tag):
-        followed = session.follow()
+        with answering(page_of(request.headers)):
+            followed = session.follow()
     if session is None or followed is None:
         return follow_stopped_response(request)
-    body, moved, keeps_live = followed
+    answer, keeps_live = followed
     if keeps_live:
         store.visit(session_id, user_id, browser)
-    return _polled(request, session, body, moved)
+    return _polled(request, session, answer)
 
 
-def _polled(request: Request, session: WebSession, body: str, moved: Moved | None) -> Response:
-    """Answer a poll with `body`, or leave if the polled changes logged the user out.
+def _polled(request: Request, session: WebSession, answer: Answer) -> Response:
+    """Send the `answer` of a poll, or leave if the polled changes logged the user out.
 
     A polled change that navigated, such as a job's callback, puts the page's address in
-    the history too (`moved`).
+    the history too (`Answer.moved`).
     """
     # e.g. a job's callback logged the user out: the page doesn't wait for a click
     logout_url = session.take_log_out()
     if logout_url is not None:
         return _leave(request, session, logout_url)
-    return HTMLResponse(body, headers=_pushed(session, moved))
+    return _answered(session, answer)
 
 
 def state_download(request: Request) -> Response:
@@ -913,7 +918,7 @@ async def state_upload(request: Request) -> Response:
     session = await _session_off_loop(request)
     if session is None:
         return _gone_reload(request)
-    with session.held():
+    with session.held(), answering(page_of(request.headers)):
         async with receive_upload(request, MAX_STATE_SIZE) as (upload, fields):
             if upload is None:
                 return PlainTextResponse("No file uploaded", status_code=400)
@@ -932,7 +937,7 @@ async def state_upload(request: Request) -> Response:
                 )
         except UnsupportedEventError as e:  # e.g. Open disabled since the page showed it
             return PlainTextResponse(str(e), status_code=400)
-        return _widget_response(request, session, *answer)
+        return _widget_response(request, session, answer)
 
 
 def icon(request: Request) -> Response:

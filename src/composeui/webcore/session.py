@@ -68,7 +68,7 @@ from composeui.webcore._renderers.navigation import WebMainRenderer, page_path, 
 from composeui.webcore._renderers.tables import WebSourceTableRenderer, WebTableRenderer
 from composeui.webcore.changes import collect_dirty
 from composeui.webcore.downloads import downloads_marker
-from composeui.webcore.order import PostOrder
+from composeui.webcore.order import AnswerOrder, PostOrder
 from composeui.webcore.page import NO_LINKS, jobs_poller, page_marker
 from composeui.webcore.rendertarget import FieldIds, RenderTarget, rendering_into
 from composeui.webcore.sessionfolder import (
@@ -395,6 +395,17 @@ class Moved(NamedTuple):
     replaces: bool
 
 
+class Answer(NamedTuple):
+    """What a request gets back: the fragments of what changed, and what goes with them."""
+
+    body: str
+    #: the page that the request navigated to; None: the same one
+    moved: Moved | None
+    #: its place among the answers to its page, in the order that the session made them (see
+    #: `ANSWER_HEADER`); None for a request that names no page
+    number: int | None
+
+
 class FreedWidgetError(Exception):
     """A request names a widget of a page that the session freed (`WebSettings.kept_pages`).
 
@@ -406,6 +417,18 @@ class FreedWidgetError(Exception):
 _KEPT_PAGES: Final = WebSettings().kept_pages
 #: The session that the request running holds (`WebSession.held`), in its threads too.
 _HOLDING: ContextVar[WebSession | None] = ContextVar("composeui_web_holding", default=None)
+#: The id of the page that the request running answers (`answering`), in its threads too.
+_ANSWERED_PAGE: ContextVar[str | None] = ContextVar("composeui_web_answered_page", default=None)
+
+
+@contextlib.contextmanager
+def answering(page: str | None) -> Iterator[None]:
+    """Have the answers that the block makes numbered among those of `page`; None: no number."""
+    token = _ANSWERED_PAGE.set(page)
+    try:
+        yield
+    finally:
+        _ANSWERED_PAGE.reset(token)
 
 
 class WebSession(RenderTarget):
@@ -493,6 +516,8 @@ class WebSession(RenderTarget):
             #: whatever changed them, such as a job's callback or Save's action, whose answer is a
             #: file
             self._page_parts = self._parts()
+            #: from 1 again in a session woken: its page loads again (`page_tag`)
+            self._answer_order = AnswerOrder()
 
     def _mark_loaded_again(self) -> None:
         self._is_loaded_again = True
@@ -637,7 +662,7 @@ class WebSession(RenderTarget):
         renderer = self.main_view.renderer
         return isinstance(renderer, WebMainRenderer) and renderer.is_closed
 
-    def log_out_clicked(self) -> tuple[str, Moved | None]:
+    def log_out_clicked(self) -> Answer:
         """Answer the user's Log out (`MainView.on_log_out`); returns what `handle_event` does.
 
         Ignored while a job that the last one's `on_log_out` started runs, and once the app
@@ -893,9 +918,7 @@ class WebSession(RenderTarget):
             if found is not None:
                 yield found
 
-    def handle_event(
-        self, widget_id: str, event: str, form: Mapping[str, str]
-    ) -> tuple[str, Moved | None] | None:
+    def handle_event(self, widget_id: str, event: str, form: Mapping[str, str]) -> Answer | None:
         """Apply a browser event to one of this session's widgets; None if it isn't one.
 
         Returns the fragments the event changed, with those changed outside any request
@@ -910,7 +933,7 @@ class WebSession(RenderTarget):
 
     def pick_files(
         self, widget_id: str, files: Sequence[ReceivedFile], form: Mapping[str, str] | None = None
-    ) -> tuple[str, Moved | None] | None:
+    ) -> Answer | None:
         """Hand the files of one upload to their widget, as `pick_file` does for one file.
 
         Several files go to a `FileUploadView` with `multiple` only, which takes one file this
@@ -937,7 +960,7 @@ class WebSession(RenderTarget):
 
     def _keep_files(
         self, renderer: WebFileUploadRenderer, widget_id: str, files: Sequence[ReceivedFile]
-    ) -> tuple[str, Moved | None]:
+    ) -> Answer:
         """Keep the files of one choice in a folder of their own, under their own names."""
         types = renderer.file_types
         first = files[0].filename
@@ -981,7 +1004,7 @@ class WebSession(RenderTarget):
         received: Path,
         form: Mapping[str, str] | None = None,
         media_type: str = "",
-    ) -> tuple[str, Moved | None] | None:
+    ) -> Answer | None:
         """Hand an uploaded file to a `PickFileAction`, a file field or a table's path cell.
 
         None if `widget_id` is none of them; a table's cell is the `form`'s row and column.
@@ -1132,7 +1155,7 @@ class WebSession(RenderTarget):
 
     def refuse_upload(
         self, widget_id: str, filename: str, refusal: UploadRefusal, count: int = 1
-    ) -> tuple[str, Moved | None] | None:
+    ) -> Answer | None:
         """Say why the files that arrived, `filename` the first of `count`, aren't kept.
 
         With a refusal of a folder dropped, such as `NO_FILE`, `filename` is the folder. None
@@ -1220,7 +1243,7 @@ class WebSession(RenderTarget):
         unknown = self.main_view.tr("the file can't be written")
         return error.strerror.lower() if error.strerror else unknown
 
-    def _refuse_file(self, filename: str, error: str, count: int = 1) -> tuple[str, Moved | None]:
+    def _refuse_file(self, filename: str, error: str, count: int = 1) -> Answer:
         tr = self.main_view.tr
         messages = {
             1: tr("Can't open {name}: {error}."),
@@ -1337,7 +1360,7 @@ class WebSession(RenderTarget):
             self._note_loaded_sources()
         self._remove_replaced_uploads()
 
-    def _respond(self, apply: Callable[[], None]) -> tuple[str, Moved | None]:
+    def _respond(self, apply: Callable[[], None]) -> Answer:
         """Run `apply` against the tree and return what changed, as `handle_event` does."""
         with self.lock, collect_dirty() as dirty:
             self._apply(apply)
@@ -1355,7 +1378,7 @@ class WebSession(RenderTarget):
                 router.free_left_pages(kept_pages)
             router.note_answered()
 
-    def _answer(self, dirty: dict[str, WebRenderer[Any]]) -> tuple[str, Moved | None]:
+    def _answer(self, dirty: dict[str, WebRenderer[Any]]) -> Answer:
         """Render what changed since the page showed it, as `handle_event` returns it."""
         self._settle_pages()
         # after: the event may hand changes over with `call_on_main_thread` too
@@ -1363,7 +1386,13 @@ class WebSession(RenderTarget):
         body += self._changed_parts()
         body += self._downloads_marker()
         # a new page goes in the browser's history
-        return body, self._moved_to()
+        return self._numbered(body)
+
+    def _numbered(self, body: str) -> Answer:
+        """Make the next answer to its page of `body`, under the lock that rendered it."""
+        page = _ANSWERED_PAGE.get()
+        number = None if page is None else self._answer_order.number(page)
+        return Answer(body, self._moved_to(), number)
 
     def _parts(self) -> tuple[str, str, Markup]:
         """Get the language, title and jobs' poller as the page shows them once sent."""
@@ -1421,7 +1450,7 @@ class WebSession(RenderTarget):
 
     def load_state(
         self, trigger: str | None, filename: str, content: bytes | UploadRefusal
-    ) -> tuple[str, Moved | None]:
+    ) -> Answer:
         """Fire Open's own `triggered`, then load an uploaded state file.
 
         `content` is the file's bytes, or why they weren't kept: too large, or a full disk.
@@ -1487,7 +1516,7 @@ class WebSession(RenderTarget):
         message = self.main_view.tr("Can't open {name}: {error}.")
         self.main_view.notify(message.format(name=repr(filename), error=error), LogType.ERROR)
 
-    def fragment(self, widget_id: str) -> tuple[str, Moved | None] | None:
+    def fragment(self, widget_id: str) -> Answer | None:
         """Render one of this session's widgets as it is now; None if it isn't one.
 
         What changed outside any request comes along too, as with `poll_jobs`, with the
@@ -1501,7 +1530,7 @@ class WebSession(RenderTarget):
             pending.pop(widget_id, None)  # swapped in already
             body = renderer.to_html() + render_dirty(pending) + self._changed_parts()
             self._settle_pages()  # only now: the widget's page may be one to free
-            return body + self._downloads_marker(), self._moved_to()
+            return self._numbered(body + self._downloads_marker())
 
     def chart_image(
         self, widget_id: str, image_format: str, query: Mapping[str, str]
@@ -1595,7 +1624,7 @@ class WebSession(RenderTarget):
 
         return filename, locked()
 
-    def poll_jobs(self) -> tuple[str, Moved | None]:
+    def poll_jobs(self) -> Answer:
         """Render the jobs' poller as it is now, and what changed outside any request.
 
         The poller fetches this while the main view's jobs run (see `jobs_poller`). Along
@@ -1613,7 +1642,7 @@ class WebSession(RenderTarget):
             pending += self._changed_parts(poller=False)
             downloads = self._downloads_marker()
             poller = jobs_poller(self.main_view.jobs)
-            return poller + pending + downloads, self._moved_to()
+            return self._numbered(poller + pending + downloads)
 
     def _catch_up(self) -> None:
         """Emit the other sessions' changes since the last request, e.g. a shared database's.
@@ -1622,7 +1651,7 @@ class WebSession(RenderTarget):
         """
         self.main_view.jobs._catch_up()  # noqa: SLF001 (the session takes them at its requests)
 
-    def follow(self) -> tuple[str, Moved | None, bool] | None:
+    def follow(self) -> tuple[Answer, bool] | None:
         """Render what `poll_jobs` does, for a poller that only follows other sessions.
 
         Along with whether the fetch counts as the user's (`MainView.keeps_live`). None once
@@ -1631,7 +1660,7 @@ class WebSession(RenderTarget):
         with self.lock:
             if self.has_ended:
                 return None
-            return *self.poll_jobs(), self.main_view.keeps_live()
+            return self.poll_jobs(), self.main_view.keeps_live()
 
     @property
     def _downloads(self) -> Downloads:

@@ -10,8 +10,8 @@ swaps that the scripts handle.
 - **One script per domain.** The scripts are files of `webcore/static/`, in the hashed
   addresses of `page.py`:
   - `page.js` runs in the `<head>`. It applies the theme before the body paints, and holds the
-    common controls, the request and session headers, the post numbers, the protection against
-    stale fragments, the loading of the libraries, and the `MutationObserver` that runs each
+    common controls, the request and session headers, the post numbers, the order of
+    the answers, the loading of the libraries, and the `MutationObserver` that runs each
     script's work after a change of the page.
   - `tables.js` runs once after `page.js`, before the body: row activation, cell editing, the
     check-all box, a large table's scroll windows, and its clipboard.
@@ -28,9 +28,9 @@ swaps that the scripts handle.
   under it. A weak `ETag` lets the browser keep its copy (304). A request of a range of bytes, or
   of a file outside the folder's own, goes to Starlette's `StaticFiles`, uncompressed.
 - **Classic scripts, no bundler.** Each script keeps its code in a closure, and shares only
-  what the others use, under `window.ComposeUI`: `dispatch` from `page.js`, and the `sync`
-  functions of `charts.js`, `maps.js` and `meshes.js`, which they add once loaded. `page.js`
-  calls them from its observer.
+  what the others use, under `window.ComposeUI`: `dispatch`, `fetch`, `saveFile` and the name
+  of the `ANSWER_SHOWN` event from `page.js`, and the `sync` functions of `charts.js`, `maps.js` and
+  `meshes.js`, which they add once loaded. `page.js` calls them from its observer.
 - **The library, then the script.** `page.js` loads uPlot, then `charts.js` (deck.gl, then
   `maps.js`; vtk.js, then `meshes.js`), one after the other. A failed load is forgotten, and asked
   again on a later change of the page, up to five times: never as the other file arrives. Once both

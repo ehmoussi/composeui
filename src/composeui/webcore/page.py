@@ -145,6 +145,9 @@ STALE_HEADER = "X-ComposeUI-Stale"
 #: the header of a reload (``HX-Refresh``) that says why, a `ReloadReason`: the reloaded page
 #: says so (`page.js`). A reload that loses nothing, such as a ``--reload`` server's, has none.
 RELOADED_HEADER = "X-ComposeUI-Reloaded"
+#: the header of an answer of fragments: its number among those of its page, which shows them
+#: in this order (`page.js`)
+ANSWER_HEADER = "X-ComposeUI-Answer"
 
 
 class ReloadReason(enum.Enum):

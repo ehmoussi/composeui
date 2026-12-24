@@ -145,8 +145,11 @@ backends' modules included, can change in any release without an entry here.
   each new result of a study. It went back to the first row at each change. The keyboard's focus
   stays too, on the header or on the row at the same position. A sort, a search, a filter or a new
   `source` still starts from the first row.
-- On the web, a late answer of the server no longer shows older rows in a `SourceTableView` over
-  those of a later answer. A table scrolled again before its rows came no longer stays blank.
+- On the web, an answer of the server that arrives late no longer shows older content over newer
+  content, such as the previous rows of a table, nor the lines of a console in another order. The
+  page no longer drops the answer to a request that took long to arrive, such as a large file's,
+  when a later request was answered first. When an answer comes more than 5 s after a later one, the
+  page loads again. A `SourceTableView` scrolled again before its rows came no longer stays blank.
 - On Qt, a `SourceTableView` keeps the current row at its position when its rows change, or goes to
   the last row when fewer are left. It forgot it at each change, so the arrow keys started again
   from the first row.

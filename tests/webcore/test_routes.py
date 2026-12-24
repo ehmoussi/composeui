@@ -24,6 +24,8 @@ from typing_extensions import override
 
 from composeui.core.application import WebSettings
 from composeui.core.view import ActionView, Menu, PickFileAction, child, define_view
+from composeui.webcore.order import PAGE_HEADER
+from composeui.webcore.page import ANSWER_HEADER
 from composeui.webcore.webapplication import WebApplication
 from tests.pages import PagesMainView
 from tests.webcore.support import _Browser, _Element, _element, _field_id, _find, _widget_id
@@ -156,6 +158,9 @@ class _Page:
 
     def __init__(self, client: TestClient, app: _ActingApp) -> None:
         self.client = client
+        client.headers[PAGE_HEADER] = "0" * 32
+        #: the number of the next answer that swaps views
+        self.next_answer = 1
         #: the app whose session's page it is
         self.app = app
         self.address = ""
@@ -178,6 +183,9 @@ class _Page:
         elif "attachment" in headers.get("content-disposition", ""):
             self.follow(self.client.get("/_composeui/jobs"))
         else:
+            # numbered whatever the route: the page shows the answers in this order
+            assert headers[ANSWER_HEADER] == str(self.next_answer)
+            self.next_answer += 1
             self.answers.append(response.text)
             address = headers.get("hx-push-url") or headers.get("hx-replace-url")
             if address is not None:

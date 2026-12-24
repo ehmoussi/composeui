@@ -162,8 +162,10 @@ the checklist; the [OWASP Top 10](https://owasp.org/Top10/) is the overview.
 11. **Expect a post twice, late, or out of order.** `PostOrder` serves a page's posts in order and
     answers a number that it has seen with 204: don't repeat an effect. It keeps up to 64 numbers
     that have not come yet, however far below the highest one: the post of a large upload arrives
-    after hundreds of keys, a post each. The page drops a fragment of an older answer once a later
-    one showed it. See the `state-machines` skill.
+    after hundreds of keys, a post each. The session numbers its
+    answers to each page (`ANSWER_HEADER`), and the page shows them in this order: a route that
+    answers fragments renders them inside `answering(...)` and sends them with `_answered`, else
+    its answer shows as it comes. See the `state-machines` skill.
 12. **Check what a restored session names.** A saved state holds paths: the session owns a
     folder only after `_saved_uploads` checks that it is ComposeUI's: in the session folder's
     `uploads/`, in a reload's saved sessions' `uploads/`, or else in the process's own folder
