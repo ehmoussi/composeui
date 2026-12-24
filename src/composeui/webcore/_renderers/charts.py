@@ -82,21 +82,33 @@ def _thin(x: list[float], y: list[float], max_points: int) -> tuple[list[float],
     """Keep each bucket's lowest and highest point, and a gap it holds, of a long series."""
     if len(x) <= max_points:
         return x, y
-    # two points a bucket, and room for a gap in some of them
-    bucket_count = max(1, max_points // 3)
-    kept: list[int] = []
-    for bucket in range(bucket_count):
-        start = bucket * len(x) // bucket_count
-        end = (bucket + 1) * len(x) // bucket_count
-        drawn = [index for index in range(start, end) if math.isfinite(y[index])]
-        indexes = set()
-        if len(drawn) > 0:
-            indexes.add(min(drawn, key=y.__getitem__))
-            indexes.add(max(drawn, key=y.__getitem__))
-        if len(drawn) < end - start:
-            indexes.add(next(i for i in range(start, end) if not math.isfinite(y[i])))
-        kept.extend(sorted(indexes))
+    # a bucket without a gap keeps two points: with few gaps, buckets of three fit
+    kept = _kept_points(y, max(1, max_points // 3))
+    if len(kept) > max_points:
+        kept = _kept_points(y, max(1, max_points // 5))
     return [x[index] for index in kept], [y[index] for index in kept]
+
+
+def _kept_points(y: list[float], bucket_count: int) -> list[int]:
+    """Get the indexes of the points that `_thin` keeps, in order: at most five a bucket.
+
+    A gap is kept with the points on each side of it, so that it takes its own room. With its
+    bucket's extremes alone, it would reach from one to the other: a series with a small gap in
+    each bucket would be all gaps.
+    """
+    kept: set[int] = set()
+    for bucket in range(bucket_count):
+        start = bucket * len(y) // bucket_count
+        end = (bucket + 1) * len(y) // bucket_count
+        drawn = [index for index in range(start, end) if math.isfinite(y[index])]
+        if len(drawn) > 0:
+            kept.add(min(drawn, key=y.__getitem__))
+            kept.add(max(drawn, key=y.__getitem__))
+        if len(drawn) < end - start:
+            gap = next(i for i in range(start, end) if not math.isfinite(y[i]))
+            after = next((index for index in drawn if index > gap), end)
+            kept.update(index for index in (gap - 1, gap, after) if 0 <= index < len(y))
+    return sorted(kept)
 
 
 def _chart_points(

@@ -112,6 +112,9 @@
         options.dash = series.style !== null ? lineDashes(series.style)
           : index < SERIES_COLORS ? undefined : lineDashes("dashed");
         options.spanGaps = false;
+        options.gaps = function (chart, seriesIndex) {
+          return drawnGaps(chart, seriesIndex, series.step ? uPlot.pxRatio : 0);
+        };
         options.points = { show: false };
         // each value held until the next point; its fill, a step area
         if (series.step) {
@@ -931,6 +934,39 @@
       if (range !== undefined) return range(chart, min, max, key);
       return min === null ? [null, null] : fit(chart, min, max, key);
     };
+  }
+  /* where an x of a chart is along its axis, by its index, in the canvas' pixels */
+  /** @param {uPlot} chart @param {number} index */
+  function pixelAt(chart, index) {
+    return Math.round(chart.valToPos(/** @type {number} */ (xs(chart)[index]), "x", true));
+  }
+  /* whether two x of a chart, by their indexes, are more than a pixel apart */
+  /** @param {uPlot} chart @param {number} from @param {number} to */
+  function areApart(chart, from, to) {
+    return pixelAt(chart, to) - pixelAt(chart, from) > uPlot.pxRatio;
+  }
+  /* the gaps of a line wider than a pixel, each from its last point before to its first after, in
+     the canvas' pixels: one narrower than that would still cut a pixel out, and a long line with
+     many of them would fall apart. An x where another series alone has a point (undefined)
+     ends no gap. A step line's gaps are moved by `shift` pixels, half the line's width, as uPlot's
+     are: each starts after the last value held and hides the rise to the next one */
+  /** @param {uPlot} chart @param {number} seriesIndex @param {number} shift */
+  function drawnGaps(chart, seriesIndex, shift) {
+    var ys = /** @type {(number | null | undefined)[]} */ (chart.data[seriesIndex]);
+    var last = -1;
+    var isInGap = false;
+    /** @type {uPlot.Series.Gaps} */
+    var gaps = [];
+    ys.forEach(function (y, index) {
+      if (y === null) isInGap = true;
+      if (y === null || y === undefined) return;
+      if (isInGap && last >= 0 && areApart(chart, last, index)) {
+        gaps.push([pixelAt(chart, last) + shift, pixelAt(chart, index) + shift]);
+      }
+      last = index;
+      isInGap = false;
+    });
+    return gaps;
   }
   /* a line's dash pattern, by its style, in CSS pixels: a series' or a reference line's */
   /** @type {Record<LineStyleName, number[]>} */

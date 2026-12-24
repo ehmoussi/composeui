@@ -115,6 +115,11 @@ swaps that the scripts handle.
   shows that bin, not the point nearest the cursor, which can be the next bin's start. A
   histogram that overlays another (`ChartView.overlaid`) gets its opacity, which the script mixes
   into its fill.
+- **A line's gaps.** uPlot cuts at least a pixel out of a line at each gap whose two sides fall on
+  different pixels: a long line with many small gaps would fall apart. `drawnGaps` in `charts.js`
+  gives uPlot only the gaps wider than a pixel. The server's thinning (`_thin`) keeps one gap of
+  each bucket, with the point on each side of it. With the bucket's extremes alone, the gap would
+  reach from one to the other.
 - **A chart's horizontal bars.** `charts.js` turns the x scale upright (uPlot's `ori: 1`,
   with `dir: -1` for the first category at the top) and the y scale along the bottom, and puts
   their axes at the left and the bottom. uPlot's bars' builder then draws the bars along the y,
