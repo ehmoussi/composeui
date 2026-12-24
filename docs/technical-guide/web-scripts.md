@@ -92,6 +92,10 @@ swaps that the scripts handle.
   server. `charts.js` resolves them each time it draws a chart, and so does a theme's change. The
   theme's roles, such as `primary`, are for the page: in a monochrome theme, several series
   would be the same ink.
+- **A chart's legend.** uPlot's legend shows each series' color in a square, and can border it with
+  CSS styles only, which have no dash-dot. `charts.js` puts a piece of the line in it instead, as an
+  SVG with the dashes of the plot (`lineMark`), since two lines can have one color. uPlot draws no
+  legend on its canvas, so `composePng` draws these marks in the PNG that the page saves.
 - **A chart's bars.** The server places the bars: the JSON of a chart holds each bar series'
   offset and width (`ChartView.bar_slots`), and the room between two bars' x. A series of
   another kind takes no room, so a line stands at the categories, over the bars. Without

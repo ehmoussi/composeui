@@ -84,6 +84,10 @@ backends' modules included, can change in any release without an entry here.
   web answered with an HTTP error 500, Textual ended the app, and Qt kept the old value. Such a
   field also takes a NumPy array, which raised `ValueError`. The error stays for a child view
   replaced by another one, and its message now says what to do.
+- On the web, the legend of a `ChartView` shows a piece of each line, in its style. Past the eighth
+  series, the colors come around again on dashed lines, but the legend showed the color alone: two
+  lines looked the same there. The PNG that the page draws without matplotlib shows each line's
+  style too.
 - A line of a `ChartView` did not show a point without a point next to it, such as the only
   computation done among failed ones, or the only point of a line. Qt, the web and report images now
   show it as a dot, as Textual did.

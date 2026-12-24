@@ -108,9 +108,7 @@
         options.width = 2;
         // down to 0, uPlot's own fill, e.g. a shape
         if (series.fill) options.fill = series.fill_color || color;
-        // its own style; else past the series' colors, around again dashed
-        options.dash = series.style !== null ? lineDashes(series.style)
-          : index < SERIES_COLORS ? undefined : lineDashes("dashed");
+        options.dash = lineDashes(lineStyle(series, index));
         options.spanGaps = false;
         options.gaps = function (chart, seriesIndex) {
           return drawnGaps(chart, seriesIndex, series.step ? uPlot.pxRatio : 0);
@@ -309,8 +307,75 @@
           element.after(legend);
         },
       },
-      hooks: { init: [labelFewTicks], draw: [drawReferenceLines(spec, ink)] },
+      hooks: {
+        init: [labelFewTicks, drawLineMarks(element, legendMarks(spec, series))],
+        draw: [drawReferenceLines(spec, ink)],
+      },
     };
+  }
+  /* what the legend shows beside a series' name, on the page and in its image: a piece of a
+     line, in its style, over its area if it is filled; the others' square, without a style */
+  /** @typedef {{color: string, style: LineStyleName | null, area: string | null}} LegendMark */
+  /* the marks of a chart's series, in order: read before uPlot takes their options over */
+  /** @param {ChartSpec} spec @param {uPlot.Series[]} options @returns {LegendMark[]} */
+  function legendMarks(spec, options) {
+    return options.map(function (option, index) {
+      var series = /** @type {ChartSeriesSpec} */ (spec.series[index]);
+      var fill = /** @type {string | undefined} */ (option.fill);
+      if (series.kind === "line") {
+        return {
+          color: /** @type {string} */ (option.stroke),
+          style: lineStyle(series, index),
+          area: fill === undefined ? null : fill,
+        };
+      }
+      // a bar's stroke is the background
+      var color = series.kind === "scatter" ? option.stroke : fill;
+      return { color: /** @type {string} */ (color), style: null, area: null };
+    });
+  }
+  /* a line's mark, in CSS pixels: wide enough for two of each style's dashes */
+  var MARK_WIDTH = 28;
+  var MARK_HEIGHT = 14;
+  /* the lines' marks, in place of uPlot's squares, which have the color alone: a line that has
+     the color of another is told from it by its dashes */
+  /** @param {HTMLElement} element @param {LegendMark[]} marks @returns {() => void} */
+  function drawLineMarks(element, marks) {
+    return function () {
+      var legend = element.chartLegend;
+      if (legend === undefined) return;  // an image's, drawn on its canvas
+      var squares = legend.querySelectorAll(".u-marker");
+      marks.forEach(function (mark, index) {
+        if (mark.style === null) return;
+        var square = /** @type {HTMLElement} */ (squares[index + 1]);  // the x is at 0
+        square.style.cssText = "width: " + MARK_WIDTH + "px; height: " + MARK_HEIGHT + "px";
+        square.appendChild(lineMark(mark.color, mark.style, mark.area));
+      });
+    };
+  }
+  /** @param {string} color @param {LineStyleName} style @param {string | null} area */
+  function lineMark(color, style, area) {
+    var middle = MARK_HEIGHT / 2;
+    var svg = svgElement("svg", { width: MARK_WIDTH, height: MARK_HEIGHT, "aria-hidden": "true" });
+    svg.style.display = "block";
+    if (area !== null) {
+      svg.appendChild(svgElement("rect", {
+        y: middle, width: MARK_WIDTH, height: middle, fill: area,
+      }));
+    }
+    svg.appendChild(svgElement("line", {
+      x2: MARK_WIDTH, y1: middle, y2: middle, stroke: color, "stroke-width": 2,
+      "stroke-dasharray": LINE_DASHES[style].join(" "),
+    }));
+    return svg;
+  }
+  /** @param {"svg" | "rect" | "line"} name @param {Record<string, string | number>} attributes */
+  function svgElement(name, attributes) {
+    var element = document.createElementNS("http://www.w3.org/2000/svg", name);
+    Object.keys(attributes).forEach(function (key) {
+      element.setAttribute(key, String(attributes[key]));
+    });
+    return element;
   }
   /* a heatmap (see `WebHeatmapRenderer`): its cells painted over uPlot's axes, in the
      colors of the server, the values that fit written in them. Its data are the ends of the
@@ -1001,6 +1066,13 @@
   /* a line's dash pattern, by its style, in CSS pixels: a series' or a reference line's */
   /** @type {Record<LineStyleName, number[]>} */
   var LINE_DASHES = { solid: [], dashed: [6, 4], dotted: [2, 3], dash_dot: [6, 3, 2, 3] };
+  /* how a series' line is drawn: in its own style; else past the series' colors, around again
+     dashed */
+  /** @param {ChartSeriesSpec} series @param {number} index @returns {LineStyleName} */
+  function lineStyle(series, index) {
+    if (series.style !== null) return series.style;
+    return index < SERIES_COLORS ? "solid" : "dashed";
+  }
   /* a line's dash pattern in the canvas' pixels, which uPlot doesn't scale */
   /** @param {LineStyleName} style */
   function lineDashes(style) {
@@ -1540,12 +1612,9 @@
       else if (series.paths === undefined) series.width = 3;
     });
     // read before uPlot takes the options over
-    var entries = options.series.slice(1).flatMap(function (series, index) {
-      // a bar's stroke is the background, and an area's fill may be paler than its line
+    var entries = legendMarks(spec, options.series.slice(1)).flatMap(function (mark, index) {
       var own = /** @type {ChartSeriesSpec} */ (spec.series[index]);
-      var isBars = own.kind === "bar" || own.kind === "histogram";
-      var color = /** @type {string} */ (isBars ? series.fill : series.stroke);
-      return own.hidden ? [] : [{ name: own.name, color: color }];
+      return own.hidden ? [] : [{ name: own.name, mark: mark }];
     });
     var ink = resolveColor(plot, "var(--color-base-content)");
     var isSaved = false;
@@ -1564,7 +1633,7 @@
   }
   /**
    * @param {HTMLCanvasElement} plotCanvas @param {string} title
-   * @param {{name: string, color: string}[]} entries @param {string} ink
+   * @param {{name: string, mark: LegendMark}[]} entries @param {string} ink
    * @param {number} titleHeight
    */
   function composePng(plotCanvas, title, entries, ink, titleHeight) {
@@ -1583,24 +1652,48 @@
     }
     var plotHeight = PNG_HEIGHT - titleHeight - PNG_LEGEND_HEIGHT;
     context.drawImage(plotCanvas, 0, titleHeight, PNG_WIDTH, plotHeight);
-    // the legend in a row, centered: each series' color, then its name
+    // the legend in a row, centered: each series' mark, then its name
     context.font = "28px system-ui, sans-serif";
     context.textAlign = "left";
     var widths = entries.map(function (entry) {
-      return 36 + context.measureText(entry.name).width;
+      return pngMarkWidth(entry.mark) + 12 + context.measureText(entry.name).width;
     });
     var gap = 40;
     var total = widths.reduce(function (sum, width) { return sum + width; }, 0);
     var x = Math.max(0, (PNG_WIDTH - total - gap * (entries.length - 1)) / 2);
     var y = PNG_HEIGHT - PNG_LEGEND_HEIGHT / 2;
     entries.forEach(function (entry, index) {
-      context.fillStyle = entry.color;
-      context.fillRect(x, y - 12, 24, 24);
+      drawPngMark(context, entry.mark, x, y);
       context.fillStyle = ink;
-      context.fillText(entry.name, x + 36, y);
+      context.fillText(entry.name, x + pngMarkWidth(entry.mark) + 12, y);
       x += /** @type {number} */ (widths[index]) + gap;
     });
     return canvas;
+  }
+  /** @param {LegendMark} mark */
+  function pngMarkWidth(mark) {
+    return mark.style === null ? 24 : 48;
+  }
+  /* a series' mark in an image's legend, from `x`, its middle at `y`: a filled line's without
+     its area */
+  /**
+   * @param {CanvasRenderingContext2D} context @param {LegendMark} mark
+   * @param {number} x @param {number} y
+   */
+  function drawPngMark(context, mark, x, y) {
+    var width = pngMarkWidth(mark);
+    if (mark.style === null) {
+      context.fillStyle = mark.color;
+      context.fillRect(x, y - 12, width, 24);
+      return;
+    }
+    context.strokeStyle = mark.color;
+    context.lineWidth = 3;  // the image's lines (see `savePng`)
+    context.setLineDash(LINE_DASHES[mark.style]);
+    context.beginPath();
+    context.moveTo(x, y);
+    context.lineTo(x + width, y);
+    context.stroke();
   }
   /** @type {ChartRegion} */
   var WHOLE = { x: null, y: null, y2: null };

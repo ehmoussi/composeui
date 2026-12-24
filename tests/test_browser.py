@@ -8601,7 +8601,7 @@ def test_a_line_is_drawn_over_the_bars_of_the_same_categories(chart_pages_page: 
 
 @define_view
 class _DashedLinesMainView(MainView):
-    """A chart of nine lines: the first dashed as asked, the ninth past the series' colors."""
+    """A chart of lines in their own styles or the page's, some past the series' colors."""
 
     app_title = "Dashed lines"
     chart: ChartView = child(
@@ -8610,11 +8610,21 @@ class _DashedLinesMainView(MainView):
         series=[
             Series.line("Forecast", [0, 1], [0, 0], style=LineStyle.DASHED),
             *(Series.line(f"Run {index}", [0, 1], [index, index]) for index in range(1, 9)),
+            Series.line("Target", [0, 1], [9, 9], style=LineStyle.SOLID),
+            Series.line("Limit", [0, 1], [10, 10], style=LineStyle.DOTTED),
+            Series.line(
+                "Mean",
+                [0, 1],
+                [11, 11],
+                style=LineStyle.DASH_DOT,
+                fill=True,
+                fill_color="#c0d0f0",
+            ),
         ],
     )
 
 
-def test_a_line_dashed_as_asked_or_past_the_colors_has_the_same_dashes_on_a_dense_screen(
+def test_a_line_has_the_same_dashes_in_the_plot_and_the_legend_on_a_dense_screen(
     browser: Browser,
 ) -> None:
     app = WebApplication(build_main_view=_DashedLinesMainView).create_starlette_app()
@@ -8626,9 +8636,76 @@ def test_a_line_dashed_as_asked_or_past_the_colors_has_the_same_dashes_on_a_dens
         dashes = plot.evaluate(
             "element => ComposeUI.charts.drawn.get(element).series.map(series => series.dash)"
         )
+        marks = plot.locator("xpath=following-sibling::*").locator(".u-marker line")
+        legend = [mark.get_attribute("stroke-dasharray") for mark in marks.all()]
+        # the one filled line's mark, over its area
+        area = plot.locator("xpath=following-sibling::*").locator(".u-marker rect")
+        expect(area).to_have_css("fill", "rgb(192, 208, 240)")
     # in CSS pixels, at two canvas pixels each; the lines between them solid
     assert dashes[1] == dashes[9] == [12, 8]
-    assert dashes[2] is None
+    assert dashes[2] == []
+    # the app's styles past the colors, the solid one too
+    assert dashes[10:] == [[], [4, 6], [12, 6, 4, 6]]
+    assert len(legend) == 12
+    drawn = [[length / 2 for length in line] for line in dashes[1:]]  # the x is at 0
+    assert [[float(length) for length in (mark or "").split()] for mark in legend] == drawn
+
+
+#: a PNG's height, and the runs of a color along a row of its pixels: where each starts, and
+#: its length. The row is `above` pixels above the image's bottom
+_PNG_RUNS = """async ([bytes, above, color]) => {
+    const image = await createImageBitmap(new Blob([new Uint8Array(bytes)]));
+    const canvas = new OffscreenCanvas(image.width, image.height);
+    const context = canvas.getContext("2d");
+    context.drawImage(image, 0, 0);
+    const pixels = context.getImageData(0, image.height - above, image.width, 1).data;
+    const runs = [];
+    for (let x = 0; x < image.width; x += 1) {
+        if (pixels.slice(4 * x, 4 * x + 3).join() !== color) continue;
+        const last = runs[runs.length - 1];
+        if (last !== undefined && last[0] + last[1] === x) last[1] += 1;
+        else runs.push([x, 1]);
+    }
+    return [image.height, runs];
+}"""
+
+
+@define_view
+class _SameColorMainView(MainView):
+    """A chart of two lines of one color, told apart by their styles."""
+
+    app_title = "Same color"
+    chart: ChartView = child(
+        ChartView,
+        title="Loads",
+        series=[
+            Series.line("Measured", [0, 1], [0, 1], color="#204080"),
+            Series.line("Forecast", [0, 1], [1, 2], color="#204080", style=LineStyle.DASHED),
+        ],
+    )
+
+
+def _saved_png(page: Page) -> list[int]:
+    """Save the image of the page's chart, drawn by the page: get its bytes."""
+    expect(page.locator("[data-chart] canvas")).to_have_count(1)
+    with page.expect_download() as download_info:
+        page.get_by_role("button", name="Save Image (PNG)").click()
+    return list(Path(download_info.value.path()).read_bytes())
+
+
+def test_the_legend_of_a_chart_s_png_shows_each_line_in_its_style(
+    browser: Browser, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(chartimage, "is_available", lambda: False)
+    app = WebApplication(build_main_view=_SameColorMainView).create_starlette_app()
+    with _serve(app) as url, browser.new_context(base_url=url) as context:
+        page = context.new_page()
+        page.goto("/")
+        _height, runs = page.evaluate(_PNG_RUNS, [_saved_png(page), 35, "32,64,128"])
+
+    (_start, solid), *dashes = [run for run in runs if run[1] > 1]
+    assert len(dashes) > 1
+    assert all(length < solid / 2 for _x, length in dashes)
 
 
 #: how many of a chart's canvas pixels near a row of a y axis' value have a CSS color, from
@@ -8675,7 +8752,7 @@ def test_a_series_on_the_second_y_axis_is_drawn_against_an_axis_at_the_right(
     # drawn at the right axis' values: the revenue's 41 k€ of month 2, in its legend's
     # color, and the target's dashes at 200 k€, in the text's, between the bars
     revenue = sales.locator(".u-legend .u-series").filter(has_text="Revenue")
-    color = revenue.locator(".u-marker").evaluate("marker => getComputedStyle(marker).borderColor")
+    color = revenue.locator(".u-marker line").evaluate("line => getComputedStyle(line).stroke")
     assert plot.evaluate(_CHART_INK_NEAR, [2, 2, 41, color, "y2"]) > 0
     ink = plot.evaluate("element => getComputedStyle(element).color")
     assert plot.evaluate(_CHART_INK_NEAR, [1.45, 1.55, 200, ink, "y2"]) > 0
