@@ -66,6 +66,7 @@ from composeui.webcore.page import (
     SESSION_TAG_HEADER,
     TAB_HEADER,
     ReloadReason,
+    jobs_poller,
 )
 from composeui.webcore.rendertarget import call_in_session
 from composeui.webcore.session import Hibernation, SessionStore, WebSession
@@ -85,9 +86,10 @@ if TYPE_CHECKING:
     from collections.abc import Callable, Iterator, Mapping
     from pathlib import Path
 
+    from markupsafe import Markup
     from starlette.applications import Starlette
 
-    from composeui.core.jobs import Job
+    from composeui.core.jobs import Job, Jobs
     from composeui.core.registry import RendererType
 
 from tests.webcore.support import (
@@ -475,6 +477,31 @@ def test_a_save_action_of_a_page_freed_says_that_nothing_was_saved() -> None:
 
     assert "wasn't saved" in main_view.notification.message
     session.close()
+
+
+def test_a_job_of_the_app_s_build_ends_only_once_its_session_is_built(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    main_view = HelloMainView()
+    release, ended = threading.Event(), threading.Event()
+    job = main_view.jobs.start(lambda _job: release.wait(30))
+    job.finished.connect(lambda _result: ended.set())
+    ended_early: list[bool] = []
+
+    def read_as_the_job_ends(jobs: Jobs, *, oob: bool = False) -> Markup:
+        release.set()
+        # it can't: its end changes the running jobs, which the poller reads
+        ended_early.append(ended.wait(0.5))
+        return jobs_poller(jobs, oob=oob)
+
+    monkeypatch.setattr("composeui.webcore.session.jobs_poller", read_as_the_job_ends)
+    try:
+        WebSession(main_view)
+    finally:
+        release.set()
+
+    assert ended_early == [False]
+    assert ended.wait(30)
 
 
 def test_a_closed_session_starts_no_run_of_its_repeating_task(
