@@ -257,6 +257,27 @@ def test_a_line_is_drawn_in_its_own_style_else_dashed_once_the_colors_come_aroun
     assert items[count + 1].opts["pen"].style() == Qt.PenStyle.CustomDashLine
 
 
+def test_a_line_past_the_colors_is_dashed_in_the_legend_too(qtbot: QtBot) -> None:
+    view, chart = _rendered_chart(qtbot)
+    count = len(SERIES_COLORS[False])
+    view.chart.series = [
+        Series.line(f"Run {index}", [0, 1], [index, index]) for index in range(count + 1)
+    ]
+
+    def dashes(index: int) -> int:
+        """Count the dashes that a series' mark paints in the legend."""
+        mark = QImage(24, 24, QImage.Format.Format_ARGB32)
+        mark.fill(Qt.GlobalColor.transparent)
+        painter = QPainter(mark)
+        _legend_entries(chart)[index][0].paint(painter)
+        painter.end()
+        painted = "".join("x" if mark.pixelColor(x, 11).alpha() > 0 else " " for x in range(24))
+        return len(painted.split())
+
+    assert dashes(0) == 1
+    assert dashes(count) == 2
+
+
 def test_the_chart_follows_the_palette(qtbot: QtBot) -> None:
     view, chart = _rendered_chart(qtbot)
     view.chart.series = [Series.line("Pressure", [0, 1], [0, 1])]
