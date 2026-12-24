@@ -15,8 +15,8 @@ OVERLAID_OPACITY = 0.55
 
 #: categorical hues, in order, muted to sit beside the theme's ink, told apart with color
 #: blindness too, for a light and for a dark background (each stepped for its background); past
-#: them, around again dashed. The web's are `css/app.css`'s ``--cui-series-*`` (a test checks
-#: the copy).
+#: them, around again: dashed lines and triangles for dots, or larger dots in a terminal. The
+#: web's are `css/app.css`'s ``--cui-series-*`` (a test checks the copy).
 SERIES_COLORS = {
     False: ("#3a6ea5", "#d0632b", "#2a9d8f", "#b8860b", "#b5577e", "#5f8a2e", "#7563c7", "#c44536"),
     True: ("#5b8fd0", "#e07a45", "#3bb3a3", "#bf9028", "#d0739a", "#7fa84a", "#9488e0", "#e0675a"),

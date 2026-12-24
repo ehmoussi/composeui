@@ -104,6 +104,7 @@
         // dots alone, ringed with the background: overlapping ones stay apart
         options.paths = function () { return null; };
         options.points = { show: true, size: 8, fill: color, stroke: background, width: 1 };
+        if (isTriangles(series, index)) options.points.paths = trianglePaths;
       } else {
         options.width = 2;
         // down to 0, uPlot's own fill, e.g. a shape
@@ -291,7 +292,7 @@
       cursor: {
         dataIdx: heldIndex(spec),
         // no dot at a stacked bar's own value: its bar ends past the values before it
-        points: { show: cursorPoint(spec) },
+        points: { show: cursorPoint(spec), size: cursorPointSize(spec) },
         // a move within the slop is a click: no zoom (uPlot drags from `dist` pixels). A
         // flat drag selects along one axis, one past `uni` pixels across both a rectangle
         drag: { x: true, y: true, uni: FLAT_DRAG, dist: CLICK_SLOP + 1, setScale: false },
@@ -308,14 +309,16 @@
         },
       },
       hooks: {
-        init: [labelFewTicks, drawLineMarks(element, legendMarks(spec, series))],
+        init: [labelFewTicks, drawMarks(element, legendMarks(spec, series))],
         draw: [drawReferenceLines(spec, ink)],
       },
     };
   }
   /* what the legend shows beside a series' name, on the page and in its image: a piece of a
-     line, in its style, over its area if it is filled; the others' square, without a style */
-  /** @typedef {{color: string, style: LineStyleName | null, area: string | null}} LegendMark */
+     line, in its style, over its area if it is filled; a triangle for the dots drawn so; else
+     a square */
+  /** @typedef {{kind: "line", color: string, style: LineStyleName, area: string | null}} LineMark */
+  /** @typedef {LineMark | {kind: "triangle" | "square", color: string}} LegendMark */
   /* the marks of a chart's series, in order: read before uPlot takes their options over */
   /** @param {ChartSpec} spec @param {uPlot.Series[]} options @returns {LegendMark[]} */
   function legendMarks(spec, options) {
@@ -324,52 +327,74 @@
       var fill = /** @type {string | undefined} */ (option.fill);
       if (series.kind === "line") {
         return {
+          kind: "line",
           color: /** @type {string} */ (option.stroke),
           style: lineStyle(series, index),
           area: fill === undefined ? null : fill,
         };
       }
+      if (series.kind === "scatter") {
+        return {
+          kind: isTriangles(series, index) ? "triangle" : "square",
+          color: /** @type {string} */ (option.stroke),
+        };
+      }
       // a bar's stroke is the background
-      var color = series.kind === "scatter" ? option.stroke : fill;
-      return { color: /** @type {string} */ (color), style: null, area: null };
+      return { kind: "square", color: /** @type {string} */ (fill) };
     });
   }
   /* a line's mark, in CSS pixels: wide enough for two of each style's dashes */
   var MARK_WIDTH = 28;
   var MARK_HEIGHT = 14;
-  /* the lines' marks, in place of uPlot's squares, which have the color alone: a line that has
-     the color of another is told from it by its dashes */
+  /* the lines' and the triangles' marks, in place of uPlot's squares, which have the color
+     alone: a series that has the color of another is told from it by its dashes or its shape */
   /** @param {HTMLElement} element @param {LegendMark[]} marks @returns {() => void} */
-  function drawLineMarks(element, marks) {
+  function drawMarks(element, marks) {
     return function () {
       var legend = element.chartLegend;
       if (legend === undefined) return;  // an image's, drawn on its canvas
       var squares = legend.querySelectorAll(".u-marker");
       marks.forEach(function (mark, index) {
-        if (mark.style === null) return;
+        if (mark.kind === "square") return;
         var square = /** @type {HTMLElement} */ (squares[index + 1]);  // the x is at 0
-        square.style.cssText = "width: " + MARK_WIDTH + "px; height: " + MARK_HEIGHT + "px";
-        square.appendChild(lineMark(mark.color, mark.style, mark.area));
+        var width = mark.kind === "line" ? MARK_WIDTH : MARK_HEIGHT;
+        square.style.cssText = "width: " + width + "px; height: " + MARK_HEIGHT + "px";
+        square.appendChild(mark.kind === "line" ? lineMark(mark) : triangleMark(mark.color));
       });
     };
   }
-  /** @param {string} color @param {LineStyleName} style @param {string | null} area */
-  function lineMark(color, style, area) {
+  /** @param {LineMark} mark */
+  function lineMark(mark) {
     var middle = MARK_HEIGHT / 2;
-    var svg = svgElement("svg", { width: MARK_WIDTH, height: MARK_HEIGHT, "aria-hidden": "true" });
-    svg.style.display = "block";
-    if (area !== null) {
+    var svg = markSvg(MARK_WIDTH);
+    if (mark.area !== null) {
       svg.appendChild(svgElement("rect", {
-        y: middle, width: MARK_WIDTH, height: middle, fill: area,
+        y: middle, width: MARK_WIDTH, height: middle, fill: mark.area,
       }));
     }
     svg.appendChild(svgElement("line", {
-      x2: MARK_WIDTH, y1: middle, y2: middle, stroke: color, "stroke-width": 2,
-      "stroke-dasharray": LINE_DASHES[style].join(" "),
+      x2: MARK_WIDTH, y1: middle, y2: middle, stroke: mark.color, "stroke-width": 2,
+      "stroke-dasharray": LINE_DASHES[mark.style].join(" "),
     }));
     return svg;
   }
-  /** @param {"svg" | "rect" | "line"} name @param {Record<string, string | number>} attributes */
+  /** @param {string} color */
+  function triangleMark(color) {
+    var svg = markSvg(MARK_HEIGHT);
+    // as wide as uPlot's squares, turned as in the plot
+    svg.appendChild(svgElement("polygon", { points: "1,1 13,1 7,13", fill: color }));
+    return svg;
+  }
+  /** @param {number} width */
+  function markSvg(width) {
+    var svg = svgElement("svg", { width: width, height: MARK_HEIGHT, "aria-hidden": "true" });
+    svg.style.display = "block";
+    return svg;
+  }
+  /**
+   * @param {"svg" | "rect" | "line" | "polygon"} name
+   * @param {Record<string, string | number>} attributes
+   */
   function svgElement(name, attributes) {
     var element = document.createElementNS("http://www.w3.org/2000/svg", name);
     Object.keys(attributes).forEach(function (key) {
@@ -860,7 +885,22 @@
       var series = spec.series[seriesIndex - 1];
       point.hidden =
         series !== undefined && (series.bases !== undefined || series.kind === "histogram");
+      if (isTriangles(series, seriesIndex - 1)) {
+        point.style.borderRadius = "0";
+        point.style.clipPath = "polygon(0 0, 100% 0, 50% 100%)";
+      }
       return point;
+    };
+  }
+  /* its size: the points', as uPlot's own, which covers a circle and its ring; as much over a
+     triangle */
+  /** @param {ChartSpec} spec @returns {(chart: uPlot, seriesIndex: number) => number} */
+  function cursorPointSize(spec) {
+    return function (chart, seriesIndex) {
+      var points = /** @type {uPlot.Series} */ (chart.series[seriesIndex]).points;
+      var size = /** @type {{size: number}} */ (points).size;
+      var isTriangle = isTriangles(spec.series[seriesIndex - 1], seriesIndex - 1);
+      return isTriangle ? size * TRIANGLE_SIDE : size;
     };
   }
   /* the x that a series' own points were sent at */
@@ -1066,12 +1106,53 @@
   /* a line's dash pattern, by its style, in CSS pixels: a series' or a reference line's */
   /** @type {Record<LineStyleName, number[]>} */
   var LINE_DASHES = { solid: [], dashed: [6, 4], dotted: [2, 3], dash_dot: [6, 3, 2, 3] };
-  /* how a series' line is drawn: in its own style; else past the series' colors, around again
-     dashed */
+  /* past the series' colors, they come around again: dashed lines, triangles for dots */
+  /** @param {number} index */
+  function isPastColors(index) {
+    return index >= SERIES_COLORS;
+  }
+  /* how a series' line is drawn: in its own style; else past the series' colors, dashed */
   /** @param {ChartSeriesSpec} series @param {number} index @returns {LineStyleName} */
   function lineStyle(series, index) {
     if (series.style !== null) return series.style;
-    return index < SERIES_COLORS ? "solid" : "dashed";
+    return isPastColors(index) ? "dashed" : "solid";
+  }
+  /* whether a series' dots are triangles, as on Qt */
+  /** @param {ChartSeriesSpec | undefined} series @param {number} index */
+  function isTriangles(series, index) {
+    return series !== undefined && series.kind === "scatter" && isPastColors(index);
+  }
+  /* a triangle's width and height, by the diameter of the circle of the same area: as wide as
+     the circle, it would look smaller */
+  var TRIANGLE_SIDE = Math.sqrt(Math.PI / 2);
+  /* the triangles of a series: uPlot's own paths draw circles only. No chart of dots is
+     horizontal */
+  /** @type {uPlot.Series.Points.PathBuilder} */
+  function trianglePaths(chart, seriesIndex, first, last) {
+    var series = /** @type {uPlot.Series} */ (chart.series[seriesIndex]);
+    var points = /** @type {{size: number, width: number}} */ (series.points);
+    var scale = /** @type {string} */ (series.scale);
+    var xs = chart.data[0];
+    var ys = /** @type {uPlot.AlignedData[number]} */ (chart.data[seriesIndex]);
+    var half = TRIANGLE_SIDE / 2 * (points.size - points.width) * uPlot.pxRatio;
+    var path = new Path2D();
+    for (var index = first; index <= last; index++) {
+      var value = ys[index];
+      if (value === null || value === undefined) continue;
+      var x = Math.round(chart.valToPos(/** @type {number} */ (xs[index]), "x", true));
+      var y = Math.round(chart.valToPos(value, scale, true));
+      path.moveTo(x - half, y - half);
+      path.lineTo(x + half, y - half);
+      path.lineTo(x, y + half);
+      path.closePath();
+    }
+    // a point at the plot's edge shows whole
+    var box = chart.bbox;
+    var size = 2 * half;
+    var clip = new Path2D();
+    clip.rect(box.left - size, box.top - size, box.width + 2 * size, box.height + 2 * size);
+    // the clip is for the fill (1) and the stroke (2)
+    return { stroke: path, fill: path, clip: clip, flags: 1 | 2 };
   }
   /* a line's dash pattern in the canvas' pixels, which uPlot doesn't scale */
   /** @param {LineStyleName} style */
@@ -1698,7 +1779,7 @@
   }
   /** @param {LegendMark} mark */
   function pngMarkWidth(mark) {
-    return mark.style === null ? 24 : 48;
+    return mark.kind === "line" ? 48 : 24;
   }
   /* a series' mark in an image's legend, from `x`, its middle at `y`: a filled line's without
      its area */
@@ -1708,9 +1789,17 @@
    */
   function drawPngMark(context, mark, x, y) {
     var width = pngMarkWidth(mark);
-    if (mark.style === null) {
+    if (mark.kind !== "line") {
       context.fillStyle = mark.color;
-      context.fillRect(x, y - 12, width, 24);
+      context.beginPath();
+      if (mark.kind === "square") {
+        context.rect(x, y - 12, width, 24);
+      } else {
+        context.moveTo(x, y - 12);
+        context.lineTo(x + width, y - 12);
+        context.lineTo(x + width / 2, y + 12);
+      }
+      context.fill();
       return;
     }
     context.strokeStyle = mark.color;

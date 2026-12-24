@@ -254,8 +254,8 @@ each stepped for the light or the dark theme, and told apart with color blindnes
 eighth series, the colors come around again, dashed, unless a line has a style of its own. A
 terminal has no dashes: Textual draws these lines in larger dots (`•`), except one whose style is
 `SOLID`. The legend shows each line as the plot draws it. A series of dots has no dashes
-either. Past the eighth series, Qt draws it in triangles, Textual in larger dots, and the web as it
-draws the first ones.
+either. Past the eighth series, Qt and the web draw it in triangles, and Textual in larger dots,
+in the plot and in the legend.
 
 The theme gives the rest: the text, the grid and the background. A `Theme` changes no series'
 color, as its colors name roles such as an error, not series. On the web, the chart has a frame of
