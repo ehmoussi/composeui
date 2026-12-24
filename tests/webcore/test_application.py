@@ -503,7 +503,7 @@ def test_a_web_server_that_stops_stops_the_programs_that_jobs_run(app: _HelloApp
 
     def work(job: Job[int]) -> int:
         sleeper = "print('ready', flush=True); import time; time.sleep(60)"
-        return job.run_process([sys.executable, "-c", sleeper], on_output=lambda _: started.set())
+        return job.run_program([sys.executable, "-c", sleeper], on_output=lambda _: started.set())
 
     main_view.jobs.start(work).finished.connect(exit_codes.append)
     try:

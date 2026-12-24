@@ -11,6 +11,8 @@ backends' modules included, can change in any release without an entry here.
 
 ### Changed
 
+- **Breaking:** `Job.run_process` is now `Job.run_program`, as it runs a program. Its arguments and
+  what it returns don't change: rename each call.
 - On the web, a long `TableView` or `RecordTableView` answers sooner to a click on a row, a sort or
   a search. With 10,000 rows, a click took 6 s and now takes 2.3 s. With 2,000 rows, it took 0.6 s
   and now takes 0.5 s. A `SourceTableView` still suits a long table better: it sends only the rows

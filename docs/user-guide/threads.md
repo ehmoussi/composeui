@@ -135,13 +135,13 @@ main_view.jobs.wait()  # Only for a main view with no toolkit; apps use their ev
 
 ## Run an external program
 
-In the [function of a job](#running-work-in-threads), `job.run_process(command)` runs a program,
+In the [function of a job](#running-work-in-threads), `job.run_program(command)` runs a program,
 such as a solver, and waits for it to exit. It returns the exit code of the program. Canceling the
 job stops the program. To show the output of the program, pass `on_output=job.report_progress`,
 and append each value to a [`ConsoleView`](../widgets/text-editor-and-console.md#console).
 
 This app runs a small solver, a Python script that prints its residuals. For your program, replace
-the list that `run_process` gets with its command, such as `["my_solver", "case.inp"]`:
+the list that `run_program` gets with its command, such as `["my_solver", "case.inp"]`:
 
 ```python
 import sys
@@ -158,7 +158,7 @@ for step in range(1, 11):
 
 
 def run_solver(job: cui.Job[int, str]) -> int:  # in its thread
-    return job.run_process([sys.executable, "-c", SOLVER], on_output=job.report_progress)
+    return job.run_program([sys.executable, "-c", SOLVER], on_output=job.report_progress)
 
 
 @cui.define_view
@@ -221,7 +221,7 @@ see [Ask before a calculation is stopped](tasks.md#ask-before-a-calculation-is-s
   encoding raises `LookupError` before the program starts.
 - **Options.** `cwd` and `env` set the folder and the environment of the program, as for
   `subprocess.Popen`. The program reads no input.
-- **Stopping.** `run_process` stops the program in these cases:
+- **Stopping.** `run_program` stops the program in these cases:
   - When the job is canceled, it raises `JobCanceledError`.
   - After `timeout` seconds, it raises `subprocess.TimeoutExpired`.
   - When `on_output` or `on_errors` raises, the error goes on.
@@ -236,13 +236,13 @@ see [Ask before a calculation is stopped](tasks.md#ask-before-a-calculation-is-s
   The web server also stops the programs as it stops, after Ctrl+C or SIGTERM. A signal that
   ends a Qt or Textual app before Python exits leaves the program running: SIGTERM, SIGKILL,
   or Ctrl+C on Qt.
-- **On the web,** the input of a user can reach the command. `run_process` uses no shell, so
+- **On the web,** the input of a user can reach the command. `run_program` uses no shell, so
   each item of the list stays one argument. A program can still read an argument that starts
   with `-` as an option: check the input first. Each session can start a program. To limit
   how many run at once, see
   [A limit on the jobs that run at once](#a-limit-on-the-jobs-that-run-at-once).
-- **On Windows,** only the program that `run_process` started is stopped. The programs that
-  it started go on, and `run_process` waits at most 2 seconds for the output that they still
+- **On Windows,** only the program that `run_program` started is stopped. The programs that
+  it started go on, and `run_program` waits at most 2 seconds for the output that they still
   write.
 
 The [Heat sink solver](../examples-guide.md#heat-sink-solver) example,
@@ -272,7 +272,7 @@ def run_solver(job: cui.Job[int, str], command: list[str]) -> int:  # in its thr
         job.report_progress(f"Waiting for a solver: place {place} in the line\n")
 
     with SOLVER_RUNS.slot(job, on_wait=show_place):
-        return job.run_process(command, on_output=job.report_progress)
+        return job.run_program(command, on_output=job.report_progress)
 
 
 @cui.define_view
@@ -315,7 +315,7 @@ assert main_view.output.text == "Done\n"
   their jobs leave the line too.
 - **Freed.** The slot is free again when the block ends, also when it raises. Code before or
   after the block, such as preparing the files of a run, takes no slot. A job canceled in the
-  block keeps its slot until the block ends, as its work may still run: `job.run_process`
+  block keeps its slot until the block ends, as its work may still run: `job.run_program`
   stops its program, other code reads `job.is_canceled`.
 - **One slot per job.** A job that asks for a second slot raises `RuntimeError`, also from
   `on_wait` while it waits: without a slot left, it would wait for itself. Call `slot` in the

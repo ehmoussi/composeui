@@ -49,7 +49,7 @@ def run_solver(
         path.write_text(json.dumps(inputs, indent=2) + "\n", encoding="utf-8")
         # UTF-8 for its output too: Windows gives a pipe another encoding
         command = [sys.executable, "-X", "utf8", str(SOLVER), input_file, results]
-        return job.run_process(command, cwd=case, on_output=job.report_progress)
+        return job.run_program(command, cwd=case, on_output=job.report_progress)
 
 
 @cui.define_view

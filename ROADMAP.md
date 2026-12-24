@@ -103,7 +103,7 @@ What an app needs to follow work that runs outside it, such as a solver or a clu
 
 - **Following a log file** (Next). A file that another program writes, read as it grows into a
   `ConsoleView`, with bounded memory. For a solver that writes its own log, not its output.
-- **Programs that outlive the app** (To research). A `Job.run_process` variant whose program
+- **Programs that outlive the app** (To research). A `Job.run_program` variant whose program
   keeps running after the app closes, found again by its stored identity when the study opens.
   Only if a local-solver app, such as Code_Aster Studio, needs it.
 
@@ -357,7 +357,7 @@ Not on Textual.
 - **Reload keeps the widgets' state** (Next). Scroll positions, column widths and focus survive
   a reload on Qt. First, measure the memory that each reload keeps.
 - **Textual reload in place** (When needed). After the Qt reload keeps its widgets' state.
-- **Stopping a program's children on Windows** (Later). `Job.run_process` stops only the
+- **Stopping a program's children on Windows** (Later). `Job.run_program` stops only the
   program that it started: the programs that this one started go on. A Windows job object stops
   them all.
 - **PyQt6** (When needed). When an existing PyQt6 app wants to use ComposeUI.

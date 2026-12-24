@@ -223,7 +223,7 @@ def service(setup: Callable[[ServiceContext], Iterator[ValueT]]) -> Service[Valu
     the jobs of the service, and the service waits for their threads while its value is still
     open: a job goes on until it next looks whether it was canceled (`Job.raise_if_canceled`).
     Then the function goes on after its ``yield``. The service has a few seconds for both. Then
-    the app stops the programs that jobs still run (`Job.run_process`), logs a warning, and goes
+    the app stops the programs that jobs still run (`Job.run_program`), logs a warning, and goes
     on without what still runs: the end of a function whose job never ends doesn't run. The
     sessions' jobs use the value yielded with `Service.call` and `Service.relay`. A test, which
     has no `run`, starts it in the app's ``with`` block
