@@ -80,7 +80,8 @@ def show_result(view: cui.MeshView, path: str) -> None:
   keeps every field of numbers. When the point data and the cell data have the same name, the
   field is the point data. For MEDCoupling, `fields` holds the fields themselves.
 - **Memory.** The mesh copies each field. meshlane and mefikit make a field per time step, so
-  for a large result, keep only the fields that the app shows.
+  for a large result, keep only the fields that the app shows. A field keeps the float32 values
+  of the other library (see [Fields](meshes.md#fields)).
 - **Values on the cells.** A value per cell goes to its cell, also when the method changes the
   order of the cells. A cell without a value, such as a face under a field of the volume, has
   NaN, which the view draws in grey.

@@ -203,6 +203,12 @@ view = cui.MeshView(
   [Values at the corners of each cell](#values-at-the-corners-of-each-cell)). NaN means
   "no value". A value that isn't a number, or that is infinite, raises an error. The field
   copies the values and makes them read-only.
+- **Its type.** A field keeps float32 values in float32, which takes half the memory. It makes
+  the other numbers float64. For a large result with many steps, give float32 values when the
+  solver wrote them in float32. `np.full(count, np.nan)` makes a float64 array, and joining it to
+  float32 values gives float64: write `np.full(count, np.nan, dtype=values.dtype)`. `values` has
+  the type kept, so convert it with `field.values.astype(float)` before a computation that needs
+  more digits than float32 holds.
 - **Its components.** `component_names` names each component in the legend. By default, a field
   of 2 or 3 components names them X, Y and Z, and another field 0, 1, 2 and so on.
 - **The mesh's fields.** `Mesh(..., fields=...)` maps a name to each `MeshField`. A field of
