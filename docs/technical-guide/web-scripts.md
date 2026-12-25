@@ -79,6 +79,9 @@ swaps that the scripts handle.
 - **A log axis under its bars.** uPlot can start a log axis at the lowest bar's own value, and the
   bar then has no height. With bars, the range starts at the power of 10 under the lowest one that
   the x range shows, even in part (`lowestBar`), or under a lower line.
+- **A lone bar.** When all the points have the same x, uPlot widens the x range by the size of that
+  x, or by 1,000 days on a time axis. A bar or a bin has a width of its own, too small to see there:
+  `rangeOfLoneX` starts again from the data's x.
 - **A chart's axis numbers.** uPlot's own texts round to 3 decimals: 0 for 1e-8, and the same text
   at several ticks of a narrow range. `numberTexts` writes them instead, for a chart and a heatmap,
   with up to 15 significant digits, in the browser's language. A number nearer to 0 than 0.001, or
