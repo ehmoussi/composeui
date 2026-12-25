@@ -52,6 +52,7 @@ from composeui.webcore.webrenderer import (
     _file_types,
     _icon,
     _view_html,
+    is_index,
     link_attributes,
     max_height_style,
 )
@@ -67,9 +68,6 @@ if TYPE_CHECKING:
 
 #: the rows of a large table the page draws at once, around those scrolled to
 SOURCE_TABLE_WINDOW_ROWS = 100
-#: the digits of a row's or a column's index at most: `int` takes long with thousands of them, or
-#: refuses them, by Python's version
-_MAX_INDEX_DIGITS: Final = 18
 #: the windows of rows drawn last whose ids a large table keeps: a page can still show one of an
 #: older order as the user clicks a row, its new rows on their way
 _DRAWN_WINDOWS: Final = 16
@@ -106,11 +104,6 @@ _PINNED_HEAD = Markup(' class="sticky top-0 z-10 bg-base-100"')
 
 #: between a frame's own style and its `max_height`
 _CAP_JOIN = Markup("; ")
-
-
-def _is_index(text: str) -> bool:
-    """Tell whether a posted text is an index, which `int` reads; a crafted one can be any text."""
-    return text.isascii() and text.isdigit() and len(text) <= _MAX_INDEX_DIGITS
 
 
 class TableViewLike(ViewLike, Protocol):
@@ -537,7 +530,7 @@ class WebFilterBarRenderer(WebRenderer[TView]):
     def _column(self, form: Mapping[str, str], columns: list[int]) -> int | None:
         """Get the column posted, if one of `columns`: a stale page may post another."""
         column = form.get("column", "")
-        return int(column) if _is_index(column) and int(column) in columns else None
+        return int(column) if is_index(column) and int(column) in columns else None
 
     def _search(self, form: Mapping[str, str]) -> None:
         # not swapped back: the user is typing in it
@@ -1697,8 +1690,7 @@ class WebTableRenderer(WebFilterBarRenderer[TableViewLike]):
     def _posted_row(self, form: Mapping[str, str]) -> int | None:
         """Get the row that `form` names, or None for a row a stale page still shows."""
         row = form.get("row", "")
-        # ASCII: `int` refuses other digits, such as "²", which `isdigit` takes
-        if not _is_index(row) or int(row) not in self._view.shown_rows:
+        if not is_index(row) or int(row) not in self._view.shown_rows:
             # swap the table back as it now is
             self._mark_dirty(self._view, self.widget_id, self._view.rows)
             return None
@@ -1756,7 +1748,7 @@ class WebTableRenderer(WebFilterBarRenderer[TableViewLike]):
         menu = self._view.row_menu
         place = form.get("entry", "")
         entries = [] if menu is None else menu.children_views
-        is_place = _is_index(place) and int(place) < len(entries)
+        is_place = is_index(place) and int(place) < len(entries)
         entry = entries[int(place)] if is_place else None
         if (
             form.get("opening") != str(self._menu_opening)
@@ -1783,9 +1775,9 @@ class WebTableRenderer(WebFilterBarRenderer[TableViewLike]):
         self._mark_dirty(self._view, self.widget_id, self._view.rows)
         row, column = form.get("row", ""), form.get("column", "")
         if (
-            not _is_index(row)
+            not is_index(row)
             or int(row) not in self._view.shown_rows
-            or not _is_index(column)
+            or not is_index(column)
             or not self._is_typed(int(column), self._view.cell_widget(int(row), int(column)))
             or not self._view.cell_style(int(row), int(column)).is_enabled
         ):
@@ -1868,7 +1860,7 @@ class WebTableRenderer(WebFilterBarRenderer[TableViewLike]):
         `CellWidget.path_by`'s cell is of its row's kind.
         """
         row, column = form.get("row", ""), form.get("column", "")
-        if not _is_index(row) or int(row) not in self._view.shown_rows or not _is_index(column):
+        if not is_index(row) or int(row) not in self._view.shown_rows or not is_index(column):
             return None
         if form.get("cells") != self._row_digest(int(row)):
             return None
@@ -2265,7 +2257,7 @@ class WebSourceTableRenderer(WebFilterBarRenderer[SourceTableViewLike]):
         row is the one that this order had at the position posted.
         """
         position = form.get("position", "")
-        if not _is_index(position):
+        if not is_index(position):
             return None
         clicked = int(position)
         version = form.get("version", str(self._version))
@@ -2297,7 +2289,7 @@ class WebSourceTableRenderer(WebFilterBarRenderer[SourceTableViewLike]):
             self._view.activate_selected()
             return
         position = form.get("row", "")
-        if not _is_index(position) or int(position) >= self._view.row_count:
+        if not is_index(position) or int(position) >= self._view.row_count:
             self._mark_parts("rows")  # a row a stale page still shows
             return
         # the click or Enter before it has selected the row
@@ -2316,7 +2308,7 @@ class WebSourceTableRenderer(WebFilterBarRenderer[SourceTableViewLike]):
             self._mark_parts("frame", "count")
             return
         shown = form.get("start", "")
-        if not _is_index(shown):
+        if not is_index(shown):
             return
         last_start = max(self._view.row_count - SOURCE_TABLE_WINDOW_ROWS, 0)
         start = min(max(int(shown) - SOURCE_TABLE_WINDOW_ROWS // 5, 0), last_start)

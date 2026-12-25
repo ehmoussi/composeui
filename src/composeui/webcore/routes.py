@@ -54,7 +54,7 @@ from composeui.webcore.timezone import (
     browser_time_zone,
 )
 from composeui.webcore.uploads import UploadRefusal, receive_upload, upload_limit
-from composeui.webcore.webrenderer import UnsupportedEventError
+from composeui.webcore.webrenderer import UnsupportedEventError, is_index
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping
@@ -539,8 +539,7 @@ _PAGE_REFUSALS = {
 def _count(fields: Mapping[str, str]) -> int:
     """Get how many files the page kept, which its field `count` gives: one, if none."""
     count = fields.get("count", "")
-    # a crafted one may hold any text: `int` refuses "²", and thousands of digits
-    if count.isascii() and count.isdigit() and 0 < len(count) <= _MAX_COUNT_DIGITS:
+    if is_index(count) and len(count) <= _MAX_COUNT_DIGITS:
         return max(int(count), 1)
     return 1
 

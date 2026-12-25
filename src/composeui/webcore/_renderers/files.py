@@ -22,7 +22,13 @@ from composeui.webcore.serverfiles import (
     list_folder,
     resolve_roots,
 )
-from composeui.webcore.webrenderer import UnsupportedEventError, WebRenderer, _file_types, _icon
+from composeui.webcore.webrenderer import (
+    UnsupportedEventError,
+    WebRenderer,
+    _file_types,
+    _icon,
+    is_index,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Mapping
@@ -161,7 +167,7 @@ class _ServerFiles:
         return picked
 
     def _show_root(self, name: str, roots: list[Path], _extensions: tuple[str, ...]) -> None:
-        if name.isdigit() and int(name) < len(roots):
+        if is_index(name) and int(name) < len(roots):
             self._folder = roots[int(name)]
 
     def _show_parent(self, _name: str, roots: list[Path], _extensions: tuple[str, ...]) -> None:

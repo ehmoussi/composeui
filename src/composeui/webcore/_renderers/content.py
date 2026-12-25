@@ -41,6 +41,7 @@ from composeui.webcore.webrenderer import (
     _icon,
     _is_shown,
     _view_html,
+    is_index,
     max_height_style,
 )
 
@@ -650,7 +651,7 @@ class WebNotificationBarRenderer(WebRenderer[NotificationBar]):
             self._view.report_permission(_PERMISSIONS[form["value"]])
             return
         number = form.get("number", "")
-        if event != "close" or not (number.isascii() and number.isdigit()):
+        if event != "close" or not is_index(number):
             super().dispatch(event, form)
         self._view.dismiss(int(number))
 

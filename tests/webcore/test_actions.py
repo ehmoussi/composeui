@@ -211,10 +211,15 @@ def test_what_a_session_s_start_jobs_give_is_no_unsaved_change() -> None:
             b'{"form": {"name": {"text": "Eve"}, "age": {"value": "abc"}}}',
             "doesn&#39;t match this application",
         ),
+        (
+            "study.hello",
+            b'{"form": {"age": {"value": 1' + b"0" * 400 + b"}}}",  # too large for a float
+            "doesn&#39;t match this application",
+        ),
     ],
     # not the content: the too-large one would make an id of 5 MiB, longer than Windows
     # allows the PYTEST_CURRENT_TEST variable that holds it
-    ids=["other-extension", "not-json", "not-an-object", "too-large", "half-valid"],
+    ids=["other-extension", "not-json", "not-an-object", "too-large", "half-valid", "huge-number"],
 )
 def test_a_rejected_state_file_changes_nothing_and_says_why(
     main_view: HelloMainView, client: TestClient, filename: str, content: bytes, reason: str

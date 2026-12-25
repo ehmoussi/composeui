@@ -326,7 +326,8 @@ def test_a_notification_shows_above_the_card_and_a_close_closes_only_the_message
     assert client.post(url, data=replaced).status_code == 200
     assert main_view.notification.message == "Can't open b.txt."
     assert closes == []
-    assert client.post(url, data={"event": "close", "number": "x"}).status_code == 400
+    for number in ("x", "\u00b2", "9" * 5000):
+        assert client.post(url, data={"event": "close", "number": number}).status_code == 400
 
     page = client.get("/").text
     current = json.loads(_element(page, f"{bar_id}-close").attributes["hx-vals"] or "")

@@ -679,6 +679,8 @@ class WebSplitterRenderer(WebRenderer[SplitterView]):
             math.isfinite(length) and length >= 0 for length in lengths
         ):
             return
+        if not math.isfinite(100 * sum(lengths)):  # crafted: the shares would be no numbers
+            return
         sizes = self._view.shares_of(lengths)
         if sizes == self._view.sizes:  # a click, or a move against a pane's minimum
             return

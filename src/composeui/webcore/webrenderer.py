@@ -574,6 +574,20 @@ class WebRenderer(Renderer[TView, str]):
             dirty[self.widget_id] = self
 
 
+#: the digits of an index at most: `int` refuses more than 4,300 of them, or takes long with them on
+#: a release of Python 3.9 or 3.10 from before that limit
+_MAX_INDEX_DIGITS: Final = 18
+
+
+def is_index(text: str) -> bool:
+    """Tell whether a posted text is an index, which `int` reads; a crafted one can be any text.
+
+    The caller still checks that the index is in its range.
+    """
+    # ASCII: `int` refuses other digits, such as "²", which `isdigit` takes
+    return text.isascii() and text.isdigit() and len(text) <= _MAX_INDEX_DIGITS
+
+
 def link_attributes(address: str) -> Markup:
     """Get the attributes of a link of the app to `address`, a page's (`LinkView.address`).
 

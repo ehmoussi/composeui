@@ -64,6 +64,7 @@ from composeui.webcore.webrenderer import (
     _icon,
     _is_shown,
     _view_html,
+    is_index,
     link_attributes,
 )
 
@@ -470,8 +471,7 @@ class WebBreadcrumbRenderer(WebRenderer[BreadcrumbView]):
             super().dispatch(event, form)
         index = form.get("index", "")
         crumbs = self._view.crumbs
-        # ASCII: `int` refuses other digits, such as "²", which `isdigit` takes
-        position = int(index) if index.isascii() and index.isdigit() else -1
+        position = int(index) if is_index(index) else -1
         if not 0 <= position < len(crumbs) - 1 or (
             crumbs[position].text,
             crumbs[position].address,

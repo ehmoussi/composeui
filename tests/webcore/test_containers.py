@@ -302,7 +302,14 @@ def test_a_splitter_shares_its_width_as_its_sizes_and_takes_the_widths_posted() 
     assert (splitter.sizes, resizes) == ([38, 12, 50], [[38, 12, 50]])
     assert renderer.widget_id not in fragments  # the browser shows it already
     # the sizes it has (a click), or none: nothing changes, nothing reported
-    for widths in ("300,100,400", "300,100", "1,x,3", "1,-1,3", "1,nan,3"):
+    for widths in (
+        "300,100,400",
+        "300,100",
+        "1,x,3",
+        "1,-1,3",
+        "1,nan,3",
+        *(f"{n},{n},{n}" for n in ("1e308", "1e307")),
+    ):
         handle_event(renderer, "resize", {"lengths": widths})
     assert (splitter.sizes, len(resizes)) == ([38, 12, 50], 1)
 
