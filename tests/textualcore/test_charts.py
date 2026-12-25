@@ -1051,15 +1051,14 @@ async def test_the_chart_is_as_tall_as_its_view_says_in_rows() -> None:
     async with app.run_test(size=(120, 80)) as pilot:
         await pilot.pause()
         assert chart.size.height == 20  # its own CSS's
+        # each new layout: Textual makes none while the footer builds its keys, which can last
+        # longer than a pause
         view.chart.height = 480
-        await pilot.pause()
-        assert chart.size.height == 30  # rows of about 16 pixels
+        await _wait_until(pilot, lambda: chart.size.height == 30)  # rows of about 16 pixels
         view.chart.height = 10
-        await pilot.pause()
-        assert chart.size.height == 5  # enough for its axes still
+        await _wait_until(pilot, lambda: chart.size.height == 5)  # enough for its axes still
         view.chart.height = None
-        await pilot.pause()
-        assert chart.size.height == 20
+        await _wait_until(pilot, lambda: chart.size.height == 20)
 
 
 @pytest.mark.asyncio
@@ -1198,11 +1197,11 @@ async def test_the_pie_chart_draws_its_slices_in_half_cells_and_lists_them() -> 
         view.pies.expenses.max_slices = None
         view.pies.expenses.other_text = "Rest"
         view.pies.votes.height = None
-        await pilot.pause()
+        # the new layout, which can wait for the footer, longer than a pause
+        await _wait_until(pilot, lambda: votes.pie.size.height == 12)
         assert not expenses.title.display
         assert _cell(expenses.pie, 12, 6)[0] != " "  # no hole
         assert len(expenses.legend.render().plain.split("\n")) == 5
-        assert votes.pie.size.height == 12
         view.pies.expenses.slices = []
         await pilot.pause()
         assert expenses.legend.render().plain == ""
@@ -1640,6 +1639,5 @@ async def test_a_heatmap_s_cells_take_the_rows_of_its_height() -> None:
         await pilot.pause()
         assert pickups.cells.size.height == round(300 / PIXELS_PER_ROW)
         view.heatmaps.pickups.height = 10  # under the least
-        await pilot.pause()
-
-        assert pickups.cells.size.height == MIN_HEATMAP_ROWS
+        # the new layout, which can wait for the footer, longer than a pause
+        await _wait_until(pilot, lambda: pickups.cells.size.height == MIN_HEATMAP_ROWS)
