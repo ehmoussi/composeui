@@ -105,6 +105,8 @@
         options.points = { show: true, size: 8, fill: color, stroke: background, width: 1 };
         if (isTriangles(series, index)) options.points.paths = trianglePaths;
       } else {
+        /** @type {{parts: LinePart[]}} */
+        var drawn = { parts: [] };
         options.width = 2;
         // down to 0, uPlot's own fill, e.g. a shape
         if (series.fill) options.fill = series.fill_color || color;
@@ -115,13 +117,13 @@
         };
         // its points that the line can't show alone, as dots without a ring
         options.points = {
-          show: false, size: LONE_DOT, fill: color, width: 0, filter: lonePoints,
+          show: false, size: LONE_DOT, fill: color, width: 0,
+          filter: function (chart, seriesIndex) {
+            return orderOf(spec, seriesIndex) === undefined
+              ? lonePoints(chart, seriesIndex) : lonePartRows(drawn.parts);
+          },
         };
-        // each value held until the next point; its fill, a step area
-        if (series.step) {
-          var stepped = /** @type {uPlot.Series.SteppedPathBuilderFactory} */ (uPlot.paths.stepped);
-          options.paths = stepped({ align: 1 });
-        }
+        options.paths = linePaths(spec, series, drawn);
       }
       return options;
     });
@@ -295,7 +297,7 @@
     // the region shown, over the bounds; the y ranges fit what the x's shows
     scales.x.range = rangeShown(rangeFunction(scales.x), place, "x", spec.x.log);
     shownXs = keepRange(scales.x);
-    if (categories === undefined) reachBins(spec, scales, shownXs);
+    reachAcross(spec, scales, shownXs);
     scales.y.range = rangeShown(rangeFunction(scales.y), place, "y", spec.y.log);
     if (scales.y2 !== undefined && y2 !== undefined) {
       scales.y2.range = rangeShown(rangeFunction(scales.y2), place, "y2", y2.log);
@@ -911,6 +913,180 @@
       return { stroke: path, fill: path, clip: undefined, flags: 0 };
     };
   }
+  /* a line's points in the order of its data, by their rows, when its x are not ascending: uPlot
+     takes the rows by ascending x. Read at each use: a chart moved takes new points */
+  /** @param {ChartSpec} spec @param {number} seriesIndex the chart's: the x is at 0 */
+  function orderOf(spec, seriesIndex) {
+    return spec.orders === undefined ? undefined : spec.orders[seriesIndex - 1];
+  }
+  /* a line: uPlot's own, but one whose x are not ascending, such as a closed curve, is joined in
+     the order of its data. uPlot would join its points by x, and cut its gaps out of the plot's
+     whole height, with the other parts of the line there. Its parts stay in `drawn` for its dots,
+     which uPlot asks for at each drawing, also of the same paths */
+  /**
+   * @param {ChartSpec} spec @param {ChartSeriesSpec} series @param {{parts: LinePart[]}} drawn
+   * @returns {uPlot.Series.PathBuilder}
+   */
+  function linePaths(spec, series, drawn) {
+    // a step line: each value held until the next point; its fill, a step area
+    var sorted = series.step
+      ? /** @type {uPlot.Series.SteppedPathBuilderFactory} */ (uPlot.paths.stepped)({ align: 1 })
+      : /** @type {uPlot.Series.LinearPathBuilderFactory} */ (uPlot.paths.linear)();
+    return function (chart, seriesIndex, first, last) {
+      var order = orderOf(spec, seriesIndex);
+      if (order === undefined) return sorted(chart, seriesIndex, first, last);
+      var parts = lineParts(chart, seriesIndex, order, series.step);
+      drawn.parts = parts;
+      return {
+        stroke: partsPath(chart, parts),
+        fill: series.fill ? areaPath(chart, seriesIndex, parts) : null,
+        clip: undefined, flags: 0,
+      };
+    };
+  }
+  /** @typedef {{row: number, points: [number, number][]}} LinePart */
+  /* the parts of a line between its gaps, in the canvas' pixels: the corners it goes through, and
+     its last point's row. A gap no wider than a pixel is crossed, as in `drawnGaps` */
+  /**
+   * @param {uPlot} chart @param {number} seriesIndex @param {number[]} order
+   * @param {boolean} step @returns {LinePart[]}
+   */
+  function lineParts(chart, seriesIndex, order, step) {
+    var ys = /** @type {(number | null)[]} */ (chart.data[seriesIndex]);
+    var key = /** @type {string} */ (/** @type {uPlot.Series} */ (chart.series[seriesIndex]).scale);
+    /** @type {LinePart[]} */
+    var parts = [];
+    /** @type {LinePart | null} */
+    var part = null;
+    var isInGap = false;
+    order.forEach(function (row) {
+      var y = ys[row];
+      var x = chart.valToPos(/** @type {number} */ (xs(chart)[row]), "x", true);
+      var last = part === null ? undefined : part.points[part.points.length - 1];
+      if (y === null || y === undefined) {
+        // a step line holds its value up to the gap, as on the other backends
+        if (step && last !== undefined && !isInGap) last = [x, last[1]];
+        if (step && part !== null && last !== undefined && !isInGap) part.points.push(last);
+        isInGap = true;
+        return;
+      }
+      var at = chart.valToPos(y, key, true);
+      if (part === null || last === undefined
+        || (isInGap && Math.hypot(x - last[0], at - last[1]) > uPlot.pxRatio)) {
+        part = { row: row, points: [] };
+        parts.push(part);
+      } else if (step) {
+        part.points.push([x, last[1]]);
+      }
+      part.points.push([x, at]);
+      part.row = row;
+      isInGap = false;
+    });
+    return parts;
+  }
+  /* a line through its parts. A segment past a side of the plot is left out: the dashes of a line
+     zoomed a thousand times would take seconds */
+  /** @param {uPlot} chart @param {LinePart[]} parts */
+  function partsPath(chart, parts) {
+    var box = chart.bbox;
+    var margin = 4 * uPlot.pxRatio;  // past the line's width
+    /** @param {number} from @param {number} to @param {number} start @param {number} size */
+    function isPast(from, to, start, size) {
+      return Math.max(from, to) < start - margin || Math.min(from, to) > start + size + margin;
+    }
+    var path = new Path2D();
+    parts.forEach(function (part) {
+      var isDrawn = false;
+      part.points.forEach(function (point, index) {
+        var before = part.points[index - 1];
+        if (before === undefined) return;
+        if (isPast(before[0], point[0], box.left, box.width)
+          || isPast(before[1], point[1], box.top, box.height)) {
+          isDrawn = false;
+          return;
+        }
+        if (!isDrawn) path.moveTo(before[0], before[1]);
+        path.lineTo(point[0], point[1]);
+        isDrawn = true;
+      });
+    });
+    return path;
+  }
+  /* the area between a line whose x turn back and 0, or the bottom of a log axis: an outline for each
+     run of points whose x don't turn back, all toward the right. The canvas paints them by their
+     winding: the area below a closed curve would cancel out in the order of the line */
+  /** @param {uPlot} chart @param {number} seriesIndex @param {LinePart[]} parts */
+  function areaPath(chart, seriesIndex, parts) {
+    var key = /** @type {string} */ (/** @type {uPlot.Series} */ (chart.series[seriesIndex]).scale);
+    var scale = /** @type {uPlot.Scale} */ (chart.scales[key]);
+    var base = chart.valToPos(
+      scale.distr === 3 ? /** @type {number} */ (scale.min) : 0, key, true
+    );
+    var path = new Path2D();
+    /** @param {[number, number][]} run */
+    function close(run) {
+      var ends = [
+        /** @type {[number, number]} */ (run[0]), /** @type {[number, number]} */ (run[run.length - 1])
+      ];
+      if (/** @type {[number, number]} */ (ends[0])[0] > /** @type {[number, number]} */ (ends[1])[0]) {
+        run.reverse();
+        ends.reverse();
+      }
+      path.moveTo(/** @type {[number, number]} */ (ends[0])[0], base);
+      run.forEach(function (point) { path.lineTo(point[0], point[1]); });
+      path.lineTo(/** @type {[number, number]} */ (ends[1])[0], base);
+      path.closePath();
+    }
+    parts.forEach(function (part) {
+      /** @type {[number, number][]} */
+      var run = [];
+      var side = 0;
+      part.points.forEach(function (point) {
+        var before = run[run.length - 1];
+        var next = before === undefined ? 0 : Math.sign(point[0] - before[0]);
+        if (before !== undefined && next !== 0 && side !== 0 && next !== side) {
+          close(run);
+          run = [before];
+        }
+        if (next !== 0) side = next;
+        run.push(point);
+      });
+      close(run);
+    });
+    return path;
+  }
+  /* the last rows of the parts that a line can't show, narrower and lower than a pixel (see
+     `lonePoints`) */
+  /** @param {LinePart[]} parts @returns {number[] | null} */
+  function lonePartRows(parts) {
+    var rows = parts.filter(function (part) {
+      return [0, 1].every(function (axis) {
+        var low = Infinity;
+        var high = -Infinity;
+        part.points.forEach(function (point) {
+          low = Math.min(low, /** @type {number} */ (point[axis]));
+          high = Math.max(high, /** @type {number} */ (point[axis]));
+        });
+        return high - low <= uPlot.pxRatio;
+      });
+    }).map(function (part) { return part.row; });
+    return rows.length === 0 ? null : rows;
+  }
+  /* each segment of a line in the order of its data, by the rows of its two points; also from a
+     point to a gap with `toGaps`, where a step line still holds its value */
+  /**
+   * @param {uPlot} chart @param {number} seriesIndex @param {number[]} order
+   * @param {boolean} toGaps
+   * @param {(from: number, to: number) => void} visit
+   */
+  function forEachSegment(chart, seriesIndex, order, toGaps, visit) {
+    var ys = /** @type {(number | null)[]} */ (chart.data[seriesIndex]);
+    for (var at = 1; at < order.length; at++) {
+      var from = /** @type {number} */ (order[at - 1]);
+      var to = /** @type {number} */ (order[at]);
+      if (ys[from] !== null && (toGaps || ys[to] !== null)) visit(from, to);
+    }
+  }
   /* the scale of a series' y: its axis' */
   /** @param {{on_y2?: boolean}} item @returns {"y" | "y2"} */
   function yScale(item) {
@@ -1009,23 +1185,31 @@
     });
     return lowest;
   }
-  /* the y ranges taking in each histogram's bins that the x range reaches: uPlot fits them
-     to the points in it alone, and a zoom past a bin's start leaves its top out */
+  /* the y ranges taking in what reaches into the x range from outside: a histogram's bins, and
+     the segments of a line whose x are not ascending. uPlot fits them to the points in it alone:
+     a zoom past a bin's start leaves its top out, and one between two points of a closed curve,
+     a side of it */
   /**
    * @param {ChartSpec} spec @param {Record<string, uPlot.Scale>} scales
    * @param {() => [number, number]} shownXs
    */
-  function reachBins(spec, scales, shownXs) {
-    var histograms = spec.series.reduce(function (found, series, index) {
-      return series.ends === undefined ? found : found.concat([index]);
-    }, /** @type {number[]} */ ([]));
-    if (histograms.length === 0) return;
+  function reachAcross(spec, scales, shownXs) {
+    /** @type {number[]} */
+    var histograms = [];
+    /** @type {number[]} */
+    var lines = [];
+    spec.series.forEach(function (series, index) {
+      if (series.ends !== undefined) histograms.push(index);
+      if (series.kind === "line") lines.push(index);
+    });
+    if (histograms.length === 0 && lines.length === 0) return;
     ["y", "y2"].forEach(function (key) {
       var scale = scales[key];
       if (scale === undefined) return;
       var log = scale.distr === 3;
       var fit = rangeFunction(scale);
-      var given = fit !== undefined ? fit : fittedRange(log, true);
+      // as `rangeShown`, whose own a scale of lines alone would else get
+      var given = fit !== undefined ? fit : fittedRange(log, !log || histograms.length > 0);
       /** @type {uPlot.Range.Function} */
       var reaching = function (chart, min, max, scaleKey) {
         var low = min;
@@ -1047,7 +1231,23 @@
             high = high === null ? top : Math.max(high, top);
           });
         });
-        return given(chart, low, high, scaleKey);
+        lines.forEach(function (index) {
+          var order = orderOf(spec, index + 1);
+          var series = /** @type {ChartSeriesSpec} */ (spec.series[index]);
+          if (order === undefined || series.hidden || yScale(series) !== key) return;
+          var ys = /** @type {(number | null)[]} */ (chart.data[index + 1]);
+          forEachSegment(chart, index + 1, order, false, function (from, to) {
+            var start = /** @type {number} */ (xs(chart)[from]);
+            var end = /** @type {number} */ (xs(chart)[to]);
+            if (Math.min(start, end) > shown[1] || Math.max(start, end) < shown[0]) return;
+            var first = /** @type {number} */ (ys[from]);
+            var last = /** @type {number} */ (ys[to]);
+            low = Math.min(first, last, low === null ? Infinity : low);
+            high = Math.max(first, last, high === null ? -Infinity : high);
+          });
+        });
+        return fit === undefined && low === null
+          ? [null, null] : given(chart, low, high, scaleKey);
       };
       scale.range = reaching;
     });
@@ -1363,8 +1563,9 @@
   }
   /* the point whose value the legend shows at the cursor: uPlot's nearest, but a step
      line's the last at or before the cursor, whose value it holds there, and a
-     histogram's the bin under the cursor. Of a series' points at the same x, the nearest
-     to the cursor along the y */
+     histogram's the bin under the cursor. Of a series' points at the same x, or of the times that
+     a line passes it, the nearest to the cursor along the y. The x of such a line alone in
+     the chart is its point's: the nearest x can be another part's */
   /** @param {ChartSpec} spec @returns {uPlot.Cursor.DataIdxRefiner} */
   function heldIndex(spec) {
     return function (chart, seriesIndex, nearest, x) {
@@ -1377,7 +1578,19 @@
         var found = bin === null ? -1 : chart.data[0].indexOf(bin[0]);
         return found < 0 ? null : found;
       }
-      if (series === undefined || nearest === null) return nearest;
+      if (nearest === null) return nearest;
+      if (series === undefined) {
+        var only = onlyShown(chart);
+        var onlyOrder = only === null ? undefined : orderOf(spec, only);
+        if (only === null || onlyOrder === undefined) return nearest;
+        var branch = nearestBranch(spec, chart, only, onlyOrder, x);
+        return branch === null ? nearest : branch;
+      }
+      var order = orderOf(spec, seriesIndex);
+      if (order !== undefined) {
+        // uPlot asks for a hidden series too
+        return series.hidden ? null : nearestBranch(spec, chart, seriesIndex, order, x);
+      }
       var xs = chart.data[0];
       var ys = /** @type {uPlot.AlignedData[number]} */ (chart.data[seriesIndex]);
       if (!series.step || series.kind !== "line") {
@@ -1392,6 +1605,74 @@
       }
       return index < 0 ? null : index;
     };
+  }
+  /* the index of the series that a chart shows, null with another one or none */
+  /** @param {uPlot} chart @returns {number | null} */
+  function onlyShown(chart) {
+    var shown = chart.series.reduce(function (found, series, index) {
+      return index > 0 && series.show ? found.concat([index]) : found;
+    }, /** @type {number[]} */ ([]));
+    return shown.length === 1 ? /** @type {number} */ (shown[0]) : null;
+  }
+  /* the point of a line whose x are not ascending shown at `x` (as `nearest_branch` on Qt): it can
+     pass there several times. The pass nearest to the cursor along the y counts, and of its two
+     points, the nearest along the x, or a step line's first one, whose value it holds. Without a
+     pass, the point with the nearest x, or none of a step line */
+  /**
+   * @param {ChartSpec} spec @param {uPlot} chart @param {number} seriesIndex
+   * @param {number[]} order @param {number} x @returns {number | null}
+   */
+  function nearestBranch(spec, chart, seriesIndex, order, x) {
+    var ys = /** @type {(number | null)[]} */ (chart.data[seriesIndex]);
+    var key = /** @type {string} */ (/** @type {uPlot.Series} */ (chart.series[seriesIndex]).scale);
+    var holds = /** @type {ChartSeriesSpec} */ (spec.series[seriesIndex - 1]).step;
+    var xLog = chartScales(chart).x.distr === 3;
+    var yLog = /** @type {uPlot.Scale} */ (chart.scales[key]).distr === 3;
+    // where values are along their axis, up to its unit: much cheaper than their pixels, for each
+    // point at each move of the mouse
+    /** @param {number} value @param {boolean} log */
+    function placeOn(value, log) { return log ? Math.log10(value) : value; }
+    /** @param {number} row */
+    function across(row) { return placeOn(/** @type {number} */ (xs(chart)[row]), xLog); }
+    /** @param {number} row */
+    function along(row) { return placeOn(/** @type {number} */ (ys[row]), yLog); }
+    var left = placeOn(x, xLog);
+    var top = placeOn(chart.posToVal(/** @type {number} */ (chart.cursor.top), key), yLog);
+    /** @type {number | null} */
+    var found = null;
+    var least = Infinity;
+    /** @param {number} row @param {number} away */
+    function keep(row, away) {
+      if (away < least) {
+        least = away;
+        found = row;
+      }
+    }
+    forEachSegment(chart, seriesIndex, order, holds, function (from, to) {
+      var start = /** @type {number} */ (xs(chart)[from]);
+      var end = /** @type {number} */ (xs(chart)[to]);
+      if (x < Math.min(start, end) || x > Math.max(start, end)) return;
+      if (holds) keep(from, Math.abs(along(from) - top));
+      else if (start === end) {
+        keep(from, Math.abs(along(from) - top));
+        keep(to, Math.abs(along(to) - top));
+      } else {
+        var share = (left - across(from)) / (across(to) - across(from));
+        var height = along(from) + share * (along(to) - along(from));
+        keep(share > 0.5 ? to : from, Math.abs(height - top));
+      }
+    });
+    if (found !== null || holds) return found;
+    var nearestX = order.reduce(function (nearest, row) {
+      if (ys[row] === null) return nearest;
+      return Math.min(nearest, Math.abs(/** @type {number} */ (xs(chart)[row]) - x));
+    }, Infinity);
+    order.forEach(function (row) {
+      if (ys[row] !== null && Math.abs(/** @type {number} */ (xs(chart)[row]) - x) === nearestX) {
+        keep(row, Math.abs(along(row) - top));
+      }
+    });
+    return found;
   }
   /* of a series' points at the x of the one at `index`, the nearest to the cursor along the
      y; `index` without any. A stacked bar is as near as its nearest part, from its base */
@@ -1429,14 +1710,35 @@
     return found;
   }
   /* each series by its own x, joined on every x: undefined where a series has no point. As
-     uPlot's own `join`, but with a row for each point at the same x, which keeps one alone */
-  /** @param {uPlot.AlignedData[]} pairs each series' x, ascending, and y */
+     uPlot's own `join`, but with a row for each point at the same x, which keeps one alone.
+     Also the rows of each series whose x are not ascending, in the order of its data */
+  /** @param {uPlot.AlignedData[]} pairs each series' x and y */
   function joinPoints(pairs) {
     /** @type {number[]} */
     var joined = [];
-    var sides = pairs.map(function (pair) {
+    /** @type {(number[] | undefined)[]} */
+    var orders = [];
+    var sides = pairs.map(function (pair, index) {
+      var ownXs = /** @type {number[]} */ (pair[0]);
+      var ownYs = /** @type {(number | null)[]} */ (pair[1]);
+      var isAscending = ownXs.every(function (x, at) {
+        return at === 0 || /** @type {number} */ (ownXs[at - 1]) <= x;
+      });
+      /** @type {number[] | null} */
+      var places = null;  // of the points by ascending x, where each is in the data
+      if (!isAscending) {
+        // points at the same x keep their order
+        places = ownXs.map(function (_x, at) { return at; }).sort(function (a, b) {
+          return /** @type {number} */ (ownXs[a]) - /** @type {number} */ (ownXs[b]) || a - b;
+        });
+        orders[index] = [];
+      }
       return {
-        xs: /** @type {number[]} */ (pair[0]), ys: /** @type {(number | null)[]} */ (pair[1]),
+        xs: places === null ? ownXs
+          : places.map(function (at) { return /** @type {number} */ (ownXs[at]); }),
+        ys: places === null ? ownYs
+          : places.map(function (at) { return /** @type {number | null} */ (ownYs[at]); }),
+        places: places, order: orders[index],
         next: 0, column: /** @type {(number | null | undefined)[]} */ ([]),
       };
     });
@@ -1448,7 +1750,12 @@
       if (x === Infinity) break;
       var end = joined.length;
       sides.forEach(function (side) {
-        while (side.xs[side.next] === x) side.column.push(side.ys[side.next++]);
+        while (side.xs[side.next] === x) {
+          if (side.places !== null && side.order !== undefined) {
+            side.order[/** @type {number} */ (side.places[side.next])] = side.column.length;
+          }
+          side.column.push(side.ys[side.next++]);
+        }
         end = Math.max(end, side.column.length);
       });
       while (joined.length < end) joined.push(x);
@@ -1457,14 +1764,23 @@
       });
     }
     var columns = sides.map(function (side) { return side.column; });
-    return /** @type {uPlot.AlignedData} */ ([joined].concat(/** @type {number[][]} */ (columns)));
+    return {
+      data: /** @type {uPlot.AlignedData} */ (
+        [joined].concat(/** @type {number[][]} */ (columns))
+      ),
+      orders: orders,
+    };
   }
+  /* the points of a chart as uPlot takes them, and in `spec.orders`, how its lines join them */
   /** @param {ChartSpec} spec @returns {uPlot.AlignedData} */
   function chartData(spec) {
+    spec.orders = undefined;
     if (spec.data !== undefined) return spec.data;
     // no series yet: the axes alone
     if (spec.pairs === undefined || spec.pairs.length === 0) return [[]];
-    return joinPoints(spec.pairs);
+    var joined = joinPoints(spec.pairs);
+    spec.orders = joined.orders;
+    return joined.data;
   }
   /** @param {HTMLElement} element @param {ChartLeft | undefined} left */
   function drawChart(element, left) {
@@ -1904,7 +2220,7 @@
       var isLine = /** @type {ChartSeriesSpec} */ (spec.series[index]).kind === "line";
       if (isLine) points.size = 1.75 * LONE_DOT;  // as the dots of a scatter series
       if (points.show) points.size = 14;
-      else if (series.paths === undefined) series.width = 3;
+      else if (isLine) series.width = 3;
     });
     // read before uPlot takes the options over
     var entries = legendMarks(spec, options.series.slice(1)).flatMap(function (mark, index) {

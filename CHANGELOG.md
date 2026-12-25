@@ -114,6 +114,11 @@ backends' modules included, can change in any release without an entry here.
   longer change in place, as in any other field: `view.items.append(1)` raises `TypeError`. Set a
   new one, for example with `view.items += [1]`. Before, only the first `+=` of a list ran the
   reactive methods that read it.
+- **Breaking:** on the web, a line of a `ChartView` joins its points in the order of its data, as on
+  Qt and Textual. It joined them by increasing x: a circle, a spiral or a hysteresis loop became a
+  zigzag. A step line whose x decrease held the wrong values. A line whose x are out of order by
+  accident, such as measurements that arrive late, now goes back: sort its points by x. The page
+  gets all the points of a line whose x increase and decrease, about 0.8 MB for 20,000.
 - On Qt, the context menu of a `ChartView` no longer has pyqtgraph's Downsample entry: it moved the
   points of a line whose x are uneven or not in order.
 
@@ -244,6 +249,9 @@ backends' modules included, can change in any release without an entry here.
 - On Qt and the web, when points of a series have the same x, the hover shows the value of the point
   nearest to the cursor. It always showed the same point. In a stack, it is the bar under the
   cursor. A step line still shows the value that it holds.
+- On Qt, when a line of a `ChartView` passes the same x several times, such as a circle, the hover
+  shows the value of the part nearest to the cursor. It could show the top of a circle when the
+  cursor was at the bottom.
 - A `ChartView` shows every dot of a scatter series, at its own place. On Qt, a zoom hid the dots of
   a series whose x were not in order, even a short one. A long series lost most of its dots, and
   showed others at places where the data has none. On the web, a series of more than 4,000 dots lost
@@ -256,6 +264,9 @@ backends' modules included, can change in any release without an entry here.
   the points that are far apart. It kept only a few of them, and cut across the others.
 - On Qt, a scatter series of a `ChartView` without points has its own color in the legend. Its mark
   was blue gray, whatever the series.
+- On the web, a point of a line without an x (NaN) leaves a gap, as on Qt. The line crossed it.
+- On Qt and in report images, the area of a filled line that goes back, such as a closed curve, is
+  painted down to 0 under all of it. Parts of it were missing.
 - A line of a `ChartView` did not show a point without a point next to it, such as the only
   computation done among failed ones, or the only point of a line. Qt, the web and report images now
   show it as a dot, as Textual did.

@@ -15,6 +15,7 @@ import pytest
 pytest.importorskip("matplotlib")
 import matplotlib as mpl
 import numpy as np
+from matplotlib.backends.backend_agg import FigureCanvasAgg
 from matplotlib.colors import to_rgba
 from matplotlib.lines import Line2D
 from matplotlib.patches import Wedge
@@ -37,6 +38,7 @@ from composeui.core.view import (
     ChartView,
     HeatmapGrid,
     HeatmapView,
+    LineSeries,
     LineStyle,
     ReferenceLine,
     Scale,
@@ -50,6 +52,8 @@ from tests.pipechart import PipeChartMainView
 
 if TYPE_CHECKING:
     from pathlib import Path
+
+    from matplotlib.figure import Figure
 
 
 def _pipe_chart() -> ChartView:
@@ -581,6 +585,51 @@ def test_a_step_series_is_drawn_in_steps_its_fill_a_step_area() -> None:
     # its outline's corners: each count held until the next change, e.g. 1 from 0 to 2
     corners = {(float(x), float(y)) for x, y in np.asarray(area.get_paths()[0].vertices)}
     assert {(0, 1), (2, 1), (2, 3), (5, 3)} <= corners
+
+
+def _red_of(figure: Figure) -> Any:
+    """Get which pixels of `figure` are red, such as an area under a blue line."""
+    canvas = FigureCanvasAgg(figure)
+    canvas.draw()
+    red, green, blue, _opacity = np.moveaxis(np.asarray(canvas.buffer_rgba()), 2, 0)
+    return (red > 120) & (green < 60) & (blue < 60)
+
+
+def _filled_at(line: LineSeries, points: list[tuple[float, float]]) -> list[bool]:
+    """Tell whether the area of a chart of `line`, filled in red, holds each point."""
+    figure = chart_figure(ChartView(series=[line]))
+    is_red = _red_of(figure)
+    (axes,) = figure.axes
+    places = [axes.transData.transform(point) for point in points]
+    return [bool(is_red[len(is_red) - 1 - round(row), round(column)]) for column, row in places]
+
+
+@pytest.mark.parametrize("step", [False, True])
+def test_a_filled_line_that_goes_back_is_filled_down_to_0_under_all_of_it(*, step: bool) -> None:
+    # a loop from 1 to 3, with a gap before its last point
+    x, y = [0, 2, 4, 2, 0, 5, 6], [2, 3, 2, 1, 2, math.nan, 1]
+    line = Series.line("Load", x, y, color="#0000d0", fill=True, fill_color="#d00000", step=step)
+
+    # in the loop and under it, on each side
+    inside = [(x, y) for x in (1.1, 2.9) for y in (0.3, 0.8, 1.8)]
+    assert all(_filled_at(line, inside))
+    # not over it nor in the gap; up to a slanted side, or to the value that a step holds
+    points = [(1.1, 3.05), (5.5, 0.5), (1.1, 2.3), (2.9, 2.8)]
+    assert _filled_at(line, points) == [False, False, not step, step]
+
+
+def test_a_filled_line_is_filled_under_the_part_that_goes_back_over_the_rest() -> None:
+    line = Series.line(
+        "Load", [0, 4, 2], [1, 1, 3], color="#0000d0", fill=True, fill_color="#d00000"
+    )
+
+    assert _filled_at(line, [(1, 0.5), (3, 0.5), (2.5, 1.5), (1.5, 1.5)]) == [True] * 3 + [False]
+
+
+def test_a_filled_line_that_goes_back_with_gaps_alone_fills_nothing() -> None:
+    line = Series.line("Load", [0, 1, 0], [math.nan] * 3, fill=True, fill_color="#d00000")
+
+    assert not _red_of(chart_figure(ChartView(series=[line]))).any()
 
 
 def test_a_log_bar_chart_draws_its_bars_on_a_log_axis() -> None:

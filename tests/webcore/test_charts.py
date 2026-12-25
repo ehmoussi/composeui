@@ -226,14 +226,14 @@ def test_the_chart_sends_its_series_for_the_page_to_draw(
     )
 
     chart.series = [
-        Series.line("Model", [2, 0, 1], [4, 0, 1]),  # sorted for uPlot
+        Series.line("Model", [2, 0, 1], [4, 0, 1]),  # in its order, which the page joins
         Series.line("Measured", [0.5], [0.4]),
     ]
     spec = _chart_spec(
         chart_client.get(f"/_composeui/widget/{_widget_id(chart.renderer)}").text, chart
     )
     # each series by its own x, joined by the page
-    assert spec["pairs"] == [[[0, 1, 2], [0, 1, 4]], [[0.5], [0.4]]]
+    assert spec["pairs"] == [[[2, 0, 1], [4, 0, 1]], [[0.5], [0.4]]]
 
 
 def test_each_series_is_sent_with_how_it_is_drawn(
@@ -299,7 +299,9 @@ def _sent_points(chart: ChartView) -> tuple[list[float], list[float | None]]:
     """Get the points that the page gets of a chart's only series."""
     chart.render(RendererType.WEB)
     assert isinstance(chart.renderer, WebChartRenderer)
-    xs, ys = json.loads(chart.renderer.chart_json())["data"]
+    sent = json.loads(chart.renderer.chart_json())
+    # the page orders the points of a line whose x are not ascending
+    xs, ys = sent["data"] if "data" in sent else sent["pairs"][0]
     return xs, ys
 
 
@@ -331,6 +333,31 @@ def test_a_long_line_with_uneven_x_keeps_its_points_far_apart(
 
     assert len(xs) <= CHART_MAX_POINTS
     assert set(far) <= set(xs)
+
+
+def test_a_line_that_goes_back_is_sent_whole_in_the_order_of_its_points() -> None:
+    turns = [math.tau * index / 500 for index in range(CHART_MAX_POINTS * 2)]
+    x, y = [math.cos(turn) for turn in turns], [turn * math.sin(turn) for turn in turns]
+
+    assert _sent_points(ChartView(series=[Series.line("Path", x, y)])) == (x, y)
+
+
+def test_a_long_line_toward_the_smaller_x_is_thinned_in_the_order_of_its_points() -> None:
+    x = list(range(CHART_MAX_POINTS * 5, 0, -1))
+    y = [value % 7 for value in x]
+    y[1000] = 100
+
+    xs, ys = _sent_points(ChartView(series=[Series.line("Path", x, y)]))
+
+    assert len(xs) <= CHART_MAX_POINTS
+    assert xs == sorted(xs, reverse=True)
+    assert (x[1000], 100) in zip(xs, ys)
+
+
+def test_a_point_of_a_line_without_x_is_a_gap() -> None:
+    line = Series.line("Path", [math.nan, 1, 2, math.nan, 3], [9, 1, 2, 9, 3])
+
+    assert _sent_points(ChartView(series=[line])) == ([1, 2, 2, 3], [1, 2, None, 3])
 
 
 def test_a_long_line_with_gaps_and_uneven_x_sends_no_more_points() -> None:

@@ -226,8 +226,9 @@ sees. `composeui.core` depends on no LLM library: the app connects the model tha
   counts as whole numbers: its first value with decimals must no longer draw the chart again.
 - **Full resolution on zoom** (Next). The web fetches the points of the range shown (`region`), for
   long lines.
-- **A limit on the dots sent** (Later). An app sets the most dots that the web sends of a series,
-  and the chart says how many it shows of them all. The default stays every dot.
+- **A limit on the points sent** (Later). An app sets the most points that the web sends of dots, or
+  of a line whose x turn back, and the chart says how many it shows of them all. The default stays
+  every point.
 
 ## Maps
 

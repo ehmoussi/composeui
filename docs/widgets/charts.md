@@ -45,9 +45,10 @@ axes or the layout (`bar_mode`, `horizontal`, `height`).
 Four functions make a series. Each series is of one kind, and each kind has its own class,
 with the options of that kind only:
 
-- `Series.line(name, x, y)` makes a `LineSeries`, which joins the points with a line. A NaN
-  leaves a gap in the line. A point without a point next to it, such as one between two gaps, shows
-  as a dot.
+- `Series.line(name, x, y)` makes a `LineSeries`, which joins the points with a line, in the order
+  that you give them. The x can decrease, for example for a circle or a hysteresis loop. Sort the
+  points of another curve by x, such as measurements that arrive late. A NaN leaves a gap in the
+  line. A point without a point next to it, such as one between two gaps, shows as a dot.
 - `Series.scatter(name, x, y)` makes a `ScatterSeries`, which draws the points as dots, for
   example measurements over the curve of a model.
 - `Series.bars(name, values)` makes a `BarSeries`, which draws a bar for each value.
@@ -139,8 +140,9 @@ energy: cui.ChartView = cui.bar_chart(
 ```
 
 `series_of(frame, x, y)` from `composeui.core.dataframesource` makes a line of two columns of a
-pandas, Polars, or PyArrow frame. It leaves out the rows missing a value. Its `name` is the y
-column's, or the `name` that you give.
+pandas, Polars, or PyArrow frame. It leaves out the rows missing a value, and keeps the order of the
+others: sort the frame by x first when its rows are not in order. Its `name` is the y column's, or
+the `name` that you give.
 
 ### Horizontal bars
 
@@ -265,7 +267,8 @@ its own: a hairline around its title, plot and legend. These are the exceptions:
   example the color of a logo.
 - **Fill.** On a line, `fill=True` fills the area between the line of the series and 0, in the color
   of the line. With `fill`, set `fill_color` (`"#rrggbb"`) to give the area its own color, for
-  example a pale area under a strong line. This color is the same in every theme.
+  example a pale area under a strong line. This color is the same in every theme. The area under a
+  closed curve goes down to 0 too: it is not the inside of the curve alone.
 - **Line style.** A line with `style` (a `LineStyle`) is drawn `DASHED`, `DOTTED`, `DASH_DOT`
   or `SOLID`, for example a forecast dashed after the measured values:
   `Series.line("Forecast", days, values, style=LineStyle.DASHED)`. The default, `None`, leaves
@@ -290,27 +293,31 @@ Qt, the [toolbar](chart-interactions.md#the-toolbar) adds its own height, 29 pix
   drag moves what the chart shows, or zooms, as the [toolbar](chart-interactions.md#the-toolbar)
   says. The wheel zooms. A double click, or "View All" in the context menu, shows all the data
   again. When the user hovers over the chart, it shows the value of each series at the cursor. When
-  points of a series have the same x, it shows the nearest to the cursor, and in a stack the bar
-  under the cursor. Qt thins a long line, of more than about 8 points per pixel, to the points that
-  give it its shape there, again at each zoom. A gap of such a line narrower than a pixel does not
-  show until the user zooms in: when the gaps are too many to show, the line crosses them.
+  points of a series have the same x, it shows the point nearest to the cursor, and in a stack the
+  bar under the cursor. When a line passes the x several times, it shows the value of the part
+  nearest to the cursor. Qt thins a long line, of more than about 8 points per pixel, to the points
+  that give it its shape there, again at each zoom. A gap of such a line narrower than a pixel does
+  not show until the user zooms in: when the gaps are too many to show, the line crosses them.
 - **The web** draws the chart with [uPlot](https://github.com/leeoniya/uPlot). The page loads uPlot
   once it shows a chart. A drag zooms, or moves what the chart shows, as the
   [toolbar](chart-interactions.md#the-toolbar) says. A double click zooms back out. The legend shows
-  the values at the cursor. When points of a series have the same x, it shows the nearest to the
-  cursor, and in a stack the bar under the cursor. Before the server sends a line of more than 4,000
-  points, it thins the line to the extremes of each bucket of its points, and keeps one gap of each
-  bucket. A zoom does not bring back the points and the gaps left out. A gap narrower than a pixel
-  does not show.
+  the values at the cursor. When points of a series have the same x, it shows the point nearest to
+  the cursor, and in a stack the bar under the cursor. When a line passes the x several times, it
+  shows the value of the part nearest to the cursor. Before the server sends a line of more than
+  4,000 points whose x only increase or only decrease, it thins the line to the extremes of each
+  bucket of its points, and keeps one gap of each bucket. A zoom does not bring back the points and
+  the gaps left out. The server sends all the points of a line whose x turn back, such as a spiral.
+  A gap narrower than a pixel does not show.
 - **Textual** draws the chart with `textual-plotext` (in the `tui` extra). The user cannot zoom or
   hover, but the chart shows the [region](chart-interactions.md#the-part-shown) that the app sets.
   Its legend names the bars before the lines and the dots.
 
-Only lines are thinned. Every backend draws all the dots and bars that its axes can show, and the
-dots can come in any order of x. Many dots take time and memory. On the web, 20,000 dots make a page
-of about 0.8 MB, and 100,000 dots a page of about 4 MB, which a browser takes about a second to
-show. At each change of the series, the server sends all its dots again. To show fewer dots, give
-fewer points, for example one in three: `Series.scatter("Runs", x[::3], y[::3])`.
+Only lines are thinned, on the web those whose x do not turn back. Every backend draws all the dots
+and bars that its axes can show, and the dots can come in any order of x. Many dots take time and
+memory. On the web, 20,000 dots make a page of about 0.8 MB, and 100,000 dots a page of about 4 MB,
+which a browser takes about a second to show. The points of a line whose x turn back take as much
+room in the page. At each change of the series, the server sends all its points again. To send fewer
+points, give fewer, for example one in three: `Series.scatter("Runs", x[::3], y[::3])`.
 
 | Qt | Textual | Web |
 | --- | --- | --- |

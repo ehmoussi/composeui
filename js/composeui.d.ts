@@ -129,6 +129,9 @@ declare global {
     /* uPlot's columns, or each series' own x and y, joined in the browser */
     data?: uPlot.AlignedData;
     pairs?: uPlot.AlignedData[];
+    /* the page's alone, from the points: the rows of each series that `joinPoints` had to order,
+       in the order of its data; undefined for another */
+    orders?: (number[] | undefined)[];
     categories?: string[];
     /* with bars: the room between two of their x */
     bar_step?: number;

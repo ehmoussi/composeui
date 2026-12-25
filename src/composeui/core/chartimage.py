@@ -528,17 +528,33 @@ def _draw_series(sides: dict[bool, Axes], chart: ChartView) -> list[Artist | Con
                     color=color,
                 )
             if series.fill:  # down to 0, e.g. a shape
-                axes.fill_between(
-                    x,
-                    y,
-                    0,
-                    color=series.fill_color or color,
-                    linewidth=0,
-                    step="post" if series.step else None,
-                )
+                _fill_area(axes, series, x, y, color=series.fill_color or color)
         else:
             assert_never(series)
     return handles
+
+
+def _fill_area(
+    axes: Axes, series: LineSeries, x: list[float], y: list[float], *, color: str
+) -> None:
+    """Fill between a line and 0, below each part of a line whose x turn back too."""
+    import numpy as np  # noqa: PLC0415 (matplotlib's: the core imports without it)
+    from matplotlib.patches import PathPatch  # noqa: PLC0415 (the report extra's)
+    from matplotlib.path import Path  # noqa: PLC0415 (the report extra's)
+
+    from composeui.core._chartarea import area_outlines, turns_back  # noqa: PLC0415 (NumPy)
+
+    if not turns_back(np.asarray(x, dtype=float)):
+        axes.fill_between(x, y, 0, color=color, linewidth=0, step="post" if series.step else None)
+        return
+    if series.step:
+        x, y = ChartView.step_points(x, y)
+    xs, ys = area_outlines(np.asarray(x, dtype=float), np.asarray(y, dtype=float), 0)
+    is_gap = np.isnan(xs)
+    codes = np.full(len(xs), Path.LINETO, dtype=Path.code_type)
+    codes[:1] = codes[1:][is_gap[:-1]] = Path.MOVETO  # none of a line with gaps alone
+    outlines = Path(np.column_stack([xs, ys])[~is_gap], codes[~is_gap])
+    axes.add_patch(PathPatch(outlines, facecolor=color, linewidth=0, zorder=1))
 
 
 def _lone_points(xs: list[float], ys: list[float], *, is_step: bool) -> list[int]:

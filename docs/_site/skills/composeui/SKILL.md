@@ -427,7 +427,8 @@ See https://ehmoussi.github.io/composeui/user-guide/building-views.html#structur
   numbers, not `categories`, and one height fewer than its edges; `histogram(samples, edges)`
   of `composeui.core.histogram` computes the heights.
   A `ChartView` has no `kind`: each series has its own. With `categories`, a series' x
-  is the index of a category. `series_of` and `points_of` from
+  is the index of a category. A line joins its points in the order given: sort them by x, unless
+  the curve goes back, such as a loop. `series_of` and `points_of` from
   `composeui.core.dataframesource` read a chart's line or a map's points from a frame.
   On Qt and the web, a Shift-drag on a `ChartView` emits `range_selected` with the lower and
   upper x values as floats. Use them, for example, to filter a table.

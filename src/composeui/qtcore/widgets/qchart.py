@@ -17,6 +17,7 @@ from qtpy.QtWidgets import QGraphicsItem, QRubberBand
 from typing_extensions import assert_never, override
 
 from composeui.core import chartimage
+from composeui.core._chartarea import area_outlines, line_parts, turns_back
 from composeui.core.chartcolors import OVERLAID_OPACITY, is_dashed, series_color
 from composeui.core.view import (
     Axis,
@@ -34,6 +35,7 @@ from composeui.qtcore.widgets.qcurvepoints import (
     dots_in_view,
     is_increasing,
     line_in_view,
+    nearest_branch,
     points_near_view,
 )
 from composeui.qtcore.widgets.qpenstyle import pen_style
@@ -139,10 +141,17 @@ class _XExtent(pg.GraphicsObject):  # type: ignore[misc]
         return QRectF()
 
 
-def _parts(is_drawn: npt.NDArray[np.bool_]) -> tuple[Any, Any]:
-    """Get where each part of a line between two gaps starts, and its last point."""
-    edges = np.flatnonzero(np.diff(is_drawn, prepend=False, append=False))
-    return edges[::2], edges[1::2] - 1
+class _Area(pg.PlotCurveItem):  # type: ignore[misc]
+    """The area under a line, whose outlines can overlap: `area_outlines` winds them one way."""
+
+    def __init__(self) -> None:
+        super().__init__(pen=None, fillLevel="enclosed", connect="finite")
+
+    @override
+    def getPath(self) -> Any:
+        path = super().getPath()
+        path.setFillRule(Qt.FillRule.WindingFill)
+        return path
 
 
 class _Shown(NamedTuple):
@@ -175,9 +184,10 @@ class _Curve(pg.PlotDataItem):  # type: ignore[misc]
         #: a line's points alone, not in its own `scatter`: that one hides at each zoom of a line,
         #: and pyqtgraph 0.14 would fit the y axis to it. Made first: its `__init__` draws
         self._lone_dots = pg.ScatterPlotItem(symbol="o", size=_LONE_DOT_SIZE, pen=None)
-        #: the area under a line with gaps: pyqtgraph 0.13 fills such a line in one piece, from its
-        #: first point to its last, over the gaps
-        self._area = pg.PlotCurveItem(pen=None, fillLevel="enclosed", connect="finite")
+        #: the area under a line with gaps or whose x turn back: pyqtgraph 0.13 fills the first in
+        #: one piece, over the gaps, and each version fills the second by pieces of 50 points,
+        #: each down to 0 from its two ends alone
+        self._area = _Area()
         #: the points last picked for the view, which pyqtgraph keeps as those it draws, the ones
         #: they were picked from, and what the view was (`_shown`)
         self._picked: PlotDataset | None = None
@@ -211,7 +221,7 @@ class _Curve(pg.PlotDataItem):  # type: ignore[misc]
         is_drawn = np.isfinite(xs) & np.isfinite(ys)
         if not is_drawn.any():
             return
-        first, _last = _parts(is_drawn)
+        first, _last = line_parts(is_drawn)
         # each part's first point among those drawn, without the gaps
         starts = np.cumsum(is_drawn)[first] - 1
         is_lone = np.ones(len(first), dtype=bool)
@@ -230,24 +240,16 @@ class _Curve(pg.PlotDataItem):  # type: ignore[misc]
             self._lone_dots.show()
 
     def _fill_parts(self) -> None:
-        """Fill the area under each part of a line with gaps, apart from the others."""
+        """Fill the area under a line with gaps or whose x turn back, a part at a time."""
         self._area.hide()
         base, brush = self.opts["fillLevel"], self.opts["fillBrush"]
         if base is None or brush is None or not self.curve.isVisibleTo(self):
             return
         xs, ys = self.curve.getData()
-        is_drawn = np.isfinite(xs) & np.isfinite(ys)
-        if is_drawn.all():
+        if np.isfinite(xs).all() and np.isfinite(ys).all() and not turns_back(xs):
             return
-        first, last = _parts(is_drawn)
-        # after each part, down to the base, back under its start, then a gap
-        level, gap = np.full(len(first), float(base)), np.full(len(first), np.nan)
-        at = np.repeat(last + 1, 3)
-        self._area.setData(
-            x=np.insert(xs, at, np.column_stack([xs[last], xs[first], gap]).ravel()),
-            y=np.insert(ys, at, np.column_stack([level, level, gap]).ravel()),
-            brush=brush,
-        )
+        area_xs, area_ys = area_outlines(xs, ys, base)
+        self._area.setData(x=area_xs, y=area_ys, brush=brush)
         self._area.show()
         self.curve.setBrush(None)  # its level stays, which the bounds along y take in
 
@@ -1231,8 +1233,16 @@ class QChart(pg.PlotWidget):  # type: ignore[misc]
                 # a histogram's hover reads its bins, not these points
                 is_stacked = isinstance(curve, BarSeries) and index in stacks
                 bases = np.asarray(stacks[index], dtype=float)[drawn] if is_stacked else None
+                path = None
+                if isinstance(curve, LineSeries) and (np.diff(xs[np.isfinite(xs)]) < 0).any():
+                    path = (
+                        np.log10(xs) if self._x_log else xs,
+                        np.log10(ys) if y_log else ys,
+                    )
                 series.append(
-                    _HoverSeries(points, xs[drawn], ys[drawn], bases, ChartView.is_whole(curve.y))
+                    _HoverSeries(
+                        points, xs[drawn], ys[drawn], bases, path, ChartView.is_whole(curve.y)
+                    )
                 )
             self._hover_cache = _HoverCache(
                 series,
@@ -1248,8 +1258,9 @@ class QChart(pg.PlotWidget):  # type: ignore[misc]
     def _hover_lines(self, x: float, y1: float, y2: float) -> list[str]:
         """Get what the hover shows at `x`: where it is, then each series' value there.
 
-        Of a series' points at the same x, the nearest to the cursor along its y axis: `y1`, or
-        `y2` on the second one, as the view places them, a log on a log axis.
+        Of a series' points at the same x, or of the times that a line passes it, the
+        nearest to the cursor along its y axis: `y1`, or `y2` on the second one, as the view places
+        them, a log on a log axis.
         """
         hover = self._hover_state()
         if len(self._categories) > 0:
@@ -1286,19 +1297,27 @@ class QChart(pg.PlotWidget):  # type: ignore[misc]
             elif isinstance(curve, BarSeries):
                 point = self._nearest(curve, drawn, x, y2 if curve.on_y2 else y1)
                 y = None if point is None or abs(point[0] - x) > hover.reach else point[1]
-            elif self._is_step(curve):
-                # the value held there, rather than the next point's
-                held = ChartView.held_value(*drawn.points, x)
-                y = None if held is None or math.isnan(held) else held
             else:
-                point = self._nearest(curve, drawn, x, y2 if curve.on_y2 else y1)
-                y = None if point is None else point[1]
+                y = self._point_value(curve, drawn, x, y2 if curve.on_y2 else y1)
             if y is not None:
                 # in its own y axis' unit
                 unit = self._y2.unit if curve.on_y2 else self._y.unit
                 value = _format(y, unit, is_whole=drawn.is_whole)
                 lines.append(f"{curve.name}: {value}")
         return lines
+
+    def _point_value(self, curve: Series, drawn: _HoverSeries, x: float, y: float) -> float | None:
+        """Get the value that a line or dots show at `x`, the nearest to `y`; None without any."""
+        if drawn.path is not None:
+            place = math.log10(x) if self._x_log else x
+            at = nearest_branch(*drawn.path, place, y, holds=self._is_step(curve))
+            return None if at is None else drawn.points[1][at]
+        if self._is_step(curve):
+            # the value held there, rather than the next point's
+            held = ChartView.held_value(*drawn.points, x)
+            return None if held is None or math.isnan(held) else held
+        point = self._nearest(curve, drawn, x, y)
+        return None if point is None else point[1]
 
     def _nearest(
         self, curve: Series, drawn: _HoverSeries, x: float, y: float
@@ -1335,6 +1354,9 @@ class _HoverSeries(NamedTuple):
     ys: np.ndarray[Any, np.dtype[np.float64]]
     #: where each of its bars starts in a stack; None out of a stack
     bases: np.ndarray[Any, np.dtype[np.float64]] | None
+    #: the x and y of a line whose x decrease somewhere, gaps included, as the view places them;
+    #: None of another series
+    path: tuple[np.ndarray[Any, np.dtype[np.float64]], np.ndarray[Any, np.dtype[np.float64]]] | None
     #: whether its values are whole numbers, shown without decimals
     is_whole: bool
 

@@ -70,8 +70,8 @@ class ChartViewLike(ViewLike, Protocol):
 
 
 #: the points a line sends at most, about twice a wide chart's pixels: a longer one is
-#: thinned to the extremes of each bucket of its points, so its peaks stay. Dots and
-#: bars are all sent
+#: thinned to the extremes of each bucket of its points, so its peaks stay. Dots, bars and
+#: the points of a line whose x turn back are all sent
 CHART_MAX_POINTS: Final = 4000
 #: the widest a bucket of points is before it is split, in even shares of the x range, as many as
 #: the buckets: over 1, so that a bucket of evenly spaced points, about 1 wide, stays whole
@@ -145,7 +145,7 @@ def _kept_points(y: list[float], starts: list[int]) -> list[int]:
 def _chart_points(
     series: Series, categories: list[str], *, x_log: bool, y_log: bool
 ) -> tuple[list[float], list[float]]:
-    """Get a series' points as uPlot draws them: by ascending x, a long line thinned.
+    """Get the points that the page draws of a series: bars and dots by ascending x.
 
     A log axis' values it can't show are left out (`ChartView.drawn_points`), and a bar
     series or a histogram gives the bars it draws (`ChartView.bars_of`). Only a line is thinned:
@@ -156,13 +156,41 @@ def _chart_points(
         xs, ys = ChartView.bars_of(series, categories, y_log=y_log)
     else:
         xs, ys = ChartView.drawn_points(series, x_log=x_log, y_log=y_log)
-    points = [(x, y) for x, y in zip(xs, ys) if math.isfinite(x)]
-    if any(a[0] > b[0] for a, b in zip(points, points[1:])):
-        points.sort(key=lambda point: point[0])
-    x, y = [point[0] for point in points], [point[1] for point in points]
     if isinstance(series, LineSeries):
+        return _line_points(xs, ys, x_log=x_log)
+    points = [(x, y) for x, y in zip(xs, ys) if math.isfinite(x)]
+    if not _is_ascending([x for x, _y in points]):
+        points.sort(key=lambda point: point[0])
+    return [point[0] for point in points], [point[1] for point in points]
+
+
+def _line_points(
+    xs: list[float], ys: list[float], *, x_log: bool
+) -> tuple[list[float], list[float]]:
+    """Get a line's points in the order that joins them, the data's; a long one is thinned.
+
+    Not one whose x turn back, such as a closed curve: a bucket of its points can hold any part
+    of its shape, which its lowest and highest points alone don't give.
+    """
+    x: list[float] = []
+    y: list[float] = []
+    for point_x, point_y in zip(xs, ys):
+        if math.isfinite(point_x):
+            x.append(point_x)
+            y.append(point_y)
+        elif len(x) > 0:  # no place to draw it at: a gap after the point before it
+            x.append(x[-1])
+            y.append(math.nan)
+    if _is_ascending(x):
         return _thin(x, y, CHART_MAX_POINTS, x_log=x_log)
+    if _is_ascending(x[::-1]):
+        x, y = _thin(x[::-1], y[::-1], CHART_MAX_POINTS, x_log=x_log)
+        return x[::-1], y[::-1]
     return x, y
+
+
+def _is_ascending(x: list[float]) -> bool:
+    return all(before <= after for before, after in zip(x, x[1:]))
 
 
 #: how precise a time axis' times are, by the format they show in (`ChartView.time_format`)
@@ -530,11 +558,13 @@ class WebChartRenderer(_WebRegionRenderer[ChartViewLike]):
         if view.bar_mode is BarMode.STACKED:
             _add_stacks(spec, view)
         _add_histograms(spec, view)
-        if len(points) > 0 and all(x == points[0][0] for x, _y in points):
+        shared_x = points[0][0] if len(points) > 0 else []
+        # the page orders the x of a line that aren't ascending
+        if len(points) > 0 and _is_ascending(shared_x) and all(x == shared_x for x, _y in points):
             # uPlot's own columns: the x shared, then each series' y
             data_key = "data"
             data: list[Any] = [
-                points[0][0],
+                shared_x,
                 *([_json_number(v) for v in y] for _x, y in points),
             ]
         else:
