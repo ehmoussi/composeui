@@ -170,6 +170,39 @@ def test_a_field_names_its_components_by_axis_for_2_or_3_and_by_number_otherwise
     assert field.values.dtype == np.float64
 
 
+@pytest.mark.parametrize(
+    ("given", "kept"),
+    [
+        ("float32", "float32"),
+        (">f4", "float32"),  # a file's, in the other byte order than most computers'
+        ("float16", "float64"),
+        ("float64", "float64"),
+        ("int32", "float64"),
+    ],
+)
+def test_a_field_keeps_float32_values_and_makes_the_others_float64(given: str, kept: str) -> None:
+    field = MeshField(np.array([0, 1, 2, 3], dtype=given), on=FieldLocation.POINTS)
+    assert field.values.dtype == np.dtype(kept)
+    assert field.values.tolist() == [0, 1, 2, 3]
+
+
+@pytest.mark.parametrize("component", [None, 0])
+@pytest.mark.parametrize("size", [1.0, 1e25])  # 1e25 squared is past the largest float32
+def test_a_float32_field_colors_as_the_same_values_in_float64(
+    component: Optional[int], size: float
+) -> None:
+    values = np.array([[0.1, 0.7], [0.3, 0.9], [np.nan, 0.2], [1.1, 0.6]], np.float32) * size
+    values = values.astype(np.float32)
+    single, double = (
+        field_coloring(_with_field("u", kind_values), "u", component, None, ColorScale.sequential())
+        for kind_values in (values, values.astype(np.float64))
+    )
+    assert single is not None
+    assert double is not None
+    assert (single.low, single.high) == (double.low, double.high)
+    np.testing.assert_array_equal(single.positions, double.positions)
+
+
 def test_a_field_copies_its_values_and_keeps_them_from_changes() -> None:
     values = np.array([1.0, 2.0, np.nan, 4.0])
     field = MeshField(values, on=FieldLocation.POINTS)
@@ -857,6 +890,9 @@ def test_a_field_s_digest_names_its_values_and_the_mesh_s_digest_leaves_them_out
         MeshField([[0.0, 1.0], [2.0, 3.0]], on=FieldLocation.POINTS, component_names="ab"),
     ]
     assert len({field.digest, *(other.digest for other in others)}) == 5
+    # as many bytes, all 0, for 4 numbers and for 2
+    single = MeshField(np.zeros(4, "float32"), FieldLocation.POINTS)
+    assert MeshField(np.zeros(2), FieldLocation.POINTS).digest != single.digest
     assert MeshField([0, 1, 2, 3], on=FieldLocation.POINTS).digest == field.digest
     restored = pickle.loads(pickle.dumps(field))  # noqa: S301 (the test's own bytes)
     assert restored.digest == field.digest
@@ -971,6 +1007,11 @@ def test_a_deformation_moves_the_points_by_a_field_of_2_or_3_components_on_the_p
     # without NaN, the field's own values: no copy for each session that shows it
     whole = _with_field("Move", [[1, 2, 3], [4, 5, 6], [7, 8, 9], [0, 0, 1]])
     assert mesh_displacement(whole, "Move") is whole.fields["Move"].values
+    # float32 values stay so, with a z added
+    single = _with_field("Move", np.ones((4, 2), "float32"))
+    moved = mesh_displacement(single, "Move")
+    assert moved is not None
+    assert moved.dtype == np.float32
 
 
 @pytest.mark.parametrize(
@@ -1336,7 +1377,8 @@ class _MedFieldArray(NamedTuple):
     infos: list[str]
 
     def toNumPyArray(self) -> Any:  # noqa: N802 (MEDCoupling's name)
-        return np.array(self.values, dtype=float)
+        values = np.array(self.values)
+        return values if values.dtype == np.float32 else values.astype(float)
 
     def getInfoOnComponents(self) -> list[str]:  # noqa: N802 (MEDCoupling's name)
         return self.infos
@@ -1570,6 +1612,25 @@ def test_a_medcoupling_field_on_the_nodes_of_a_part_of_a_level_s_cells_follows_i
     mesh = Mesh.from_medcoupling(_med_levels(), fields=[sief])
     # the tetrahedron without values, the pyramid's corners in VTK's order, the quad without
     assert _values(mesh, "SIEF") == [*[None] * 4, [0], [3], [2], [1], [4], *[None] * 4]
+
+
+@pytest.mark.parametrize("kind", ["float32", "float64"])
+def test_a_field_of_another_library_keeps_its_float32_beside_cells_without_a_value(
+    kind: str,
+) -> None:
+    # the last block has no cell: its type, float64, says nothing
+    blocks = [None, np.ones(1, kind), None, np.ones(2, kind), np.zeros(0)]
+    part = _MedPartMesh(_med_levels().coords, [_PYRAMID])
+    strain = _MedField("T", _ON_CELLS, np.ones(1, kind), [""], part=part)
+    stress = _MedField("S", _ON_GAUSS_NE, np.ones((5, 1), kind), [""], part=part)
+    # integers beside float32: float64, which holds both
+    mixed = [None, np.ones(1, kind), np.zeros(1, "int32"), np.ones(2, kind), None]
+    from_blocks = Mesh.from_meshlane(_meshio_with_data(cell_data={"T": blocks, "M": mixed}))
+    from_levels = Mesh.from_medcoupling(_med_levels(), fields=[strain, stress])
+    fields = [from_blocks.fields["T"], *from_levels.fields.values()]
+    assert [field.values.dtype for field in fields] == [np.dtype(kind)] * 3
+    assert all(np.isnan(field.values).any() for field in fields)
+    assert from_blocks.fields["M"].values.dtype == np.float64
 
 
 @pytest.mark.parametrize(
@@ -2241,7 +2302,8 @@ def test_a_vtk_grid_gives_its_cells_its_groups_of_0s_and_1s_and_its_arrays_of_nu
     ):
         cell_data.AddArray(array)
     grid.GetPointData().AddArray(_vtk_array(points[:, 2], "T"))
-    grid.GetPointData().AddArray(_vtk_array(points[:, 0], "bottom"))
+    # a `vtkFloatArray`, as most VTK files hold
+    grid.GetPointData().AddArray(_vtk_array(points[:, 0].astype("float32"), "bottom"))
 
     mesh = Mesh.from_vtk(grid, groups=["bottom", "first"])
     assert _same_cells(mesh, {**cells, CellType.QUAD: _bottom()})
@@ -2254,6 +2316,7 @@ def test_a_vtk_grid_gives_its_cells_its_groups_of_0s_and_1s_and_its_arrays_of_nu
     assert list(mesh.fields) == ["T", "bottom", "kind", "level"]
     assert mesh.fields["T"].values.tolist() == points[:, 2].tolist()
     assert mesh.fields["bottom"].values.tolist() == points[:, 0].tolist()
+    assert mesh.fields["bottom"].values.dtype == np.float32
     # each cell's value: its number in the grid
     rows = [cell for indices in source.cells.values() for cell in indices.tolist()]
     shown = [cell for indices in mesh.cells.values() for cell in indices.tolist()]

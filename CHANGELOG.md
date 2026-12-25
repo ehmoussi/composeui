@@ -47,6 +47,10 @@ backends' modules included, can change in any release without an entry here.
 - On Qt and the web, a `MeshView` finds the surface of a large mesh faster. On a mesh of 714,000
   tetrahedra, the first display takes a third of the time on the web, and half the time on Qt.
   The gain is largest with NumPy 2.3 or later.
+- **Breaking:** a `MeshField` keeps float32 values in float32, half the memory. Before, it made
+  them float64. Code that computes with `MeshField.values` now gets the precision of the values
+  given: call `field.values.astype(float)` to compute in float64. The colors and the legend don't
+  change. The other numbers still become float64.
 - On Qt, a `MeshView` keeps the surface that it draws while only its field or its deformation
   changes. It also keeps it for a new mesh with the same points, cells and groups, such as the
   next step of a computation. On a mesh of 714,000 tetrahedra, such a step takes 0.02 s instead

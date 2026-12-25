@@ -213,7 +213,8 @@ def _fielded_pair() -> Mesh:
         {name: list(numbers) for name, numbers in pair.groups.items()},
         {
             "Displacement": MeshField(
-                np.column_stack([x, np.zeros_like(x)]), on=FieldLocation.POINTS
+                np.column_stack([x, np.zeros_like(x)]).astype("float32"),  # as most solvers'
+                on=FieldLocation.POINTS,
             ),
             "Cell": MeshField([0, 1, 2], on=FieldLocation.CELLS),
             "Corner": MeshField(corners, on=FieldLocation.CORNERS),

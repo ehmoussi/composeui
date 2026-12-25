@@ -90,6 +90,8 @@ def _fielded_cubes() -> Mesh:
 
     And on the cells' corners, each cell's number times 100 plus the corner's point.
     """
+    import numpy as np  # noqa: PLC0415 (the mesh extra's)
+
     cubes = _two_cubes()
     x = [point[0] for point in cubes.points.tolist()]
     corners = [
@@ -102,7 +104,9 @@ def _fielded_cubes() -> Mesh:
         cubes.cells,
         {name: list(numbers) for name, numbers in cubes.groups.items()},
         {
-            "Displacement": MeshField([[value, 0] for value in x], on=FieldLocation.POINTS),
+            "Displacement": MeshField(
+                np.array([[value, 0] for value in x], "float32"), on=FieldLocation.POINTS
+            ),
             "Cell": MeshField([0, 1], on=FieldLocation.CELLS),
             "Corner": MeshField(corners, on=FieldLocation.CORNERS),
         },

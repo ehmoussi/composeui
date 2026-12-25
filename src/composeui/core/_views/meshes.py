@@ -86,6 +86,16 @@ def _read_only(array: NDArray[Any]) -> NDArray[Any]:
     return array
 
 
+def _float_type(*arrays: NDArray[Any]) -> str:
+    """Get the type that a field keeps the numbers of `arrays` in, as an app gives them.
+
+    float32 when they all are, half the memory of a large result. Else float64.
+    """
+    # not `== np.float32`, which is False for the other byte order, such as a binary file's
+    is_single = all((array.dtype.kind, array.dtype.itemsize) == ("f", 4) for array in arrays)
+    return "float32" if is_single and len(arrays) > 0 else "float64"
+
+
 class FieldLocation(enum.Enum):
     """Where a mesh's field has its values: per point, per cell, or per corner of each cell."""
 
@@ -110,7 +120,8 @@ class MeshField:
     the order of its points. A cell has as many corners as its kind has points, such as 3 for a
     triangle and 8 for a hexahedron: no offsets to give. `component_names`
     names each component in the legend: X, Y and Z by default for 2 or 3 components, else 0, 1,
-    2 and so on. The field copies the values and makes them read-only.
+    2 and so on. The field copies the values and makes them read-only. It keeps float32 values
+    as they are, and makes other numbers float64.
     """
 
     __slots__ = ("_component_names", "_digest", "_on", "_values")
@@ -130,7 +141,7 @@ class MeshField:
         if array.ndim not in (1, _TABLE) or (array.ndim == _TABLE and array.shape[1] == 0):
             msg = f"Cannot make a field of values of shape {array.shape}: give (n,) or (n, k)."
             raise ValueError(msg)
-        array = array.astype(np.float64)
+        array = array.astype(_float_type(array), copy=False)
         if np.isinf(array).any():
             msg = "Cannot make a field of infinite values: give NaN where there is no value."
             raise ValueError(msg)
@@ -159,7 +170,7 @@ class MeshField:
 
     @property
     def values(self) -> NDArray[Any]:
-        """Get the values, an array of shape (n,) or (n, k), of float64."""
+        """Get the values, an array of shape (n,) or (n, k), of float32 or float64."""
         return self._values
 
     @property
@@ -179,12 +190,13 @@ class MeshField:
 
     @property
     def digest(self) -> str:
-        """Get the SHA-256 of the field, in hexadecimal: its place, components and values.
+        """Get the SHA-256 of the field, in hexadecimal: its place, components, type and values.
 
         Made on its first read, then kept: a view reads the digest of the field it shows only.
         """
         if self._digest is None:
-            header = json.dumps([self._on.value, list(self._component_names)]).encode()
+            names, kind = list(self._component_names), self._values.dtype.name
+            header = json.dumps([self._on.value, names, kind]).encode()
             self._digest = _sha256([memoryview(header), self._values.data])
         return self._digest
 
@@ -199,7 +211,9 @@ class MeshField:
         if component is None:
             if self.component_count == 1:
                 return values[:, 0]
-            magnitude: NDArray[Any] = np.sqrt(np.square(values).sum(axis=1))
+            # in float64: float32 squares would round, and pass the largest float32 past 1.8e19
+            squares = np.square(values, dtype=np.float64)
+            magnitude: NDArray[Any] = np.sqrt(squares.sum(axis=1))
             return magnitude
         if not 0 <= component < self.component_count:
             return None
@@ -1223,7 +1237,7 @@ def _level_values(
         return _block_values(name, [span], [array], count)
     numbers = _cells_in_level(name, field_mesh, level_mesh, where)
     part = _block_values(name, [(0, len(numbers), "the field's mesh")], [array], len(numbers))
-    values = np.full((count, *part.shape[1:]), np.nan)
+    values = np.full((count, *part.shape[1:]), np.nan, dtype=part.dtype)
     values[first + numbers] = part
     return values
 
@@ -1319,7 +1333,9 @@ def _corner_values(
         )
         raise ValueError(msg)
     offsets = np.concatenate([[0], np.cumsum(sizes)[:-1]]).astype(np.int64)
-    corner_values = np.full((count, _MOST_CORNERS, *values.shape[1:]), np.nan)
+    corner_values = np.full(
+        (count, _MOST_CORNERS, *values.shape[1:]), np.nan, dtype=_float_type(values)
+    )
     for _kind, numbers, corners in _medcoupling_blocks(connectivity, index[:-1]):
         corner_values[first + in_level[numbers], : len(corners)] = values[
             offsets[numbers, None] + corners
@@ -1442,7 +1458,8 @@ def _block_values(
     if len(shapes) > 1:
         msg = f"Cannot make the field {name!r} of blocks of different counts of components."
         raise ValueError(msg)
-    values = np.full((count, *(shapes.pop() if shapes else ())), np.nan)
+    kind = _float_type(*(array for (_first, size, _name), array in given if size > 0))
+    values = np.full((count, *(shapes.pop() if shapes else ())), np.nan, dtype=kind)
     for (first, size, _name), array in given:
         if size > 0:
             values[first : first + size] = array
@@ -1502,7 +1519,7 @@ def _gathered(
         if field.on is FieldLocation.CORNERS:
             components = field.values.shape[2:]
             return np.concatenate(
-                [np.zeros((0, *components))]
+                [np.zeros((0, *components), dtype=field.values.dtype)]
                 + [
                     field.values[numbers, : kind.point_count].reshape(-1, *components)
                     for kind, numbers in kind_sources
@@ -2284,7 +2301,7 @@ def mesh_displacement(mesh: Optional[Mesh], name: Optional[str]) -> Optional[NDA
     if np.isnan(values).any():
         values = _read_only(np.nan_to_num(values, nan=0.0))
     if field.component_count == _PLANE:
-        values = _read_only(np.column_stack([values, np.zeros(len(values))]))
+        values = _read_only(np.column_stack([values, np.zeros(len(values), dtype=values.dtype)]))
     return values
 
 
