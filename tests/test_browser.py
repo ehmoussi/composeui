@@ -8457,13 +8457,14 @@ def test_a_range_slider_keeps_both_ends_moved_before_an_answer_that_swaps_the_vi
         high.press("ArrowRight")
         high.press("ArrowRight")
         low = page.get_by_role("slider", name="From")
-        for _ in range(3):  # past the high end of the first answer
+        low.press("ArrowRight")
+        posts.expect_count(3)  # the high end's last move goes before the low one's first
+        for _ in range(2):  # past the high end of the first answer
             low.press("ArrowRight")
 
-        posts.expect_count(3)  # the high end's last move goes before the low one's first
         posts.let_go()  # moved to (8, 10)
-        expect(page.locator("output").nth(1)).to_have_text("11 \u2013 12")
         posts.expect_count(3)  # and the low one's last before the section says that it is open
+        expect(page.locator("output").nth(1)).to_have_text("11 \u2013 12")
         for _ in range(3):
             posts.let_go()
         expect(page.get_by_text("Moved to (11, 12)", exact=True)).to_be_visible()
