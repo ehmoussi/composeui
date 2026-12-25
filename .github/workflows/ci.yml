@@ -222,7 +222,9 @@ jobs:
       - run: make slow-test
 
   # the tests on macOS, as on Windows: its Qt, its file paths (/tmp is /private/tmp) and its
-  # make (GNU make 3.81)
+  # make (GNU make 3.81). A pull request runs them on Python 3.14 only: GitHub gives few macOS
+  # machines, and a job that gets none in about 15 minutes is cancelled and blocks the merge. A push
+  # to main and a run started by hand run them on 3.9 too
   macos:
     needs: changes
     if: needs.changes.outputs.code == 'true'
@@ -233,7 +235,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        python-version: ["3.9", "3.14"]
+        python-version: ${{ fromJSON(github.event_name == 'pull_request' && '["3.14"]' || '["3.9", "3.14"]') }}
     env:
       # uv's own Python, as on the other systems: the runner's Python 3.9 is Xcode's, whose
       # SQLite (Apple's) keeps a WAL's files and refuses to write its schema
