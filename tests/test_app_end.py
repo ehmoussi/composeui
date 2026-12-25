@@ -107,7 +107,12 @@ def test_a_reloaded_app_and_its_supervisor_wait_for_their_jobs_before_their_mode
 #: a Qt app that ends while a job ignores its cancel, and while a repeating task's next run and
 #: a message's clear are on their way: each goes on once Qt has deleted its objects
 _REPORTS_AFTER_THE_END = """
-    import atexit, threading
+    import atexit, sys, threading
+
+    def say(word):
+        # not `print`: with PYTHONUNBUFFERED, it writes the newline apart from the word, and
+        # another thread's word can come between the two
+        sys.stdout.write(word + "\\n")
 
     has_ended, posting, clearing = [threading.Event() for _ in range(3)]
     threads = []
@@ -133,7 +138,7 @@ _REPORTS_AFTER_THE_END = """
         posting.set()
         has_ended.wait(60)
         post_due(*args)
-        print("posted")
+        say("posted")
 
     jobs_module._post_due = post_late
     dispatch = _MessageTimer._dispatch
@@ -143,7 +148,7 @@ _REPORTS_AFTER_THE_END = """
         clearing.set()
         has_ended.wait(60)
         dispatch(*args)
-        print("cleared")
+        say("cleared")
 
     _MessageTimer._dispatch = clear_late
 
@@ -154,7 +159,7 @@ _REPORTS_AFTER_THE_END = """
         job.report_progress(None)
         has_ended.wait(60)
         job.report_progress(None)
-        print("reported")
+        say("reported")
 
     def build():
         main_view = MainView()
