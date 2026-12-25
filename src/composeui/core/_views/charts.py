@@ -291,7 +291,8 @@ class Series(abc.ABC):
 class LineSeries(Series):
     """A `Series` drawn as a line through its points in their order, e.g. a result over time."""
 
-    #: whether the area between its line and 0 is filled, e.g. a shape
+    #: whether the area between its line and 0 is filled, e.g. a shape; down to the bottom of the
+    #: plot on a log y axis, which has no 0
     fill: bool = attrs.field(default=False, kw_only=True)
     #: whether its line holds each value until the next point, in steps, e.g. the jobs
     #: running over time; with `fill`, a step area

@@ -12,7 +12,7 @@ from pyqtgraph.graphicsItems.LegendItem import ItemSample
 from pyqtgraph.graphicsItems.PlotDataItem import PlotDataset
 from qtpy.QtCore import QEvent, QPointF, QRectF, QSize, Qt
 from qtpy.QtCore import Signal as QtSignal
-from qtpy.QtGui import QAction, QColor, QFont, QPalette
+from qtpy.QtGui import QAction, QColor, QFont, QPainter, QPalette
 from qtpy.QtWidgets import QGraphicsItem, QRubberBand
 from typing_extensions import assert_never, override
 
@@ -63,6 +63,9 @@ _COLUMNS_PER_PIXEL = 2
 
 #: how many heights of the view a line's points can be from it, pyqtgraph's own default
 _DYNAMIC_RANGE_LIMIT = 1e6
+#: the steps of a line that an outline of its area holds at most, as in pyqtgraph's own fill: Qt
+#: takes much longer to fill one long outline than many short ones
+_AREA_STEPS = 50
 #: a line's points alone between two gaps, in pixels: three times its width
 _LONE_DOT_SIZE = 6
 #: the pixels that a drag moves at most along x, to select no range
@@ -142,16 +145,21 @@ class _XExtent(pg.GraphicsObject):  # type: ignore[misc]
 
 
 class _Area(pg.PlotCurveItem):  # type: ignore[misc]
-    """The area under a line, whose outlines can overlap: `area_outlines` winds them one way."""
+    """The area under a line: the outlines of `area_outlines`, a gap after each."""
 
     def __init__(self) -> None:
-        super().__init__(pen=None, fillLevel="enclosed", connect="finite")
+        super().__init__(pen=None)
 
     @override
-    def getPath(self) -> Any:
-        path = super().getPath()
-        path.setFillRule(Qt.FillRule.WindingFill)
-        return path
+    def paint(self, painter: QPainter, *_args: object) -> None:
+        # smoothed, two outlines side by side would show the background between them
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing, on=False)
+        xs, ys = self.getData()
+        start = 0
+        # each apart: in one path, they take up to fifty times longer to fill
+        for end in np.flatnonzero(np.isnan(xs)).tolist():
+            painter.fillPath(pg.arrayToQPath(xs[start:end], ys[start:end]), self.opts["brush"])
+            start = end + 1
 
 
 class _Shown(NamedTuple):
@@ -186,7 +194,7 @@ class _Curve(pg.PlotDataItem):  # type: ignore[misc]
         self._lone_dots = pg.ScatterPlotItem(symbol="o", size=_LONE_DOT_SIZE, pen=None)
         #: the area under a line with gaps or whose x turn back: pyqtgraph 0.13 fills the first in
         #: one piece, over the gaps, and each version fills the second by pieces of 50 points,
-        #: each down to 0 from its two ends alone
+        #: each down to 0 from its two ends alone. Also the area on a log y axis, which has no 0
         self._area = _Area()
         #: the points last picked for the view, which pyqtgraph keeps as those it draws, the ones
         #: they were picked from, and what the view was (`_shown`)
@@ -240,15 +248,24 @@ class _Curve(pg.PlotDataItem):  # type: ignore[misc]
             self._lone_dots.show()
 
     def _fill_parts(self) -> None:
-        """Fill the area under a line with gaps or whose x turn back, a part at a time."""
+        """Fill the area under a line that pyqtgraph can't fill itself, a part at a time."""
         self._area.hide()
         base, brush = self.opts["fillLevel"], self.opts["fillBrush"]
+        y_log = self.opts["logMode"][1]
+        # pyqtgraph's level is a log there, 0 for the value 1: neither filled to nor shown
+        level = None if y_log else base
+        if self.curve.opts["fillLevel"] != level:
+            self.curve.setFillLevel(level)
         if base is None or brush is None or not self.curve.isVisibleTo(self):
             return
         xs, ys = self.curve.getData()
-        if np.isfinite(xs).all() and np.isfinite(ys).all() and not turns_back(xs):
+        if y_log:
+            # past the bottom of the view, whose every change along y draws the item again
+            low, high = self.getViewBox().viewRange()[1]
+            base = low - (high - low)
+        elif np.isfinite(xs).all() and np.isfinite(ys).all() and not turns_back(xs):
             return
-        area_xs, area_ys = area_outlines(xs, ys, base)
+        area_xs, area_ys = area_outlines(xs, ys, base, longest=_AREA_STEPS)
         self._area.setData(x=area_xs, y=area_ys, brush=brush)
         self._area.show()
         self.curve.setBrush(None)  # its level stays, which the bounds along y take in

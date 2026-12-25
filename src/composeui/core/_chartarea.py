@@ -24,12 +24,17 @@ def turns_back(xs: Values) -> bool:
     return bool((steps > 0).any() and (steps < 0).any())
 
 
-def area_outlines(xs: Values, ys: Values, base: float) -> tuple[Values, Values]:
+def area_outlines(
+    xs: Values, ys: Values, base: float, *, longest: int | None = None
+) -> tuple[Values, Values]:
     """Get the outlines of the area between a line and `base`, each followed by a gap (NaN).
 
     One for each run of points between two gaps whose x don't turn back. All go toward the larger
     x: painted together by their winding, those that overlap add up. Painted by the odd-even rule,
     or drawn as the line goes, they would cancel out below a closed curve.
+
+    With `longest`, a run is also cut at each multiple of `longest` points of the line, into
+    outlines side by side: none has more steps.
     """
     is_drawn = np.isfinite(xs) & np.isfinite(ys)
     first, last = line_parts(is_drawn)
@@ -40,6 +45,9 @@ def area_outlines(xs: Values, ys: Values, base: float) -> tuple[Values, Values]:
     is_step = is_drawn[1:] & is_drawn[:-1]
     # a point where the line turns back ends a run and starts the next one
     turns = np.flatnonzero(is_step[1:] & is_step[:-1] & (sides[1:] != sides[:-1])) + 1
+    if longest is not None:
+        cuts = np.arange(longest, len(xs) - 1, longest)
+        turns = np.union1d(turns, cuts[is_step[cuts] & is_step[cuts - 1]])
     starts, ends = np.sort(np.append(first, turns)), np.sort(np.append(last, turns))
 
     sizes = ends - starts + 1
