@@ -1682,6 +1682,180 @@ def test_a_mesh_that_fills_draws_on_the_window_s_spare_height_past_its_own(
         assert page.evaluate("document.documentElement.scrollHeight") == 800
 
 
+#: counts the calls that draw with WebGL: a mesh takes the same number of them at each draw
+_COUNT_DRAWS = """
+window.drawCalls = 0;
+for (const name of ["drawArrays", "drawElements"]) {
+  const draw = WebGL2RenderingContext.prototype[name];
+  WebGL2RenderingContext.prototype[name] = function (...values) {
+    window.drawCalls += 1;
+    return draw.apply(this, values);
+  };
+}
+"""
+
+
+def test_a_mesh_is_drawn_once_per_move_and_not_while_the_mouse_is_still(browser: Browser) -> None:
+    """The page's clock runs its frames: 0.5 s of them while the user holds the mouse still."""
+    image = pytest.importorskip("PIL.Image")
+    with _serve(_held_mesh_app()) as url, browser.new_context(base_url=url) as context:
+        page = context.new_page()
+        page.clock.install()
+        page.add_init_script(_COUNT_DRAWS)
+        page.goto("/")
+        region = page.get_by_role("region", name="Held beam")
+        expect(region).to_have_attribute("aria-busy", "false")
+        _pause_clock(page)
+        page.clock.run_for(500)
+
+        def calls(act: Callable[[], None]) -> int:
+            before = int(page.evaluate("window.drawCalls"))
+            act()
+            return int(page.evaluate("window.drawCalls")) - before
+
+        one_draw = calls(lambda: region.press("+"))
+        assert one_draw > 0
+        bounds = region.bounding_box()
+        assert bounds is not None
+        x, y = bounds["x"] + bounds["width"] / 2, bounds["y"] + bounds["height"] / 2
+
+        def press() -> None:
+            page.mouse.move(x, y)
+            page.mouse.down()
+            page.clock.run_for(500)
+
+        def move(right: int) -> None:
+            page.mouse.move(x + right, y)
+            page.clock.run_for(500)
+
+        assert calls(press) == 0
+        assert calls(lambda: move(10)) == one_draw
+        assert calls(lambda: move(20)) == one_draw
+
+        # the theme changes under the held mouse: drawn too
+        def background() -> int:
+            pixels = image.open(io.BytesIO(region.locator("canvas").screenshot())).convert("L")
+            return int(pixels.getpixel((5, 5)))
+
+        def dark() -> None:
+            page.clock.run_for(100)
+            assert background() < 60
+
+        assert background() > 200
+        page.emulate_media(color_scheme="dark")
+        _eventually(dark)
+
+        # a release before the frame that would draw the last move: it draws the move
+        def move_and_release() -> None:
+            page.mouse.move(x + 40, y)
+            page.mouse.up()
+            page.clock.run_for(500)
+
+        assert calls(move_and_release) == one_draw
+
+        # the wheel, whose event comes after the call that turns it
+        before = int(page.evaluate("window.drawCalls"))
+        page.mouse.wheel(0, -100)
+
+        def zoomed() -> None:
+            page.clock.run_for(100)
+            assert page.evaluate("window.drawCalls") > before
+
+        _eventually(zoomed)
+        page.clock.run_for(1000)  # past the time that vtk.js still animates after the wheel
+        assert page.evaluate("window.drawCalls") == before + one_draw
+
+
+@define_view
+class _MeshPage(PageView):
+    route = "mesh"
+    page_title = "Mesh"
+
+    mesh: MeshView = child(MeshView, title="Left beam", description="A beam")
+
+
+@define_view
+class _TextPage(PageView):
+    route = "text"
+    page_title = "Text"
+
+
+@define_view
+class _MeshRouter(Router):
+    mesh: _MeshPage = child(_MeshPage)
+    text: _TextPage = child(_TextPage)
+
+
+@define_view
+class _MeshPagesMainView(MainView):
+    router: _MeshRouter = child(_MeshRouter)
+
+
+#: counts the frames that the page's scripts ask for from now on
+_COUNT_FRAMES = """() => {
+  const ask = window.requestAnimationFrame;
+  window.framesAsked = 0;
+  window.requestAnimationFrame = (callback) => { window.framesAsked += 1; return ask(callback); };
+}"""
+
+
+@pytest.mark.parametrize("gesture", ["held", "wheel"])
+def test_a_mesh_left_while_vtk_js_asks_for_frames_asks_for_no_more(
+    browser: Browser, gesture: str
+) -> None:
+    pytest.importorskip("numpy")  # the mesh extra's
+    from tests.beam import beam  # noqa: PLC0415 (NumPy's)
+
+    def build() -> _MeshPagesMainView:
+        main_view = _MeshPagesMainView()
+        main_view.router.mesh.mesh.mesh = beam(4)
+        return main_view
+
+    app = WebApplication(build_main_view=build).create_starlette_app()
+    with _serve(app) as url, browser.new_context(base_url=url) as context:
+        page = context.new_page()
+        errors: list[str] = []  # vtk.js logs a call of what it deleted, and throws nothing
+        page.on(
+            "console",
+            lambda message: errors.append(message.text) if message.type == "error" else None,
+        )
+        page.clock.install()
+        page.goto("/mesh")
+        region = page.get_by_role("region", name="Left beam")
+        expect(region).to_have_attribute("aria-busy", "false")
+        _pause_clock(page)
+        page.evaluate(_COUNT_FRAMES)
+
+        def asked(duration: int) -> int:
+            before = int(page.evaluate("window.framesAsked"))
+            page.clock.run_for(duration)
+            return int(page.evaluate("window.framesAsked")) - before
+
+        def is_asking() -> None:
+            assert asked(50) > 0
+
+        region.locator("canvas").hover()
+        if gesture == "held":
+            page.mouse.down()
+        else:
+            page.mouse.wheel(0, 100)
+        _eventually(is_asking)  # the wheel's event comes after the call that turns it
+        # past the 0.2 s that vtk.js waits for another turn: its last frames, which end alone
+        page.clock.run_for(300)
+        is_asking()
+        if gesture == "held":
+            page.mouse.move(300, 300)  # a change whose draw waits for a frame
+        page.get_by_role("link", name="Text").press("Enter")
+
+        def left() -> None:
+            page.clock.run_for(1)
+            assert region.count() == 0
+
+        _eventually(left)
+        assert asked(500) == 0
+        assert errors == []
+
+
 def test_a_user_who_clicks_an_axis_in_the_corner_looks_along_it(browser: Browser) -> None:
     with _serve(_axes_mesh_app()) as url, browser.new_context(base_url=url) as context:
         page = context.new_page()
@@ -1748,6 +1922,22 @@ def _drawn_pixels(region: Locator) -> int:
     image = pytest.importorskip("PIL.Image")
     pixels = image.open(io.BytesIO(region.locator("canvas").screenshot())).convert("RGB")
     return sum(blue > red + 60 for red, _green, blue in pixels.getdata())
+
+
+def test_a_mesh_set_to_none_leaves_the_canvas(browser: Browser) -> None:
+    with _serve(_held_mesh_app()) as url, browser.new_context(base_url=url) as context:
+        page = context.new_page()
+        page.goto("/")
+        region = page.get_by_role("region", name="Held beam")
+        expect(region).to_have_attribute("aria-busy", "false")
+        assert _drawn_pixels(region) > 0
+        with _posted(page):
+            page.get_by_role("button", name="Remove the mesh").click()
+
+        def emptied() -> None:
+            assert _drawn_pixels(region) == 0
+
+        _eventually(emptied)
 
 
 def test_a_mesh_removed_while_its_surfaces_load_is_not_drawn_when_they_arrive(

@@ -69,6 +69,10 @@ backends' modules included, can change in any release without an entry here.
   changes. It also keeps it for a new mesh with the same points, cells and groups, such as the
   next step of a computation. On a mesh of 714,000 tetrahedra, such a step takes 0.02 s instead
   of 0.4 s.
+- On the web, a `MeshView` is drawn only when it changes, at most once per frame of the screen. It
+  was drawn at each frame, about 60 times per second, while the user held a mouse button or a finger
+  on it, even without a move. It was also drawn for almost a second after each turn of the wheel.
+  This kept the graphics card busy, or the processor of a computer without one.
 - On Qt, a `HeatmapView` with many cells moves, zooms and shows the hovered cell without a delay.
   With 240 rows of 240 cells, each takes about 5 ms instead of 300 ms. New values take 40 ms
   instead of 600 ms, and the first display 100 ms instead of 1.7 s. With NumPy installed, the web
