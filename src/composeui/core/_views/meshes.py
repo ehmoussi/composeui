@@ -220,29 +220,19 @@ class MeshField:
         return values[:, component]
 
 
-class Mesh:
-    """Points in space, the cells that join them, and named groups of cells.
+class _MeshShape:
+    """The points, cells and groups of a mesh: the meshes that `with_fields` makes share them.
 
-    `points` is an array of shape (n, 3), or (n, 2) for a mesh in the plane z = 0. `cells` maps
-    each `CellType` to an array of shape (m, k): a row per cell, the indices of its k points,
-    in the order of VTK and meshio. The cells are numbered across the kinds, in the order of
-    `cells`. A group maps its name to the numbers of its cells, e.g. the faces where a load
-    applies. `fields` maps a name to a `MeshField`, values on the points, the cells or their
-    corners, which a `MeshView` colors the mesh by. The mesh copies the arrays and makes them
-    read-only: assign a new mesh to change it. `from_meshlane`, `from_medcoupling`, `from_mefikit`,
-    `from_pyvista` and `from_vtk` make a mesh of the mesh of another library.
-
-    It needs NumPy, which the `mesh` extra installs.
+    `Mesh` says what the arrays are.
     """
 
-    __slots__ = ("_cells", "_digest", "_fields", "_groups", "_points")
+    __slots__ = ("_digest", "cells", "groups", "points")
 
     def __init__(
         self,
         points: ArrayLike,
         cells: Mapping[CellType, ArrayLike],
-        groups: Optional[Mapping[str, ArrayLike]] = None,
-        fields: Optional[Mapping[str, MeshField]] = None,
+        groups: Mapping[str, ArrayLike],
     ) -> None:
         import numpy as np  # noqa: PLC0415 (the mesh extra's: the core imports without it)
 
@@ -255,51 +245,18 @@ class Mesh:
             raise ValueError(msg)
         if coordinates.shape[1] == _PLANE:
             coordinates = np.column_stack([coordinates, np.zeros(len(coordinates))])
-        self._points = _read_only(coordinates)
-        self._cells = MappingProxyType(
+        self.points = _read_only(coordinates)
+        self.cells: Mapping[CellType, NDArray[Any]] = MappingProxyType(
             {
                 CellType(kind): self._cell_array(CellType(kind), indices)
                 for kind, indices in cells.items()
             }
         )
-        cell_count = sum(len(indices) for indices in self._cells.values())
-        self._groups = MappingProxyType(
-            {
-                name: self._group_array(name, numbers, cell_count)
-                for name, numbers in (groups or {}).items()
-            }
-        )
-        self._fields = MappingProxyType(
-            {
-                name: self._checked_field(name, field, cell_count)
-                for name, field in (fields or {}).items()
-            }
+        cell_count = self.cell_count
+        self.groups: Mapping[str, NDArray[Any]] = MappingProxyType(
+            {name: self._group_array(name, numbers, cell_count) for name, numbers in groups.items()}
         )
         self._digest: Optional[str] = None
-
-    def _checked_field(self, name: str, field: object, cell_count: int) -> MeshField:
-        if not name:
-            msg = "Cannot name a mesh's field with an empty name."
-            raise ValueError(msg)
-        if not isinstance(field, MeshField):
-            msg = f"Cannot make the field {name!r} of a {type(field).__name__}: give a MeshField."
-            raise TypeError(msg)
-        if field.on is FieldLocation.POINTS:
-            count, where = len(self._points), "points"
-        elif field.on is FieldLocation.CELLS:
-            count, where = cell_count, "cells"
-        elif field.on is FieldLocation.CORNERS:
-            count = sum(len(indices) * kind.point_count for kind, indices in self._cells.items())
-            where = "cell corners"
-        else:
-            assert_never(field.on)
-        if len(field.values) != count:
-            msg = (
-                f"Cannot make the field {name!r} of {len(field.values)} values on the mesh's"
-                f" {count} {where}."
-            )
-            raise ValueError(msg)
-        return field
 
     def _cell_array(self, kind: CellType, indices: ArrayLike) -> NDArray[Any]:
         import numpy as np  # noqa: PLC0415 (the mesh extra's: the core imports without it)
@@ -316,8 +273,8 @@ class Mesh:
                 f" {kind.point_count})."
             )
             raise ValueError(msg)
-        if array.min() < 0 or array.max() >= len(self._points):
-            msg = f"Cannot make {kind.value} cells of points outside 0 to {len(self._points) - 1}."
+        if array.min() < 0 or array.max() >= len(self.points):
+            msg = f"Cannot make {kind.value} cells of points outside 0 to {len(self.points) - 1}."
             raise ValueError(msg)
         return _read_only(array.astype(np.int64))
 
@@ -339,6 +296,107 @@ class Mesh:
             raise ValueError(msg)
         return _read_only(_sorted_once(array.astype(np.int64)))
 
+    @override
+    def __reduce__(self) -> tuple[type[_MeshShape], tuple[object, ...]]:
+        # pickled once for all the meshes that share it, as a session's views can hold several
+        return (_MeshShape, (self.points, dict(self.cells), dict(self.groups)))
+
+    @property
+    def digest(self) -> str:
+        """Get the SHA-256 of the points, cells and groups, in hexadecimal (`Mesh.digest`)."""
+        if self._digest is None:
+            # the count of kinds tells where the groups start: one can have a kind's name
+            parts = [self.points.data, memoryview(str(len(self.cells)).encode())]
+            for kind, indices in self.cells.items():
+                parts += [memoryview(kind.value.encode()), indices.data]
+            for name, numbers in self.groups.items():
+                parts += [memoryview(name.encode()), numbers.data]
+            self._digest = _sha256(parts)  # once: a mesh doesn't change
+        return self._digest
+
+    @property
+    def cell_count(self) -> int:
+        """Get the count of cells of every kind."""
+        return sum(len(indices) for indices in self.cells.values())
+
+
+class Mesh:
+    """Points in space, the cells that join them, and named groups of cells.
+
+    `points` is an array of shape (n, 3), or (n, 2) for a mesh in the plane z = 0. `cells` maps
+    each `CellType` to an array of shape (m, k): a row per cell, the indices of its k points,
+    in the order of VTK and meshio. The cells are numbered across the kinds, in the order of
+    `cells`. A group maps its name to the numbers of its cells, e.g. the faces where a load
+    applies. `fields` maps a name to a `MeshField`, values on the points, the cells or their
+    corners, which a `MeshView` colors the mesh by. The mesh copies the arrays and makes them
+    read-only: assign a new mesh to change it. `with_fields` makes one with other fields, without
+    another copy of the points and cells. `from_meshlane`, `from_medcoupling`, `from_mefikit`,
+    `from_pyvista` and `from_vtk` make a mesh of the mesh of another library.
+
+    It needs NumPy, which the `mesh` extra installs.
+    """
+
+    __slots__ = ("_fields", "_shape")
+
+    def __init__(
+        self,
+        points: ArrayLike,
+        cells: Mapping[CellType, ArrayLike],
+        groups: Optional[Mapping[str, ArrayLike]] = None,
+        fields: Optional[Mapping[str, MeshField]] = None,
+    ) -> None:
+        self._shape = _MeshShape(points, cells, groups or {})
+        self._fields = self._checked_fields(fields or {})
+
+    def with_fields(self, fields: Mapping[str, MeshField]) -> Mesh:
+        """Get a mesh of the same points, cells and groups, with `fields` in place of its own.
+
+        The two meshes share their points, cells and groups, so that a new mesh for each step of
+        a computation, or for a field made when the user asks for it, takes the memory of its
+        fields alone. To keep the fields of this mesh too, give them with the others:
+        ``mesh.with_fields({**mesh.fields, "Displacement": displacement})``.
+        """
+        return self._of_shape(self._shape, fields)
+
+    @classmethod
+    def _of_shape(cls, shape: _MeshShape, fields: Mapping[str, MeshField]) -> Mesh:
+        mesh = cls.__new__(cls)
+        mesh._shape = shape  # noqa: SLF001 (its own class, whose `__init__` would copy)
+        mesh._fields = mesh._checked_fields(fields)  # noqa: SLF001 (the same)
+        return mesh
+
+    def _checked_fields(self, fields: Mapping[str, MeshField]) -> Mapping[str, MeshField]:
+        cell_count = self.cell_count  # once: a mesh can have many fields
+        return MappingProxyType(
+            {name: self._checked_field(name, field, cell_count) for name, field in fields.items()}
+        )
+
+    def _checked_field(self, name: str, field: object, cell_count: int) -> MeshField:
+        if not name:
+            msg = "Cannot name a mesh's field with an empty name."
+            raise ValueError(msg)
+        if not isinstance(field, MeshField):
+            msg = f"Cannot make the field {name!r} of a {type(field).__name__}: give a MeshField."
+            raise TypeError(msg)
+        if field.on is FieldLocation.POINTS:
+            count, where = len(self._shape.points), "points"
+        elif field.on is FieldLocation.CELLS:
+            count, where = cell_count, "cells"
+        elif field.on is FieldLocation.CORNERS:
+            count = sum(
+                len(indices) * kind.point_count for kind, indices in self._shape.cells.items()
+            )
+            where = "cell corners"
+        else:
+            assert_never(field.on)
+        if len(field.values) != count:
+            msg = (
+                f"Cannot make the field {name!r} of {len(field.values)} values on the mesh's"
+                f" {count} {where}."
+            )
+            raise ValueError(msg)
+        return field
+
     def __copy__(self) -> Mesh:
         return self  # read-only: a copy would be the same
 
@@ -346,24 +404,24 @@ class Mesh:
         return self  # as `child` copies its views' defaults
 
     @override
-    def __reduce__(self) -> tuple[type[Mesh], tuple[object, ...]]:
+    def __reduce__(self) -> tuple[Callable[..., Mesh], tuple[object, ...]]:
         # its arrays, as a session saved by `session_idle` pickles its views
-        return (Mesh, (self._points, dict(self._cells), dict(self._groups), dict(self._fields)))
+        return (Mesh._of_shape, (self._shape, dict(self._fields)))
 
     @property
     def points(self) -> NDArray[Any]:
         """Get the points, an array of shape (n, 3)."""
-        return self._points
+        return self._shape.points
 
     @property
     def cells(self) -> Mapping[CellType, NDArray[Any]]:
         """Get the cells of each kind, an array of shape (m, k) per kind."""
-        return self._cells
+        return self._shape.cells
 
     @property
     def groups(self) -> Mapping[str, NDArray[Any]]:
         """Get the groups: the sorted numbers of each one's cells."""
-        return self._groups
+        return self._shape.groups
 
     @property
     def fields(self) -> Mapping[str, MeshField]:
@@ -377,30 +435,22 @@ class Mesh:
         Each field has its own (`MeshField.digest`): two meshes that differ only by their fields
         have the same surfaces.
         """
-        if self._digest is None:
-            # the count of kinds tells where the groups start: one can have a kind's name
-            parts = [self._points.data, memoryview(str(len(self._cells)).encode())]
-            for kind, indices in self._cells.items():
-                parts += [memoryview(kind.value.encode()), indices.data]
-            for name, numbers in self._groups.items():
-                parts += [memoryview(name.encode()), numbers.data]
-            self._digest = _sha256(parts)  # once: a mesh doesn't change
-        return self._digest
+        return self._shape.digest
 
     @property
     def cell_count(self) -> int:
         """Get the count of cells of every kind."""
-        return sum(len(indices) for indices in self._cells.values())
+        return self._shape.cell_count
 
     def bounds(self) -> Optional[tuple[float, float, float, float, float, float]]:
         """Get x_min, x_max, y_min, y_max, z_min, z_max of the points; None without points."""
-        return _points_box(self._points) if len(self._points) > 0 else None
+        return _points_box(self._shape.points) if len(self._shape.points) > 0 else None
 
     def group_cells(self, names: Iterable[str]) -> NDArray[Any]:
         """Get the sorted numbers of the cells in any of the groups `names` that the mesh has."""
         import numpy as np  # noqa: PLC0415 (the mesh extra's: the core imports without it)
 
-        arrays = [self._groups[name] for name in names if name in self._groups]
+        arrays = [self._shape.groups[name] for name in names if name in self._shape.groups]
         return _sorted_once(np.concatenate(arrays)) if arrays else np.zeros(0, dtype=np.int64)
 
     @classmethod
@@ -1671,7 +1721,7 @@ def has_same_cells(mesh: Mesh, other: Mesh) -> bool:
     """Tell whether two meshes differ by their fields alone, as the steps of a computation do.
 
     Their surfaces are then the same. Comparing the arrays takes a tenth of the time of the
-    digest, which must be made for each new mesh.
+    digest, which a mesh made by `Mesh(...)` makes again.
     """
     import numpy as np  # noqa: PLC0415 (the mesh extra's: the core imports without it)
 

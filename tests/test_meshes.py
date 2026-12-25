@@ -234,6 +234,33 @@ def test_a_mesh_is_shared_by_copies_and_pickled_with_its_arrays() -> None:
     assert not field.values.flags.writeable
 
 
+def _shares_its_shape(mesh: Mesh, other: Mesh) -> bool:
+    pairs = [(mesh.points, other.points)]
+    pairs += [(mesh.cells[kind], other.cells[kind]) for kind in mesh.cells]
+    pairs += [(mesh.groups[name], other.groups[name]) for name in mesh.groups]
+    return all(np.shares_memory(array, shared) for array, shared in pairs)
+
+
+def test_a_mesh_with_other_fields_shares_its_points_cells_and_groups() -> None:
+    """They take much more memory than the field that an app adds at each step."""
+    heat, cold = (MeshField([value] * 4, on=FieldLocation.POINTS) for value in (1.0, 2.0))
+    mesh = Mesh(_POINTS, {CellType.TETRA: [[0, 1, 2, 3]]}, {"volume": [0]}, {"heat": heat})
+
+    both = mesh.with_fields({**mesh.fields, "cold": cold})
+    assert dict(both.fields) == {"heat": heat, "cold": cold}
+    assert dict(both.with_fields({"cold": cold}).fields) == {"cold": cold}  # these alone
+    assert dict(mesh.fields) == {"heat": heat}  # the first one doesn't change
+    assert _shares_its_shape(mesh, both)
+    assert both.digest == mesh.digest  # the web sends no surface again
+    with pytest.raises(ValueError, match="1 values on the mesh's 4 points"):
+        mesh.with_fields({"cold": MeshField([2.0], on=FieldLocation.POINTS)})
+
+    # a session on disk that holds both, such as the mesh of the view and the one it comes from
+    restored = pickle.loads(pickle.dumps((mesh, both)))  # noqa: S301 (the test's own bytes)
+    assert _shares_its_shape(*restored)
+    assert [list(each.fields) for each in restored] == [["heat"], ["heat", "cold"]]
+
+
 def test_a_flat_mesh_lies_in_the_plane_and_an_empty_one_has_no_bounds() -> None:
     flat = Mesh([[0, 0], [2, 0], [0, 1]], {CellType.TRIANGLE: [[0, 1, 2]]})
     assert flat.points.tolist() == [[0, 0, 0], [2, 0, 0], [0, 1, 0]]
