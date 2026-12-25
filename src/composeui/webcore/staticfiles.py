@@ -1,8 +1,7 @@
 """The page's scripts and stylesheet, compressed once and kept by the browser.
 
-`GZipMiddleware` would compress a file again at each download, on the event loop that every
-session shares: 150 ms for vtk.js, while every other request waits. So each file is
-compressed once, in a thread, at its first request, and its bytes stay in memory.
+`GZipMiddleware` would compress a file again at each download: 150 ms for vtk.js. So each file
+is compressed once, in a thread, at its first request, and its bytes stay in memory.
 
 The page names each file by its content (`?v=` in `page.py`). An address that names the
 content served is kept by the browser for a year, without asking again. Any other address

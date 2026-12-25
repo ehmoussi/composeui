@@ -60,6 +60,10 @@ backends' modules included, can change in any release without an entry here.
 - On the web, the server no longer keeps the surface of a `MeshView` once the browser has it,
   except for a field on the cells' corners. With a surface of 415,000 triangles colored by a field
   on its points, a session keeps about 4 MB instead of 18 MB.
+- The web server now compresses a large answer, such as the surface of a `MeshView`, without holding
+  the other sessions. Before, while it compressed a surface of 400,000 triangles, a click in another
+  session waited up to 0.3 s, and up to 3 s when ten pages opened the surface together. On Python
+  3.10 and later, Starlette 1.4 does it, which the `web` extra now needs.
 - On Qt, a `MeshView` keeps the surface that it draws while only its field or its deformation
   changes. It also keeps it for a new mesh with the same points, cells and groups, such as the
   next step of a computation. On a mesh of 714,000 tetrahedra, such a step takes 0.02 s instead

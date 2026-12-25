@@ -13,20 +13,34 @@ pytest.importorskip("starlette")
 # Starlette's test client: httpx2, which needs Python 3.11, or httpx before it
 pytest.importorskip("httpx2" if sys.version_info >= (3, 11) else "httpx")
 
+import re
 import threading
 import time
+import zlib
+from concurrent.futures import ThreadPoolExecutor
 from typing import TYPE_CHECKING, Any
 from urllib.parse import urlsplit
 
+import anyio
+import anyio.to_thread
 from attrs import Factory
+from starlette.responses import Response, StreamingResponse
 from starlette.routing import Mount, Route
 from typing_extensions import override
 
 from composeui.core.application import WebSettings
-from composeui.core.view import ActionView, Menu, PickFileAction, child, define_view
+from composeui.core.view import (
+    ActionView,
+    ImageView,
+    MainView,
+    Menu,
+    PickFileAction,
+    child,
+    define_view,
+)
 from composeui.webcore.order import PAGE_HEADER
 from composeui.webcore.page import ANSWER_HEADER
-from composeui.webcore.webapplication import WebApplication
+from composeui.webcore.webapplication import WebApplication, _GZipMiddleware
 from tests.pages import PagesMainView
 from tests.webcore.support import _Browser, _Element, _element, _field_id, _find, _widget_id
 
@@ -39,6 +53,7 @@ if TYPE_CHECKING:
         import httpx
     from starlette.routing import BaseRoute
     from starlette.testclient import TestClient
+    from starlette.types import Receive, Scope, Send
 
     from composeui.core.jobs import Job
     from composeui.core.view import View
@@ -76,6 +91,117 @@ def test_the_server_compresses_what_it_sends(client: TestClient) -> None:
     response = client.get("/", headers={"Accept-Encoding": "gzip"})
 
     assert response.headers["Content-Encoding"] == "gzip"
+
+
+#: 1.6 MB: a thread compresses a body of 128 KiB or more
+_LARGE_DRAWING = (
+    b"<svg xmlns='http://www.w3.org/2000/svg'>" + b"<circle r='1.25'/>" * 90_000 + b"</svg>"
+)
+
+
+@define_view
+class _DrawingMainView(MainView):
+    drawing: ImageView = child(ImageView, image=_LARGE_DRAWING)
+
+
+def _drawing_address(client: TestClient) -> str:
+    match = re.search(
+        r'src="(/_composeui/widget/[^"]+/picture\?version=[^"]+)"', client.get("/").text
+    )
+    assert match is not None
+    return match.group(1)
+
+
+class _HeldCompressor:
+    """A `zlib` compressor that holds a large body until the test releases it."""
+
+    def __init__(self, compressor: Any, reached: threading.Event, release: threading.Event) -> None:
+        self._compressor = compressor
+        self._reached = reached
+        self._release = release
+
+    def compress(self, data: bytes) -> bytes:
+        if len(data) == len(_LARGE_DRAWING):
+            self._reached.set()
+            if not self._release.wait(10):
+                msg = "no other request was answered while a large one was compressed"
+                raise TimeoutError(msg)
+        compressed: bytes = self._compressor.compress(data)
+        return compressed
+
+    def flush(self, *args: int) -> bytes:
+        rest: bytes = self._compressor.flush(*args)
+        return rest
+
+
+def test_the_server_answers_the_other_requests_while_it_compresses_a_large_answer(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Compressed on the event loop, a mesh of 12 MB held every session for 0.3 s."""
+    reached, release = threading.Event(), threading.Event()
+    compressobj = zlib.compressobj
+
+    def held(*args: Any, **kwargs: Any) -> _HeldCompressor:
+        return _HeldCompressor(compressobj(*args, **kwargs), reached, release)
+
+    app = WebApplication(build_main_view=_DrawingMainView).create_starlette_app()
+    with _Browser(app, {"Accept-Encoding": "gzip"}) as client, ThreadPoolExecutor(1) as executor:
+        address = _drawing_address(client)
+        monkeypatch.setattr(zlib, "compressobj", held)
+        large = executor.submit(client.get, address)
+        try:
+            assert reached.wait(10)
+            other = client.get("/_composeui/jobs")
+            assert not large.done()
+        finally:
+            release.set()
+
+        assert other.is_success
+        response = large.result(10)
+
+    assert response.headers["Content-Encoding"] == "gzip"
+    assert response.num_bytes_downloaded < len(_LARGE_DRAWING) / 4
+    assert response.content == _LARGE_DRAWING
+
+
+def test_a_browser_without_gzip_gets_a_large_answer_as_it_is() -> None:
+    app = WebApplication(build_main_view=_DrawingMainView).create_starlette_app()
+    with _Browser(app, {"Accept-Encoding": "identity"}) as client:
+        response = client.get(_drawing_address(client))
+
+    assert "Content-Encoding" not in response.headers
+    assert response.content == _LARGE_DRAWING
+
+
+def test_an_answer_sent_in_pieces_of_any_size_is_compressed_whole() -> None:
+    """The large pieces, which a thread compresses, and the small ones make one gzip."""
+    pieces = [bytes([number]) * size for number, size in enumerate((200_000, 10, 300_000, 20))]
+    middleware = _GZipMiddleware(
+        StreamingResponse(iter(pieces)), minimum_size=1024, compresslevel=1
+    )
+
+    response = _Browser(middleware, {"Accept-Encoding": "gzip"}).get("/")
+
+    assert response.headers["Content-Encoding"] == "gzip"
+    assert response.content == b"".join(pieces)
+
+
+def test_a_large_answer_leaves_while_the_routes_threads_are_all_taken() -> None:
+    """The callbacks of other sessions can hold them all: the compression has its own."""
+
+    async def answer(scope: Scope, receive: Receive, send: Send) -> None:
+        threads = anyio.to_thread.current_default_thread_limiter()
+        threads.total_tokens = 1
+        async with threads:
+            with anyio.fail_after(10):
+                await Response(_LARGE_DRAWING)(scope, receive, send)
+
+    middleware = _GZipMiddleware(answer, minimum_size=1024, compresslevel=1)
+
+    response = _Browser(middleware, {"Accept-Encoding": "gzip"}).get("/")
+
+    assert response.headers["Content-Encoding"] == "gzip"
+    assert response.content == _LARGE_DRAWING
 
 
 #: holds the job of `_ActingMainView` until the test has followed the click that started it

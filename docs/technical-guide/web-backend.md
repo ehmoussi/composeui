@@ -124,12 +124,19 @@ a form. `jobs_poll` runs no event: its response sends the changes that the threa
   trigger filter. A renderer marks its element (`data-post-event`, `data-close-dialog`, ...) or
   triggers on a custom event (`enter-key`, `escape-key`, `activate`, `typed`), and the page's
   scripts do the rest (see [The page's scripts](web-scripts.md)).
-- **Compressed answers.** `_GZipMiddleware` compresses the pages and the fragments at gzip level 1,
-  on the event loop that every session shares. On a page of 8 charts of 4,000 points, level 6 took
-  3.5 times as long, and level 1 sends 3% more bytes (20% at 1,000 points). The extra bytes cost
-  only their own session; the time costs every session. The downloads aren't compressed (see
-  [Downloads on the web](web-file-transfers.md#downloads-on-the-web)), and the static files come
-  compressed once (see [How the scripts load](web-scripts.md#how-the-scripts-load)).
+- **Compressed answers.** `_GZipMiddleware` compresses the answers, such as the pages, the
+  fragments, and the surfaces and fields of the meshes, at gzip level 1. On a page of 8 charts of
+  4,000 points, level 6 took 3.5 times as long, and level 1 sends 3% more bytes (20% at 1,000
+  points). The extra bytes cost only their own session; below 128 KiB, the time costs every session.
+  A thread compresses a body of 128 KiB or more, or such a piece of an answer sent in pieces. The
+  event loop, which every session shares, compresses a smaller one. Starlette does it since 1.4. No
+  such version runs on Python 3.9, where `_ThreadGZipResponder` does the same.
+- **Compressed bytes not kept.** A browser keeps the answers that are long to compress, such as a
+  mesh's surface, and doesn't ask for them again. Only a cache shared between sessions would save
+  work, and the library doesn't decide that sessions share the app's data. The downloads aren't
+  compressed (see [Downloads on the web](web-file-transfers.md#downloads-on-the-web)), and the
+  static files come compressed once (see
+  [How the scripts load](web-scripts.md#how-the-scripts-load)).
 - **Hidden fragments keep their id.** A hidden fragment's root keeps its id (`hidden`
   attribute), so a later swap has a target. A form row's label, field and message hide each on their
   own. Once all three are hidden, a rule of `app.css` hides the row (`data-cui="row"`) and its cell

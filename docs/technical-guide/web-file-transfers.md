@@ -205,8 +205,8 @@ The download uses a ticket, like a file on disk. During the GET, `webcore/stream
   The GET takes the ticket before its answer holds the session. The lookup of the GET counts as
   a request, so only a `session_idle` shorter than that gap could save the session meanwhile;
   the stream would then answer 404.
-- **Not compressed.** `GZipMiddleware` would compress each piece on the event loop. The app's
-  downloads (`/_composeui/download/`) skip it, the bytes and the files too.
+- **Not compressed.** `GZipMiddleware` would compress each piece, which takes time from the other
+  sessions. The app's downloads (`/_composeui/download/`) skip it, the bytes and the files too.
 
 ### Why use POST and GET
 
