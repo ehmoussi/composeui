@@ -236,6 +236,7 @@ if TYPE_CHECKING:
     from collections.abc import Callable, Generator, Iterable, Iterator, Sized
     from typing import BinaryIO
 
+    from PIL.Image import Image
     from playwright.sync_api import (
         APIResponse,
         BrowserContext,
@@ -908,7 +909,9 @@ def edited_pipe_base_url() -> Iterator[str]:
 def browser() -> Iterator[Browser]:
     with sync_playwright() as playwright:
         try:
-            browser = playwright.chromium.launch()
+            # the processor draws WebGL on every machine, also one with a graphics card:
+            # `_NAME_A_CARD` stands for a card
+            browser = playwright.chromium.launch(args=["--use-angle=swiftshader"])
         except Error as error:
             reason = f"no Chromium for Playwright: {error.message.splitlines()[0]}"
             raise pytest.skip.Exception(reason) from error
@@ -1254,6 +1257,16 @@ def test_a_mesh_shows_its_description_without_webgl(browser: Browser) -> None:
         assert box["width"] > 100
 
 
+#: a browser that names a graphics card: the tests' own names SwiftShader, the processor's
+_NAME_A_CARD = """
+const getParameter = WebGL2RenderingContext.prototype.getParameter;
+WebGL2RenderingContext.prototype.getParameter = function (name) {
+  const isRenderer = name === this.RENDERER || name === 0x9246;  // UNMASKED_RENDERER_WEBGL
+  return isRenderer ? "ANGLE (NVIDIA GeForce RTX 2080)" : getParameter.call(this, name);
+};
+"""
+
+
 @define_view
 class _EdgesMainView(MainView):
     thin: MeshView = child(MeshView, title="Thin edges", edge_color="#ff0000", edge_width=1)
@@ -1266,6 +1279,16 @@ def test_a_mesh_draws_its_edges_as_wide_and_in_the_color_it_sets_but_not_its_lin
     pytest.importorskip("numpy")  # the mesh extra's
     image = pytest.importorskip("PIL.Image")
 
+    def counts(canvas: Locator) -> tuple[int, int]:
+        """Get the count of the red edges' pixels, and of the blue beam's on the right."""
+        pixels = image.open(io.BytesIO(canvas.screenshot())).convert("RGB")
+        middle = pixels.width // 2
+        edges = beam = 0
+        for index, (red, _green, blue) in enumerate(pixels.getdata()):
+            edges += red > blue + 60
+            beam += index % pixels.width > middle and blue > red + 60
+        return edges, beam
+
     def build() -> _EdgesMainView:
         main_view = _EdgesMainView()
         # a square on the left, its edges drawn, and a beam on the right, a line cell
@@ -1277,32 +1300,31 @@ def test_a_mesh_draws_its_edges_as_wide_and_in_the_color_it_sets_but_not_its_lin
         return main_view
 
     app = WebApplication(build_main_view=build).create_starlette_app()
-    with _serve(app) as url, browser.new_context(base_url=url) as context:
-        page = context.new_page()
-        page.goto("/")
+    drawn: dict[tuple[bool, str], tuple[int, int]] = {}
+    with _serve(app) as url:
+        for has_card in (True, False):
+            with browser.new_context(base_url=url) as context:
+                if has_card:
+                    context.add_init_script(_NAME_A_CARD)
+                page = context.new_page()
+                page.goto("/")
 
-        def counts(name: str) -> tuple[int, int]:
-            """Get the count of the red edges' pixels, and of the blue beam's on the right."""
-            canvas = page.get_by_role("region", name=name).locator("canvas")
-            pixels = image.open(io.BytesIO(canvas.screenshot())).convert("RGB")
-            middle = pixels.width // 2
-            edges = beam = 0
-            for index, (red, _green, blue) in enumerate(pixels.getdata()):
-                edges += red > blue + 60
-                beam += index % pixels.width > middle and blue > red + 60
-            return edges, beam
+                def both_drawn(page: Page = page, *, has_card: bool = has_card) -> None:
+                    for name in ("Thin edges", "Wide edges"):
+                        canvas = page.get_by_role("region", name=name).locator("canvas")
+                        drawn[has_card, name] = counts(canvas)
+                        assert min(drawn[has_card, name]) > 0
 
-        drawn: dict[str, tuple[int, int]] = {}
-
-        def both_drawn() -> None:
-            for name in ("Thin edges", "Wide edges"):
-                drawn[name] = counts(name)
-                assert min(drawn[name]) > 0
-
-        _eventually(both_drawn)
-        (thin_edges, thin_beam), (wide_edges, wide_beam) = drawn.values()
-        assert wide_edges > 2 * thin_edges
-        assert wide_beam == thin_beam > 0
+                _eventually(both_drawn)
+    (thin_edges, thin_beam), (wide_edges, wide_beam) = (
+        drawn[True, "Thin edges"],
+        drawn[True, "Wide edges"],
+    )
+    assert wide_edges > 2 * thin_edges
+    assert wide_beam == thin_beam > 0
+    # as wide without a graphics card, on a canvas of twice the pixels
+    assert drawn[False, "Wide edges"] == pytest.approx((wide_edges, wide_beam), rel=0.2)
+    assert drawn[False, "Wide edges"][0] > 2 * drawn[False, "Thin edges"][0]
 
 
 @define_view
@@ -1489,24 +1511,165 @@ def test_a_fit_equal_to_the_user_s_camera_still_fits_the_next_width(browser: Bro
         _eventually(fitted_from_the_top)
 
 
-class _HeldTopApp(WebApplication[_BoxMainView]):
-    """A box whose Top button starts a job, held by `release`, that turns its camera to the top."""
+def _box_colors(content: bytes) -> int:
+    """Count the colors of a drawn box: its 3 sides' and the background's, 4 without smoothing."""
+    image = pytest.importorskip("PIL.Image")
+    pixels = image.open(io.BytesIO(content)).convert("RGB")
+    # without the border, where the focus shows, and the saved image's title
+    inside = pixels.crop((10, 70, pixels.width - 10, pixels.height - 10))
+    return len(set(inside.getdata()))
 
-    def __init__(self, release: threading.Event) -> None:
+
+def _canvas_scale(canvas: Locator) -> float:
+    """Get how many pixels the canvas draws across a pixel of the page."""
+    scale: float = canvas.evaluate("canvas => canvas.width / canvas.clientWidth")
+    return round(scale, 1)
+
+
+def _press(page: Page, region: Locator) -> tuple[float, float]:
+    """Press the mouse at the middle of the region, and get where."""
+    x, y = _center(region)
+    page.mouse.move(x, y)
+    page.mouse.down()
+    return x, y
+
+
+def test_without_a_card_a_mesh_draws_steps_while_held_and_smooth_edges_at_rest(
+    browser: Browser,
+) -> None:
+    pytest.importorskip("numpy")  # the mesh extra's
+    with _serve(_box_app()) as url, browser.new_context(base_url=url) as context:
+        page = context.new_page()
+        page.set_viewport_size({"width": 900, "height": 700})
+        page.goto("/")
+        region = page.get_by_role("region", name="Box")
+        expect(region).to_have_attribute("aria-busy", "false")
+        canvas = region.locator("canvas")
+
+        def smooth() -> None:
+            assert _box_colors(canvas.screenshot()) > 10
+
+        _eventually(smooth)
+        x, y = _press(page, region)
+        page.mouse.move(x + 20, y, steps=4)
+        assert _box_colors(canvas.screenshot()) == 4
+        page.mouse.up()
+        assert _box_colors(canvas.screenshot()) > 10
+        page.set_viewport_size({"width": 700, "height": 700})
+
+        def sized() -> None:
+            assert _canvas_scale(canvas) == 2
+
+        _eventually(sized)
+        _eventually(smooth)
+        # the image too
+        with page.expect_download() as download_info:
+            page.get_by_role("button", name="Save Image").click()
+        assert _box_colors(download_info.value.path().read_bytes()) > 10
+
+
+def test_a_card_smooths_a_mesh_while_it_turns_too_and_both_turn_and_save_it_alike(
+    browser: Browser,
+) -> None:
+    pytest.importorskip("numpy")  # the mesh extra's
+    image = pytest.importorskip("PIL.Image")
+    turned, sizes = [], []
+    with _serve(_box_app()) as url:
+        for has_card in (True, False):
+            with browser.new_context(base_url=url) as context:
+                if has_card:
+                    context.add_init_script(_NAME_A_CARD)
+                page = context.new_page()
+                page.goto("/")
+                region = page.get_by_role("region", name="Box")
+                expect(region).to_have_attribute("aria-busy", "false")
+                canvas = region.locator("canvas")
+                assert _canvas_scale(canvas) == (1 if has_card else 2)
+                at_rest = _drawn_box(canvas)
+                x, y = _press(page, region)
+                # a single move: a jump at the press would add to it
+                page.mouse.move(x + 60, y + 20)
+
+                def has_turned(
+                    canvas: Locator = canvas, at_rest: tuple[int, ...] = at_rest
+                ) -> None:
+                    box = _drawn_box(canvas)
+                    assert max(abs(a - b) for a, b in zip(box, at_rest)) > 5
+
+                _eventually(has_turned)  # vtk.js draws a move in a later frame
+                if has_card:
+                    assert _box_colors(canvas.screenshot()) > 10
+                assert _canvas_scale(canvas) == 1
+                turned.append(_drawn_box(canvas))
+                page.mouse.up()
+                with page.expect_download() as download_info:
+                    page.get_by_role("button", name="Save Image").click()
+                saved = download_info.value.path().read_bytes()
+                assert _box_colors(saved) > 10
+                sizes.append(image.open(io.BytesIO(saved)).size)
+    assert turned[1] == pytest.approx(turned[0], abs=1)
+    assert sizes[0] == sizes[1]
+
+
+#: notes how opaque a mesh's canvas is once the page has handled its new size: 0 when it is empty,
+#: which the browser would show
+_NOTE_RESIZED = """
+element => {
+  const canvas = element.querySelector("canvas");
+  const width = canvas.width;
+  new ResizeObserver(() => {  // after the page's own, which came first
+    if (canvas.width === width) return;
+    const copy = document.createElement("canvas").getContext("2d");
+    copy.drawImage(canvas, 0, 0);
+    window.resizedAlpha ??= copy.getImageData(5, 5, 1, 1).data[3];
+  }).observe(canvas.closest("[data-mesh] > div"));
+}
+"""
+
+
+def test_a_mesh_resized_while_the_user_holds_it_shows_no_empty_frame(browser: Browser) -> None:
+    pytest.importorskip("numpy")  # the mesh extra's
+    with _serve(_box_app()) as url, browser.new_context(base_url=url) as context:
+        page = context.new_page()
+        page.set_viewport_size({"width": 900, "height": 700})
+        page.goto("/")
+        region = page.get_by_role("region", name="Box")
+        expect(region).to_have_attribute("aria-busy", "false")
+        x, y = _press(page, region)
+        page.mouse.move(x + 20, y)
+        region.evaluate(_NOTE_RESIZED)
+        page.set_viewport_size({"width": 700, "height": 700})
+        page.wait_for_function("() => window.resizedAlpha !== undefined")
+        assert page.evaluate("window.resizedAlpha") == 255
+        page.mouse.up()
+
+
+class _HeldTopApp(WebApplication[_BoxMainView]):
+    """A box whose Top button starts a job, held by `release`, that turns its camera to the top.
+
+    With `disables`, the job's end disables the box instead.
+    """
+
+    def __init__(self, release: threading.Event, *, disables: bool = False) -> None:
         def build() -> _BoxMainView:
             main_view = _BoxMainView()
             main_view.box.mesh = _BOX
+            main_view.box.orientation_axes = disables
             return main_view
 
         super().__init__(build_main_view=build)
         self._release = release
+        self._disables = disables
 
     @override
     def setup_session(self, main_view: _BoxMainView) -> None:
         task = main_view.jobs.task(lambda _job: self._release.wait(10))
 
         def top(_released: bool) -> None:
-            main_view.box.camera = CameraPreset.TOP
+            if self._disables:
+                main_view.box.is_enabled = False
+            else:
+                main_view.box.camera = CameraPreset.TOP
             main_view.camera.text = "Turned to the top"
 
         def start() -> None:
@@ -1514,6 +1677,139 @@ class _HeldTopApp(WebApplication[_BoxMainView]):
 
         task.finished.connect(top)
         main_view.top.clicked.connect(start)
+
+
+@pytest.mark.parametrize("end", ["elsewhere", "missed", "disabled"])
+def test_a_drag_that_loses_its_canvas_ends_and_leaves_its_canvas_as_at_rest(
+    browser: Browser, end: str
+) -> None:
+    pytest.importorskip("numpy")  # the mesh extra's
+    release = threading.Event()
+    disables = end == "disabled"
+    try:
+        with (
+            _serve(_HeldTopApp(release, disables=disables).create_starlette_app()) as url,
+            browser.new_context(base_url=url) as context,
+        ):
+            page = context.new_page()
+            page.goto("/")
+            region = page.get_by_role("region", name="Box")
+            expect(region).to_have_attribute("aria-busy", "false")
+            canvas = region.locator("canvas")
+
+            def scaled_as_at_rest() -> None:
+                assert _canvas_scale(canvas) == 2
+
+            with _posted(page):
+                page.get_by_role("button", name="Top").click()  # the job starts, held
+            x, y = _press(page, region)
+            page.mouse.move(x + 20, y, steps=4)
+            assert _canvas_scale(canvas) == 1
+            release.set()
+            # the swap moves the canvas into a new element: it loses the pointer
+            expect(page.get_by_text("Turned to the top")).to_be_visible()
+            if not disables:
+                assert _canvas_scale(canvas) == 1  # the drag goes on
+                if end == "elsewhere":
+                    page.mouse.move(2, 2)
+                    with _posted(page):  # the user's camera, at the release
+                        page.mouse.up()
+                else:  # the browser gives no release of its own, only a move without a button
+                    context.new_cdp_session(page).send(
+                        "Input.dispatchMouseEvent",
+                        {"type": "mouseMoved", "x": x, "y": y, "buttons": 0},
+                    )
+                assert _canvas_scale(canvas) == 2
+            _eventually(scaled_as_at_rest)  # also once disabled
+    finally:
+        release.set()
+
+
+@pytest.mark.parametrize("part", ["canvas", "[data-axis='2'][data-sign='1']"])
+def test_a_mesh_disabled_while_the_user_turns_it_stops_turning(browser: Browser, part: str) -> None:
+    pytest.importorskip("numpy")  # the mesh extra's
+    release = threading.Event()
+    app = _HeldTopApp(release, disables=True).create_starlette_app()
+    try:
+        with _serve(app) as url, browser.new_context(base_url=url) as context:
+            page = context.new_page()
+            page.goto("/")
+            region = page.get_by_role("region", name="Box")
+            expect(region).to_have_attribute("aria-busy", "false")
+            with _posted(page):
+                page.get_by_role("button", name="Top").click()  # the job starts, held
+            canvas = region.locator("canvas")
+            at_rest = _drawn_box(canvas)
+            x, y = _press(page, region.locator(part))
+            page.mouse.move(x + 20, y + 10, steps=4)
+
+            def turned() -> None:
+                assert _drawn_box(canvas) != at_rest
+
+            _eventually(turned)
+            release.set()
+            expect(page.get_by_text("Turned to the top")).to_be_visible()
+            page.mouse.move(x - 30, y - 30, steps=8)
+            # the server's camera, as before the drag, once the frames of the moves are drawn
+            page.evaluate(
+                "() => new Promise(done => requestAnimationFrame(() => "
+                "requestAnimationFrame(done)))"
+            )
+            assert _drawn_box(canvas) == at_rest
+            page.mouse.up()
+    finally:
+        release.set()
+
+
+def test_a_mesh_disabled_just_after_the_wheel_shows_the_app_s_camera(browser: Browser) -> None:
+    """vtk.js tells the end of a wheel's move 0.2 s later: the page's clock waits before it."""
+    pytest.importorskip("numpy")  # the mesh extra's
+
+    def build() -> _BoxMainView:
+        main_view = _BoxMainView()
+        main_view.box.mesh = _BOX
+
+        def disable() -> None:
+            main_view.box.is_enabled = False
+
+        main_view.top.clicked.connect(disable)
+        return main_view
+
+    app = WebApplication(build_main_view=build).create_starlette_app()
+    with _serve(app) as url, browser.new_context(base_url=url) as context:
+        page = context.new_page()
+        page.clock.install()
+        page.goto("/")
+        region = page.get_by_role("region", name="Box")
+        expect(region).to_have_attribute("aria-busy", "false")
+        _pause_clock(page)
+        page.clock.run_for(500)
+        canvas = region.locator("canvas")
+        at_rest = _drawn_box(canvas)
+        page.mouse.move(*_center(region))
+        page.mouse.wheel(0, -100)
+
+        def zoomed() -> None:
+            page.clock.run_for(20)  # a frame, drawn once the browser has given the wheel's turn
+            assert _drawn_box(canvas) != at_rest
+
+        _eventually(zoomed)
+        page.get_by_role("button", name="Top").press("Enter")
+        expect(page.get_by_role("button", name="Save Image")).to_be_disabled()
+        page.clock.run_for(2000)  # past the wheel's move, and the post that it would give
+        assert _drawn_box(canvas) == at_rest
+        expect(page.get_by_text("Not moved")).to_be_visible()
+        # the app's fit: it follows the next width
+        page.set_viewport_size({"width": 500, "height": 700})
+
+        def fitted() -> None:
+            size = canvas.bounding_box()
+            assert size is not None
+            assert size["width"] < 500
+            expected = _fitted_box(size["width"], size["height"], CameraPreset.ISO)
+            assert _drawn_box(canvas) == pytest.approx(expected, abs=2)
+
+        _eventually(fitted)
 
 
 def test_a_drag_keeps_the_user_s_camera_from_a_fit_that_code_sets_meanwhile(
@@ -1718,7 +2014,8 @@ def test_a_mesh_is_drawn_once_per_move_and_not_while_the_mouse_is_still(browser:
     with _serve(_held_mesh_app()) as url, browser.new_context(base_url=url) as context:
         page = context.new_page()
         page.clock.install()
-        page.add_init_script(_COUNT_DRAWS)
+        # without a card, a press and a release draw too: the canvas changes its size
+        page.add_init_script(_NAME_A_CARD + _COUNT_DRAWS)
         page.goto("/")
         region = page.get_by_role("region", name="Held beam")
         expect(region).to_have_attribute("aria-busy", "false")
@@ -1918,7 +2215,27 @@ def test_a_user_who_clicks_an_axis_in_the_corner_looks_along_it(browser: Browser
         page.keyboard.press("Enter")
         expect(region.locator("[data-axis]")).to_have_count(0)
         expect(seen).to_have_text("Seen from 0.50, 0.87, 0.00 up 0, 0, 1")
+        assert _canvas_scale(region.locator("canvas")) == 1  # the button is still down
         page.mouse.up()
+        assert _canvas_scale(region.locator("canvas")) == 2
+
+
+def test_without_a_card_a_click_on_an_axis_draws_a_mesh_once(browser: Browser) -> None:
+    with _serve(_axes_mesh_app()) as url, browser.new_context(base_url=url) as context:
+        page = context.new_page()
+        page.clock.install()
+        page.add_init_script(_COUNT_DRAWS)
+        page.goto("/")
+        region = page.get_by_role("region", name="Turned beam")
+        expect(region).to_have_attribute("aria-busy", "false")
+        _pause_clock(page)
+        page.clock.run_for(500)
+        start = page.evaluate("window.drawCalls")
+        region.press("+")
+        one_draw = page.evaluate("window.drawCalls") - start
+        assert one_draw > 0
+        region.locator('[data-axis="2"][data-sign="1"]').click()
+        assert page.evaluate("window.drawCalls") == start + 2 * one_draw
 
 
 def _center(locator: Locator) -> tuple[float, float]:
@@ -2121,6 +2438,8 @@ def test_a_mesh_changed_just_before_its_context_goes_shows_again_after(
         canvas.hover()
         page.mouse.down()
         page.clock.run_for(100)
+        if drawn_at == "frame":  # still held once restored: with steps, without a card
+            before = drawn()
         with _posted(page):
             page.get_by_role("button", name="Describe the mesh").press("Enter")
         expect(region).to_have_accessible_description("A beam described again")
@@ -2907,10 +3226,12 @@ def test_a_mesh_s_image_is_the_same_on_a_hidpi_screen(browser: Browser) -> None:
     """Its size, its texts and its edges are in the page's pixels, not the screen's."""
     image = pytest.importorskip("PIL.Image")
     image_chops = pytest.importorskip("PIL.ImageChops")
-    saved = []
     with _serve(_field_mesh_app()) as url:
-        for pixel_ratio in (1, 2):
+
+        def save(pixel_ratio: float, *, has_card: bool) -> Image:
             with browser.new_context(base_url=url, device_scale_factor=pixel_ratio) as context:
+                if has_card:
+                    context.add_init_script(_NAME_A_CARD)
                 page = context.new_page()
                 page.goto("/")
                 region = page.get_by_role("region", name="Heated beam")
@@ -2918,19 +3239,93 @@ def test_a_mesh_s_image_is_the_same_on_a_hidpi_screen(browser: Browser) -> None:
                     page.get_by_role("button", name="Show the temperature").click()
                 expect(region).to_have_attribute("aria-busy", "false")
 
-                def by_its_field(region: Locator = region) -> None:
+                def by_its_field() -> None:
                     assert _hues(region) == {"red", "green"}
 
                 _eventually(by_its_field)
+                # without a card, no more pixels to smooth the mesh than a HiDPI screen has
+                scale = _canvas_scale(region.locator("canvas"))
+                assert scale == (pixel_ratio if has_card else 2)
                 with page.expect_download() as download_info:
                     page.get_by_role("button", name="Save Image").click()
-                saved.append(image.open(download_info.value.path()).convert("RGB"))
-    low, high = saved
-    assert high.size == low.size
-    # the same picture but for a few pixels of the edges' antialiasing: edges as thin as on
-    # the HiDPI screen differ on 0.5% of the pixels
-    differences = image_chops.difference(low, high).convert("L").getdata()
-    assert sum(value > 40 for value in differences) < 0.002 * low.width * low.height
+                saved: Image = image.open(download_info.value.path()).convert("RGB")
+                return saved
+
+        for has_card in (True, False):
+            low, middle, high = (save(ratio, has_card=has_card) for ratio in (1, 1.5, 2))
+            # a canvas has whole pixels: at 1.5, the image can have one less
+            assert low.size == high.size == pytest.approx(middle.size, abs=1)
+            # the same picture but for a few pixels of the edges' antialiasing: edges as thin as
+            # on the HiDPI screen differ on 0.5% of the pixels
+            differences = image_chops.difference(low, high).convert("L").getdata()
+            assert sum(value > 40 for value in differences) < 0.002 * low.width * low.height
+
+
+def test_a_mesh_without_a_card_on_a_page_zoomed_out_draws_twice_the_screen_s_pixels(
+    browser: Browser,
+) -> None:
+    pytest.importorskip("numpy")  # the mesh extra's
+    with (
+        _serve(_box_app()) as url,
+        browser.new_context(base_url=url, device_scale_factor=0.5) as context,
+    ):
+        page = context.new_page()
+        page.goto("/")
+        region = page.get_by_role("region", name="Box")
+        expect(region).to_have_attribute("aria-busy", "false")
+        assert _canvas_scale(region.locator("canvas")) == 1  # 0.5 of the screen's, twice
+
+
+def test_a_large_mesh_view_without_a_card_is_smoothed_within_the_limit_of_its_pixels(
+    browser: Browser,
+) -> None:
+    pytest.importorskip("numpy")  # the mesh extra's
+    image = pytest.importorskip("PIL.Image")
+
+    def build() -> _BoxMainView:
+        main_view = _BoxMainView()
+        main_view.box.mesh = _BOX
+        main_view.box.can_enlarge = True
+        return main_view
+
+    app = WebApplication(build_main_view=build).create_starlette_app()
+    with _serve(app) as url, browser.new_context(base_url=url) as context:
+        page = context.new_page()
+        page.set_viewport_size({"width": 1400, "height": 1000})
+        page.goto("/")
+        region = page.get_by_role("region", name="Box")
+        expect(region).to_have_attribute("aria-busy", "false")
+        page.get_by_role("button", name="Enlarge").click()
+        canvas = region.locator("canvas")
+
+        def sizes() -> tuple[int, int, int, int]:
+            """Get the canvas's pixels across and down, and the page's that it covers."""
+            read = (
+                "canvas => [canvas.width, canvas.height, canvas.clientWidth, canvas.clientHeight]"
+            )
+            width, height, shown_width, shown_height = canvas.evaluate(read)
+            return width, height, shown_width, shown_height
+
+        def doubled() -> None:
+            width, _, shown_width, shown_height = sizes()
+            assert shown_height > 700
+            assert width == 2 * shown_width
+
+        _eventually(doubled)
+        # the capture is less than twice as large as the image, whose size stays
+        with page.expect_download() as download_info:
+            page.get_by_role("button", name="Save Image").click()
+        content = download_info.value.path().read_bytes()
+        assert _box_colors(content) > 10
+        assert image.open(io.BytesIO(content)).width == pytest.approx(2 * sizes()[2], abs=1)
+        page.set_viewport_size({"width": 2800, "height": 1900})
+
+        def limited() -> None:
+            width, height, shown_width, shown_height = sizes()
+            assert 4 * shown_width * shown_height > 16e6
+            assert 15.9e6 < width * height <= 16e6
+
+        _eventually(limited)
 
 
 #: counts the arrays of values that `meshes.js` gives vtk.js, once vtk.js is loaded

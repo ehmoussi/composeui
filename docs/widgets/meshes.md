@@ -136,6 +136,13 @@ Then open http://127.0.0.1:8000 in a browser. For a Qt window, add `--backend qt
   turns with it. A face that faces the lamp shows its color as it is, and the others darker,
   by as much as they turn away from it: each side of a box shows in its own shade. Every face
   keeps at least 40% of its color.
+- **Without a graphics card, on the web.** On a virtual machine or a remote desktop, the browser
+  can draw the mesh with the processor. A drag on the mesh then shows its slanted lines, such as
+  its outline and the cells' edges, with steps, so that a large mesh follows the pointer. These
+  lines are smooth again once the user releases the mesh. On a HiDPI screen, they keep their steps,
+  which are smaller there. The saved image is smooth on any screen, except a very
+  large view's. When the browser doesn't tell that it has no graphics card, the lines stay smooth
+  during a drag, and a large mesh turns more slowly.
 - **Orientation axes.** Set `orientation_axes` to `True` to show the x, y and z axes in the
   top right corner of the view, `False` by default. A dot marks each end of an axis, in red,
   green or blue, with its letter on the plus end. The axes turn with the mesh. When the user
@@ -464,8 +471,9 @@ the other built-in text. A disabled view disables its button too.
   again, not the surface. A field on the cells' corners sends a number per corner of each face: a
   surface of 2,000,000 triangles sends 24 MB, which the server makes in about 0.3 s. A deformation
   sends 12 bytes per point of the surface, apart from the surface too, and a change of its scale
-  sends no points: the browser moves them. Without a GPU, as in a virtual machine, the browser
-  turns such a mesh slowly.
+  sends no points: the browser moves them. Without a graphics card, as on a virtual
+  machine, the browser turns such a mesh more slowly, and shows steps during a drag (see
+  [Camera, groups, and edges](#camera-groups-and-edges)).
 - **Textual** doesn't show a `MeshView`. The other views of the app still show.
 
 | Qt | Web |

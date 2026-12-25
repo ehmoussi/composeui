@@ -77,6 +77,11 @@ backends' modules included, can change in any release without an entry here.
   was drawn at each frame, about 60 times per second, while the user held a mouse button or a finger
   on it, even without a move. It was also drawn for almost a second after each turn of the wheel.
   This kept the graphics card busy, or the processor of a computer without one.
+- On the web, a `MeshView` turns a large mesh faster in a browser without a graphics card, such as
+  on a virtual machine: 415,000 triangles turn at about 20 frames per second instead of 7. During a
+  drag, slanted lines show steps. They are smooth again once the user releases the mesh, except on
+  a HiDPI screen, where the steps stay and are smaller. With a graphics card, the mesh is drawn as
+  before.
 - On Qt, a `HeatmapView` with many cells moves, zooms and shows the hovered cell without a delay.
   With 240 rows of 240 cells, each takes about 5 ms instead of 300 ms. New values take 40 ms
   instead of 600 ms, and the first display 100 ms instead of 1.7 s. With NumPy installed, the web
@@ -180,6 +185,14 @@ backends' modules included, can change in any release without an entry here.
   each new result of a study. It went back to the first row at each change. The keyboard's focus
   stays too, on the header or on the row at the same position. A sort, a search, a filter or a new
   `source` still starts from the first row.
+- On the web, when the app changed a `MeshView` during the user's drag and the user released the
+  mesh elsewhere on the page, the app got the new camera only once the pointer came back over the
+  mesh. It now gets it at the release.
+- On the web, a `MeshView` that the app disabled while the user turned or zoomed the mesh kept the
+  user's camera, which the app didn't have. It now shows the app's camera, and the turn stops.
+- On the web, a `MeshView` whose size changed while the user turned the mesh, such as when a panel
+  opened beside it, showed no mesh for one frame. It now shows the mesh at its new size
+  at once.
 - On the web, Save Image of a `MeshView` could save the page's colors, such as a dark background,
   when the view changed just after the click while the user held the mesh, or just after a turn of
   the wheel.

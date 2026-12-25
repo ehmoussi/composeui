@@ -44,19 +44,55 @@
      a press is a drag, in pixels */
   var AXES_TURN = 2;
   var DRAG_DISTANCE = 3;
+  /* the renderers that draw with the processor, by their names: Chromium's SwiftShader, Mesa's
+     llvmpipe and softpipe, Windows's Basic Render Driver, and Apple's Software Renderer */
+  var SOFTWARE = /swiftshader|llvmpipe|softpipe|basic render|software/i;
+  /* without a graphics card, how many pixels the mesh at rest is drawn with, across a pixel of
+     the page or of a saved image: the browser shrinks them, which smooths the edges */
+  var REST_PIXELS = 2;
+  /* the pixels that such a canvas is enlarged to at most: each takes 8 bytes, and as many again
+     in a saved image */
+  var MAX_PIXELS = 16e6;
   /** @type {Map<string, MeshEntry>} each widget's render window, by widget id */
   var meshes = new Map();
   /** @type {boolean | null} whether the browser draws WebGL, once asked */
   var hasWebGL = null;
+  /* whether the processor draws, without a graphics card. A name that the browser hides or
+     that `SOFTWARE` doesn't know counts as a card's */
+  var isSoftware = false;
+  /* how large a canvas the browser draws, in pixels, across and down */
+  var maxSize = 0;
   var vtkMapper = vtk.Rendering.Core.vtkMapper;
   /* lines in front of the faces they lie on; process-wide in vtk.js, as in VTK */
   vtkMapper.setResolveCoincidentTopologyToPolygonOffset();
+  /* a canvas without antialiasing when the processor draws: a frame of a large mesh then takes a
+     third of the time. A context keeps for life what it is made with, and vtk.js makes its own as
+     soon as the window is: this one comes first, and vtk.js's request gives it back */
+  vtk.Rendering.Core.vtkRenderWindow.registerViewConstructor("WebGL",
+    /** @param {any} values */
+    function (values) {
+      var view = vtk.Rendering.OpenGL.vtkRenderWindow.newInstance(values);
+      // the other attributes are vtk.js's own (`get3DContext`)
+      if (isSoftware) view.getCanvas().getContext("webgl2", {
+        antialias: false, preserveDrawingBuffer: false, depth: true, alpha: true,
+        powerPreference: "high-performance"
+      });
+      return view;
+    }
+  );
 
   function webGLAvailable() {
     if (hasWebGL === null) {
       var canvas = document.createElement("canvas");
       var context = canvas.getContext("webgl2") || canvas.getContext("webgl");
       hasWebGL = context !== null;
+      if (context !== null) {
+        var names = context.getExtension("WEBGL_debug_renderer_info");
+        isSoftware = SOFTWARE.test(String(context.getParameter(
+          names === null ? context.RENDERER : names.UNMASKED_RENDERER_WEBGL
+        )));
+        maxSize = context.getParameter(context.MAX_RENDERBUFFER_SIZE);
+      }
       loseContext(canvas);
     }
     return hasWebGL;
@@ -66,6 +102,51 @@
     var context = canvas.getContext("webgl2") || canvas.getContext("webgl");
     var extension = context === null ? null : context.getExtension("WEBGL_lose_context");
     if (extension !== null) extension.loseContext();
+  }
+  /** how many times larger to draw a canvas of `width` by `height` pixels that no graphics card
+   * smooths: `wanted`, or less for a canvas too large; 1 with a card
+   * @param {number} width @param {number} height @param {number} wanted */
+  function restScale(width, height, wanted) {
+    if (!isSoftware) return 1;
+    return Math.max(1, Math.min(
+      wanted, maxSize / Math.max(width, height), Math.sqrt(MAX_PIXELS / (width * height))
+    ));
+  }
+  /* the canvas's size: its pixels on the screen, times the entry's scale. Gives whether it
+     changed: the browser then clears the canvas, which is to draw in the same task */
+  /** @param {MeshEntry} entry @returns {boolean} */
+  function sizeCanvas(entry) {
+    var box = entry.container.getBoundingClientRect();
+    var ratio = window.devicePixelRatio || 1;
+    var width = Math.floor(box.width * ratio);
+    var height = Math.floor(box.height * ratio);
+    if (width === 0 || height === 0) return false; // not shown: its size stays for when it is
+    // the screen's own pixels while the user holds the mesh: the frames follow their move. At
+    // rest, no more than `REST_PIXELS` times these on a page zoomed out, which has fewer
+    entry.scale = entry.held.size > 0 ? 1 :
+      restScale(width, height, REST_PIXELS / Math.max(1, ratio));
+    return entry.window.getApiSpecificRenderWindow().setSize(
+      Math.floor(width * entry.scale), Math.floor(height * entry.scale)
+    );
+  }
+  /* a pointer pressed on the mesh or its axes. Before vtk.js reads the press: it keeps the
+     pointer's place in the canvas's pixels, and the mesh would jump if their size changed after */
+  /** @param {MeshEntry} entry @param {PointerEvent} press */
+  function startHold(entry, press) {
+    if (press.button > 2) return; // vtk.js takes the three first buttons only
+    entry.held.set(press.pointerId, press);
+    if (sizeCanvas(entry)) paint(entry); // the lines' widths are in the canvas's pixels
+  }
+  /* the pointer released, or its view disabled. vtk.js misses the release when a swap during the
+     drag moved the canvas, which loses the pointer: its drag ends here too, which posts the
+     camera. After a release that it got, it does nothing */
+  /** @param {MeshEntry} entry @param {number} pointer */
+  function endHold(entry, pointer) {
+    var press = entry.held.get(pointer);
+    if (press === undefined) return;
+    entry.held.delete(pointer);
+    entry.window.getInteractor().handlePointerCancel(press);
+    if (sizeCanvas(entry)) paint(entry);
   }
   /** @param {string} color @returns {number[]} red, green, blue from 0 to 1 */
   function rgb(color) {
@@ -375,7 +456,7 @@
   function paint(entry, look) {
     var spec = entry.drawn;
     var background = look === undefined ? backgroundOf(entry.element) : look.background;
-    var lineScale = look === undefined ? 1 : look.lineScale;
+    var lineScale = look === undefined ? entry.scale : look.lineScale;
     var lineWidth = spec.line_width * lineScale;
     var isDark = (Math.max.apply(null, background) + Math.min.apply(null, background)) / 2 <
       LIGHT;
@@ -849,8 +930,11 @@
       var dx = event.clientX - /** @type {number} */ (last[0]);
       var dy = event.clientY - /** @type {number} */ (last[1]);
       // a hand's tremble in a click is not a drag
-      if (!isDragging && Math.hypot(dx, dy) < DRAG_DISTANCE) return;
-      isDragging = true;
+      if (!isDragging) {
+        if (Math.hypot(dx, dy) < DRAG_DISTANCE) return;
+        isDragging = true;
+        startHold(entry, press);
+      }
       entry.isCameraDue = false;
       last = [event.clientX, event.clientY];
       var vtkCamera = entry.renderer.getActiveCamera();
@@ -936,6 +1020,17 @@
     entry.spec = spec;
     // the user's moves off while disabled; the keys check the spec
     entry.container.style.pointerEvents = spec.enabled ? "" : "none";
+    if (!spec.enabled) {
+      // the user's drag ends here, on the axes or the mesh, and its camera is not posted, even
+      // when the view is enabled again before the post
+      if (entry.axes !== null && entry.axes.endDrag !== null) entry.axes.endDrag();
+      entry.held.forEach(function (_press, pointer) { endHold(entry, pointer); });
+      clearTimeout(entry.timer);
+      entry.isMoving = false;
+      // after a turn of the wheel, vtk.js tells the move 0.2 s later: the camera shown is not
+      // the one kept here, and `showCamera` sets the server's in any case
+      entry.camera = [];
+    }
     // a camera that code set; not the user's own, which comes back in each swap. While the
     // user's move is not posted yet, the server's camera is older: the move wins, and its
     // post sets the server's. A disabled view drops the post: the server's camera wins.
@@ -982,10 +1077,16 @@
         if (container.clientWidth === 0 || container.clientHeight === 0) return;
         // a fitted camera fits the new width; the user's camera stays, also while it moves
         if (entry.isFitted && entry.drawn.fit !== null) setCamera(entry, specCamera(entry));
-        letDraw(entry); // a new size empties the canvas
-        view.resize();
+        sizeCanvas(entry);
+        paint(entry);
+        // while a gesture lasts, `draw` waits for the next frame, and this one would show the
+        // canvas that its new size emptied: drawn now, once
+        if (interactor.isAnimating() && !isLost(entry)) {
+          interactor.getView().traverseAllPasses();
+          interactor.setEnableRender(false);
+        }
       }),
-      isDeleted: false
+      held: new Map(), scale: 1, isDeleted: false
     };
     // in place of vtk.js's light on the camera, which its first draw made
     var light = vtk.Rendering.Core.vtkLight.newInstance();
@@ -1000,7 +1101,19 @@
     });
     style.onEndInteractionEvent(function () {
       entry.isDragging = false;
-      cameraMoved(entry);
+      if (entry.spec.enabled) cameraMoved(entry); // else the server's camera shows already
+    });
+    // on the way down to the canvas: before vtk.js's own handler. The axes start their own hold
+    // once dragged (`dragAxes`): a click on a dot draws once
+    container.addEventListener("pointerdown", function (event) {
+      var isOnAxes = entry.axes !== null &&
+        entry.axes.svg.contains(/** @type {Element} */ (event.target));
+      if (!isOnAxes || event.button !== 0) startHold(entry, event);
+    }, true);
+    // a release that the page didn't get, such as out of the window: as vtk.js sees it. The page
+    // gets each release of a finger
+    container.addEventListener("pointermove", function (event) {
+      if (event.buttons === 0 && event.pointerType !== "touch") endHold(entry, event.pointerId);
     });
     // a click gives the element the focus, which vtk.js's handling of the pointer keeps away
     container.addEventListener("pointerdown", function () {
@@ -1038,7 +1151,7 @@
     });
     adopt(entry, element);
     entry.legend = entry.ownLegend; // from the start: no image that it could contradict
-    view.resize();
+    sizeCanvas(entry);
     paint(entry); // the background alone
     entry.observer.observe(container);
     applySpec(entry, text);
@@ -1106,10 +1219,11 @@
   function imageName(title) {
     return (title.replace(/[^\p{L}\p{N} _-]/gu, "_").trim() || "mesh") + ".png";
   }
-  /* the view's image: the canvas drawn again at `IMAGE_SCALE` times its size, in the light
-     theme whatever the page's (a figure for a document), under the title and over the
-     field's legend. vtk.js draws it in the click's task, and the page again before the browser
-     shows a frame: in the same task, or at the next frame while a gesture lasts. */
+  /* the view's image: the canvas drawn again at `IMAGE_SCALE` times its size, or more to smooth
+     it without a graphics card, in the light theme whatever the page's (a figure for a document),
+     under the title and over the field's legend. vtk.js draws it in the click's task, and the
+     page again before the browser shows a frame: in the same task, or at the next frame while a
+     gesture lasts. */
   /** @param {MeshEntry} entry */
   function saveImage(entry) {
     if (isLost(entry)) return; // no graphics to draw it with
@@ -1125,11 +1239,18 @@
     var ink = "rgb(" + rgbOf(style.color).join(",") + ")";
     stage.remove();
     var renderWindow = entry.window.getRenderWindow();
-    // the canvas has a pixel per device pixel: twice the page's pixels on a HiDPI screen.
+    // the canvas has a pixel per device pixel, times the entry's scale: twice the page's pixels
+    // on a HiDPI screen. Its size first: the device's pixels may have changed since.
     // The image has `IMAGE_SCALE` per page's pixel whatever the screen, as on Qt: its texts
-    // and its edges, drawn on the capture's canvas, are sized in them
-    var scale = IMAGE_SCALE / window.devicePixelRatio;
-    paint(entry, {background: background, lineScale: IMAGE_SCALE});
+    // and its edges, drawn on the capture's canvas, are sized in them. Without a graphics card,
+    // the capture is larger: `composeImage` shrinks it, which smooths it
+    sizeCanvas(entry);
+    var smoothing = restScale(
+      entry.container.clientWidth * IMAGE_SCALE, entry.container.clientHeight * IMAGE_SCALE,
+      REST_PIXELS
+    );
+    var scale = IMAGE_SCALE * smoothing / (window.devicePixelRatio * entry.scale);
+    paint(entry, {background: background, lineScale: IMAGE_SCALE * smoothing});
     /** @type {Promise<string>} */
     var captured = renderWindow.captureImages("image/png", {scale: scale})[0];
     // now: vtk.js would draw on its own later, and a repaint before then (a swap, a field
@@ -1141,7 +1262,7 @@
       paint(entry);
       var picture = new Image();
       picture.onload = function () {
-        var canvas = composeImage(picture, image, background, ink);
+        var canvas = composeImage(picture, smoothing, image, background, ink);
         canvas.toBlob(function (blob) {
           window.ComposeUI.saveFile(/** @type {Blob} */ (blob), name);
         });
@@ -1150,15 +1271,19 @@
     });
   }
   /**
-   * @param {HTMLImageElement} picture @param {MeshImageSpec} spec
+   * @param {HTMLImageElement} picture @param {number} smoothing how many of its pixels, across,
+   *   make a pixel of the image
+   * @param {MeshImageSpec} spec
    * @param {number[]} background @param {string} ink
    */
-  function composeImage(picture, spec, background, ink) {
+  function composeImage(picture, smoothing, spec, background, ink) {
+    var width = Math.round(picture.width / smoothing);
+    var height = Math.round(picture.height / smoothing);
     var titleHeight = spec.title === "" ? 0 : IMAGE_TITLE_HEIGHT * IMAGE_SCALE;
     var legendHeight = spec.legend === null ? 0 : IMAGE_LEGEND_HEIGHT * IMAGE_SCALE;
     var canvas = document.createElement("canvas");
-    canvas.width = picture.width;
-    canvas.height = titleHeight + picture.height + legendHeight;
+    canvas.width = width;
+    canvas.height = titleHeight + height + legendHeight;
     var context = /** @type {CanvasRenderingContext2D} */ (canvas.getContext("2d"));
     context.fillStyle = "rgb(" + background.join(",") + ")";
     context.fillRect(0, 0, canvas.width, canvas.height);
@@ -1168,9 +1293,9 @@
       context.font = "600 " + 16 * IMAGE_SCALE + "px system-ui, sans-serif";
       context.fillText(spec.title, 0, titleHeight / 2);
     }
-    context.drawImage(picture, 0, titleHeight);
+    context.drawImage(picture, 0, titleHeight, width, height);
     if (spec.legend !== null) {
-      drawLegend(context, spec.legend, titleHeight + picture.height, picture.width, ink);
+      drawLegend(context, spec.legend, titleHeight + height, width, ink);
     }
     return canvas;
   }
@@ -1213,6 +1338,14 @@
       context.fillText(mark[1], barLeft + mark[0] * barWidth, barTop + barHeight + 12 * scale);
     });
   }
+  // on the page, after the handlers of the canvas and the axes, which may miss it
+  ["pointerup", "pointercancel"].forEach(function (name) {
+    document.addEventListener(name, function (event) {
+      meshes.forEach(function (entry) {
+        endHold(entry, /** @type {PointerEvent} */ (event).pointerId);
+      });
+    });
+  });
   document.addEventListener("click", function (event) {
     var button = /** @type {Element} */ (event.target).closest("[data-mesh-png]");
     if (!(button instanceof HTMLElement)) return;
