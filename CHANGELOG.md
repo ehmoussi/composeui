@@ -172,6 +172,18 @@ backends' modules included, can change in any release without an entry here.
   held one dash, which looked like a line without any. The dashes are now as short as the web's.
 - On Textual, a line or the dots of a `ChartView` past the eighth series are drawn in larger dots
   (`•`), in the plot and in the legend. They looked the same as the series whose color they repeat.
+- On the web, a `ChartView` shows all the points that have the same x, for dots and for lines. When
+  its series did not all have the same x, it kept only the last point of a series at each x. A line
+  that goes straight up became a slope. At the end of the x axis, even a series alone lost its
+  points after the first, and the y axis did not reach them. Bars of a series at the same x were
+  lost too, and all of them when the series was alone.
+- On the web, the bins of a histogram on a log y axis of a `ChartView` end at their own height. They
+  were drawn too high, such as a bin of 100 up to 200 on an axis that starts at 100.
+- On the web, a `ChartView` shows each bar of a series of more than 4,000 bars. It lost some of
+  them, and moved others in a stack.
+- On Qt and the web, when points of a series have the same x, the hover shows the value of the point
+  nearest to the cursor. It always showed the same point. In a stack, it is the bar under the
+  cursor. A step line still shows the value that it holds.
 - A line of a `ChartView` did not show a point without a point next to it, such as the only
   computation done among failed ones, or the only point of a line. Qt, the web and report images now
   show it as a dot, as Textual did.

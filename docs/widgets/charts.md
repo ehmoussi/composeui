@@ -289,15 +289,18 @@ Qt, the [toolbar](chart-interactions.md#the-toolbar) adds its own height, 29 pix
 - **Qt** draws the chart with [pyqtgraph](https://www.pyqtgraph.org/) (in the `pyside6` extra). A
   drag moves what the chart shows, or zooms, as the [toolbar](chart-interactions.md#the-toolbar)
   says. The wheel zooms. A double click, or "View All" in the context menu, shows all the data
-  again. When the user hovers over the chart, it shows the value of each series at the cursor. Qt
-  thins a long series to the extremes of the points that share a pixel, again at each zoom. A gap
-  narrower than a pixel does not show until the user zooms in.
+  again. When the user hovers over the chart, it shows the value of each series at the cursor. When
+  points of a series have the same x, it shows the nearest to the cursor, and in a stack the bar
+  under the cursor. Qt thins a long series to the extremes of the points that share a pixel, again
+  at each zoom. A gap narrower than a pixel does not show until the user zooms in.
 - **The web** draws the chart with [uPlot](https://github.com/leeoniya/uPlot). The page loads uPlot
   once it shows a chart. A drag zooms, or moves what the chart shows, as the
   [toolbar](chart-interactions.md#the-toolbar) says. A double click zooms back out. The legend shows
-  the values at the cursor. Before the server sends a long series, it thins the series to the
-  extremes of each bucket of its points, and keeps one gap of each bucket. A zoom does not bring
-  back the points and the gaps left out. A gap narrower than a pixel does not show.
+  the values at the cursor. When points of a series have the same x, it shows the nearest to the
+  cursor, and in a stack the bar under the cursor. Before the server sends a long line or many dots,
+  it thins them to the extremes of each bucket of points, and keeps one gap of each bucket. It sends
+  all the bars. A zoom does not bring back the points and the gaps left out. A gap narrower than a
+  pixel does not show.
 - **Textual** draws the chart with `textual-plotext` (in the `tui` extra). The user cannot zoom or
   hover, but the chart shows the [region](chart-interactions.md#the-part-shown) that the app sets.
   Its legend names the bars before the lines and the dots.

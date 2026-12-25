@@ -219,6 +219,53 @@ def test_the_hover_shows_the_values_of_the_series_drawn_last(qtbot: QtBot) -> No
     qtbot.waitUntil(lambda: "Pressure: 25.00 kPa" in chart.hover_text().splitlines())
 
 
+def test_the_hover_shows_the_point_nearest_the_cursor_of_those_at_the_same_x(qtbot: QtBot) -> None:
+    view, chart = _rendered_chart(qtbot)
+    view.chart.y2 = Axis(scale=Scale.LOG)
+    view.chart.series = [
+        Series.scatter("Load", [1, 1, 1, 2], [10, 20, 30, 20]),
+        Series.scatter("Life", [1, 1, 2], [1, 10_000, 100], on_y2=True),
+    ]
+    view_box = _view_box(chart)
+    qtbot.waitUntil(lambda: (chart.shown_y2_range() or (0, 0))[1] >= 10_000)
+    qtbot.waitUntil(lambda: view_box.viewRange()[0][1] >= 2)
+
+    # straight to the hover, not through the mouse's rate-limited proxy
+    chart.show_hover(view_box.mapViewToScene(QPointF(1.1, 11)))
+    assert chart.hover_text().splitlines()[1:] == ["Load: 10 kPa", "Life: 1"]
+    # over the middle, nearer the largest life on its log axis alone
+    chart.show_hover(view_box.mapViewToScene(QPointF(1.1, 23)))
+    assert chart.hover_text().splitlines()[1:] == ["Load: 20 kPa", "Life: 10000"]
+
+    # horizontal bars: along the bottom
+    view.chart.y2 = Axis()
+    view.chart.series = [Series.bars("Load", [10, 50, 20], x=[1, 1, 2])]
+    view.chart.horizontal = True
+    qtbot.waitUntil(lambda: view_box.viewRange()[0][1] >= 50)
+    for load in (10, 50):
+        chart.show_hover(view_box.mapViewToScene(QPointF(load, 1)))
+        assert chart.hover_text().splitlines()[1:] == [f"Load: {load} kPa"]
+
+    # in a stack, the bar under the cursor: 0 to 10, 10 to 60
+    view.chart.bar_mode = BarMode.STACKED
+    qtbot.waitUntil(lambda: view_box.viewRange()[0][1] >= 60)
+    for place, load in ((5, 10), (15, 50), (58, 50)):
+        chart.show_hover(view_box.mapViewToScene(QPointF(place, 1)))
+        assert chart.hover_text().splitlines()[1:] == [f"Load: {load} kPa"]
+
+
+def test_the_hover_shows_the_bins_of_a_stacked_histogram_with_a_gap(qtbot: QtBot) -> None:
+    view, chart = _rendered_chart(qtbot)
+    view.chart.series = [Series.histogram("Count", [0, 1, 2, 3], [10, math.nan, 30])]
+    view.chart.bar_mode = BarMode.STACKED
+    view_box = _view_box(chart)
+    qtbot.waitUntil(lambda: view_box.viewRange()[0][1] >= 3)
+
+    for x, shown in ((0.5, ["Count: 10 kPa"]), (1.5, []), (2.5, ["Count: 30 kPa"])):
+        chart.show_hover(view_box.mapViewToScene(QPointF(x, 5)))
+        assert chart.hover_text().splitlines()[1:] == shown
+
+
 def test_a_step_series_holds_each_value_until_the_next_point(qtbot: QtBot) -> None:
     view, chart = _rendered_chart(qtbot)
     view.chart.series = [Series.line("Running", [0, 2, 5], [1, 3, 2], step=True)]

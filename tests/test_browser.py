@@ -55,6 +55,7 @@ from composeui.core.view import (
     STRETCH,
     ActionView,
     Axis,
+    BarMode,
     ButtonView,
     CameraPreset,
     CellType,
@@ -11605,6 +11606,202 @@ def test_a_chart_whose_points_change_takes_them_in_place(browser: Browser) -> No
             " return chart.height === 500; }"
         )
         assert drawn.evaluate("canvas => canvas.isConnected")
+
+
+@define_view
+class _RepeatedXMainView(MainView):
+    """Charts whose points share an x, which one of them gets while it is shown."""
+
+    loads: ChartView = child(
+        ChartView,
+        title="Loads",
+        series=[
+            Series.scatter("Tested", [1, 1, 1, 2], [1, 2, 3, 2]),
+            Series.scatter("Computed", [1.5], [2]),
+        ],
+    )
+    wear: ChartView = child(
+        ChartView, title="Wear", series=[Series.scatter("Worn", [1, 2, 2, 2, 2], [5, 1, 2, 3, 9])]
+    )
+    valve: ChartView = child(
+        ChartView,
+        title="Valve",
+        series=[
+            Series.line("Opening", [0, 1, 1, 2], [0, 0, 1, 1]),
+            Series.line("Command", [0, 0, 1, 2], [5, 4, 3, 3], step=True),
+            Series.scatter("Measured", [0.5], [0.5]),
+        ],
+    )
+    live: ChartView = child(
+        ChartView,
+        title="Live",
+        series=[Series.scatter("Run", [1, 2], [1, 2]), Series.scatter("Limit", [1.5], [2])],
+    )
+    stock: ChartView = child(
+        ChartView,
+        title="Stock",
+        series=[
+            Series.bars("Kept", [1, 5, 2], x=[1, 1, 2]),
+            Series.bars("Sold", [3, 3, 4], x=[1, 2, 2]),
+        ],
+        bar_mode=BarMode.STACKED,
+        horizontal=True,
+    )
+    levels: ChartView = child(
+        ChartView,
+        title="Levels",
+        series=[Series.bars("Level", [100, 300, 200], x=[1, 1, 2])],
+        y=Axis(scale=Scale.LOG),
+    )
+    counts: ChartView = child(
+        ChartView,
+        title="Counts",
+        series=[
+            Series.histogram("Count", [0, 1, 2, 3], [100, 200, 300]),
+            Series.scatter("Mark", [3, 3], [150, 250]),
+        ],
+        y=Axis(scale=Scale.LOG),
+    )
+    more: ButtonView = child(ButtonView, text="More")
+    shown: LabelView = child(LabelView)
+
+    @override
+    def __attrs_post_init__(self) -> None:
+        super().__attrs_post_init__()
+        self.more.clicked.connect(self._add_points)
+        self.live.region_changed.connect(self._tell_region)
+        self.live.range_selected.connect(
+            lambda _low, high: setattr(self.shown, "text", f"selected to {high!r}")
+        )
+
+    def _add_points(self) -> None:
+        self.live.series = [
+            Series.scatter("Run", [1, 1, 1, 2, 2, 2], [1, 2, 3, 2, 5, 6]),
+            Series.scatter("Limit", [1.5], [2]),
+        ]
+
+    def _tell_region(self) -> None:
+        region = self.live.region
+        self.shown.text = f"to {region.x[1]!r}" if region is not None and region.x else ""
+
+
+def _drawn_at(figure: Locator, points: list[tuple[float, float]]) -> list[bool]:
+    """Tell whether the chart of `figure` draws a series at each of `points`, in its values."""
+    drawn: list[bool] = figure.locator("[data-chart]").evaluate(
+        "(element, points) => { const chart = ComposeUI.charts.drawn.get(element);"
+        " return points.map(([x, y]) => {"
+        "   const at = ["
+        "     Math.round(chart.valToPos(x, 'x', true)), Math.round(chart.valToPos(y, 'y', true))];"
+        "   if (chart.scales.x.ori === 1) at.reverse();"  # horizontal: the x down the side
+        "   const [r, g, b, a] = chart.ctx.getImageData(at[0], at[1], 1, 1).data;"
+        # a series' color: neither the grid's grey nor the clear plot
+        "   return a > 200 && Math.max(r, g, b) - Math.min(r, g, b) > 60; }); }",
+        points,
+    )
+    return drawn
+
+
+def test_a_chart_draws_each_point_of_those_at_the_same_x(browser: Browser) -> None:
+    app = WebApplication(build_main_view=_RepeatedXMainView).create_starlette_app()
+    with _serve(app) as url, browser.new_context(base_url=url) as context:
+        page = context.new_page()
+        page.goto("/")
+        expect(page.locator("figure canvas")).to_have_count(7)
+        loads, wear, valve, live, stock, levels, counts = (
+            page.locator("figure").filter(has_text=name)
+            for name in ("Loads", "Wear", "Valve", "Live", "Stock", "Levels", "Counts")
+        )
+
+        # beside a series with another x; the last, where no point is
+        points: list[tuple[float, float]] = [(1, 1), (1, 2), (1, 3), (2, 2), (1.5, 2), (1.5, 1)]
+        assert _drawn_at(loads, points) == [True] * 5 + [False]
+        # at the end of the x range, of a series alone: the y range takes them in
+        points = [(1, 5), (2, 1), (2, 2), (2, 3), (2, 9), (2, 6)]
+        assert _drawn_at(wear, points) == [True] * 5 + [False]
+        # a line's jump, upright
+        assert _drawn_at(valve, [(1, 0.25), (1, 0.75)]) == [True, True]
+        # bars of a stack, each on the one before it: 0 to 1, 1 to 6, then 6 to 9
+        assert _drawn_at(stock, [(1, 0.5), (1, 3), (1, 7), (1, 9.2)]) == [True] * 3 + [False]
+        assert _drawn_at(stock, [(2, 0.5), (2, 4), (2, 7), (2, 9.2)]) == [True] * 3 + [False]
+        # on a log axis, bars side by side and bins, each up to its own value
+        assert _drawn_at(levels, [(1, 250), (2, 150), (2, 250)]) == [True, True, False]
+        assert _drawn_at(counts, [(1.5, 150), (1.5, 250), (2.5, 250)]) == [True, False, True]
+
+        # points that come later, in the chart drawn
+        canvas = live.locator("canvas").element_handle()
+        with _posted(page):
+            page.get_by_role("button", name="More").click()
+        page.wait_for_function(
+            "() => [...ComposeUI.charts.drawn.values()].some(chart => chart &&"
+            " chart.series[1].label === 'Run' && chart.data[1].includes(6))"
+        )
+        points = [(1, 1), (1, 2), (1, 3), (2, 2), (2, 5), (2, 6), (1.5, 2)]
+        assert _drawn_at(live, points) == [True] * 7
+        assert canvas.evaluate("canvas => canvas.isConnected")
+
+        # a zoom to the edge gives the app the last x itself
+        live.scroll_into_view_if_needed()
+        _drag_x(live, 1.4, 2)
+        expect(page.get_by_text("to 2.0", exact=True)).to_be_visible()
+        assert _drawn_at(live, [(2, 2), (2, 5), (2, 6)]) == [True] * 3
+        # so does a range selected to it
+        page.keyboard.down("Shift")
+        _drag_x(live, 1.6, 2)
+        page.keyboard.up("Shift")
+        expect(page.get_by_text("selected to 2.0", exact=True)).to_be_visible()
+
+
+def test_the_legend_shows_the_point_nearest_the_cursor_of_those_at_the_same_x(
+    browser: Browser,
+) -> None:
+    app = WebApplication(build_main_view=_RepeatedXMainView).create_starlette_app()
+    with _serve(app) as url, browser.new_context(base_url=url) as context:
+        page = context.new_page()
+        page.goto("/")
+        loads = page.locator("figure").filter(has_text="Loads")
+        expect(loads.locator("canvas")).to_have_count(1)
+        tested = loads.locator(".u-legend .u-series").filter(has_text="Tested")
+        for y in (1, 2, 3):
+            left, top = loads.locator("[data-chart]").evaluate(
+                "(element, y) => { const chart = ComposeUI.charts.drawn.get(element);"
+                " return [chart.valToPos(1.05, 'x'), chart.valToPos(y, 'y')]; }",
+                y,
+            )
+            loads.locator(".u-over").hover(position={"x": left, "y": top})
+            expect(tested.locator(".u-value")).to_have_text(str(y))
+
+        # horizontal bars of a stack: the one under the cursor, 0 to 1 then 1 to 6 at 1, and on
+        # the first series' bar at 2, 2 to 5 then 5 to 9
+        stock = page.locator("figure").filter(has_text="Stock")
+        for name, x, place, height in (
+            ("Kept", 1, 0.5, 1),
+            ("Kept", 1, 2, 5),
+            ("Kept", 1, 5.8, 5),
+            ("Sold", 2, 4.5, 3),
+            ("Sold", 2, 5.5, 4),
+        ):
+            left, top = stock.locator("[data-chart]").evaluate(
+                "(element, [x, place]) => { const chart = ComposeUI.charts.drawn.get(element);"
+                " return [chart.valToPos(place, 'y'), chart.valToPos(x, 'x')]; }",
+                [x, place],
+            )
+            stock.locator(".u-over").hover(position={"x": left, "y": top})
+            bars = stock.locator(".u-legend .u-series").filter(has_text=name)
+            expect(bars.locator(".u-value")).to_have_text(str(height))
+
+        # the last bin, at the edge of the plot, where two dots are too
+        counts = page.locator("figure").filter(has_text="Counts")
+        box = counts.locator(".u-over").bounding_box()
+        assert box is not None
+        counts.locator(".u-over").hover(position={"x": box["width"] - 0.5, "y": 20})
+        count = counts.locator(".u-legend .u-series").filter(has_text="Count")
+        expect(count.locator(".u-value")).to_have_text("300")
+
+        # a step line, at the x of its two first points: the last one's value, which it holds
+        valve = page.locator("figure").filter(has_text="Valve")
+        valve.locator(".u-over").hover(position={"x": 0, "y": 10})
+        command = valve.locator(".u-legend .u-series").filter(has_text="Command")
+        expect(command.locator(".u-value")).to_have_text("4")
 
 
 @define_view
