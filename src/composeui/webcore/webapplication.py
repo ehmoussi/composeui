@@ -33,13 +33,16 @@ from typing import (
     overload,
 )
 
+import anyio
+import anyio.to_thread
 import attrs
 import itsdangerous
 import uvicorn
 from starlette.applications import Starlette
 from starlette.concurrency import run_in_threadpool
+from starlette.datastructures import Headers
 from starlette.middleware import Middleware
-from starlette.middleware.gzip import GZipMiddleware
+from starlette.middleware.gzip import GZipMiddleware, GZipResponder
 from starlette.middleware.sessions import SessionMiddleware
 from starlette.routing import Mount, Route
 from typing_extensions import override
@@ -113,7 +116,7 @@ if TYPE_CHECKING:
     import datetime
     from collections.abc import AsyncIterator, Iterable, Sequence
 
-    from starlette.types import ASGIApp, Receive, Scope, Send
+    from starlette.types import ASGIApp, Message, Receive, Scope, Send
     from typing_extensions import TypeVarTuple, Unpack
 
     from composeui.core.application import _ConnectDecorator, _ConnectModelDecorator
@@ -284,10 +287,11 @@ def create_starlette_app(  # noqa: PLR0913 (each sets a part of the server)
                 max_age=math.ceil(min(cookie_ttl, MAX_COOKIE_AGE)),
                 same_site="lax",
             ),
-            # a chart's points shrink several times. Level 1, not Starlette's 9: it runs on the
-            # event loop, which every session waits for. A page of 8 charts of 4,000 points
-            # (860 KiB) took 139 ms at 9, 77 ms at 6 and 22 ms at 1, for 3% more bytes than 6
-            # (20% at 1,000 points). The extra bytes cost only their own session
+            # a chart's points shrink several times. Level 1, not Starlette's 9: below 128 KiB, it
+            # runs on the event loop, which every session waits for, and above, it takes a
+            # thread. A page of 8 charts of 4,000 points (860 KiB) took 139 ms at 9, 77 ms at 6
+            # and 22 ms at 1, for 3% more bytes than 6 (20% at 1,000 points). The extra bytes
+            # cost only their own session
             Middleware(_GZipMiddleware, minimum_size=1024, compresslevel=1),
         ],
         exception_handlers={DuplicatePostError: duplicate_post, FreedWidgetError: freed_widget},
@@ -379,6 +383,42 @@ class _SessionMiddleware(SessionMiddleware):
         self.signer = _SteadySigner(secret_key)
 
 
+if sys.version_info < (3, 10):  # pragma: no cover (only Python 3.9 runs it)
+    #: the size of the body, or of the piece of a stream, that a thread compresses: Starlette's
+    _THREAD_MINIMUM_SIZE = 128 * 1024
+
+    class _ThreadGZipResponder(GZipResponder):
+        """Compress a large body in a thread, as Starlette does since 1.4.
+
+        No version from 1.4 runs on Python 3.9: the last one that does compresses every body on
+        the event loop, which all the sessions share. A mesh of 12 MB held them for 0.3 s.
+        """
+
+        #: what the thread made of the body that `send_with_compression` is sending
+        _compressed: bytes | None = None
+
+        def __init__(self, middleware: _GZipMiddleware) -> None:
+            super().__init__(middleware.app, middleware.minimum_size, middleware.compresslevel)
+            self._threads = middleware.threads
+
+        @override
+        async def send_with_compression(self, message: Message) -> None:
+            body = message.get("body", b"")
+            if len(body) >= _THREAD_MINIMUM_SIZE:
+                compress = functools.partial(
+                    super().apply_compression, body, more_body=message.get("more_body", False)
+                )
+                self._compressed = await anyio.to_thread.run_sync(compress, limiter=self._threads)
+            await super().send_with_compression(message)
+
+        @override
+        def apply_compression(self, body: bytes, *, more_body: bool) -> bytes:
+            compressed, self._compressed = self._compressed, None
+            if compressed is not None:
+                return compressed
+            return super().apply_compression(body, more_body=more_body)
+
+
 #: the paths whose answers `_GZipMiddleware` leaves as they are
 _NOT_COMPRESSED = ("/_composeui/download/", "/_composeui/static/")
 
@@ -393,10 +433,23 @@ class _GZipMiddleware(GZipMiddleware):
     The static files (`/_composeui/static/`) come compressed once (`CompressedStaticFiles`).
     """
 
+    def __init__(self, app: ASGIApp, *, minimum_size: int, compresslevel: int) -> None:
+        super().__init__(app, minimum_size, compresslevel)
+        if sys.version_info < (3, 10):  # pragma: no cover (only Python 3.9 runs it)
+            #: the threads of `_ThreadGZipResponder`, apart from those of the routes, which can all
+            #: wait for a slow callback: as many as Starlette's
+            self.threads = anyio.CapacityLimiter(40)
+
     @override
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         if scope["type"] == "http" and scope["path"].startswith(_NOT_COMPRESSED):
             await self.app(scope, receive, send)
+        elif (  # pragma: no cover (only Python 3.9 runs it)
+            sys.version_info < (3, 10)
+            and scope["type"] == "http"
+            and "gzip" in Headers(scope=scope).get("accept-encoding", "")
+        ):
+            await _ThreadGZipResponder(self)(scope, receive, send)
         else:
             await super().__call__(scope, receive, send)
 

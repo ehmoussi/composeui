@@ -1081,7 +1081,7 @@ requires-dist = [
     { name = "python-multipart", marker = "python_full_version >= '3.10' and extra == 'web'", specifier = ">=0.0.31" },
     { name = "python-multipart", marker = "python_full_version < '3.10' and extra == 'web'", specifier = ">=0.0.20" },
     { name = "qtpy", marker = "extra == 'pyside6'", specifier = ">=2.4.3" },
-    { name = "starlette", marker = "python_full_version >= '3.10' and extra == 'web'", specifier = ">=1.3.1" },
+    { name = "starlette", marker = "python_full_version >= '3.10' and extra == 'web'", specifier = ">=1.4.0" },
     { name = "starlette", marker = "python_full_version < '3.10' and extra == 'web'", specifier = ">=0.49.3" },
     { name = "textual", marker = "extra == 'tui'", specifier = ">=8.2.8" },
     { name = "textual-fspicker", marker = "extra == 'tui'", specifier = ">=0.6.0" },

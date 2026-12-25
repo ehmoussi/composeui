@@ -20,7 +20,7 @@ swaps that the scripts handle.
 - **Compressed once, kept by the browser.** `CompressedStaticFiles` (`staticfiles.py`) reads and
   compresses each file at gzip level 9 at its first request, in a thread, and keeps both forms in
   memory: about 6 MB for all of them. `GZipMiddleware` would compress a file again at each
-  download, on the event loop that every session shares: 150 ms for vtk.js. Requests that come
+  download: 150 ms for vtk.js. Requests that come
   while a first one compresses compress too, without a lock: the first file kept is the one that
   every later request gets. An address whose `?v=` names the content served gets
   `Cache-Control: public, max-age=31536000, immutable`, so the browser doesn't ask again. Any
