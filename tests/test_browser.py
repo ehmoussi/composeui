@@ -12289,18 +12289,141 @@ class _RepeatedXMainView(MainView):
         self.shown.text = f"to {region.x[1]!r}" if region is not None and region.x else ""
 
 
-def _drawn_at(figure: Locator, points: list[tuple[float, float]]) -> list[bool]:
-    """Tell whether the chart of `figure` draws a series at each of `points`, in its values."""
+#: a circle of 60 points, from its right side up, closed
+_CIRCLE = [
+    [function(math.tau * index / 59) for index in range(60)] for function in (math.cos, math.sin)
+]
+
+
+@define_view
+class _LoopsMainView(MainView):
+    """Charts of lines that go back along the x, one of which gets points while it is shown."""
+
+    circle: ChartView = child(ChartView, title="Circle", series=[Series.line("Path", *_CIRCLE)])
+    broken: ChartView = child(
+        ChartView,
+        title="Broken",
+        # a gap in one side of a loop, and a point alone in its middle
+        series=[
+            Series.line(
+                "Path",
+                [0, 1, 1.5, 2, 1, 0, 1, 1, math.nan],
+                [1, 2, math.nan, 1, 0, 1, math.nan, 1, 3],
+            )
+        ],
+    )
+    area: ChartView = child(
+        ChartView,
+        title="Area",
+        series=[
+            Series.line("Path", _CIRCLE[0], [2 + y / 2 for y in _CIRCLE[1]], fill=True),
+            Series.scatter("Origin", [1.5], [0]),
+        ],
+    )
+    steps: ChartView = child(
+        ChartView,
+        title="Steps",
+        series=[Series.line("Path", [4, 3, 2, 1], [1, 3, math.nan, 2], step=True, fill=True)],
+    )
+    logs: ChartView = child(
+        ChartView,
+        title="Logs",
+        series=[Series.line("Path", [1, 10, 100, 10, 1], [10, 100, 10, 1, 10], fill=True)],
+        x=Axis(scale=Scale.LOG),
+        y=Axis(scale=Scale.LOG),
+    )
+    live: ChartView = child(
+        ChartView,
+        title="Live",
+        series=[Series.line("Path", [0, 4, 4], [0, 0, 4]), Series.scatter("Start", [0], [0])],
+    )
+    steep: ChartView = child(
+        ChartView,
+        title="Steep",
+        series=[Series.line("Path", [0, 0, 4, 4, 0], [8, 0, 10, 3, 3])],
+    )
+    # shown between x = 1 and 3, where no point is: those just outside don't hold the extremes
+    axes: ChartView = child(
+        ChartView,
+        title="Axes",
+        series=[
+            Series.line("Path", [-1, 5, 5, -1, 0, 4], [0, 0, 4, 4, 2, 2]),
+            Series.line("Right", [-1, 5, 5, -1, 0, 4], [0, 0, 40, 40, 20, 20], on_y2=True),
+            Series.line("Hidden", [-1, 5, 5, -1, 0, 4], [0, 0, 400, 400, 20, 20]),
+        ],
+        y2=Axis(),
+        region=ChartRegion(x=(1, 3)),
+        hidden_series=["Hidden"],
+    )
+    # there and back, with a gap much narrower than a pixel after each point
+    dusty: ChartView = child(
+        ChartView,
+        title="Dusty",
+        series=[
+            Series.line(
+                "Path",
+                [x / 500 for x in (*range(2001), *range(2000, -1, -1))],
+                [math.nan if x % 2 else y for y in (4, 0) for x in range(2001)],
+            )
+        ],
+    )
+    plain: ChartView = child(
+        ChartView,
+        title="Plain",
+        series=[Series.line("Path", [1, 2, 3], [3, 30, 300])],
+        y=Axis(scale=Scale.LOG),
+    )
+    more: ButtonView = child(ButtonView, text="More")
+
+    @override
+    def __attrs_post_init__(self) -> None:
+        super().__attrs_post_init__()
+        self.more.clicked.connect(self._close_loop)
+
+    def _close_loop(self) -> None:
+        self.live.series = [
+            Series.line("Path", [0, 4, 4, 0, -4], [0, 0, 4, 4, -12]),
+            Series.scatter("Start", [0], [0]),
+        ]
+
+
+@pytest.fixture(scope="module")
+def loops_url() -> Iterator[str]:
+    """Serve the page of the lines that go back."""
+    app = WebApplication(build_main_view=_LoopsMainView).create_starlette_app()
+    with _serve(app) as url:
+        yield url
+
+
+@pytest.fixture
+def loops_page(browser: Browser, loops_url: str) -> Iterator[Page]:
+    """Open the page of the lines that go back, its charts drawn."""
+    with browser.new_context(base_url=loops_url) as context:
+        page = context.new_page()
+        page.goto("/")
+        expect(page.locator("figure canvas")).to_have_count(10)
+        yield page
+
+
+def _drawn_at(figure: Locator, points: list[tuple[float, float]], *, reach: int = 0) -> list[bool]:
+    """Tell whether the chart of `figure` draws a series at each of `points`, in its values.
+
+    Or at a pixel up to `reach` away: a slanted line covers the one at its middle in part.
+    """
     drawn: list[bool] = figure.locator("[data-chart]").evaluate(
-        "(element, points) => { const chart = ComposeUI.charts.drawn.get(element);"
+        "(element, [points, reach]) => { const chart = ComposeUI.charts.drawn.get(element);"
         " return points.map(([x, y]) => {"
         "   const at = ["
         "     Math.round(chart.valToPos(x, 'x', true)), Math.round(chart.valToPos(y, 'y', true))];"
         "   if (chart.scales.x.ori === 1) at.reverse();"  # horizontal: the x down the side
-        "   const [r, g, b, a] = chart.ctx.getImageData(at[0], at[1], 1, 1).data;"
+        "   const size = 2 * reach + 1;"
+        "   const { data } = chart.ctx.getImageData(at[0] - reach, at[1] - reach, size, size);"
+        "   return Array.from({ length: size * size }, (_, pixel) => {"
+        "     const [r, g, b, a] = data.slice(4 * pixel, 4 * pixel + 4);"
         # a series' color: neither the grid's grey nor the clear plot
-        "   return a > 200 && Math.max(r, g, b) - Math.min(r, g, b) > 60; }); }",
-        points,
+        "     return a > 200 && Math.max(r, g, b) - Math.min(r, g, b) > 60;"
+        "   }).some(Boolean); }); }",
+        [points, reach],
     )
     return drawn
 
@@ -12515,6 +12638,113 @@ def test_a_log_axis_starts_under_the_lowest_bar_shown(browser: Browser) -> None:
         with _posted(page):
             hidden.locator(".u-legend .u-series").filter(has_text="Load").click()
         assert low("Hidden", "y") == 10
+
+
+def test_a_line_that_goes_back_is_drawn_in_the_order_of_its_points(loops_page: Page) -> None:
+    # joined by x, it would cross the circle from side to side
+    around = [
+        ((a + b) / 2, (c + d) / 2)
+        for a, b, c, d in zip(_CIRCLE[0], _CIRCLE[0][1:], _CIRCLE[1], _CIRCLE[1][1:])
+    ]
+    assert all(_drawn_at(_figure(loops_page, "Circle"), around, reach=1))
+    inside = [(x / 10, y / 10) for x in range(-6, 7, 2) for y in range(-6, 7, 2)]
+    assert not any(_drawn_at(_figure(loops_page, "Circle"), inside))
+
+    # the gap cuts its own side alone; the point alone is a dot
+    points: list[tuple[float, float]] = [(1.5, 1.5), (0.5, 1.5), (0.5, 0.5), (1.5, 0.5), (1, 1)]
+    assert _drawn_at(_figure(loops_page, "Broken"), points, reach=1) == [False] + [True] * 4
+
+    # down to 0, under the curve too, and nowhere else
+    points = [(0, 2), (0, 1), (-0.6, 0.5), (0.6, 0.5), (0, 2.45), (0.95, 2.4), (1.2, 1)]
+    assert _drawn_at(_figure(loops_page, "Area"), points) == [True] * 5 + [False] * 2
+
+    # each value held until the next point, to the left, or until a gap, and filled under it
+    points = [(3.5, 1), (3, 2), (2.5, 3), (2.5, 1.5), (3.5, 1.5), (3.5, 3), (1.5, 1.5)]
+    assert _drawn_at(_figure(loops_page, "Steps"), points, reach=1) == [True] * 4 + [False] * 3
+
+    # one line over the gaps narrower than a pixel, not a thicker dot at each point
+    points = [(1, 4), (3, 0), (1, 3.945), (3, 0.055)]
+    assert _drawn_at(_figure(loops_page, "Dusty"), points) == [True] * 2 + [False] * 2
+
+    # on log axes: down to the bottom
+    root = math.sqrt(10)
+    points = [(root, 10 * root * 0.99), (root, 1.5), (10 * root, 1.5), (root, 80)]
+    assert _drawn_at(_figure(loops_page, "Logs"), points) == [True] * 3 + [False]
+
+
+def test_a_line_that_goes_back_takes_new_points_and_fits_the_y_range_between_them(
+    loops_page: Page,
+) -> None:
+    live = _figure(loops_page, "Live")
+    points: list[tuple[float, float]] = [(2, 0), (4, 2), (2, 4)]
+    assert _drawn_at(live, points, reach=1) == [True, True, False]
+    canvas = live.locator("canvas").element_handle()
+
+    with _posted(loops_page):
+        loops_page.get_by_role("button", name="More").click()
+    loops_page.wait_for_function(
+        "() => [...ComposeUI.charts.drawn.values()].some(chart => chart &&"
+        " chart.series[2]?.label === 'Start' && chart.data[0].length === 5)"
+    )
+    assert _drawn_at(live, [*points, (-2, -4), (2, 2)], reach=1) == [True] * 4 + [False]
+    assert canvas.evaluate("canvas => canvas.isConnected")
+
+    # a zoom to where two sides pass, but no point is: the y range takes both in, not the third
+    with _posted(loops_page):
+        _drag_x(live, 1, 3)
+    loops_page.wait_for_function(
+        "() => [...ComposeUI.charts.drawn.values()].some(chart => chart &&"
+        " chart.series[2]?.label === 'Start' && chart.scales.x.min > 0.5)"
+    )
+    assert _drawn_at(live, [(2, 0), (2, 4), (2, 2)], reach=1) == [True, True, False]
+    assert _ranges(live)["y"] == pytest.approx([0, 4.4])
+
+
+def test_a_line_fits_the_range_of_its_own_y_axis_while_it_is_shown(loops_page: Page) -> None:
+    ranges = _ranges(_figure(loops_page, "Axes"))
+    assert ranges["y"] == pytest.approx([0, 4.4])
+    assert ranges["y2"] == pytest.approx([0, 44])
+    # one whose x are ascending: from its lowest point, not from a power of 10
+    assert _ranges(_figure(loops_page, "Plain"))["y"] == pytest.approx([3, 1000])
+
+
+@pytest.mark.parametrize(
+    ("title", "cursor", "shown"),
+    [
+        # the top and the bottom of the circle, at the same x, each point with its own x
+        ("Circle", (0.5, 0.87), (_CIRCLE[0][10], _CIRCLE[1][10])),
+        ("Circle", (0.5, -0.87), (_CIRCLE[0][49], _CIRCLE[1][49])),
+        # in the gap of a side, the other side, whose point at 2 is the nearest
+        ("Broken", (1.6, 1.4), (2, 1)),
+        # past the last x that the line reaches: the point with the nearest x
+        ("Area", (1.45, 2), (1.5, 2)),
+        # the value held to the left of its point, up to the gap, and nothing past it
+        ("Steps", (2.2, 2), (3, 3)),
+        ("Steps", (1.4, 2), (1, None)),
+        ("Logs", (5, 60), (10, 100)),
+        ("Logs", (5, 1.7), (10, 1)),
+        # where the steep side crosses the cursor's x, not where its point is
+        ("Steep", (1.9, 4.5), (0, 0)),
+        # the free end of an upright side
+        ("Steep", (0, 7.5), (0, 8)),
+    ],
+)
+def test_the_legend_shows_the_part_of_a_line_nearest_the_cursor(
+    loops_page: Page, title: str, cursor: tuple[float, float], shown: tuple[float, float | None]
+) -> None:
+    figure = _figure(loops_page, title)
+    left, top = figure.locator("[data-chart]").evaluate(
+        "(element, [x, y]) => { const chart = ComposeUI.charts.drawn.get(element);"
+        " return [chart.valToPos(x, 'x'), chart.valToPos(y, 'y')]; }",
+        list(cursor),
+    )
+
+    figure.locator(".u-over").hover(position={"x": left, "y": top})
+
+    values = figure.locator(".u-legend .u-value")
+    expect(values.nth(1)).not_to_have_text("--")
+    legend = [None if text == "-" else float(text) for text in values.all_inner_texts()[:2]]
+    assert legend == [None if value is None else pytest.approx(value, abs=1e-3) for value in shown]
 
 
 def test_the_legend_shows_the_point_nearest_the_cursor_of_those_at_the_same_x(
@@ -13002,6 +13232,40 @@ def test_the_legend_of_a_chart_s_png_shows_each_line_in_its_style(
     (_start, solid), *dashes = [run for run in runs if run[1] > 1]
     assert len(dashes) > 1
     assert all(length < solid / 2 for _x, length in dashes)
+
+
+@define_view
+class _WallAndBracketMainView(MainView):
+    """A chart of an upright line, and of a bracket beside it, open to the right."""
+
+    app_title = "Wall and bracket"
+    chart: ChartView = child(
+        ChartView,
+        title="Section",
+        series=[
+            Series.line("Wall", [1, 1], [0, 2], color="#204080"),
+            Series.line("Bracket", [4, 2, 2, 4], [2, 2, 0, 0], color="#806020"),
+        ],
+    )
+
+
+def test_a_chart_s_png_draws_its_lines_thicker_each_in_the_order_of_its_points(
+    browser: Browser, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(chartimage, "is_available", lambda: False)
+    app = WebApplication(build_main_view=_WallAndBracketMainView).create_starlette_app()
+    with _serve(app) as url, browser.new_context(base_url=url) as context:
+        page = context.new_page()
+        page.goto("/")
+        image = _saved_png(page)
+        # a row across the plot, away from the grid's lines
+        _height, wall = page.evaluate(_PNG_RUNS, [image, 480, "32,64,128"])
+        _height, bracket = page.evaluate(_PNG_RUNS, [image, 480, "128,96,32"])
+
+    # 2 pixels on the screen
+    assert [length for _start, length in wall] == [3]
+    # joined by x, the bracket would have a second upright side
+    assert len(bracket) == 1
 
 
 @define_view

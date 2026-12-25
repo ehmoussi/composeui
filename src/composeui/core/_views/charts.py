@@ -197,7 +197,10 @@ class Series(abc.ABC):
         style: Optional[LineStyle] = None,
         key: Optional[str] = None,
     ) -> LineSeries:
-        """Make a series drawn as a line through its points, e.g. a result against time."""
+        """Make a series drawn as a line through its points, e.g. a result against time.
+
+        It joins the points in their order: the x can decrease, as on a closed curve.
+        """
         return LineSeries(
             name,
             x,
@@ -286,7 +289,7 @@ class Series(abc.ABC):
 
 @attrs.frozen
 class LineSeries(Series):
-    """A `Series` drawn as a line through its points, e.g. a result against time."""
+    """A `Series` drawn as a line through its points in their order, e.g. a result over time."""
 
     #: whether the area between its line and 0 is filled, e.g. a shape
     fill: bool = attrs.field(default=False, kw_only=True)

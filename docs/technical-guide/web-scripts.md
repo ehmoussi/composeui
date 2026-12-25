@@ -123,7 +123,7 @@ swaps that the scripts handle.
   histogram where its bins end (`ChartView.bin_ends`), by the points it sends, and never thins
   them: a bin left out would be a hole. `binPaths` in `charts.js` draws a rectangle across each
   bin, and the x range takes the last bin's end in. uPlot fits a y range to the points in the x
-  range only: on a zoom, a bin that starts left of the view would lose its top. `reachBins` keeps
+  range only: on a zoom, a bin that starts left of the view would lose its top. `reachAcross` keeps
   the x range that uPlot sets first, and widens each y range to the bins that reach into it.
   A bin holds the cursor from its start to its end (`binAt`, as `ChartView.bin_at`): the legend
   shows that bin, not the point nearest the cursor, which can be the next bin's start. A
@@ -142,6 +142,17 @@ swaps that the scripts handle.
   as wide as the room between two x, so a bar series with a repeated x would not show: `barPaths`
   then draws rectangles, as for a histogram (`boxPaths`). `byRow` puts the bases and the bins' ends,
   which the server sends by the series' own points, in the chart's rows.
+- **A line whose x are not ascending.** uPlot takes the points by ascending x, and would join them
+  so: a circle would be a zigzag. The server sends the points of a line in the order of the data.
+  `joinPoints` sorts them for uPlot. For a line whose x are not ascending, it also gives the row of
+  each point, in the order of the data, which `chartData` keeps in `ChartSpec.orders`. `linePaths`
+  then draws this line and its gaps itself, in that order. uPlot would cut a gap out of the whole
+  height of the plot, with the other parts of the line there. `lonePartRows` shows as a dot each
+  part narrower and lower than a pixel. `areaPath` winds the outline of each run of points one way,
+  so that the areas under a closed curve add up. At the cursor, `nearestBranch` finds the pass of
+  the line nearest along the y. `reachAcross` widens the y range to the segments that cross the x
+  range without a point in it. The server thins a line whose x only increase or only decrease, and
+  sends another one whole: a bucket of its points can hold any part of its shape.
 - **A line's gaps.** uPlot cuts at least a pixel out of a line at each gap whose two sides fall on
   different pixels: a long line with many small gaps would fall apart. `drawnGaps` in `charts.js`
   gives uPlot only the gaps wider than a pixel. The server's thinning of a long line (`_thin`) keeps

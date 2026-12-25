@@ -1,4 +1,4 @@
-"""The points of a chart's line or dots that a view draws: some of the data's own, none moved.
+"""The points of a chart's line or dots that a view shows: some of the data's own, none moved.
 
 pyqtgraph's own thinning and clipping need an even, increasing x: they move or drop the points
 of other series.
@@ -101,3 +101,39 @@ def _first_extremes(ys: Values, starts: npt.NDArray[np.intp], extreme: Any) -> A
     run = np.repeat(np.arange(len(starts)), lengths)
     at = np.flatnonzero(ys == extreme.reduceat(ys, starts)[run])
     return at[np.diff(run[at], prepend=-1) > 0]
+
+
+def nearest_branch(xs: Values, ys: Values, x: float, y: float, *, holds: bool) -> int | None:
+    """Get the index of the point that a line whose x can decrease shows at `x`; None without any.
+
+    Such a line can pass `x` several times: the pass nearest to `y` counts, and of its two points,
+    the nearest along the x, or with `holds`, the first one, whose value a step line holds.
+    Without a pass, it is the point with the nearest x, or with `holds`, none.
+    """
+    is_drawn = np.isfinite(xs) & np.isfinite(ys)
+    low, high = np.minimum(xs[:-1], xs[1:]), np.maximum(xs[:-1], xs[1:])
+    # a step line holds its value up to a gap
+    is_joined = is_drawn[:-1] & (holds | is_drawn[1:])
+    passes = np.flatnonzero(is_joined & (low <= x) & (x <= high))
+    if len(passes) == 0:
+        drawn = np.flatnonzero(is_drawn)
+        if holds or len(drawn) == 0:
+            return None
+        away = np.abs(xs[drawn] - x)
+        nearest = drawn[away == away.min()]
+        return int(nearest[np.argmin(np.abs(ys[nearest] - y))])
+    before, after = xs[passes], xs[passes + 1]
+    width = after - before
+    # along a pass at one x, the point nearest to `y`
+    is_upright = width == 0
+    share = np.where(is_upright, 0, (x - before) / np.where(is_upright, 1, width))
+    is_after = np.where(
+        is_upright, np.abs(ys[passes + 1] - y) < np.abs(ys[passes] - y), share > 1 / 2
+    )
+    if holds:
+        points, heights = passes, ys[passes]
+    else:
+        points = passes + is_after
+        crossed = ys[passes] + share * (ys[passes + 1] - ys[passes])
+        heights = np.where(is_upright, ys[points], crossed)
+    return int(points[np.argmin(np.abs(heights - y))])

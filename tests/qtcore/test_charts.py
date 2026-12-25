@@ -60,6 +60,7 @@ from composeui.qtcore.qtrenderer import QtWidgetRenderer
 from composeui.qtcore.widgets.qchart import QChart
 from composeui.qtcore.widgets.qcharttoolbar import TOOLBAR_HEIGHT
 from composeui.qtcore.widgets.qcolorlegend import QColorLegend
+from composeui.qtcore.widgets.qcurvepoints import nearest_branch
 from composeui.qtcore.widgets.qheatmap import QHeatmap
 from composeui.qtcore.widgets.qpiechart import QPieArea, QPieChart
 from composeui.qtcore.widgets.qplotbox import _SETTLE_TIME, QPlotBox
@@ -80,7 +81,7 @@ if TYPE_CHECKING:
     from pytestqt.qtbot import QtBot
 
     from composeui.core.chartimage import ImageOptions
-    from composeui.core.view import AnySeries, PieChartView
+    from composeui.core.view import AnySeries, LineSeries, PieChartView
 
 
 def _rendered_chart(qtbot: QtBot) -> tuple[PipeChartMainView, QChart]:
@@ -252,6 +253,71 @@ def test_the_hover_shows_the_point_nearest_the_cursor_of_those_at_the_same_x(qtb
     for place, load in ((5, 10), (15, 50), (58, 50)):
         chart.show_hover(view_box.mapViewToScene(QPointF(place, 1)))
         assert chart.hover_text().splitlines()[1:] == [f"Load: {load} kPa"]
+
+
+@pytest.mark.parametrize(
+    ("line", "scale", "shown"),
+    [
+        # two sides, whose points are not at the same x, and past the last x, the nearest point
+        (
+            Series.line("Load", [0, 1.9, 4, 2.1, 0], [2, 4, 2, 0, 2]),
+            Scale.LINEAR,
+            {(1.8, 3): "4", (1.8, 1): "0", (0.4, 3): "2", (4.1, 3): "2"},
+        ),
+        # where the steep side crosses the cursor's x, not where its point is
+        (
+            Series.line("Load", [0, 4, 4, 0], [0, 10, 3, 3]),
+            Scale.LINEAR,
+            {(1.9, 4.5): "0", (1.9, 3.2): "3"},
+        ),
+        # one side upright: its point nearest the cursor; the gap leaves the other side
+        (
+            Series.line("Load", [1, 1, 3, math.nan, 3, 1], [1, 4, 4, 2, 1, 1]),
+            Scale.LINEAR,
+            {(1, 1.4): "1", (1, 3): "4", (2.9, 3): "4", (2.9, 1.2): "1"},
+        ),
+        # each value held to the left of its point, up to a gap
+        (
+            Series.line("Load", [4, 3, 2, 1], [1, 3, math.nan, 2], step=True),
+            Scale.LINEAR,
+            {(3.2, 2): "1", (2.2, 2): "3", (1.5, 2): None},
+        ),
+        (
+            Series.line("Load", [1, 10, 100, 10, 1], [10, 100, 10, 1, 10]),
+            Scale.LOG,
+            {(5, 60): "100", (5, 1.7): "1"},
+        ),
+        (Series.line("Load", [2, 1], [math.nan, math.nan]), Scale.LINEAR, {(1.5, 0.5): None}),
+    ],
+    ids=["loop", "steep", "upright", "step", "log", "gaps"],
+)
+def test_the_hover_shows_the_part_of_a_line_nearest_the_cursor(
+    qtbot: QtBot, line: LineSeries, scale: Scale, shown: dict[tuple[float, float], str | None]
+) -> None:
+    view, chart = _rendered_chart(qtbot)
+    view.chart.reference_lines = []
+    view.chart.x = Axis(scale=scale)
+    view.chart.y = Axis(scale=scale)
+    view.chart.series = [line]
+    view_box = _view_box(chart)
+    view_box.setRange(xRange=(0, 5), yRange=(0, 5), padding=0)
+
+    found = {}
+    for x, y in shown:
+        place = (math.log10(x), math.log10(y)) if scale is Scale.LOG else (x, y)
+        chart.show_hover(view_box.mapViewToScene(QPointF(*place)))
+        lines = chart.hover_text().splitlines()[1:]
+        found[x, y] = lines[0].removeprefix("Load: ") if lines else None
+
+    assert found == shown
+
+
+def test_the_hover_shows_the_nearest_end_of_an_upright_side() -> None:
+    # at the x of the side itself, which a place on the screen reaches only by a chance rounding
+    xs, ys = np.array([3.0, 1, 1]), np.array([0.0, 0, 8])
+
+    assert nearest_branch(xs, ys, 1, 7, holds=False) == 2
+    assert nearest_branch(xs, ys, 1, 3, holds=False) == 1
 
 
 def test_the_hover_shows_the_bins_of_a_stacked_histogram_with_a_gap(qtbot: QtBot) -> None:
@@ -1338,6 +1404,31 @@ def test_a_series_fill_color_paints_its_area_under_a_line_of_its_own_color(qtbot
 
     assert pg.mkPen(load.opts["pen"]).color().name() == "#6096dd"
     assert pg.mkBrush(load.opts["fillBrush"]).color().name() == "#e2ebf7"
+
+
+def test_a_filled_line_that_goes_back_is_filled_down_to_0_under_all_of_it(qtbot: QtBot) -> None:
+    view, chart = _rendered_chart(qtbot)
+    view.chart.reference_lines = []
+    turns = [math.tau * index / 59 for index in range(60)]
+    # a loop from 2 to 4, around (0, 3)
+    xs, ys = [math.cos(turn) for turn in turns], [3 + math.sin(turn) for turn in turns]
+    view.chart.series = [
+        Series.line("Load", xs, ys, color="#0000d0", fill=True, fill_color="#d00000")
+    ]
+    qtbot.waitUntil(lambda: _view_box(chart).viewRange()[0][1] < 2)
+
+    image = chart.grab().toImage()
+
+    def is_filled(x: float, y: float) -> bool:
+        place = chart.mapFromScene(_view_box(chart).mapViewToScene(QPointF(x, y)))
+        color = image.pixelColor(place)
+        # the grid, over the area, darkens it
+        return bool(color.red() > 120 and color.green() < 60 and color.blue() < 60)
+
+    # in the loop and under it, on each side
+    assert all(is_filled(x, y) for x in (-0.73, -0.33, 0.33, 0.73) for y in (0.37, 1.37, 3.13))
+    assert not is_filled(-0.93, 3.7)
+    assert not is_filled(0.93, 3.7)
 
 
 def test_a_filled_line_with_gaps_fills_under_each_part_alone(qtbot: QtBot) -> None:
