@@ -6,6 +6,10 @@
    this script and vtk.js only once it shows its first mesh, from a swap too (see `page.js`),
    which then calls `sync` at each change of the page.
 
+   The view goes from one whole image to the next: the surfaces, the field, the deformation,
+   the title and the legend of the last one stay (`drawn`) until those of the new JSON are all here, or
+   can't be fetched, then the script draws once (`show`).
+
    A render window lives as long as its widget is on the page, whatever swaps its element: a
    new element of the same widget gets the old one's canvas, and the surfaces are fetched
    again only when their version changes. A browser keeps about 16 WebGL contexts: the
@@ -13,6 +17,10 @@
 (function () {
   /* a failed fetch of a version is asked again at later changes of the page, a few times */
   var MAX_FAILURES = 5;
+  /* the server shows another version than the page by the time it is asked for one: the answer
+     that brings it is most often on its way. The page asks for the view after this long, in
+     milliseconds, such as when another tab of the session changed it */
+  var ASK_DELAY = 1000;
   /* the user's moves post the camera once they stop for this long, in milliseconds */
   var POST_DELAY = 150;
   /* what an arrow key turns, in degrees, and what + and - zoom by */
@@ -190,10 +198,120 @@
       }
       return part;
     });
-    // before the frame: vtk.js doesn't reset the clipping range on render, and the range of
-    // the empty scene would draw back faces over front ones (technical guide, "The mesh view on
-    // the web")
+    // before the frame, which `show` draws: vtk.js doesn't reset the clipping range on render,
+    // and the range of the empty scene would draw back faces over front ones (technical guide,
+    // "The mesh view on the web")
     entry.renderer.resetCameraClippingRange();
+  }
+  /* the load of what is fetched from `route`, of nothing yet */
+  /** @param {string} route @returns {MeshLoad} */
+  function newLoad(route) {
+    return {
+      route: route, version: null, buffer: null, request: null, failures: 0, isOutdated: false
+    };
+  }
+  /** @param {MeshEntry} entry @returns {MeshLoad[]} */
+  function loadsOf(entry) {
+    return [entry.loads.geometry, entry.loads.field, entry.loads.deformation];
+  }
+  /* a new JSON's version of what `load` fetches: nothing of another version stays, neither
+     what came nor what is on its way */
+  /** @param {MeshLoad} load @param {{version: string | null} | null} named */
+  function want(load, named) {
+    var version = named === null ? null : named.version;
+    load.isOutdated = false; // the server showed it when it made the JSON
+    if (version === load.version) return;
+    load.version = version;
+    load.buffer = load.request = null;
+    load.failures = 0;
+  }
+  /* whether the image drawn is made of what `load` fetches, at its version */
+  /** @param {MeshEntry} entry @param {MeshLoad} load */
+  function isLoadDrawn(entry, load) {
+    if (load === entry.loads.geometry) return load.version === entry.version;
+    var drawn = load === entry.loads.field ? entry.field : entry.deformation;
+    return load.version === (drawn === null ? null : drawn.version);
+  }
+  /* whether something that the JSON names is still on its way: neither drawn, nor here, nor
+     refused by a failed fetch, which draws the view without it */
+  /** @param {MeshEntry} entry */
+  function isIncomplete(entry) {
+    return loadsOf(entry).some(function (load) {
+      return load.version !== null && load.buffer === null && load.failures === 0 &&
+        !isLoadDrawn(entry, load);
+    });
+  }
+  /* busy while the image is not the JSON's, or asked again after a failure */
+  /** @param {MeshEntry} entry */
+  function showBusy(entry) {
+    entry.element.setAttribute("aria-busy", String(isIncomplete(entry) ||
+      loadsOf(entry).some(function (load) { return load.request !== null; })));
+  }
+  /* the title of the image drawn, over it, and the name that assistive technology reads */
+  /** @param {MeshEntry} entry */
+  function showTitle(entry) {
+    var title = entry.drawn.image.title;
+    var caption = /** @type {HTMLElement} */ (
+      /** @type {HTMLElement} */ (entry.element.closest("figure"))
+        .querySelector("[data-mesh-title]"));
+    // set once: each change of the page's elements asks again for what failed
+    if (caption.textContent !== title) caption.textContent = title;
+    if (title === "") entry.element.removeAttribute("aria-label");
+    else entry.element.setAttribute("aria-label", title);
+  }
+  /* the legend of the image drawn, under it: the JSON's own once the image is, and hidden
+     until then */
+  /** @param {MeshEntry} entry @param {boolean} isDrawn whether the image is the JSON's */
+  function showLegend(entry, isDrawn) {
+    var kept = entry.legend;
+    var own = entry.ownLegend;
+    if (kept === own) return;
+    if (own !== null) own.hidden = !isDrawn;
+    if (!isDrawn) {
+      // moved once: each change of the page's elements asks again for what failed
+      if (kept !== null && kept.previousElementSibling !== entry.element) {
+        entry.element.after(kept);
+      }
+      return;
+    }
+    if (kept !== null) kept.remove();
+    entry.legend = own;
+  }
+  /* the JSON's image, once all that it is made of is here: until then, the last one stays */
+  /** @param {MeshEntry} entry */
+  function show(entry) {
+    var isDrawn = !isIncomplete(entry);
+    if (isDrawn) entry.drawn = entry.spec;
+    showTitle(entry);
+    showLegend(entry, isDrawn);
+    showBusy(entry);
+    if (!isDrawn) return;
+    var spec = entry.drawn;
+    var geometry = entry.loads.geometry;
+    var field = entry.loads.field;
+    var deformation = entry.loads.deformation;
+    if (spec.version === null) {
+      removeParts(entry);
+      entry.version = null;
+    } else if (geometry.buffer !== null) {
+      // before the surfaces: a body that can't be read is not read again at each draw
+      var buffer = geometry.buffer;
+      geometry.buffer = null;
+      entry.version = spec.version;
+      showGeometry(entry, buffer);
+    }
+    if (spec.field === null) entry.field = null;
+    else if (field.buffer !== null) {
+      entry.field = {version: spec.field.version, positions: new Float32Array(field.buffer)};
+    }
+    if (spec.deformation === null) entry.deformation = null;
+    else if (deformation.buffer !== null) {
+      entry.deformation = {
+        version: spec.deformation.version, displacement: new Float32Array(deformation.buffer)
+      };
+    }
+    field.buffer = deformation.buffer = null;
+    if (entry.isCameraDue) showCamera(entry);
     paint(entry);
   }
   /* the parts' colors, opacity and edges, and the background, from the spec and the theme,
@@ -203,7 +321,7 @@
    * @param {{background: number[], lineScale: number}} [look]
    */
   function paint(entry, look) {
-    var spec = entry.spec;
+    var spec = entry.drawn;
     var background = look === undefined ? backgroundOf(entry.element) : look.background;
     var lineScale = look === undefined ? 1 : look.lineScale;
     var lineWidth = spec.line_width * lineScale;
@@ -221,7 +339,7 @@
     entry.colored = colored;
     entry.parts.forEach(function (part, index) {
       var look = spec.parts[index];
-      if (look === undefined) return; // another version on its way, with its own parts
+      if (look === undefined) return; // the last surfaces, after a failed fetch of the JSON's
       if (table !== undefined) colorByField(entry, part, index, look.group ? table : null);
       var color = rgb(look.colors[isDark ? 1 : 0]);
       part.faces.getProperty().setColor(color);
@@ -240,10 +358,10 @@
     entry.window.getRenderWindow().render();
   }
   /* the points moved by the deformation times its scale, or where the geometry has them while
-     no deformation shows, or its values or the surfaces at their versions are not here yet */
+     no deformation shows, or its values or the surfaces could not be fetched */
   /** @param {MeshEntry} entry */
   function movePoints(entry) {
-    var spec = entry.spec.deformation;
+    var spec = entry.drawn.deformation;
     var base = entry.base;
     if (base === null || entry.points === null) return;
     var deformation = entry.deformation;
@@ -252,7 +370,7 @@
     var scale = 0;
     var moved = null;
     if (spec !== null && deformation !== null && deformation.version === spec.version &&
-        entry.version === entry.spec.version) {
+        entry.version === entry.drawn.version) {
       displacement = deformation.displacement;
       scale = spec.scale;
       moved = JSON.stringify([entry.version, spec.version, scale]);
@@ -323,45 +441,81 @@
     });
     part.ownCorners = false;
   }
-  /* the deformation's values at the spec's version, fetched when it changes */
-  /** @param {MeshEntry} entry */
-  function loadDeformation(entry) {
-    var deformation = entry.spec.deformation;
-    if (deformation === null) {
-      entry.deformationLoading = null;
-      entry.deformation = null;
-      return;
-    }
-    var version = deformation.version;
-    if (entry.deformation !== null && entry.deformation.version === version) return;
-    if (version === entry.deformationLoading || entry.deformationFailures >= MAX_FAILURES) {
-      return;
-    }
-    entry.deformationLoading = version;
-    window.ComposeUI.fetch("/_composeui/widget/" + entry.id + "/mesh-deformation?version=" +
+  /* the values of a route of the widget at a version; null once the view shows another one: the
+     page then asks for the view, unless a newer one came meanwhile */
+  /** @param {MeshEntry} entry @param {string} route @param {string} version
+      @returns {Promise<ArrayBuffer | null>} */
+  function fetchValues(entry, route, version) {
+    return window.ComposeUI.fetch("/_composeui/widget/" + entry.id + "/" + route + "?version=" +
       encodeURIComponent(version)).then(function (response) {
-      if (!response.ok) throw new Error("Deformation unavailable");
-      return response.arrayBuffer();
-    }).then(function (buffer) {
-      // a later version asked since, or the widget left the page: dropped
-      if (entry.deformationLoading !== version) return;
-      entry.deformationLoading = null;
-      entry.deformationFailures = 0;
-      entry.deformation = {version: version, displacement: new Float32Array(buffer)};
-      paint(entry);
-    }).catch(function () {
-      if (entry.deformationLoading !== version) return;
-      entry.deformationLoading = null;
-      entry.deformationFailures += 1;
+      if (!response.ok) throw new Error("Mesh values unavailable");
+      return response.status === 204 ? null : response.arrayBuffer();
+    });
+  }
+  /* the view asked for after `ASK_DELAY`, unless its new JSON comes meanwhile, and again while
+     the request fails. After `MAX_FAILURES`, the view is drawn without the values, as after a
+     failed fetch of them */
+  /** @param {MeshEntry} entry */
+  function askForView(entry) {
+    if (entry.askTimer !== undefined) return;
+    var timer = entry.askTimer = setTimeout(function () {
+      if (entry.asks === MAX_FAILURES) {
+        entry.askTimer = undefined;
+        loadsOf(entry).forEach(function (load) {
+          if (load.isOutdated) load.failures = MAX_FAILURES;
+        });
+        show(entry);
+        return;
+      }
+      entry.asks += 1;
+      // from the figure: htmx keeps one waiting request per element, the camera's post for
+      // the mesh's own, which the other would replace
+      var figure = /** @type {HTMLElement} */ (entry.element.closest("figure"));
+      htmx.ajax("get", "/_composeui/widget/" + entry.id,
+        {source: figure, target: figure, swap: "outerHTML"}).then(askAgain, askAgain);
+    }, ASK_DELAY);
+    /* the request failed, or its answer is not shown yet: the new JSON ends the wait */
+    function askAgain() {
+      if (entry.askTimer !== timer) return; // a new JSON came, or the widget left the page
+      entry.askTimer = undefined;
+      if (loadsOf(entry).some(function (load) { return load.isOutdated; })) askForView(entry);
+    }
+  }
+  /* what the JSON names and the page doesn't have, fetched, or fetched again after a failure */
+  /** @param {MeshEntry} entry */
+  function loadValues(entry) {
+    loadsOf(entry).forEach(function (load) {
+      if (load.version === null || load.buffer !== null || load.request !== null ||
+          load.isOutdated || load.failures >= MAX_FAILURES || isLoadDrawn(entry, load)) return;
+      // this request, not its version: the view can leave a version and come back to it
+      var request = load.request = {};
+      fetchValues(entry, load.route, load.version).then(function (buffer) {
+        // another version wanted since, or the widget left the page: dropped
+        if (load.request !== request) return;
+        load.request = null;
+        if (buffer === null) {
+          load.isOutdated = true;
+          askForView(entry);
+          return;
+        }
+        load.failures = 0;
+        load.buffer = buffer;
+        show(entry);
+      }).catch(function () {
+        if (load.request !== request) return;
+        load.request = null;
+        load.failures += 1;
+        show(entry);
+      });
     });
   }
   /* the field's colors from 0 to 1, and the grey of no value; null while the field shown is
-     not drawn: none, or its positions or the surfaces at their versions not here yet */
+     not drawn: none, or its positions or the surfaces could not be fetched */
   /** @param {MeshEntry} entry @param {boolean} isDark */
   function fieldTable(entry, isDark) {
-    var field = entry.spec.field;
+    var field = entry.drawn.field;
     if (field === null || entry.field === null || entry.field.version !== field.version ||
-        entry.version !== entry.spec.version) return null;
+        entry.version !== entry.drawn.version) return null;
     var table = vtk.Common.Core.vtkLookupTable.newInstance();
     // before the table, which sets the special colors from it
     table.setNanColor.apply(table, rgb(field.nan_colors[isDark ? 1 : 0]).concat([1]));
@@ -401,7 +555,7 @@
       return;
     }
     var positions = entry.field.positions;
-    var on = /** @type {MeshFieldSpec} */ (entry.spec.field).on;
+    var on = /** @type {MeshFieldSpec} */ (entry.drawn.field).on;
     if (on === "points") {
       shareCorners(entry, part);
       setScalars(part.faces.getMapper(), table, positions, true);
@@ -429,45 +583,15 @@
         positions.subarray(middle, middle + own[2] * perSegment), onPoints);
     }
   }
-  /* the field's positions at the spec's version, fetched when it changes */
-  /** @param {MeshEntry} entry */
-  function loadField(entry) {
-    var field = entry.spec.field;
-    if (field === null) {
-      entry.fieldLoading = null;
-      entry.field = null;
-      return;
-    }
-    var version = field.version;
-    if (entry.field !== null && entry.field.version === version) return;
-    if (version === entry.fieldLoading || entry.fieldFailures >= MAX_FAILURES) return;
-    entry.fieldLoading = version;
-    window.ComposeUI.fetch("/_composeui/widget/" + entry.id + "/mesh-field?version=" +
-      encodeURIComponent(version)).then(function (response) {
-      if (!response.ok) throw new Error("Field unavailable");
-      return response.arrayBuffer();
-    }).then(function (buffer) {
-      // a later version asked since, or the widget left the page: dropped
-      if (entry.fieldLoading !== version) return;
-      entry.fieldLoading = null;
-      entry.fieldFailures = 0;
-      entry.field = {version: version, positions: new Float32Array(buffer)};
-      paint(entry);
-    }).catch(function () {
-      if (entry.fieldLoading !== version) return;
-      entry.fieldLoading = null;
-      entry.fieldFailures += 1;
-    });
-  }
   /** @param {MeshCameraSpec} camera @returns {number[]} */
   function cameraValues(camera) {
     return camera.position.concat(camera.focal_point, camera.view_up);
   }
-  /* the spec's camera, or the nearest that fits the box of the cells drawn in the canvas, as
-     `MeshFit.camera` gives it */
+  /* the camera of the JSON drawn, or the nearest that fits the box of its cells in the canvas,
+     as `MeshFit.camera` gives it */
   /** @param {MeshEntry} entry @returns {MeshCameraSpec} */
   function specCamera(entry) {
-    var spec = entry.spec;
+    var spec = entry.drawn;
     if (spec.camera !== null) return spec.camera;
     var fit = /** @type {MeshFitSpec} */ (spec.fit);
     var width = entry.container.clientWidth;
@@ -487,12 +611,23 @@
   /** @param {MeshEntry} entry @param {MeshCameraSpec} camera */
   function setCamera(entry, camera) {
     var vtkCamera = entry.renderer.getActiveCamera();
-    vtkCamera.setViewAngle(entry.spec.view_angle);
+    vtkCamera.setViewAngle(entry.drawn.view_angle);
     vtkCamera.setFocalPoint.apply(vtkCamera, camera.focal_point);
     vtkCamera.setPosition.apply(vtkCamera, camera.position);
     vtkCamera.setViewUp.apply(vtkCamera, camera.view_up);
     entry.renderer.resetCameraClippingRange();
     entry.camera = cameraValues(camera);
+  }
+  /* the camera of the JSON drawn, shown with its image. A fit equal to the camera shown, such as
+     one from the side that the user just looked from, still fits the next width */
+  /** @param {MeshEntry} entry */
+  function showCamera(entry) {
+    entry.isCameraDue = false;
+    var camera = specCamera(entry);
+    if (entry.camera === null || cameraValues(camera).some(function (value, index) {
+      return value !== /** @type {number[]} */ (entry.camera)[index];
+    })) setCamera(entry, camera);
+    entry.isFitted = entry.drawn.fit !== null;
   }
   /* the user moved the camera: posted once they stop */
   /** @param {MeshEntry} entry */
@@ -505,7 +640,7 @@
       view_up: vtkCamera.getViewUp()
     };
     entry.camera = cameraValues(camera);
-    entry.isFitted = false;
+    entry.isFitted = entry.isCameraDue = false; // theirs, also over the next image's
     var move = ++entry.moves;
     entry.isMoving = true;
     /* the move posted, or dropped: the server's camera counts again */
@@ -662,6 +797,7 @@
       // a hand's tremble in a click is not a drag
       if (!isDragging && Math.hypot(dx, dy) < DRAG_DISTANCE) return;
       isDragging = true;
+      entry.isCameraDue = false;
       last = [event.clientX, event.clientY];
       var vtkCamera = entry.renderer.getActiveCamera();
       vtkCamera.azimuth(-dx * AXES_TURN);
@@ -708,49 +844,13 @@
     entry.window.getRenderWindow().render();
     cameraMoved(entry);
   }
-  /** @param {MeshEntry} entry */
-  function load(entry) {
-    var version = entry.spec.version;
-    if (version === null) {
-      // also when no version was shown yet: a load still on its way is dropped
-      entry.loading = null;
-      removeParts(entry);
-      entry.version = null;
-      entry.element.setAttribute("aria-busy", "false");
-      entry.window.getRenderWindow().render();
-      return;
-    }
-    if (version === entry.version || version === entry.loading) return;
-    if (entry.failures >= MAX_FAILURES) return;
-    entry.loading = version;
-    entry.element.setAttribute("aria-busy", "true");
-    window.ComposeUI.fetch(
-      "/_composeui/widget/" + entry.id + "/mesh?version=" + encodeURIComponent(version)
-    ).then(function (response) {
-      if (!response.ok) throw new Error("Mesh unavailable");
-      return response.arrayBuffer();
-    }).then(function (buffer) {
-      // a later version asked since, or the widget left the page: dropped
-      if (entry.loading !== version) return;
-      entry.loading = null;
-      entry.failures = 0;
-      entry.version = version;
-      showGeometry(entry, buffer);
-      entry.element.setAttribute("aria-busy", "false");
-    }).catch(function () {
-      if (entry.loading !== version) return;
-      entry.loading = null;
-      entry.failures += 1;
-      // asked again at a later change of the page, which sets it busy again
-      entry.element.setAttribute("aria-busy", "false");
-    });
-  }
   /* a new element of the widget, or the first: the canvas goes into it, and it takes keys */
   /** @param {MeshEntry} entry @param {HTMLElement} element */
   function adopt(entry, element) {
     entry.element = element;
     element.appendChild(entry.container);
-    element.setAttribute("aria-busy", String(entry.loading !== null));
+    entry.ownLegend = /** @type {HTMLElement} */ (element.closest("figure"))
+      .querySelector("[data-mesh-legend]");
     element.addEventListener("keydown", function (event) {
       if (!entry.spec.enabled) return;
       var vtkCamera = entry.renderer.getActiveCamera();
@@ -772,13 +872,12 @@
   function applySpec(entry, text) {
     /** @type {MeshSpec} */
     var spec = JSON.parse(text);
-    if (spec.version !== entry.spec.version) entry.failures = 0;
-    if ((spec.field === null ? null : spec.field.version) !==
-        (entry.spec.field === null ? null : entry.spec.field.version)) entry.fieldFailures = 0;
-    if ((spec.deformation === null ? null : spec.deformation.version) !==
-        (entry.spec.deformation === null ? null : entry.spec.deformation.version)) {
-      entry.deformationFailures = 0;
-    }
+    want(entry.loads.geometry, spec);
+    want(entry.loads.field, spec.field);
+    want(entry.loads.deformation, spec.deformation);
+    clearTimeout(entry.askTimer);
+    entry.askTimer = undefined;
+    entry.asks = 0;
     entry.text = text;
     entry.spec = spec;
     // the user's moves off while disabled; the keys check the spec
@@ -787,23 +886,13 @@
     // user's move is not posted yet, the server's camera is older: the move wins, and its
     // post sets the server's. A disabled view drops the post: the server's camera wins.
     // A fit is the camera that it gives at the canvas's width; a drag in progress keeps the
-    // user's camera too, which its end posts.
-    var camera = specCamera(entry);
-    var values = cameraValues(camera);
+    // user's camera too, which its end posts. `show` sets it, with the image that it is for.
     var isMoving = (entry.isMoving || entry.isDragging && spec.fit !== null) && spec.enabled;
-    // A fit equal to the camera shown, such as one from the side that the user just looked
-    // from, still fits the next width.
-    if (entry.camera === null || !isMoving) {
-      if (entry.camera === null || values.some(function (value, index) {
-        return value !== /** @type {number[]} */ (entry.camera)[index];
-      })) setCamera(entry, camera);
-      entry.isFitted = spec.fit !== null;
-    }
+    entry.isCameraDue = entry.camera === null || !isMoving;
+    if (entry.camera === null) showCamera(entry); // the first: a move before the image starts there
     showAxes(entry, spec.axes);
-    paint(entry);
-    load(entry);
-    loadField(entry);
-    loadDeformation(entry);
+    loadValues(entry);
+    show(entry);
   }
   /** @param {HTMLElement} element @param {string} id */
   function create(element, id) {
@@ -820,18 +909,24 @@
     var style = view.getInteractor().getInteractorStyle();
     // vtk.js's keys would change the view without the server knowing, as on Qt
     style.handleKeyPress = style.handleKeyDown = style.handleKeyUp = function () {};
+    /** @type {MeshSpec} */
+    var spec = JSON.parse(text);
     /** @type {MeshEntry} */
     var entry = {
       id: id, element: element, container: container, window: view,
-      renderer: view.getRenderer(), spec: JSON.parse(text), text: "", parts: [],
-      version: null, loading: null, failures: 0, camera: null, timer: undefined, moves: 0,
-      isMoving: false, isDragging: false, isFitted: false, counts: null, field: null, fieldLoading: null,
-      fieldFailures: 0, colored: null, axes: null, base: null, points: null, moved: null,
-      deformation: null, deformationLoading: null, deformationFailures: 0,
+      renderer: view.getRenderer(), spec: spec, drawn: spec, text: "", parts: [],
+      version: null, camera: null, timer: undefined, moves: 0, isMoving: false,
+      isDragging: false, isFitted: false, isCameraDue: false, counts: null, field: null,
+      colored: null, axes: null, base: null, points: null, moved: null, deformation: null,
+      loads: {
+        geometry: newLoad("mesh"), field: newLoad("mesh-field"),
+        deformation: newLoad("mesh-deformation")
+      },
+      askTimer: undefined, asks: 0, legend: null, ownLegend: null,
       observer: new ResizeObserver(function () {
         if (container.clientWidth === 0 || container.clientHeight === 0) return;
         // a fitted camera fits the new width; the user's camera stays, also while it moves
-        if (entry.isFitted && entry.spec.fit !== null) setCamera(entry, specCamera(entry));
+        if (entry.isFitted && entry.drawn.fit !== null) setCamera(entry, specCamera(entry));
         view.resize();
       }),
       isDeleted: false
@@ -844,7 +939,7 @@
     entry.renderer.removeAllLights();
     entry.renderer.addLight(light);
     style.onStartInteractionEvent(function () {
-      entry.isFitted = false;
+      entry.isFitted = entry.isCameraDue = false;
       entry.isDragging = true;
     });
     style.onEndInteractionEvent(function () {
@@ -856,6 +951,8 @@
       entry.element.focus({preventScroll: true});
     });
     adopt(entry, element);
+    entry.legend = entry.ownLegend; // from the start: no image that it could contradict
+    paint(entry); // the background alone
     view.resize();
     entry.observer.observe(container);
     applySpec(entry, text);
@@ -864,12 +961,12 @@
   /** @param {MeshEntry} entry */
   function remove(entry) {
     entry.isDeleted = true;
-    entry.loading = null;
-    entry.fieldLoading = null;
-    entry.deformationLoading = null;
+    loadsOf(entry).forEach(function (load) { load.request = null; });
     // before the timer's clear: a drag of the axes that it ends starts a post's timer
     showAxes(entry, false);
     clearTimeout(entry.timer);
+    clearTimeout(entry.askTimer);
+    entry.askTimer = undefined;
     entry.observer.disconnect();
     var canvas = entry.container.querySelector("canvas");
     removeParts(entry);
@@ -902,9 +999,8 @@
         adopt(entry, element);
         applySpec(entry, /** @type {string} */ (element.dataset.mesh));
       } else {
-        load(entry); // again after a failure
-        loadField(entry);
-        loadDeformation(entry);
+        loadValues(entry); // again after a failure
+        showBusy(entry);
       }
     });
     meshes.forEach(function (entry, id) {
@@ -923,7 +1019,8 @@
      shows no frame between them, and no other event comes between them. */
   /** @param {MeshEntry} entry */
   function saveImage(entry) {
-    var name = imageName(entry.spec.image.title);
+    var image = entry.drawn.image; // the image drawn now, whatever comes before the file
+    var name = imageName(image.title);
     var stage = document.createElement("div");
     stage.dataset.theme = "composeui";
     stage.style.cssText = "position: fixed; left: -100000px; top: 0;" +
@@ -949,7 +1046,7 @@
       paint(entry);
       var picture = new Image();
       picture.onload = function () {
-        var canvas = composeImage(picture, entry.spec.image, background, ink);
+        var canvas = composeImage(picture, image, background, ink);
         canvas.toBlob(function (blob) {
           window.ComposeUI.saveFile(/** @type {Blob} */ (blob), name);
         });

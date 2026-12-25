@@ -379,7 +379,9 @@ the other built-in text. A disabled view disables its button too.
   cells and groups, such as the next step of a computation.
 - **The web** shows the same surface, which vtk.js draws in the browser with WebGL. The
   browser loads vtk.js once the page shows its first mesh. In a browser without WebGL, the
-  view shows its title and its `description`. The legend of a field is HTML under the mesh.
+  view shows its title and its `description`. The legend of a field is HTML under the mesh. When
+  the field, the deformation or the mesh changes, such as at each step of a computation, the page
+  keeps the last image, its title and its legend until the next one is whole.
 - **Large meshes on the web.** The server sends the outer surface, not the cells: a block of
   1,000,000 hexahedra sends 3.6 MB, 1.1 MB compressed, which the server makes in about 0.6 s. A
   surface of 1,000,000 triangles, such as a skin mesh, sends about 30 MB. The browser keeps the
