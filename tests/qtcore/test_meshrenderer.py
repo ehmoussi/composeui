@@ -12,7 +12,15 @@ from typing import TYPE_CHECKING, Any
 import attrs
 import pytest
 from qtpy.QtCore import QEvent, QPoint, QPointF, Qt
-from qtpy.QtGui import QColor, QGuiApplication, QImage, QMouseEvent, QPalette, QWheelEvent
+from qtpy.QtGui import (
+    QColor,
+    QGuiApplication,
+    QImage,
+    QKeyEvent,
+    QMouseEvent,
+    QPalette,
+    QWheelEvent,
+)
 from qtpy.QtWidgets import QApplication, QFileDialog, QToolButton, QVBoxLayout, QWidget
 
 from composeui.core._views.meshes import (
@@ -36,6 +44,7 @@ from composeui.core.view import (
     Mesh,
     MeshCamera,
     MeshField,
+    MeshPick,
     MeshView,
     OtherCells,
     PageView,
@@ -46,6 +55,7 @@ from composeui.core.view import (
 from composeui.qtcore._renderers.graphics import _VTK_PLATFORMS, QMeshDescription
 from composeui.qtcore.qtrenderer import QtWidgetRenderer
 from tests.meshlight import iso_shares
+from tests.meshpicks import PICK_CASES, PickCase, on_screen
 from tests.skinnedmesh import skinned_cubes
 
 if TYPE_CHECKING:
@@ -240,11 +250,14 @@ def test_a_window_keeps_its_native_window_when_a_page_first_shows_a_mesh(qtbot: 
     assert window.winId() == native
 
 
-def _shown_mesh(qtbot: QtBot) -> tuple[_MeshMainView, Any]:
+def _shown_mesh(qtbot: QtBot, mesh: MeshView | None = None) -> tuple[_MeshMainView, Any]:
     from composeui.qtcore.widgets.qmesh import QMesh  # noqa: PLC0415 (VTK, with a display only)
 
-    view = _MeshMainView()
-    view.mesh.mesh = _two_cubes()
+    if mesh is None:
+        view = _MeshMainView()
+        view.mesh.mesh = _two_cubes()
+    else:
+        view = _MeshMainView(mesh=mesh)
     view.mesh.render(RendererType.QT)
     assert isinstance(view.mesh.renderer, QtWidgetRenderer)
     widget = view.mesh.renderer.qt_object
@@ -706,6 +719,69 @@ def test_a_click_in_place_on_a_mesh_leaves_the_camera_to_the_app(qtbot: QtBot) -
     _wheel(widget.canvas, center, QPoint(0, 120))
     qtbot.mouseRelease(widget.canvas, Qt.MouseButton.LeftButton, pos=center)
     assert len(moves) > 0
+
+
+def _place_of(case: PickCase, widget: Any) -> QPoint:
+    """Find where the canvas shows the place of `case`."""
+    canvas = widget.canvas
+    x, y = on_screen(widget.camera(), canvas.width(), canvas.height(), case.target)
+    return QPoint(round(x) + case.offset[0], round(y) + case.offset[1])
+
+
+@pytest.mark.usefixtures("vtk_shown")
+@pytest.mark.parametrize("name", list(PICK_CASES))
+def test_a_click_on_a_mesh_gives_its_cell_its_point_and_its_groups(qtbot: QtBot, name: str) -> None:
+    case = PICK_CASES[name]
+    view, widget = _shown_mesh(qtbot, case.view())
+    picks: list[MeshPick] = []
+    view.mesh.clicked.connect(picks.append)
+    qtbot.mouseClick(widget.canvas, Qt.MouseButton.LeftButton, pos=_place_of(case, widget))
+    assert picks == ([] if case.expected is None else [case.expected])
+
+
+@pytest.mark.usefixtures("vtk_shown")
+def test_only_a_click_with_the_left_button_or_enter_picks_a_cell(qtbot: QtBot) -> None:
+    view, widget = _shown_mesh(qtbot, PICK_CASES["face"].view())
+    picks: list[int] = []
+    view.mesh.clicked.connect(lambda pick: picks.append(pick.cell))
+    canvas = widget.canvas
+    right = _place_of(PICK_CASES["face"], widget)
+    qtbot.mouseClick(canvas, Qt.MouseButton.RightButton, pos=right)
+    qtbot.mousePress(canvas, Qt.MouseButton.LeftButton, pos=right)
+    qtbot.mouseMove(canvas, right + QPoint(20, 0))
+    qtbot.mouseMove(canvas, right)
+    qtbot.mouseRelease(canvas, Qt.MouseButton.LeftButton, pos=right)
+    # a second button pressed in place: both move the camera
+    qtbot.mousePress(canvas, Qt.MouseButton.LeftButton, pos=right)
+    qtbot.mousePress(canvas, Qt.MouseButton.MiddleButton, pos=right)
+    qtbot.mouseRelease(canvas, Qt.MouseButton.LeftButton, pos=right)
+    qtbot.mouseRelease(canvas, Qt.MouseButton.MiddleButton, pos=right)
+    qtbot.keyClick(canvas, Qt.Key.Key_Space)
+    # Enter held: the keyboard repeats it
+    QApplication.sendEvent(
+        canvas,
+        QKeyEvent(
+            QEvent.Type.KeyPress,
+            Qt.Key.Key_Return,
+            Qt.KeyboardModifier.NoModifier,
+            autorep=True,
+        ),
+    )
+    assert picks == []
+
+    # Enter: the cell at the center, of the mesh shown now and where it is now
+    view.mesh.camera = MeshCamera(position=(0.5, -9, 0.5), focal_point=(0.5, 0, 0.5))
+    qtbot.keyClick(canvas, Qt.Key.Key_Return)
+    view.mesh.camera = MeshCamera(position=(1.5, -9, 0.5), focal_point=(1.5, 0, 0.5))
+    qtbot.keyClick(canvas, Qt.Key.Key_Enter)
+    view.mesh.deformation_scale = 0.2
+    view.mesh.deformation = "Shift"
+    qtbot.keyClick(canvas, Qt.Key.Key_Enter)
+    view.mesh.deformation_scale = 2.0
+    qtbot.keyClick(canvas, Qt.Key.Key_Enter)
+    view.mesh.mesh = None
+    qtbot.keyClick(canvas, Qt.Key.Key_Enter)
+    assert picks == [0, 1, 1, 0]
 
 
 def _hover(canvas: QWidget, position: QPoint) -> None:

@@ -10,7 +10,7 @@ from typing import TYPE_CHECKING
 from qtpy.QtWidgets import QFileDialog
 from typing_extensions import Protocol, override
 
-from composeui.core._views.meshes import MeshDisplacements, mesh_fit
+from composeui.core._views.meshes import MeshDisplacements, mesh_fit, mesh_pick
 from composeui.core.chartimage import image_name
 from composeui.core.view import CameraPreset, CameraSide, MeshCamera, OtherCells
 from composeui.qtcore._renderers.graphics import (
@@ -23,8 +23,10 @@ from composeui.qtcore.qtrenderer import QtWidgetRenderer
 from composeui.qtcore.widgets.qmesh import QMesh
 
 if TYPE_CHECKING:
-    from composeui.core.signal import SignalNoArgs
+    from composeui.core.signal import Signal, SignalNoArgs
+    from composeui.core.view import MeshPick
     from composeui.qtcore.widgets.qenlarger import QEnlarger
+    from composeui.qtcore.widgets.qmesh import MeshHit
 
 _LOGGER = logging.getLogger("COMPOSEUI")
 #: the least height of a mesh that fills its column, in pixels: the web's 16rem
@@ -48,6 +50,7 @@ class MeshViewLike(MeshColoringLike, Protocol):
     height: int
     save_image_text: str
     camera_changed: SignalNoArgs
+    clicked: Signal[MeshPick]
 
 
 class QtMeshRenderer(QtWidgetRenderer[MeshViewLike, QMesh]):
@@ -85,6 +88,7 @@ class QtMeshRenderer(QtWidgetRenderer[MeshViewLike, QMesh]):
         if self._rendered_object is None:
             widget = self._rendered_object = QMesh()
             self._connect(widget.camera_moved, self._camera_moved)
+            self._connect(widget.clicked, self._clicked)
             self._connect(widget.save_image_button.clicked, self._save_image)
             self.refresh()
 
@@ -213,6 +217,13 @@ class QtMeshRenderer(QtWidgetRenderer[MeshViewLike, QMesh]):
             filepath = filepath.with_name(f"{filepath.name}.png")
         if not widget.image().save(str(filepath)):  # its suffix: PNG
             _LOGGER.warning("Cannot save the mesh view's image to %s", filepath)
+
+    def _clicked(self, hit: MeshHit) -> None:
+        view = self._view
+        assert view.mesh is not None  # the image is its own
+        groups = view.shown_groups
+        group = groups[hit.color] if hit.color is not None and len(groups) > 0 else None
+        view.clicked.emit(mesh_pick(view.mesh, hit.cell, hit.point, group))
 
     def _camera_moved(self) -> None:
         widget = self._rendered_object

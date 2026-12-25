@@ -450,6 +450,16 @@ class WebRenderer(Renderer[TView, str]):
     def to_html(self, *, oob: bool = False) -> Markup:
         """Render the view's fragment; `oob` marks it as an htmx out-of-band swap."""
 
+    def work_before(
+        self, _event: str, _form: Mapping[str, str]
+    ) -> Callable[[], Callable[[], None]] | None:
+        """Get the long work of an event, to do outside the session's lock; None: none.
+
+        What the work gives applies the event in place of `dispatch`, under the lock again: the
+        view may have changed meanwhile.
+        """
+        return None
+
     def dispatch(self, event: str, form: Mapping[str, str]) -> None:
         """Apply a browser `event` (with its submitted `form` fields) to the view."""
         raise UnsupportedEventError(self, event)

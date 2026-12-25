@@ -238,6 +238,7 @@ from composeui.core._views.meshes import (
     Mesh,
     MeshCamera,
     MeshField,
+    MeshPick,
     MeshView,
     OtherCells,
 )
@@ -425,6 +426,7 @@ __all__ = [
     "Mesh",
     "MeshCamera",
     "MeshField",
+    "MeshPick",
     "MeshView",
     "MetricView",
     "MultiComboBoxMixin",

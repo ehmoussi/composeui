@@ -9,7 +9,7 @@ import struct
 import sys
 import threading
 import weakref
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
 import pytest
 
@@ -30,6 +30,7 @@ from composeui.core.view import (
     Mesh,
     MeshCamera,
     MeshField,
+    MeshPick,
     MeshView,
     OtherCells,
 )
@@ -39,7 +40,7 @@ from composeui.webcore.webapplication import WebApplication
 from tests.leftpages import LeftPagesMainView
 from tests.maps import MapMainView
 from tests.skinnedmesh import skinned_cubes
-from tests.webcore.support import _Browser, _element, _find, _show_pages, _widget_id
+from tests.webcore.support import _Browser, _element, _find, _session_of, _show_pages, _widget_id
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator
@@ -48,6 +49,7 @@ if TYPE_CHECKING:
         import httpx2 as httpx
     else:
         import httpx
+    from starlette.applications import Starlette
     from starlette.testclient import TestClient
 
     from tests.beam import BeamMainView
@@ -326,8 +328,8 @@ def test_the_geometry_s_version_follows_the_surfaces_only(
     assert _mesh_spec(beam_client, view)["version"] is None
 
 
-def _decode(body: bytes) -> tuple[Any, list[tuple[Any, Any, Any, Any]]]:
-    """Get the points and each part's triangles, their cells, edges and segments.
+def _decode(body: bytes) -> tuple[Any, list[tuple[Any, Any, Any]]]:
+    """Get the points and each part's triangles, edges and segments.
 
     Each array as the page reads it: the differences between rows, column after column, the
     first byte of all, then the second, up to the fourth.
@@ -352,8 +354,8 @@ def _decode(body: bytes) -> tuple[Any, list[tuple[Any, Any, Any, Any]]]:
 
     points = take("<f4", header["points"], 3)
     parts = [
-        (take("<u4", t, 3), take("<u4", t, 1), take("<u4", e, 2), take("<u4", s, 2))
-        for t, e, s in header["parts"]
+        (take("<u4", t, 3), take("<u4", e, 2), take("<u4", s, 2))
+        for t, e, s, _quads in header["parts"]
     ]
     assert offset == len(body)
     return points, parts
@@ -371,15 +373,12 @@ def test_the_geometry_route_gives_each_part_s_surface(
     assert response.headers["content-type"] == "application/octet-stream"
     assert response.headers["cache-control"] == "private, max-age=31536000, immutable"
     assert response.headers["x-content-type-options"] == "nosniff"
-    points, ((group, group_cells, group_edges, _), (other, other_cells, other_edges, _)) = _decode(
-        response.content
-    )
+    points, ((group, group_edges, _), (other, other_edges, _)) = _decode(response.content)
     assert sorted(map(tuple, points.tolist())) == sorted(map(tuple, pair.points.tolist()))
     # a cube each, its face against the other shown: 6 squares, 2 triangles each
     assert (len(group), len(other)) == (12, 12)
     assert points[group][..., 0].min() == 1
     assert points[other][..., 0].max() == 1
-    assert (group_cells.tolist(), other_cells.tolist()) == ([1] * 12, [0] * 12)
     # the squares' sides; the other cells draw none
     assert (len(group_edges), len(other_edges)) == (12, 0)
     assert points[group_edges][..., 0].min() == 1
@@ -387,15 +386,14 @@ def test_the_geometry_route_gives_each_part_s_surface(
     beam.beam.other_cells = OtherCells.HIDDEN
     version = _mesh_spec(beam_client, beam.beam)["version"]
     response = beam_client.get(f"/_composeui/widget/{widget}/mesh", params={"version": version})
-    _, ((alone, _, _, _),) = _decode(response.content)
+    _, ((alone, _, _),) = _decode(response.content)
     assert len(alone) == 12
     # the whole mesh: one part, the face the cubes share inside it
     beam.beam.shown_groups = []
     version = _mesh_spec(beam_client, beam.beam)["version"]
     response = beam_client.get(f"/_composeui/widget/{widget}/mesh", params={"version": version})
-    _, ((whole, whole_cells, whole_edges, _),) = _decode(response.content)
+    _, ((whole, whole_edges, _),) = _decode(response.content)
     assert (len(whole), len(whole_edges)) == (20, 20)
-    assert sorted(whole_cells.tolist()) == [0] * 10 + [1] * 10
 
 
 def _check_outdated(response: httpx.Response) -> None:
@@ -423,9 +421,9 @@ def test_the_geometry_route_gives_the_points_and_the_faces_to_the_last_bit(
     widget = _widget_id(beam.beam.renderer)
     version = _mesh_spec(beam_client, beam.beam)["version"]
     response = beam_client.get(f"/_composeui/widget/{widget}/mesh", params={"version": version})
-    shown, ((shown_triangles, cells, _edges, _segments),) = _decode(response.content)
+    shown, ((shown_triangles, _edges, _segments),) = _decode(response.content)
     assert shown.tobytes() == mesh.points.astype("<f4").tobytes()
-    assert (shown_triangles.tolist(), cells.tolist()) == (triangles, [0, 1, 2])
+    assert shown_triangles.tolist() == triangles
 
 
 def test_the_geometry_route_answers_only_its_session_s_mesh_at_its_version(
@@ -492,6 +490,180 @@ def test_a_disabled_mesh_view_refuses_the_user_s_camera(
     data = {"event": "camera", **_MOVED}
     assert beam_client.post(f"/_composeui/widget/{widget}", data=data).status_code == 400
     assert beam.beam.camera is None
+
+
+def _click(client: TestClient, view: MeshView, **fields: str) -> httpx.Response:
+    """Post a click on the first face of the first part, with `fields` in place of its own."""
+    data = {"event": "click", "version": _mesh_spec(client, view)["version"]}
+    data = {**data, "part": "0", "face": "0", "point": "4", **fields}
+    response: httpx.Response = client.post(
+        f"/_composeui/widget/{_widget_id(view.renderer)}", data=data
+    )
+    return response
+
+
+def _face_cells(client: TestClient, view: MeshView, part: int, triangles: Any) -> list[int]:
+    """Get the cell of each triangle of a part: what a click on it gives the app."""
+    picks: list[MeshPick] = []
+    view.clicked.connect(picks.append)
+    for face, points in enumerate(triangles.tolist()):
+        fields = {"part": str(part), "face": str(face), "point": str(points[0])}
+        assert _click(client, view, **fields).is_success
+    view.clicked.disconnect()
+    return [pick.cell for pick in picks]
+
+
+def test_a_click_names_the_cell_of_each_face_that_the_page_has(
+    beam: BeamMainView, beam_client: TestClient
+) -> None:
+    view = beam.beam
+    pair = _pair()
+    view.mesh, view.shown_groups = pair, ["right"]
+    picks: list[MeshPick] = []
+    view.clicked.connect(picks.append)
+    spec = _mesh_spec(beam_client, view)
+    address = f"/_composeui/widget/{_widget_id(view.renderer)}/mesh"
+    points, parts = _decode(beam_client.get(address, params={"version": spec["version"]}).content)
+    for part, group in enumerate(["right", None]):
+        triangles = parts[part][0]
+        for face in (0, len(triangles) // 2, len(triangles) - 1):
+            point = int(triangles[face][0])
+            assert _click(
+                beam_client, view, part=str(part), face=str(face), point=str(point)
+            ).is_success
+            pick = picks.pop()
+            assert (pick.cell, pick.group) == (1 - part, group)
+            assert pick.groups == tuple(
+                name for name, cells in pair.groups.items() if pick.cell in cells.tolist()
+            )
+            assert pair.points[pick.point].tolist() == points[point].tolist()
+
+
+@pytest.mark.parametrize(
+    "fields",
+    [
+        {"part": "2"},
+        {"part": "-1"},
+        {"face": "12"},
+        {"face": "1.0"},
+        {"face": ""},
+        {"face": "9" * 5000},
+        {"point": "12"},
+        {"point": "\u0664"},  # a digit four that `int` takes
+        {"point": "0"},  # the other cube's
+    ],
+)
+def test_a_click_on_a_face_that_the_mesh_lacks_is_refused(
+    beam: BeamMainView, beam_client: TestClient, fields: dict[str, str]
+) -> None:
+    beam.beam.mesh, beam.beam.shown_groups = _pair(), ["right"]
+    picks: list[MeshPick] = []
+    beam.beam.clicked.connect(picks.append)
+    assert _click(beam_client, beam.beam, **fields).status_code == 400
+    assert picks == []
+
+
+def test_a_click_on_an_image_that_the_view_no_longer_shows_picks_nothing(
+    beam: BeamMainView, beam_client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # nor makes the new image before the page asks for it
+    monkeypatch.delattr(graphics, "_geometry")
+    picks: list[MeshPick] = []
+    beam.beam.clicked.connect(picks.append)
+    version = _mesh_spec(beam_client, beam.beam)["version"]
+    beam.beam.mesh = _pair()
+    assert _click(beam_client, beam.beam, version=version).is_success
+    beam.beam.mesh = None
+    assert _click(beam_client, beam.beam, version=version).is_success
+    assert picks == []
+
+
+def test_a_click_makes_the_surfaces_again_without_holding_the_session(
+    beam: BeamMainView, beam_client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    view = beam.beam
+    view.mesh, view.shown_groups = _pair(), ["right"]
+    # the server keeps the last geometry only, and the browser each one: no request for it
+    session = _session_of(cast("Starlette", beam_client.app), beam_client)
+    was_free: list[bool] = []
+    make = graphics._geometry  # noqa: SLF001 (its time is what the session would wait)
+
+    def try_lock() -> None:
+        was_free.append(session.lock.acquire(blocking=False))
+        if was_free[-1]:
+            session.lock.release()
+
+    def made(*args: Any) -> Any:
+        other = threading.Thread(target=try_lock)
+        other.start()
+        other.join()
+        return make(*args)
+
+    monkeypatch.setattr(graphics, "_geometry", made)
+    results = graphics._MeshResults  # noqa: SLF001 (what keeps the last geometry)
+    find = results.places_drawn
+
+    def found_then_replaced(self: Any, source: Any) -> Any:
+        places = find(self, source)
+        self._geometry = None  # the app showed another mesh meanwhile, then this one again
+        return places
+
+    monkeypatch.setattr(results, "places_drawn", found_then_replaced)
+    picks: list[MeshPick] = []
+    view.clicked.connect(picks.append)
+    assert _click(beam_client, view).is_success
+    assert [pick.group for pick in picks] == ["right"]
+    assert was_free == [True]
+
+
+@pytest.mark.parametrize("change", ["disabled", "mesh", "gone", "ended", "leaving"])
+def test_a_click_acts_on_what_the_view_is_once_the_surfaces_are_made(
+    beam: BeamMainView, beam_client: TestClient, monkeypatch: pytest.MonkeyPatch, change: str
+) -> None:
+    view = beam.beam
+    view.mesh, view.shown_groups = _pair(), ["right"]
+    session = _session_of(cast("Starlette", beam_client.app), beam_client)
+    beam.controls.fit.clicked.connect(beam.close)  # as Exit
+    exit_id = _widget_id(beam.controls.fit.renderer)
+    other_tab = _Browser(beam_client.app)
+    other_tab.cookies.update(beam_client.cookies)
+    make = graphics._geometry  # noqa: SLF001 (what the session's lock is free during)
+
+    def made(*args: Any) -> Any:
+        if change == "disabled":
+            view.is_enabled = False
+        elif change == "mesh":
+            view.mesh = None
+        elif change == "gone":  # as a list that drops its record's view
+            assert isinstance(view.renderer, graphics.WebMeshRenderer)
+            session.drop(view.renderer)
+        elif change == "ended":
+            url, data = f"/_composeui/widget/{exit_id}", {"event": "click"}
+            other = threading.Thread(target=lambda: other_tab.post(url, data=data))
+            other.start()
+            other.join(timeout=10)  # it would wait for ever if this work held the session
+            assert session.has_ended
+        else:  # Exit's answer, which drops the session, is on its way
+            session.handle_event(exit_id, "click", {})
+            assert session.is_leaving
+        return make(*args)
+
+    monkeypatch.setattr(graphics, "_geometry", made)
+    picks: list[MeshPick] = []
+    view.clicked.connect(picks.append)
+    answer = _click(beam_client, view)
+    assert answer.status_code == {"disabled": 400, "gone": 404}.get(change, 200)
+    reason = answer.headers.get("x-composeui-reloaded")
+    assert reason == ("ended" if change in {"ended", "leaving"} else None)
+    assert picks == []
+
+
+def test_a_disabled_mesh_view_refuses_a_click(beam: BeamMainView, beam_client: TestClient) -> None:
+    picks: list[MeshPick] = []
+    beam.beam.clicked.connect(picks.append)
+    beam.beam.is_enabled = False
+    assert _click(beam_client, beam.beam).status_code == 400
+    assert picks == []
 
 
 def test_a_camera_set_by_code_is_sent_to_the_page_and_reported_as_no_move(
@@ -658,9 +830,10 @@ def test_the_field_route_gives_a_position_per_triangle_then_segment_of_each_part
     beam.beam.shown_groups = ["right"]
     (_points, parts), positions = _field_body(beam_client, beam.beam)
     expected: list[float] = []
-    for _triangles, cells, _edges, segments in parts:
+    for part, (triangles, _edges, segments) in enumerate(parts):
+        cells = _face_cells(beam_client, beam.beam, part, triangles)
         # the line, cell 2, lies in the other cells
-        expected += [cell / 2 for cell in cells.tolist()] + [1.0] * len(segments)
+        expected += [cell / 2 for cell in cells] + [1.0] * len(segments)
     assert [len(segments) for *_, segments in parts] == [0, 1]
     assert positions.tolist() == expected
 
@@ -677,7 +850,8 @@ def test_the_field_route_gives_each_triangle_and_segment_its_cell_s_values_at_it
     (points, parts), positions = _field_body(beam_client, beam.beam)
     # the mesh's number of each point of the geometry: its x, y and z of 0 to 2, 0 or 1
     numbers = (points @ [4, 2, 1]).round().astype(int)
-    ((triangles, cells, _edges, segments),) = parts
+    ((triangles, _edges, segments),) = parts
+    cells = _face_cells(beam_client, beam.beam, 0, triangles)
     expected = [100 * cell + numbers[point] for row, cell in zip(triangles, cells) for point in row]
     # the line, cell 2
     expected += [200 + numbers[point] for point in segments.reshape(-1)]
@@ -695,17 +869,18 @@ def test_the_skin_of_3d_cells_is_drawn_in_their_place_and_takes_their_values(
     view.shown_groups = []
     version = _mesh_spec(beam_client, view)["version"]
     view.shown_field = "Cell"
-    (_points, ((_triangles, cells, _edges, _segments),)), positions = _field_body(beam_client, view)
+    (_points, ((triangles, _edges, _segments),)), positions = _field_body(beam_client, view)
+    cells = _face_cells(beam_client, view, 0, triangles)
     # a quad in two triangles at each of the 10 places
-    assert sorted(cells.tolist()) == [cell for cell in range(2, 12) for _ in range(2)]
+    assert sorted(cells) == [cell for cell in range(2, 12) for _ in range(2)]
     # the left cube's value wins over its skin's; the right cube has none: its skin's
-    shown = dict(zip(cells.tolist(), positions.tolist()))
+    shown = dict(zip(cells, positions.tolist()))
     assert shown == {cell: 0.0 if cell < 7 else 1.0 for cell in range(2, 12)}
     assert positions[-1] == 0.5  # the line's
     view.shown_field = "Corner"
     (_points, _parts), positions = _field_body(beam_client, view)
     assert positions.reshape(-1)[:60].reshape(20, 3).tolist() == [
-        [0.0 if cell < 7 else 1.0] * 3 for cell in cells.tolist()
+        [0.0 if cell < 7 else 1.0] * 3 for cell in cells
     ]
     # a field sends no surface again
     assert _mesh_spec(beam_client, view)["version"] == version

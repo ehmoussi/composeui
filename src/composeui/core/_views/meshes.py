@@ -24,7 +24,7 @@ from composeui.core._views.base import (
     define_view,
 )
 from composeui.core.colorscale import ColorScale
-from composeui.core.signal import SignalNoArgs
+from composeui.core.signal import Signal, SignalNoArgs
 from composeui.core.translation import T
 
 if TYPE_CHECKING:
@@ -1631,6 +1631,9 @@ class MeshSurface(NamedTuple):
     #: the number of the cell whose value colors each triangle first, or `triangle_cells`
     #: (see `OwnPlaces.value_cells`), an array of shape (t,)
     triangle_value_cells: NDArray[Any]
+    #: how many quads there are: the last triangles are their first halves, corners 0, 1 and 2,
+    #: then their second ones, corners 0, 2 and 3, in the same order
+    quad_count: int
     #: the faces' edges, without the diagonals that split a quad, an array of shape (e, 2)
     edges: NDArray[Any]
     #: the line cells, an array of shape (s, 2)
@@ -1868,10 +1871,13 @@ def _triangulated(
     triangle_cells: list[NDArray[Any]] = [np.zeros(0, dtype=np.int64)]
     value_cells: list[NDArray[Any]] = [np.zeros(0, dtype=np.int64)]
     edges: list[NDArray[Any]] = [np.zeros(0, dtype=np.uint64)]
+    quad_count = 0
     for (all_points, all_cells, _is_solid), own in faces:
         points, cell_numbers = all_points[own.is_drawn], all_cells[own.is_drawn]
         values = own.value_cells[own.is_drawn]
         size = points.shape[1]
+        if size == max(_FACE_SIZES):
+            quad_count = len(points)
         # a quad as two triangles that share its diagonal 0-2
         for corners in ((0, 1, 2), (0, 2, 3))[: size - 2]:
             triangles.append(points[:, corners])
@@ -1887,10 +1893,22 @@ def _triangulated(
         triangle_cells=numbers,
         # one array for both where no 2D cell lies on a 3D one: a renderer keeps them
         triangle_value_cells=numbers if np.array_equal(numbers, value_numbers) else value_numbers,
+        quad_count=quad_count,
         edges=np.column_stack([keys >> _INDEX_BITS, keys & (2**_INDEX_BITS - 1)]).astype(np.int64),
         segments=segments,
         segment_cells=segment_cells,
     )
+
+
+def has_point(mesh: Mesh, cell: int, point: int) -> bool:
+    """Tell whether `point` is one of the points of `cell`."""
+    first = 0
+    for indices in mesh.cells.values():
+        local = cell - first
+        if 0 <= local < len(indices) and (indices[local] == point).any():
+            return True
+        first += len(indices)
+    return False
 
 
 def corner_numbers(mesh: Mesh, cells: ArrayLike, points: ArrayLike) -> NDArray[Any]:
@@ -2192,6 +2210,33 @@ def _preset_side(preset: CameraPreset) -> CameraSide:
     return CameraSide(direction=direction, view_up=view_up)
 
 
+@attrs.frozen
+class MeshPick:
+    """What of a mesh the user clicked, which `MeshView.clicked` emits.
+
+    The numbers are the indices of `Mesh`, from 0: a cell's counts the cells of the kinds before
+    its own in `Mesh.cells`, as in a group or in a field on the cells. A solver's file can number
+    them in another way.
+    """
+
+    #: the cell clicked, also for a click on a face of a 3D cell; where a 2D cell lies on the
+    #: face, the 2D cell
+    cell: int
+    #: the point nearest to the click, among those of the face or of the line clicked
+    point: int
+    #: the shown group whose color the place clicked has; None for a cell in none of them, or
+    #: while the view shows no groups
+    group: Optional[str]
+    #: every group of the mesh that has the cell, in the order of `Mesh.groups`
+    groups: tuple[str, ...]
+
+
+def mesh_pick(mesh: Mesh, cell: int, point: int, group: Optional[str]) -> MeshPick:
+    """Get what the user clicked, with the groups that have the cell."""
+    groups = tuple(name for name, numbers in mesh.groups.items() if (numbers == cell).any())
+    return MeshPick(cell, point, group, groups)
+
+
 class OtherCells(enum.Enum):
     """How a mesh view draws the cells in none of its shown groups."""
 
@@ -2226,6 +2271,14 @@ MESH_AXIS_COLORS: Final = ("#f87171", "#4ade80", "#60a5fa")
 #: how far the pointer goes, in pixels, before a press on the mesh is a drag, which moves the
 #: camera: below, a hand's tremble in a click (`DRAG_DISTANCE` in `meshes.js`)
 MESH_DRAG_DISTANCE: Final = 3
+#: how far from a line cell the pointer still picks it, in pixels (`LINE_REACH` in `meshes.js`)
+MESH_LINE_REACH: Final = 4
+#: how near two depths are at the same place, as a share of the depth: 32-bit points round
+#: (`SAME_DEPTH` in `meshes.js`)
+MESH_SAME_DEPTH: Final = 1e-5
+#: how much a face slants at most where a line on it is picked beside the line itself, as the
+#: depth that it goes for a pixel's size on the screen (`LINE_SLANT` in `meshes.js`)
+MESH_LINE_SLANT: Final = 10
 
 
 class FieldColoring(NamedTuple):
@@ -2425,7 +2478,8 @@ class MeshView(EnlargeMixin, View):
     without WebGL. With ``camera=None``, a `CameraPreset` or a `CameraSide`, the view fits the
     cells that it draws at its size. A user's move sets `camera`, and `fit_camera` fits the cells
     again from its side. With `orientation_axes`, axes in a corner turn the camera too: a click on
-    the end of an axis looks from it, and a drag turns it. With `shown_field`, the view colors the
+    the end of an axis looks from it, and a drag turns it. `clicked` emits the cell, the point and
+    the groups that the user clicks. With `shown_field`, the view colors the
     cells, of the shown groups only if any, by one of the mesh's fields, through `color_scale`, and
     shows the scale's legend. With `deformation`, the view moves each point by a field on the
     points, such as a displacement, times `deformation_scale`: the deformed shape shows, magnified,
@@ -2499,6 +2553,9 @@ class MeshView(EnlargeMixin, View):
     height: int = attrs.field(default=400, validator=attrs.validators.ge(1), metadata={OMIT: True})
     #: the user moved the camera; `camera` already holds the new one
     camera_changed: SignalNoArgs = attrs.Factory(SignalNoArgs)
+    #: the user clicked the mesh without a drag, or pressed Enter, which picks at the center of
+    #: the view: the cell, the point and the groups there. Nothing beside the mesh
+    clicked: Signal[MeshPick] = attrs.Factory(Signal[MeshPick])
 
     @staticmethod
     def fitted_camera(mesh: Optional[Mesh]) -> MeshCamera:
