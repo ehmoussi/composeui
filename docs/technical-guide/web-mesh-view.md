@@ -183,6 +183,19 @@ renderer (`WebMeshRenderer`) and `meshes.js` keep it out of the fragments, which
   draw over front faces, and hidden edges show through opaque faces. `showGeometry` resets the
   range after it adds the actors and before `paint` renders. `setCamera` and the keyboard
   handler also reset it before a frame; vtk.js's interactor style resets it during a mouse move.
+- **One draw per change.** While the user holds a mouse button or a finger on the mesh, vtk.js
+  asks for a draw at each frame of the screen, whether the camera moved or not. After the last turn
+  of the wheel, it goes on for about 0.8 s. vtk.js has no option to stop these frames. The script
+  uses the interactor's `setEnableRender` instead. A change of the camera calls
+  `setEnableRender(true)`, and the end of each frame calls `setEnableRender(false)`: a frame
+  without a change draws nothing. Several changes in one frame give one draw. For any other
+  change, such as a color, the script calls `draw`, which calls `setEnableRender(true)` and renders.
+  While vtk.js asks for frames, its `render()` does nothing, and the next frame draws the change. A
+  new size empties the canvas: the `ResizeObserver` calls `setEnableRender(true)` before
+  `view.resize()`, which renders. A plain `render()` draws nothing: call `draw`.
+- **The frames of a mesh that left the page.** The release of the mouse no longer reaches a mesh
+  that leaves the page while the user holds it. vtk.js would ask for frames for the life of the
+  page. So `remove` cancels the frame that vtk.js asked for, and deletes the interactor too.
 - **The style block of vtk.js.** npm's file starts with a block that adds a `<style>` element,
   the CSS of vtk.js's own widgets, which the page doesn't use. The page's policy refuses it
   (`style-src 'self'`), and the browser would log an error at each load, which the browser

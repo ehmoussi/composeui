@@ -327,6 +327,15 @@
     if (entry.isCameraDue) showCamera(entry);
     paint(entry);
   }
+  /* a draw of what changed. vtk.js draws at each frame while a gesture lasts, and 0.8 s after
+     the wheel, whether the camera moved or not: `create` lets a draw through only after a change
+     of the camera, which it hears, or of anything else, which this tells. A `render` called
+     without this function draws nothing. During a gesture, the draw comes at the next frame */
+  /** @param {MeshEntry} entry */
+  function draw(entry) {
+    entry.window.getInteractor().setEnableRender(true);
+    entry.window.getRenderWindow().render();
+  }
   /* the parts' colors, opacity and edges, and the background, from the spec and the theme,
      or from `look`, an image's */
   /**
@@ -368,7 +377,7 @@
         part.edges.setVisibility(look.edges);
       }
     });
-    entry.window.getRenderWindow().render();
+    draw(entry);
   }
   /* the points moved by the deformation times its scale, or where the geometry has them while
      no deformation shows, or its values or the surfaces could not be fetched */
@@ -819,7 +828,7 @@
       vtkCamera.elevation(dy * AXES_TURN);
       vtkCamera.orthogonalizeViewUp();
       entry.renderer.resetCameraClippingRange();
-      entry.window.getRenderWindow().render();
+      draw(entry);
     }
     var hasEnded = false;
     /* a release, the pointer lost (canceled), or the axes hidden. The loss also follows a
@@ -856,7 +865,7 @@
     ));
     vtkCamera.setViewUp.apply(vtkCamera, axis === 2 ? [0, 1, 0] : [0, 0, 1]);
     entry.renderer.resetCameraClippingRange();
-    entry.window.getRenderWindow().render();
+    draw(entry);
     cameraMoved(entry);
   }
   /* a new element of the widget, or the first: the canvas goes into it, and it takes keys */
@@ -879,7 +888,7 @@
       event.preventDefault();
       vtkCamera.orthogonalizeViewUp();
       entry.renderer.resetCameraClippingRange();
-      entry.window.getRenderWindow().render();
+      draw(entry);
       cameraMoved(entry);
     });
   }
@@ -921,7 +930,8 @@
     view.setContainer(container);
     // the element takes the focus and the keys, not vtk.js's own container
     container.removeAttribute("tabindex");
-    var style = view.getInteractor().getInteractorStyle();
+    var interactor = view.getInteractor();
+    var style = interactor.getInteractorStyle();
     // vtk.js's keys would change the view without the server knowing, as on Qt
     style.handleKeyPress = style.handleKeyDown = style.handleKeyUp = function () {};
     /** @type {MeshSpec} */
@@ -942,6 +952,7 @@
         if (container.clientWidth === 0 || container.clientHeight === 0) return;
         // a fitted camera fits the new width; the user's camera stays, also while it moves
         if (entry.isFitted && entry.drawn.fit !== null) setCamera(entry, specCamera(entry));
+        interactor.setEnableRender(true); // a new size empties the canvas
         view.resize();
       }),
       isDeleted: false
@@ -965,10 +976,13 @@
     container.addEventListener("pointerdown", function () {
       entry.element.focus({preventScroll: true});
     });
+    // drawn once per change, not at each frame of a gesture (see `draw`)
+    entry.renderer.getActiveCamera().onModified(function () { interactor.setEnableRender(true); });
+    interactor.onRenderEvent(function () { interactor.setEnableRender(false); });
     adopt(entry, element);
     entry.legend = entry.ownLegend; // from the start: no image that it could contradict
-    paint(entry); // the background alone
     view.resize();
+    paint(entry); // the background alone
     entry.observer.observe(container);
     applySpec(entry, text);
     return entry;
@@ -985,7 +999,14 @@
     entry.observer.disconnect();
     var canvas = entry.container.querySelector("canvas");
     removeParts(entry);
+    var interactor = entry.window.getInteractor();
+    interactor.setEnableRender(false);
     entry.window.delete();
+    // a gesture that lasts gets no release any more: vtk.js would ask for a frame after the other,
+    // and keep the mesh, for the life of the page. The delete alone leaves the frame already
+    // asked for after the wheel, which would call the deleted interactor
+    cancelAnimationFrame(interactor.get("animationRequest").animationRequest);
+    interactor.delete();
     // now, not when the page's memory is collected: the browser keeps few contexts
     if (canvas !== null) loseContext(canvas);
     meshes.delete(entry.id);
@@ -1056,7 +1077,7 @@
     // now: vtk.js would draw on its own later, and a repaint before then (a swap, a field
     // loaded, the theme) would give the page's colors. The draw captures at once, and the
     // page's colors come back in the promise's callback, before any other event.
-    renderWindow.render();
+    draw(entry);
     captured.then(function (url) {
       paint(entry);
       var picture = new Image();
