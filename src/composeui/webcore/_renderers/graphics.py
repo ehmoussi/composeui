@@ -229,8 +229,8 @@ class MeshViewLike(ViewLike, Protocol):
     camera_changed: SignalNoArgs
 
 
-#: raised when `_geometry` makes other surfaces from the same mesh
-_GEOMETRY_FORMAT: Final = 2
+#: raised when `_geometry` makes other surfaces from the same mesh, or writes them another way
+_GEOMETRY_FORMAT: Final = 3
 
 
 def _geometry_version(mesh: Mesh, groups: list[str], other_cells: OtherCells) -> str:
@@ -254,7 +254,8 @@ class _Places(NamedTuple):
     value_cells: list[NDArray[Any]]
     #: where each part's triangles and segments are in the body: the offset of the triangles'
     #: points, in bytes, and their count of triangles, then the same of the segments. A field
-    #: on the cells' corners reads them back, rather than the geometry keep them twice
+    #: on the cells' corners reads them back (`_unpacked`), rather than the geometry keep them
+    #: twice
     in_body: list[tuple[int, int, int, int]]
 
 
@@ -266,13 +267,43 @@ class _Geometry(NamedTuple):
     places: _Places
 
 
+def _packed(numbers: NDArray[Any]) -> bytes:
+    """Write rows of numbers of 4 bytes so that they compress well, without rounding any.
+
+    It writes each row as its difference with the row before, modulo 2**32, a float as the integer
+    of the same bits. It goes column after column: the first byte of every difference, then the
+    second of every one, up to the fourth. Two rows side by side in a mesh hold near numbers, so
+    most of these bytes are 0 or 255, and repeat. For a mesh with regular numbering, the gzip of
+    the answer then takes several times less time, and far fewer bytes.
+    """
+    import numpy as np  # noqa: PLC0415 (the mesh extra's: a mesh view comes with it)
+
+    rows = numbers.view("<u4")
+    steps = rows.copy()
+    steps[1:] -= rows[:-1]
+    body: bytes = (
+        np.ascontiguousarray(steps.T).reshape(-1).view(np.uint8).reshape(-1, 4).T.tobytes()
+    )
+    return body
+
+
+def _unpacked(body: bytes, offset: int, count: int, width: int) -> NDArray[Any]:
+    """Get back the `count` rows of `width` integers that `_packed` wrote in `body` at `offset`."""
+    import numpy as np  # noqa: PLC0415 (the mesh extra's: a mesh view comes with it)
+
+    in_bytes = np.frombuffer(body, np.uint8, count * width * 4, offset).reshape(4, -1)
+    steps = np.ascontiguousarray(in_bytes.T).reshape(-1).view("<u4").reshape(width, count)
+    rows: NDArray[Any] = np.cumsum(steps, axis=1, dtype=np.uint32).T
+    return rows
+
+
 def _geometry(mesh: Mesh, groups: tuple[str, ...], other_cells: OtherCells) -> _Geometry:
     """Get the surfaces of a mesh view's parts, as the page's script reads them.
 
     A little-endian uint32, the length of a JSON header; the header, padded with spaces to 4
     bytes; the points used, as float32 x, y, z; then each part's triangles, the cell of each
-    triangle, the edges and the segments, as uint32. The other cells' part has no edges: it
-    never draws them.
+    triangle, the edges and the segments, as uint32. `_packed` writes each of these arrays. The
+    other cells' part has no edges: it never draws them.
     """
     import numpy as np  # noqa: PLC0415 (the mesh extra's: a mesh view comes with it)
 
@@ -299,8 +330,7 @@ def _geometry(mesh: Mesh, groups: tuple[str, ...], other_cells: OtherCells) -> _
     numbers = (np.cumsum(is_used, dtype=np.int64) - 1).astype("<u4")
 
     def numbered(indices: NDArray[Any]) -> bytes:
-        body: bytes = numbers[indices].tobytes()
-        return body
+        return _packed(numbers[indices])
 
     header = json.dumps(
         {
@@ -313,14 +343,14 @@ def _geometry(mesh: Mesh, groups: tuple[str, ...], other_cells: OtherCells) -> _
     blocks = [
         np.uint32(len(header)).astype("<u4").tobytes(),
         header,
-        mesh.points[used].astype("<f4").tobytes(),
+        _packed(mesh.points[used].astype("<f4")),
     ]
     in_body: list[tuple[int, int, int, int]] = []
     offset = sum(map(len, blocks))
     for surface, part_edges in zip(surfaces, edges):
         part = [
             numbered(surface.triangles),
-            surface.triangle_cells.astype("<u4").tobytes(),
+            _packed(surface.triangle_cells.astype("<u4").reshape(-1, 1)),
             numbered(part_edges),
             numbered(surface.segments),
         ]
@@ -418,20 +448,34 @@ def _part_corner_values(
 ) -> NDArray[Any]:
     """Get the positions at each corner of a part's triangles, then of its segments."""
     cells, value_cells = geometry.places.cells[part], geometry.places.value_cells[part]
-    corners = _part_corners(geometry, mesh, cells, part)
+    triangle_count, points = _part_points(geometry, part)
+    corners = _part_corners(mesh, cells, triangle_count, points)
     if value_cells is cells:
         return first_values(positions, corners, corners)
-    return first_values(positions, _part_corners(geometry, mesh, value_cells, part), corners)
+    value_corners = _part_corners(mesh, value_cells, triangle_count, points)
+    return first_values(positions, value_corners, corners)
 
 
-def _part_corners(geometry: _Geometry, mesh: Mesh, cells: NDArray[Any], part: int) -> NDArray[Any]:
-    """Get the cells' corner of each corner of a part's triangles, then of its segments."""
+def _part_points(geometry: _Geometry, part: int) -> tuple[int, NDArray[Any]]:
+    """Get a part's count of triangles, and the points of its triangles, then of its segments.
+
+    The points are the mesh's numbers, one per corner.
+    """
     import numpy as np  # noqa: PLC0415 (the mesh extra's: a mesh view comes with it)
 
     triangles_at, triangle_count, segments_at, segment_count = geometry.places.in_body[part]
-    triangles = np.frombuffer(geometry.body, "<u4", triangle_count * 3, triangles_at)
-    segments = np.frombuffer(geometry.body, "<u4", segment_count * 2, segments_at)
-    points = geometry.places.used[np.concatenate([triangles, segments])]
+    triangles = _unpacked(geometry.body, triangles_at, triangle_count, 3)
+    segments = _unpacked(geometry.body, segments_at, segment_count, 2)
+    numbers = np.concatenate([triangles.reshape(-1), segments.reshape(-1)])
+    return triangle_count, geometry.places.used[numbers]
+
+
+def _part_corners(
+    mesh: Mesh, cells: NDArray[Any], triangle_count: int, points: NDArray[Any]
+) -> NDArray[Any]:
+    """Get the cells' corner at each point of a part's triangles, then of its segments."""
+    import numpy as np  # noqa: PLC0415 (the mesh extra's: a mesh view comes with it)
+
     corner_cells = np.concatenate(
         [np.repeat(cells[:triangle_count], 3), np.repeat(cells[triangle_count:], 2)]
     )

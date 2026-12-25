@@ -53,6 +53,11 @@ backends' modules included, can change in any release without an entry here.
 - On Qt and the web, a `MeshView` finds the surface of a large mesh faster. On a mesh of 714,000
   tetrahedra, the first display takes a third of the time on the web, and half the time on Qt.
   The gain is largest with NumPy 2.3 or later.
+- On the web, a large mesh shows sooner, as its surface compresses faster and to fewer bytes,
+  without rounding any value. The gain is largest for a mesh with regular numbering, such as an
+  extruded one. A pipe whose surface has 415,000 triangles shows in 0.4 s instead of 0.6 s, and
+  its surface takes 0.1 MB compressed instead of 4 MB. On a mesh of tetrahedra that Gmsh made,
+  the surface takes 10% fewer bytes.
 - **Breaking:** a `MeshField` keeps float32 values in float32, half the memory. Before, it made
   them float64. Code that computes with `MeshField.values` now gets the precision of the values
   given: call `field.values.astype(float)` to compute in float64. The colors and the legend don't

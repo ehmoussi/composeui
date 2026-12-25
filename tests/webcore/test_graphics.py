@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import itertools
 import json
 import math
 import struct
@@ -326,7 +327,11 @@ def test_the_geometry_s_version_follows_the_surfaces_only(
 
 
 def _decode(body: bytes) -> tuple[Any, list[tuple[Any, Any, Any, Any]]]:
-    """Get the points and each part's triangles, their cells, edges and segments."""
+    """Get the points and each part's triangles, their cells, edges and segments.
+
+    Each array as the page reads it: the differences between rows, column after column, the
+    first byte of all, then the second, up to the fourth.
+    """
     import numpy as np  # noqa: PLC0415 (the mesh extra's)
 
     (length,) = struct.unpack("<I", body[:4])
@@ -336,9 +341,14 @@ def _decode(body: bytes) -> tuple[Any, list[tuple[Any, Any, Any, Any]]]:
 
     def take(dtype: str, count: int, width: int) -> Any:
         nonlocal offset
-        array = np.frombuffer(body, dtype=dtype, count=count * width, offset=offset)
-        offset += array.nbytes
-        return array.reshape(count, width) if width > 1 else array
+        length = count * width
+        ranks = [body[offset + rank * length : offset + (rank + 1) * length] for rank in range(4)]
+        offset += 4 * length
+        steps = [int.from_bytes(step, "little") for step in zip(*ranks)]
+        columns = [steps[column * count : (column + 1) * count] for column in range(width)]
+        sums = [[total % 2**32 for total in itertools.accumulate(column)] for column in columns]
+        array = np.array(sums, dtype="<u4").T.copy().view(dtype)
+        return array.reshape(count, width) if width > 1 else array.reshape(-1)
 
     points = take("<f4", header["points"], 3)
     parts = [
@@ -392,6 +402,30 @@ def _check_outdated(response: httpx.Response) -> None:
     """Check an answer for a version that its view no longer shows: no error, and not kept."""
     assert response.status_code == 204
     assert response.headers["cache-control"] == "no-store"
+
+
+def test_the_geometry_route_gives_the_points_and_the_faces_to_the_last_bit(
+    beam: BeamMainView, beam_client: TestClient
+) -> None:
+    # as float32: signs that change, a zero of each sign, the smallest and the largest numbers
+    points = [
+        [0.1, -0.0, 3e38],
+        [-1 / 3, 0.0, -3e38],
+        [1e-45, 7.7, 1.5],
+        [-5e-39, -7.7, 1 + 2**-23],
+    ]
+    # numbers of points that go down as well as up from a face to the next
+    triangles = [[3, 1, 2], [0, 3, 1], [2, 0, 3]]
+    beam.beam.mesh = mesh = Mesh(points, {CellType.TRIANGLE: triangles})
+    beam.beam.shown_groups = []
+    # a camera of its own: these points have no fit
+    beam.beam.camera = MeshCamera(position=(1, 2, 3), focal_point=(0, 0, 0))
+    widget = _widget_id(beam.beam.renderer)
+    version = _mesh_spec(beam_client, beam.beam)["version"]
+    response = beam_client.get(f"/_composeui/widget/{widget}/mesh", params={"version": version})
+    shown, ((shown_triangles, cells, _edges, _segments),) = _decode(response.content)
+    assert shown.tobytes() == mesh.points.astype("<f4").tobytes()
+    assert (shown_triangles.tolist(), cells.tolist()) == (triangles, [0, 1, 2])
 
 
 def test_the_geometry_route_answers_only_its_session_s_mesh_at_its_version(

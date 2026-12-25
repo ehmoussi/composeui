@@ -452,10 +452,12 @@ the other built-in text. A disabled view disables its button too.
   the field, the deformation or the mesh changes, such as at each step of a computation, the page
   keeps the last image, its title and its legend until the next one is whole.
 - **Large meshes on the web.** The server sends the outer surface, not the cells: a block of
-  1,000,000 hexahedra sends 3.6 MB, 1.1 MB compressed, which the server makes in about 0.6 s. A
-  surface of 1,000,000 triangles, such as a skin mesh, sends about 30 MB. The browser keeps the
-  surface: the server sends it again only when the points, cells or groups of `mesh`,
-  `shown_groups` or `other_cells` change. The
+  1,000,000 hexahedra sends 3.6 MB, 0.03 MB compressed, which the server makes in about 0.6 s. A
+  surface of 1,000,000 triangles, such as a skin mesh, sends 34 MB. Compressed, it takes about
+  1 MB when the points and the triangles are numbered along a grid, and up to 17 MB when their
+  numbers follow no order. No coordinate is rounded, beyond the float32 that the browser draws.
+  The browser keeps the surface: the server sends it again only when the points, cells or groups
+  of `mesh`, `shown_groups` or `other_cells` change. The
   server doesn't keep it once sent, except for a field on the cells' corners. It makes it again for
   a browser that lost it. A field sends a number of 4 bytes per point or per face of the surface,
   apart from the surface: a change of the field shown, its component or its range sends the field

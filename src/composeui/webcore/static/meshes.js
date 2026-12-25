@@ -145,6 +145,26 @@
     });
     entry.parts = [];
   }
+  /* `count` rows of `width` numbers, as `_packed` in `graphics.py` writes them: each row's
+     difference with the one before, column after column, the first byte of all, then the second,
+     up to the fourth. The sums wrap at 32 bits, as the differences did: the server's numbers,
+     bit for bit */
+  /** @param {ArrayBuffer} buffer @param {number} offset @param {number} count @param {number} width */
+  function unpack(buffer, offset, count, width) {
+    var length = count * width;
+    var bytes = new Uint8Array(buffer, offset, length * 4);
+    var numbers = new Uint32Array(length);
+    for (var column = 0, at = 0; column < width; column++) {
+      for (var row = 0, value = 0, place = column; row < count; row++, at++, place += width) {
+        value = (value + (/** @type {number} */ (bytes[at]) |
+          /** @type {number} */ (bytes[length + at]) << 8 |
+          /** @type {number} */ (bytes[2 * length + at]) << 16 |
+          /** @type {number} */ (bytes[3 * length + at]) << 24)) | 0;
+        numbers[place] = value;
+      }
+    }
+    return numbers;
+  }
   /* the surfaces: a header's length, the header, the points, then each part's arrays (see
      `_geometry` in `graphics.py`). It throws on a body that is not one, before anything of
      the image changes */
@@ -154,18 +174,17 @@
     /** @type {MeshGeometryHeader} */
     var header = JSON.parse(new TextDecoder().decode(new Uint8Array(buffer, 4, headerLength)));
     var offset = 4 + headerLength;
-    /** @param {number} length */
-    function take(length) {
-      var array = new Uint32Array(buffer, offset, length);
-      offset += length * 4;
-      return array;
+    /** @param {number} count @param {number} width */
+    function take(count, width) {
+      var numbers = unpack(buffer, offset, count, width);
+      offset += count * width * 4;
+      return numbers;
     }
-    var base = new Float32Array(buffer, offset, header.points * 3);
-    offset += header.points * 12;
+    var base = new Float32Array(take(header.points, 3).buffer); // the floats of these bits
     var parts = header.parts.map(function (counts) {
-      var triangles = take(counts[0] * 3);
-      take(counts[0]); // each triangle's cell: for picking, not drawn
-      return {triangles: triangles, edges: take(counts[1] * 2), segments: take(counts[2] * 2)};
+      var triangles = take(counts[0], 3);
+      offset += counts[0] * 4; // each triangle's cell: for picking, not drawn
+      return {triangles: triangles, edges: take(counts[1], 2), segments: take(counts[2], 2)};
     });
     if (offset !== buffer.byteLength) throw new Error("Mesh geometry of another length");
     return {counts: header.parts, base: base, parts: parts};
