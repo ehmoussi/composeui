@@ -1571,6 +1571,7 @@ class _HeldMeshMainView(MainView):
     mesh: MeshView = child(MeshView, title="Held beam", description="A beam")
     remove: ButtonView = child(ButtonView, text="Remove the mesh")
     describe: ButtonView = child(ButtonView, text="Describe the mesh")
+    lengthen: ButtonView = child(ButtonView, text="Lengthen the mesh")
     camera: LabelView = child(LabelView, text="Not moved")
 
     @override
@@ -1578,6 +1579,7 @@ class _HeldMeshMainView(MainView):
         super().__attrs_post_init__()
         self.remove.clicked.connect(self._remove)
         self.describe.clicked.connect(self._describe)
+        self.lengthen.clicked.connect(self._lengthen)
         self.mesh.camera_changed.connect(self._show_camera)
 
     def _remove(self) -> None:
@@ -1585,6 +1587,11 @@ class _HeldMeshMainView(MainView):
 
     def _describe(self) -> None:
         self.mesh.description = "A beam described again"
+
+    def _lengthen(self) -> None:
+        from tests.beam import beam  # noqa: PLC0415 (NumPy's)
+
+        self.mesh.mesh = beam(12)
 
     def _show_camera(self) -> None:
         assert isinstance(self.mesh.camera, MeshCamera)  # a user's move sets the camera it ends on
@@ -1789,6 +1796,18 @@ class _MeshPagesMainView(MainView):
     router: _MeshRouter = child(_MeshRouter)
 
 
+def _mesh_pages_app() -> Starlette:
+    pytest.importorskip("numpy")  # the mesh extra's
+    from tests.beam import beam  # noqa: PLC0415 (NumPy's)
+
+    def build() -> _MeshPagesMainView:
+        main_view = _MeshPagesMainView()
+        main_view.router.mesh.mesh.mesh = beam(4)
+        return main_view
+
+    return WebApplication(build_main_view=build).create_starlette_app()
+
+
 #: counts the frames that the page's scripts ask for from now on
 _COUNT_FRAMES = """() => {
   const ask = window.requestAnimationFrame;
@@ -1801,16 +1820,7 @@ _COUNT_FRAMES = """() => {
 def test_a_mesh_left_while_vtk_js_asks_for_frames_asks_for_no_more(
     browser: Browser, gesture: str
 ) -> None:
-    pytest.importorskip("numpy")  # the mesh extra's
-    from tests.beam import beam  # noqa: PLC0415 (NumPy's)
-
-    def build() -> _MeshPagesMainView:
-        main_view = _MeshPagesMainView()
-        main_view.router.mesh.mesh.mesh = beam(4)
-        return main_view
-
-    app = WebApplication(build_main_view=build).create_starlette_app()
-    with _serve(app) as url, browser.new_context(base_url=url) as context:
+    with _serve(_mesh_pages_app()) as url, browser.new_context(base_url=url) as context:
         page = context.new_page()
         errors: list[str] = []  # vtk.js logs a call of what it deleted, and throws nothing
         page.on(
@@ -1936,6 +1946,215 @@ def test_a_mesh_set_to_none_leaves_the_canvas(browser: Browser) -> None:
             assert _drawn_pixels(region) == 0
 
         _eventually(emptied)
+
+
+#: takes a canvas's WebGL context back, and gives what restores it once the page is told
+_LOSE_CONTEXT = """canvas => new Promise((resolve) => {
+  const extension = canvas.getContext("webgl2").getExtension("WEBGL_lose_context");
+  canvas.addEventListener("webglcontextlost", () => resolve(extension), {once: true});
+  extension.loseContext();
+})"""
+
+
+#: runs `window.beforeFrame` just before each frame that the page's scripts ask for from now on
+_HEAR_FRAMES = """() => {
+  const ask = window.requestAnimationFrame;
+  window.beforeFrame = () => {};
+  window.requestAnimationFrame = (callback) => ask((time) => {
+    window.beforeFrame();
+    callback(time);
+  });
+}"""
+
+#: takes the context back just before the next frame, which comes before the browser's event
+_LOSE_CONTEXT_AT_FRAME = """canvas => {
+  const extension = canvas.getContext("webgl2").getExtension("WEBGL_lose_context");
+  window.beforeFrame = () => {
+    window.beforeFrame = () => {};
+    extension.loseContext();
+  };
+  return extension;
+}"""
+
+
+def _grouped_mesh_app(*, has_field: bool) -> Starlette:
+    """Get an app of a mesh in its groups' colors, or in a field's, bent and see-through."""
+    pytest.importorskip("numpy")  # the mesh extra's
+    from tests.beam import beam  # noqa: PLC0415 (NumPy's)
+
+    def build() -> _HeldMeshMainView:
+        main_view = _HeldMeshMainView()
+        view = main_view.mesh
+        view.mesh = beam(8)
+        view.shown_groups = ["load", "top"]  # they share faces: the last one drawn shows
+        view.other_cells = OtherCells.TRANSPARENT if has_field else OtherCells.SHOWN
+        if has_field:
+            view.shown_field = view.deformation = "Displacement"
+            view.deformation_scale = 50
+        return main_view
+
+    return WebApplication(build_main_view=build).create_starlette_app()
+
+
+@pytest.mark.parametrize("has_field", [False, True], ids=["groups", "field"])
+def test_a_mesh_shows_as_before_once_the_browser_gives_back_the_context_that_it_took(
+    browser: Browser, *, has_field: bool
+) -> None:
+    """A browser takes a page's WebGL contexts back, such as while the computer sleeps."""
+    image = pytest.importorskip("PIL.Image")
+    with (
+        _serve(_grouped_mesh_app(has_field=has_field)) as url,
+        # high enough for the whole page: a scroll would put the app's bar over the canvas
+        browser.new_context(base_url=url, viewport={"width": 1280, "height": 1200}) as context,
+    ):
+        page = context.new_page()
+        page.goto("/", wait_until="networkidle")  # the field and the deformation are here too
+        region = page.get_by_role("region", name="Held beam")
+        expect(region).to_have_attribute("aria-busy", "false")
+        with _posted(page):  # the user's camera, not the first one
+            region.press("ArrowRight")
+        canvas = region.locator("canvas")
+
+        def drawn() -> bytes:
+            return bytes(image.open(io.BytesIO(canvas.screenshot())).convert("RGB").tobytes())
+
+        before = drawn()
+        extension = canvas.evaluate_handle(_LOSE_CONTEXT)
+
+        def lost() -> None:
+            assert drawn() != before
+
+        _eventually(lost)
+        # what asks for a draw meanwhile: vtk.js would throw, and draw no more
+        page.get_by_role("button", name="Save Image").click()
+        for scheme in ("dark", "light"):
+            page.emulate_media(color_scheme=scheme)
+        with _posted(page):
+            page.get_by_role("button", name="Describe the mesh").click()
+        extension.evaluate("extension => extension.restoreContext()")
+
+        def shown_as_before() -> None:
+            assert drawn() == before, "not drawn as before"
+
+        _eventually(shown_as_before)
+
+
+def test_a_mesh_that_comes_while_the_context_is_lost_shows_once_it_is_back(
+    browser: Browser,
+) -> None:
+    """Its surfaces, its field and its deformation take the place of those that the card lost."""
+    image = pytest.importorskip("PIL.Image")
+    pictures: list[bytes] = []
+    with _serve(_grouped_mesh_app(has_field=True)) as url:
+        for is_lost in (False, True):
+            # a session each, high enough for the whole page
+            with browser.new_context(
+                base_url=url, viewport={"width": 1280, "height": 1200}
+            ) as context:
+                page = context.new_page()
+                page.goto("/", wait_until="networkidle")
+                region = page.get_by_role("region", name="Held beam")
+                expect(region).to_have_attribute("aria-busy", "false")
+                canvas = region.locator("canvas")
+
+                def drawn(canvas: Locator = canvas) -> bytes:
+                    shot = image.open(io.BytesIO(canvas.screenshot()))
+                    return bytes(shot.convert("RGB").tobytes())
+
+                first = drawn()
+                extension = canvas.evaluate_handle(_LOSE_CONTEXT) if is_lost else None
+                with (
+                    page.expect_response("**/mesh?version=*"),
+                    page.expect_response("**/mesh-field?version=*"),
+                    page.expect_response("**/mesh-deformation?version=*"),
+                ):
+                    page.get_by_role("button", name="Lengthen the mesh").click()
+                expect(region).to_have_attribute("aria-busy", "false")
+                if extension is None:
+                    pictures.append(drawn())
+                    assert pictures != [first]
+                    continue
+                extension.evaluate("extension => extension.restoreContext()")
+
+                def shown(drawn: Callable[[], bytes] = drawn) -> None:
+                    assert drawn() == pictures[0], "not drawn as with its context"
+
+                _eventually(shown)
+
+
+@pytest.mark.parametrize("drawn_at", ["frame", "release"])
+def test_a_mesh_changed_just_before_its_context_goes_shows_again_after(
+    browser: Browser, drawn_at: str
+) -> None:
+    """While the user holds the mesh, the page's clock at rest, a change waits for its draw."""
+    image = pytest.importorskip("PIL.Image")
+    with (
+        _serve(_grouped_mesh_app(has_field=True)) as url,
+        browser.new_context(base_url=url, viewport={"width": 1280, "height": 1200}) as context,
+    ):
+        page = context.new_page()
+        page.clock.install()
+        page.goto("/", wait_until="networkidle")
+        region = page.get_by_role("region", name="Held beam")
+        expect(region).to_have_attribute("aria-busy", "false")
+        _pause_clock(page)
+        page.clock.run_for(500)
+        canvas = region.locator("canvas")
+
+        def drawn() -> bytes:
+            return bytes(image.open(io.BytesIO(canvas.screenshot())).convert("RGB").tobytes())
+
+        before = drawn()
+        page.evaluate(_HEAR_FRAMES)
+        canvas.hover()
+        page.mouse.down()
+        page.clock.run_for(100)
+        with _posted(page):
+            page.get_by_role("button", name="Describe the mesh").press("Enter")
+        expect(region).to_have_accessible_description("A beam described again")
+        if drawn_at == "frame":  # what would draw the change, without the context
+            extension = canvas.evaluate_handle(_LOSE_CONTEXT_AT_FRAME)
+            page.clock.run_for(100)
+        else:
+            extension = canvas.evaluate_handle(_LOSE_CONTEXT)
+            page.mouse.up()
+        extension.evaluate("extension => extension.restoreContext()")
+
+        def shown_as_before() -> None:
+            page.clock.run_for(100)
+            assert drawn() == before, "not drawn as before"
+
+        _eventually(shown_as_before)
+
+
+def test_a_mesh_left_without_its_context_does_not_keep_the_one_given_back(
+    browser: Browser,
+) -> None:
+    """The browser keeps few contexts: one kept by a mesh that is gone would take a place."""
+    with _serve(_mesh_pages_app()) as url, browser.new_context(base_url=url) as context:
+        page = context.new_page()
+        page.goto("/mesh")
+        region = page.get_by_role("region", name="Left beam")
+        expect(region).to_have_attribute("aria-busy", "false")
+        canvas = region.locator("canvas").element_handle()
+        extension = canvas.evaluate_handle(_LOSE_CONTEXT)
+        _show_by_links(page, "Text")
+        expect(region).to_have_count(0)
+        events = canvas.evaluate_handle(
+            """canvas => {
+                const events = [];
+                for (const name of ["webglcontextrestored", "webglcontextlost"]) {
+                    canvas.addEventListener(name, () => events.push(name));
+                }
+                return events;
+            }"""
+        )
+        extension.evaluate("extension => extension.restoreContext()")
+
+        def let_go() -> None:
+            assert events.json_value() == ["webglcontextrestored", "webglcontextlost"]
+
+        _eventually(let_go)
 
 
 def test_a_mesh_removed_while_its_surfaces_load_is_not_drawn_when_they_arrive(
