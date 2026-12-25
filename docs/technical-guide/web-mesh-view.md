@@ -39,10 +39,18 @@ renderer (`WebMeshRenderer`) and `meshes.js` keep it out of the fragments, which
 - **Binary, not JSON.** The body is a JSON header's length and the header, then the points as
   little-endian float32, then each part's triangles, the cell of each triangle, the edges and
   the segments as uint32, each on 4 bytes, so that the script reads typed arrays in place.
-  The gzip of the responses applies. The renderer keeps the last geometry, by its version: a
-  page load, or a second tab, doesn't make it again. It makes one geometry at a time, so a
+  The gzip of the responses applies. The renderer makes one geometry at a time, so a
   request that arrives while the geometry is made waits for it, such as the field's request
   that the page sends at the same time.
+- **The body leaves the server, its places stay.** The body is most of what a session of a large
+  mesh takes, and the browser keeps it. So the renderer keeps, by the geometry's version, only the
+  places that a field and a deformation need (`_Places`): the points used, and the cell of each
+  triangle and segment, as uint32. Three rules say when the body goes (`_MeshResults`):
+  - Once its route sent it. A browser that asks again, such as one that emptied its cache, makes
+    the server find the surface again.
+  - At the second field, or the second deformation, that the page asks for. A browser that has the
+    geometry from another session never asks for it.
+  - Never while the view shows a field on the cells' corners, which reads the body at each step.
 - **One render window per widget, across swaps.** A swap of the fragment brings a new
   element: `meshes.js` moves the old element's canvas into it, applies the new JSON, and
   fetches the geometry only when its version changed. An answer for a version that the page

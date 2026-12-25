@@ -17,7 +17,6 @@ pytest.importorskip("starlette")
 pytest.importorskip("httpx2" if sys.version_info >= (3, 11) else "httpx")
 
 from composeui.core._views import meshes
-from composeui.core._views.meshes import mesh_surfaces
 from composeui.core.chartcolors import SERIES_COLORS
 from composeui.core.colorscale import ColorScale
 from composeui.core.view import (
@@ -383,27 +382,6 @@ def test_the_geometry_route_gives_each_part_s_surface(
     _, ((whole, whole_cells, whole_edges, _),) = _decode(response.content)
     assert (len(whole), len(whole_edges)) == (20, 20)
     assert sorted(whole_cells.tolist()) == [0] * 10 + [1] * 10
-
-
-def test_the_geometry_is_made_once_for_its_version(
-    beam: BeamMainView, beam_client: TestClient, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """A page load, or another tab, asks again: a large mesh's surfaces take a while."""
-    made: list[object] = []
-    make = mesh_surfaces
-
-    def counted(mesh: Mesh, parts: Any) -> Any:
-        made.extend(parts)
-        return make(mesh, parts)
-
-    monkeypatch.setattr(graphics, "mesh_surfaces", counted)
-    widget = _widget_id(beam.beam.renderer)
-    version = _mesh_spec(beam_client, beam.beam)["version"]
-    address = f"/_composeui/widget/{widget}/mesh"
-    first = beam_client.get(address, params={"version": version}).content
-    assert len(made) == 3  # two groups and the other cells
-    assert beam_client.get(address, params={"version": version}).content == first
-    assert len(made) == 3
 
 
 def test_the_geometry_route_answers_only_its_session_s_mesh_at_its_version(
@@ -941,15 +919,60 @@ def left_mesh(
     session.close()
 
 
-def _fetch_mesh(session: WebSession, view: MeshView) -> list[bytes | None]:
+def _fetch_mesh(
+    session: WebSession, view: MeshView, *, with_geometry: bool = True
+) -> list[bytes | None]:
     """Show the page of the mesh, and ask for its geometry, field and deformation, as it does."""
     spec = _spec_in(_show_pages(session, "pipe"), view)
     widget_id = _widget_id(view.renderer)
     return [
-        session.mesh_geometry(widget_id, spec["version"]),
+        *([session.mesh_geometry(widget_id, spec["version"])] if with_geometry else []),
         session.mesh_field(widget_id, spec["field"]["version"]),
         session.mesh_deformation(widget_id, spec["deformation"]["version"]),
     ]
+
+
+@pytest.mark.parametrize(
+    ("asked", "times"),
+    [
+        # a page that opens asks for the three at once, which arrive in any order
+        (["Displacement", "deformation", "geometry"], 1),
+        (["geometry", "deformation", "Displacement", "Cell", "Displacement"], 1),
+        # sent, the geometry leaves the server: a browser without its cache asks again
+        (["geometry", "geometry"], 2),
+        # a browser that has it from another session never asks: gone at the next step
+        (["Displacement", "Cell", "geometry"], 2),
+        (["deformation", "deformation", "geometry"], 2),
+        # a field on the corners reads it at each step: kept while that field shows
+        (["Corner", "geometry", "Corner", "geometry", "Corner"], 1),
+        (["geometry", "Corner", "Corner"], 1),
+        # also beside a deformation, whose requests come between the field's
+        (["geometry", "Corner", "deformation", "Corner", "deformation", "Corner"], 1),
+        (["Corner", "geometry", "Displacement", "Corner", "Corner"], 2),
+    ],
+)
+def test_the_server_keeps_a_geometry_until_the_page_has_it_or_while_a_corner_field_reads_it(
+    left_mesh: tuple[WebSession, MeshView, list[str]], asked: list[str], times: int
+) -> None:
+    """The geometry is most of what a session of a large mesh takes, and long to make again."""
+    session, view, made = left_mesh
+    view.shown_field = next((name for name in asked if name[0].isupper()), None)
+    answers: dict[str, bytes | None] = {}
+    for name in asked:
+        if name[0].isupper():
+            view.shown_field = name
+        spec = _spec_in(_show_pages(session, "pipe"), view)
+        widget_id = _widget_id(view.renderer)
+        if name == "geometry":
+            answer = session.mesh_geometry(widget_id, spec["version"])
+        elif name == "deformation":
+            answer = session.mesh_deformation(widget_id, spec["deformation"]["version"])
+        else:
+            answer = session.mesh_field(widget_id, spec["field"]["version"])
+        assert answer is not None
+        # the same content each time, kept or made again
+        assert answers.setdefault(name, answer) == answer
+    assert made.count("geometry") == times
 
 
 def test_what_the_server_made_of_a_mesh_outlives_its_widget_for_the_same_mesh_alone(
@@ -957,13 +980,14 @@ def test_what_the_server_made_of_a_mesh_outlives_its_widget_for_the_same_mesh_al
 ) -> None:
     """A large mesh's surfaces, fit, colors and displacements take seconds to make again."""
     session, view, made = left_mesh
-    before = _fetch_mesh(session, view)
+    _geometry, *before = _fetch_mesh(session, view)
     each = ["field_coloring", "geometry", "mesh_displacement", "mesh_fit"]
     assert sorted(made) == each
 
     _show_pages(session, "pump", "help")
     assert view.renderer is None
-    assert _fetch_mesh(session, view) == before
+    # without the geometry, which the browser has
+    assert _fetch_mesh(session, view, with_geometry=False) == before
     assert sorted(made) == each
 
     session.handle_event(_widget_id(view.renderer), "camera", _MOVED)  # no fit to make since
@@ -1003,5 +1027,7 @@ def test_a_geometry_made_while_its_page_is_freed_serves_the_page_shown_again(
         release.set()
         asking.join(30)
 
-    assert bodies == [session.mesh_geometry(widget_id, version)]
+    spec = _spec_in(_show_pages(session, "pipe"), view)
+    assert session.mesh_field(widget_id, spec["field"]["version"]) is not None
     assert made.count("geometry") == 1
+    assert bodies == [session.mesh_geometry(widget_id, version)]

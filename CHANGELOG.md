@@ -51,6 +51,9 @@ backends' modules included, can change in any release without an entry here.
   them float64. Code that computes with `MeshField.values` now gets the precision of the values
   given: call `field.values.astype(float)` to compute in float64. The colors and the legend don't
   change. The other numbers still become float64.
+- On the web, the server no longer keeps the surface of a `MeshView` once the browser has it,
+  except for a field on the cells' corners. With a surface of 415,000 triangles colored by a field
+  on its points, a session keeps about 4 MB instead of 18 MB.
 - On Qt, a `MeshView` keeps the surface that it draws while only its field or its deformation
   changes. It also keeps it for a new mesh with the same points, cells and groups, such as the
   next step of a computation. On a mesh of 714,000 tetrahedra, such a step takes 0.02 s instead

@@ -381,16 +381,17 @@ the other built-in text. A disabled view disables its button too.
   browser loads vtk.js once the page shows its first mesh. In a browser without WebGL, the
   view shows its title and its `description`. The legend of a field is HTML under the mesh.
 - **Large meshes on the web.** The server sends the outer surface, not the cells: a block of
-  1,000,000 hexahedra sends 3.6 MB, 1.1 MB compressed, which the server makes in about
-  0.6 s. A surface of 1,000,000 triangles, such as a skin mesh, sends about 30 MB. The
-  browser keeps the surface: the server sends it again only when `mesh`, `shown_groups` or
-  `other_cells` changes. A field sends a number of 4 bytes per point or per face of the
-  surface, apart from the surface: a change of the field shown, its component or its range
-  sends the field again, not the surface. A field on the cells' corners sends a number per
-  corner of each face: a surface of 2,000,000 triangles sends 24 MB, which the server makes in
-  about 0.3 s. A deformation sends 12 bytes per point of the surface, apart from the surface
-  too, and a change of its scale sends no points: the browser moves them. Without a GPU, as
-  in a virtual machine, the browser turns such a mesh slowly.
+  1,000,000 hexahedra sends 3.6 MB, 1.1 MB compressed, which the server makes in about 0.6 s. A
+  surface of 1,000,000 triangles, such as a skin mesh, sends about 30 MB. The browser keeps the
+  surface: the server sends it again only when `mesh`, `shown_groups` or `other_cells` changes. The
+  server doesn't keep it once sent, except for a field on the cells' corners. It makes it again for
+  a browser that lost it. A field sends a number of 4 bytes per point or per face of the surface,
+  apart from the surface: a change of the field shown, its component or its range sends the field
+  again, not the surface. A field on the cells' corners sends a number per corner of each face: a
+  surface of 2,000,000 triangles sends 24 MB, which the server makes in about 0.3 s. A deformation
+  sends 12 bytes per point of the surface, apart from the surface too, and a change of its scale
+  sends no points: the browser moves them. Without a GPU, as in a virtual machine, the browser
+  turns such a mesh slowly.
 - **Textual** doesn't show a `MeshView`. The other views of the app still show.
 
 | Qt | Web |

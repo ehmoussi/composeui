@@ -7,7 +7,7 @@ import hashlib
 import json
 import math
 import threading
-from typing import TYPE_CHECKING, Any, Callable, Final, NamedTuple, Optional
+from typing import TYPE_CHECKING, Any, Callable, Final, Literal, NamedTuple, Optional
 
 from markupsafe import Markup
 from typing_extensions import Protocol, assert_never, override
@@ -240,11 +240,12 @@ def _geometry_version(mesh: Mesh, groups: list[str], other_cells: OtherCells) ->
     return hashlib.sha256(json.dumps(parts).encode()).hexdigest()[:16]
 
 
-class _Geometry(NamedTuple):
-    """The surfaces of a mesh view's parts, as the page reads them, and what a field needs."""
+class _Places(NamedTuple):
+    """Where a geometry's points and faces come from in the mesh: what a field's values need.
 
-    #: what the geometry's route answers (see `_geometry`)
-    body: bytes
+    The numbers are uint32, half the memory of int64: each session keeps its own.
+    """
+
     #: the mesh's points used, in the order of the body's points
     used: NDArray[Any]
     #: each part's cell of each triangle, then of each segment, in the body's order
@@ -254,7 +255,15 @@ class _Geometry(NamedTuple):
     #: where each part's triangles and segments are in the body: the offset of the triangles'
     #: points, in bytes, and their count of triangles, then the same of the segments. A field
     #: on the cells' corners reads them back, rather than the geometry keep them twice
-    places: list[tuple[int, int, int, int]]
+    in_body: list[tuple[int, int, int, int]]
+
+
+class _Geometry(NamedTuple):
+    """The surfaces of a mesh view's parts, as the page reads them, and where they come from."""
+
+    #: what the geometry's route answers (see `_geometry`)
+    body: bytes
+    places: _Places
 
 
 def _geometry(mesh: Mesh, groups: tuple[str, ...], other_cells: OtherCells) -> _Geometry:
@@ -306,7 +315,7 @@ def _geometry(mesh: Mesh, groups: tuple[str, ...], other_cells: OtherCells) -> _
         header,
         mesh.points[used].astype("<f4").tobytes(),
     ]
-    places: list[tuple[int, int, int, int]] = []
+    in_body: list[tuple[int, int, int, int]] = []
     offset = sum(map(len, blocks))
     for surface, part_edges in zip(surfaces, edges):
         part = [
@@ -316,17 +325,23 @@ def _geometry(mesh: Mesh, groups: tuple[str, ...], other_cells: OtherCells) -> _
             numbered(surface.segments),
         ]
         segments_at = offset + sum(map(len, part[:3]))
-        places.append((offset, len(surface.triangles), segments_at, len(surface.segments)))
+        in_body.append((offset, len(surface.triangles), segments_at, len(surface.segments)))
         offset += sum(map(len, part))
         blocks += part
-    part_cells = [np.concatenate([s.triangle_cells, s.segment_cells]) for s in surfaces]
+
+    def joined(triangle_cells: NDArray[Any], segment_cells: NDArray[Any]) -> NDArray[Any]:
+        cell_numbers: NDArray[Any] = np.concatenate([triangle_cells, segment_cells])
+        return cell_numbers.astype(np.uint32)
+
+    part_cells = [joined(s.triangle_cells, s.segment_cells) for s in surfaces]
     value_cells = [
         numbers
         if s.triangle_value_cells is s.triangle_cells
-        else np.concatenate([s.triangle_value_cells, s.segment_cells])
+        else joined(s.triangle_value_cells, s.segment_cells)
         for s, numbers in zip(surfaces, part_cells)
     ]
-    return _Geometry(b"".join(blocks), used, part_cells, value_cells, places)
+    places = _Places(used.astype(np.uint32), part_cells, value_cells, in_body)
+    return _Geometry(b"".join(blocks), places)
 
 
 def _field_version(
@@ -347,7 +362,21 @@ def _field_version(
     return hashlib.sha256(json.dumps(parts).encode()).hexdigest()[:16]
 
 
-def _field(geometry: _Geometry, mesh: Mesh, coloring: FieldColoring) -> bytes:
+class _Source(NamedTuple):
+    """What the surfaces of a mesh view are made from, their version, and what reads them."""
+
+    version: str
+    mesh: Mesh
+    groups: tuple[str, ...]
+    other_cells: OtherCells
+    #: whether the view shows a field on the cells' corners, which reads the body at each step
+    has_corner_field: bool
+
+    def geometry(self) -> _Geometry:
+        return _geometry(self.mesh, self.groups, self.other_cells)
+
+
+def _make_field(results: _MeshResults, source: _Source, coloring: FieldColoring) -> bytes:
     """Get a field's positions on the scale, as the page's script reads them.
 
     Little-endian float32, NaN where there is no value: one per point of the geometry; or, of
@@ -359,21 +388,23 @@ def _field(geometry: _Geometry, mesh: Mesh, coloring: FieldColoring) -> bytes:
     positions = coloring.positions
     values: NDArray[Any]
     if coloring.on is FieldLocation.POINTS:
-        values = positions[geometry.used]
+        values = positions[results.places(source, "field").used]
     elif coloring.on is FieldLocation.CELLS:
+        places = results.places(source, "field")
         values = np.concatenate(
             [np.zeros(0)]
             + [
                 first_values(positions, value_cells, cells)
-                for value_cells, cells in zip(geometry.value_cells, geometry.cells)
+                for value_cells, cells in zip(places.value_cells, places.cells)
             ]
         )
     elif coloring.on is FieldLocation.CORNERS:
+        geometry = results.whole(source)
         values = np.concatenate(
             [np.zeros(0)]
             + [
-                _part_corner_values(geometry, mesh, positions, part)
-                for part in range(len(geometry.places))
+                _part_corner_values(geometry, source.mesh, positions, part)
+                for part in range(len(geometry.places.in_body))
             ]
         )
     else:
@@ -386,57 +417,51 @@ def _part_corner_values(
     geometry: _Geometry, mesh: Mesh, positions: NDArray[Any], part: int
 ) -> NDArray[Any]:
     """Get the positions at each corner of a part's triangles, then of its segments."""
-    cells, value_cells = geometry.cells[part], geometry.value_cells[part]
-    place = geometry.places[part]
-    corners = _part_corners(geometry, mesh, cells, place)
+    cells, value_cells = geometry.places.cells[part], geometry.places.value_cells[part]
+    corners = _part_corners(geometry, mesh, cells, part)
     if value_cells is cells:
         return first_values(positions, corners, corners)
-    return first_values(positions, _part_corners(geometry, mesh, value_cells, place), corners)
+    return first_values(positions, _part_corners(geometry, mesh, value_cells, part), corners)
 
 
-def _part_corners(
-    geometry: _Geometry, mesh: Mesh, cells: NDArray[Any], place: tuple[int, int, int, int]
-) -> NDArray[Any]:
+def _part_corners(geometry: _Geometry, mesh: Mesh, cells: NDArray[Any], part: int) -> NDArray[Any]:
     """Get the cells' corner of each corner of a part's triangles, then of its segments."""
     import numpy as np  # noqa: PLC0415 (the mesh extra's: a mesh view comes with it)
 
-    triangles_at, triangle_count, segments_at, segment_count = place
+    triangles_at, triangle_count, segments_at, segment_count = geometry.places.in_body[part]
     triangles = np.frombuffer(geometry.body, "<u4", triangle_count * 3, triangles_at)
     segments = np.frombuffer(geometry.body, "<u4", segment_count * 2, segments_at)
-    points = geometry.used[np.concatenate([triangles, segments])]
+    points = geometry.places.used[np.concatenate([triangles, segments])]
     corner_cells = np.concatenate(
         [np.repeat(cells[:triangle_count], 3), np.repeat(cells[triangle_count:], 2)]
     )
     return corner_numbers(mesh, corner_cells, points)
 
 
-def _make_geometry(
-    results: _MeshResults,
-    version: str,
-    mesh: Mesh,
-    groups: tuple[str, ...],
-    other_cells: OtherCells,
-) -> bytes:
-    return results.geometry(version, mesh, groups, other_cells).body
-
-
-def _make_field(geometry: Callable[[], _Geometry], mesh: Mesh, coloring: FieldColoring) -> bytes:
-    """Get a field's positions in the order of `geometry`, made first if not kept."""
-    return _field(geometry(), mesh, coloring)
-
-
-def _make_deformation(geometry: Callable[[], _Geometry], displacement: NDArray[Any]) -> bytes:
-    """Get how far the deformation moves each point of `geometry`, made first if not kept.
+def _make_deformation(results: _MeshResults, source: _Source, displacement: NDArray[Any]) -> bytes:
+    """Get how far the deformation moves each point of the geometry.
 
     Little-endian float32 x, y, z, in the order of the geometry's points: the page adds them,
     times the scale, to the points, so that a change of the scale fetches nothing.
     """
-    body: bytes = displacement[geometry().used].astype("<f4").tobytes()
+    used = results.places(source, "deformation").used
+    body: bytes = displacement[used].astype("<f4").tobytes()
     return body
 
 
 def _vector_field(form: Mapping[str, str], name: str) -> list[float]:
     return [float(component) for component in form.get(name, "").split(",")]
+
+
+class _KeptGeometry:
+    """The last geometry that a mesh view made: its places, and its body while it can serve."""
+
+    def __init__(self, version: str, geometry: _Geometry) -> None:
+        self.version = version
+        self.places = geometry.places
+        self.body: bytes | None = geometry.body
+        #: who read the places since the geometry was made
+        self.readers: set[Literal["field", "deformation"]] = set()
 
 
 class _MeshResults:
@@ -447,11 +472,12 @@ class _MeshResults:
     """
 
     def __init__(self) -> None:
-        #: the last geometry made, at its version. Set under `_making`, whole. A field's
-        #: positions are only picked from the coloring kept below: they are made again at each
-        #: request
-        self._geometry: tuple[str, _Geometry] | None = None
-        #: held while a geometry is made, outside the session's lock
+        #: the last geometry made. Read and changed under `_making`. A field's positions are
+        #: only picked from the coloring kept below: they are made again at each request
+        self._geometry: _KeptGeometry | None = None
+        #: held while a geometry is made, outside the session's lock. One at a time: the page
+        #: asks for the geometry and the field at once, and the field's request waits for the
+        #: surfaces that the other makes rather than make them again
         self._making = threading.Lock()
         #: read under the session's lock only, with the view
         self.colorings = FieldColorings()
@@ -483,22 +509,48 @@ class _MeshResults:
         """Let go of the last fit, with its mesh and displacement, while no fit shows."""
         self._fit = None
 
-    def geometry(
-        self, version: str, mesh: Mesh, groups: tuple[str, ...], other_cells: OtherCells
-    ) -> _Geometry:
-        """Get the geometry of these values, whose version it is, the one kept at it if any."""
-        kept = self._geometry
-        if kept is not None and kept[0] == version:
-            return kept[1]
-        # one at a time: the page asks for the geometry and the field at once, and the field's
-        # request waits for the surfaces that the other makes rather than make them again
+    def body(self, source: _Source) -> bytes:
+        """Get what the geometry's route answers, made again if the page had it before.
+
+        The browser keeps it, so the server doesn't: it is most of what a session of a large
+        mesh takes. A field on the cells' corners keeps it.
+        """
         with self._making:
-            kept = self._geometry
-            if kept is not None and kept[0] == version:
-                return kept[1]
-            geometry = _geometry(mesh, groups, other_cells)
-            self._geometry = (version, geometry)
-            return geometry
+            kept = self._kept(source)
+            body = source.geometry().body if kept.body is None else kept.body
+            kept.body = body if source.has_corner_field else None
+            return body
+
+    def places(self, source: _Source, reader: Literal["field", "deformation"]) -> _Places:
+        """Get where the geometry comes from, for the values of a field or a deformation.
+
+        A page that opens asks for the geometry beside its first field and deformation, in any
+        order. A browser that has the geometry from another session never asks for it: from a
+        reader's second time, the body has nobody left to serve, but a field on the corners.
+        """
+        with self._making:
+            kept = self._kept(source)
+            if reader in kept.readers and not source.has_corner_field:
+                kept.body = None
+            kept.readers.add(reader)
+            return kept.places
+
+    def whole(self, source: _Source) -> _Geometry:
+        """Get the geometry with its body, which stays for the next step of the field."""
+        with self._making:
+            kept = self._kept(source)
+            if kept.body is None:
+                kept.body = source.geometry().body
+            # the page showed its first field: the next one that needs no body drops it
+            kept.readers |= {"field", "deformation"}
+            return _Geometry(kept.body, kept.places)
+
+    def _kept(self, source: _Source) -> _KeptGeometry:
+        """Get the geometry kept, the one of `source`, made if it isn't. `_making` is held."""
+        kept = self._geometry
+        if kept is None or kept.version != source.version:
+            kept = self._geometry = _KeptGeometry(source.version, source.geometry())
+        return kept
 
 
 class WebMeshRenderer(WebRenderer[MeshViewLike]):
@@ -592,8 +644,8 @@ class WebMeshRenderer(WebRenderer[MeshViewLike]):
             "nan_colors": [MESH_OTHER_GREY[False], MESH_OTHER_GREY[True]],
         }
 
-    def _shown_deformation(self) -> tuple[str, str, Mesh, NDArray[Any]] | None:
-        """Get the deformation's version, the geometry's, the mesh and its displacement.
+    def _shown_deformation(self) -> tuple[str, Mesh, NDArray[Any]] | None:
+        """Get the deformation's version, the mesh and its displacement.
 
         None without a deformation that moves the points.
         """
@@ -607,7 +659,7 @@ class WebMeshRenderer(WebRenderer[MeshViewLike]):
         # the field's values alone: the scale is the page's to apply
         parts = [geometry_version, mesh.fields[view.deformation].digest]
         version = hashlib.sha256(json.dumps(parts).encode()).hexdigest()[:16]
-        return version, geometry_version, mesh, displacement
+        return version, mesh, displacement
 
     def _deformation_spec(self) -> dict[str, Any] | None:
         """Get the deformation's version, which its route gives, and its scale."""
@@ -761,19 +813,27 @@ class WebMeshRenderer(WebRenderer[MeshViewLike]):
             description=view.description,
         )
 
+    def _source(self, mesh: Mesh) -> _Source:
+        """Get what the view's surfaces are made from, `mesh` its own."""
+        view = self._view
+        version = _geometry_version(mesh, view.shown_groups, view.other_cells)
+        coloring = self._coloring()
+        has_corner_field = coloring is not None and coloring.on is FieldLocation.CORNERS
+        return _Source(version, mesh, tuple(view.shown_groups), view.other_cells, has_corner_field)
+
     def geometry(self, version: str) -> Callable[[], bytes] | None:
         """Get what makes the geometry at `version`; None if the view shows another one.
 
         Called under the session's lock, which guards the view: it takes what the geometry
         is made from. The call it gives makes the geometry outside the lock, from those values.
         """
-        view = self._view
-        mesh = view.mesh
-        if mesh is None or _geometry_version(mesh, view.shown_groups, view.other_cells) != version:
+        mesh = self._view.mesh
+        if mesh is None:
             return None
-        return functools.partial(
-            _make_geometry, self._results, version, mesh, tuple(view.shown_groups), view.other_cells
-        )
+        source = self._source(mesh)
+        if source.version != version:
+            return None
+        return functools.partial(self._results.body, source)
 
     def field(self, version: str) -> Callable[[], bytes] | None:
         """Get what makes the field's positions at `version`; None if the view shows another.
@@ -781,21 +841,11 @@ class WebMeshRenderer(WebRenderer[MeshViewLike]):
         Called under the session's lock, as `geometry` is: the call it gives makes the
         positions outside the lock, from the values it took.
         """
-        view = self._view
         shown = self._shown_field()
         if shown is None or shown[0] != version:
             return None
         _version, mesh, coloring = shown
-        groups = tuple(view.shown_groups)
-        geometry_version = _geometry_version(mesh, view.shown_groups, view.other_cells)
-        return functools.partial(
-            _make_field,
-            functools.partial(
-                self._results.geometry, geometry_version, mesh, groups, view.other_cells
-            ),
-            mesh,
-            coloring,
-        )
+        return functools.partial(_make_field, self._results, self._source(mesh), coloring)
 
     def deformation(self, version: str) -> Callable[[], bytes] | None:
         """Get what makes the deformation at `version`; None if the view shows another.
@@ -803,19 +853,11 @@ class WebMeshRenderer(WebRenderer[MeshViewLike]):
         Called under the session's lock, as `geometry` is: the call it gives makes the
         displacements outside the lock, from the values it took.
         """
-        view = self._view
         shown = self._shown_deformation()
         if shown is None or shown[0] != version:
             return None
-        _version, geometry_version, mesh, displacement = shown
-        groups = tuple(view.shown_groups)
-        return functools.partial(
-            _make_deformation,
-            functools.partial(
-                self._results.geometry, geometry_version, mesh, groups, view.other_cells
-            ),
-            displacement,
-        )
+        _version, mesh, displacement = shown
+        return functools.partial(_make_deformation, self._results, self._source(mesh), displacement)
 
     @override
     def dispatch(self, event: str, form: Mapping[str, str]) -> None:
