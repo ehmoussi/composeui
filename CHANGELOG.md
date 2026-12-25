@@ -170,6 +170,8 @@ backends' modules included, can change in any release without an entry here.
 - On the web, Save Image of a `MeshView` could save the page's colors, such as a dark background,
   when the view changed just after the click while the user held the mesh, or just after a turn of
   the wheel.
+- On the web, a `MeshView` shows again after the browser took its graphics back, such as while the
+  computer slept. It stayed empty until the user loaded the page again.
 - On the web, an answer of the server that arrives late no longer shows older content over newer
   content, such as the previous rows of a table, nor the lines of a console in another order. The
   page no longer drops the answer to a request that took long to arrive, such as a large file's,

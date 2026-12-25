@@ -346,13 +346,24 @@
     if (entry.isCameraDue) showCamera(entry);
     paint(entry);
   }
+  /* whether the browser took the canvas's graphics back, until it gives them back */
+  /** @param {MeshEntry} entry @returns {boolean} */
+  function isLost(entry) {
+    var context = entry.window.getInteractor().getView().getContext(); // null before a draw
+    return context !== null && context.isContextLost();
+  }
+  /* the next draw goes through, but not without graphics: vtk.js would throw, then draw no more */
+  /** @param {MeshEntry} entry */
+  function letDraw(entry) {
+    entry.window.getInteractor().setEnableRender(!isLost(entry));
+  }
   /* a draw of what changed. vtk.js draws at each frame while a gesture lasts, and 0.8 s after
      the wheel, whether the camera moved or not: `create` lets a draw through only after a change
      of the camera, which it hears, or of anything else, which this tells. A `render` called
      without this function draws nothing. During a gesture, the draw comes at the next frame */
   /** @param {MeshEntry} entry */
   function draw(entry) {
-    entry.window.getInteractor().setEnableRender(true);
+    letDraw(entry);
     entry.window.getRenderWindow().render();
   }
   /* the parts' colors, opacity and edges, and the background, from the spec and the theme,
@@ -971,7 +982,7 @@
         if (container.clientWidth === 0 || container.clientHeight === 0) return;
         // a fitted camera fits the new width; the user's camera stays, also while it moves
         if (entry.isFitted && entry.drawn.fit !== null) setCamera(entry, specCamera(entry));
-        interactor.setEnableRender(true); // a new size empties the canvas
+        letDraw(entry); // a new size empties the canvas
         view.resize();
       }),
       isDeleted: false
@@ -996,8 +1007,35 @@
       entry.element.focus({preventScroll: true});
     });
     // drawn once per change, not at each frame of a gesture (see `draw`)
-    entry.renderer.getActiveCamera().onModified(function () { interactor.setEnableRender(true); });
+    entry.renderer.getActiveCamera().onModified(function () { letDraw(entry); });
     interactor.onRenderEvent(function () { interactor.setEnableRender(false); });
+    /* the browser takes a WebGL context back, such as while the computer sleeps, then gives it
+       back empty: vtk.js would draw with what it no longer holds. The surfaces, the shaders and
+       the settings are sent again, with the camera, the field and the points as they are */
+    var canvas = /** @type {HTMLCanvasElement} */ (container.querySelector("canvas"));
+    // no draw let through just before the loss: neither a gesture's next frame, which can come
+    // before the event, nor its release, which vtk.js draws without `onAnimation`
+    interactor.onAnimation(function () { if (isLost(entry)) interactor.setEnableRender(false); });
+    canvas.addEventListener("webglcontextlost", function () {
+      if (!entry.isDeleted) interactor.setEnableRender(false);
+    });
+    canvas.addEventListener("webglcontextrestored", function () {
+      if (entry.isDeleted) {
+        loseContext(canvas); // `remove` could not, without a context
+        return;
+      }
+      var glWindow = interactor.getView();
+      entry.parts.forEach(function (part) {
+        [part.faces, part.edges, part.lines].forEach(function (actor) {
+          // vtk.js sends a surface again for new data only, unless its own node lets go of it
+          var node = actor === null ? null : glWindow.getViewNodeFor(actor.getMapper());
+          if (node) node.releaseGraphicsResources(glWindow);
+        });
+      });
+      glWindow.releaseGraphicsResources();
+      glWindow.setInitialized(false); // the context's settings: vtk.js sets them once
+      draw(entry);
+    });
     adopt(entry, element);
     entry.legend = entry.ownLegend; // from the start: no image that it could contradict
     view.resize();
@@ -1074,6 +1112,7 @@
      shows a frame: in the same task, or at the next frame while a gesture lasts. */
   /** @param {MeshEntry} entry */
   function saveImage(entry) {
+    if (isLost(entry)) return; // no graphics to draw it with
     var image = entry.drawn.image; // the image drawn now, whatever comes before the file
     var name = imageName(image.title);
     var stage = document.createElement("div");

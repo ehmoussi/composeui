@@ -198,16 +198,30 @@ renderer (`WebMeshRenderer`) and `meshes.js` keep it out of the fragments, which
 - **One draw per change.** While the user holds a mouse button or a finger on the mesh, vtk.js
   asks for a draw at each frame of the screen, whether the camera moved or not. After the last turn
   of the wheel, it goes on for about 0.8 s. vtk.js has no option to stop these frames. The script
-  uses the interactor's `setEnableRender` instead. A change of the camera calls
-  `setEnableRender(true)`, and the end of each frame calls `setEnableRender(false)`: a frame
+  uses the interactor's `setEnableRender` instead. A change of the camera calls `letDraw`, which
+  calls `setEnableRender(true)`, and the end of each frame calls `setEnableRender(false)`: a frame
   without a change draws nothing. Several changes in one frame give one draw. For any other
-  change, such as a color, the script calls `draw`, which calls `setEnableRender(true)` and renders.
-  While vtk.js asks for frames, its `render()` does nothing, and the next frame draws the change. A
-  new size empties the canvas: the `ResizeObserver` calls `setEnableRender(true)` before
-  `view.resize()`, which renders. A plain `render()` draws nothing: call `draw`.
+  change, such as a color, the script calls `draw`, which calls `letDraw` and renders. While vtk.js
+  asks for frames, its `render()` does nothing, and the next frame draws the change. A new size
+  empties the canvas: the `ResizeObserver` calls `letDraw` before `view.resize()`, which renders. A
+  plain `render()` draws nothing: call `draw`.
 - **The frames of a mesh that left the page.** The release of the mouse no longer reaches a mesh
   that leaves the page while the user holds it. vtk.js would ask for frames for the life of the
   page. So `remove` cancels the frame that vtk.js asked for, and deletes the interactor too.
+- **A lost WebGL context.** The browser can take a canvas's context back, such as while the
+  computer sleeps, and give it back later without its content. vtk.js would then draw with surfaces
+  and shaders that the graphics card no longer holds, and show nothing. So the script listens to
+  the canvas's `webglcontextrestored`, and calls `releaseGraphicsResources` on the view's node of
+  each surface and on the view. vtk.js sends a surface again for new data only, unless its node
+  lets go of it. The context also comes back with its first settings, such as its depth test, which
+  vtk.js sets once: the script calls `setInitialized(false)` for them. The next draw sends all of
+  it again. The page keeps the mesh, its field, its deformation and the user's camera, and asks the
+  server for nothing. Until the context is back, `letDraw` lets no draw through: vtk.js can throw
+  in the middle of one, and it then draws no more. A change made meanwhile, such as another field,
+  shows at the next draw. During a gesture, the context can go between a change and its
+  draw. The interactor's `onAnimation`, just before each frame draws, stops a frame that comes
+  before the browser tells of the loss. The canvas's `webglcontextlost` stops the draw of a
+  release. Save Image does nothing without a context.
 - **The style block of vtk.js.** npm's file starts with a block that adds a `<style>` element,
   the CSS of vtk.js's own widgets, which the page doesn't use. The page's policy refuses it
   (`style-src 'self'`), and the browser would log an error at each load, which the browser
