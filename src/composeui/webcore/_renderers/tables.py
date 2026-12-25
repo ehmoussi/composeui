@@ -7,6 +7,7 @@ import itertools
 import json
 import math
 from abc import abstractmethod
+from collections import OrderedDict
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Any, Callable, ClassVar, Final
 
@@ -18,6 +19,7 @@ from composeui.core._views.tables import (
     PLAIN_CELL,
     ClickAction,
     SourceTableByPosition,
+    _compact_ids,
     click_action,
     split_pattern,
 )
@@ -56,7 +58,7 @@ from composeui.webcore.webrenderer import (
 
 if TYPE_CHECKING:
     import contextlib
-    from collections.abc import Iterable, Iterator, Mapping
+    from collections.abc import Iterable, Iterator, Mapping, Sequence
     from pathlib import Path
 
     from composeui.core.signal import Signal
@@ -65,6 +67,12 @@ if TYPE_CHECKING:
 
 #: the rows of a large table the page draws at once, around those scrolled to
 SOURCE_TABLE_WINDOW_ROWS = 100
+#: the digits of a row's or a column's index at most: `int` takes long with thousands of them, or
+#: refuses them, by Python's version
+_MAX_INDEX_DIGITS: Final = 18
+#: the windows of rows drawn last whose ids a large table keeps: a page can still show one of an
+#: older order as the user clicks a row, its new rows on their way
+_DRAWN_WINDOWS: Final = 16
 #: the rows of a large table that the scroll bar's height can stand for at most, 2.25rem
 #: each: past them, a scroll position maps to a row by its ratio, as browsers cap an
 #: element's height (about 33M pixels in Chrome, 17M in Firefox)
@@ -98,6 +106,11 @@ _PINNED_HEAD = Markup(' class="sticky top-0 z-10 bg-base-100"')
 
 #: between a frame's own style and its `max_height`
 _CAP_JOIN = Markup("; ")
+
+
+def _is_index(text: str) -> bool:
+    """Tell whether a posted text is an index, which `int` reads; a crafted one can be any text."""
+    return text.isascii() and text.isdigit() and len(text) <= _MAX_INDEX_DIGITS
 
 
 class TableViewLike(ViewLike, Protocol):
@@ -524,7 +537,7 @@ class WebFilterBarRenderer(WebRenderer[TView]):
     def _column(self, form: Mapping[str, str], columns: list[int]) -> int | None:
         """Get the column posted, if one of `columns`: a stale page may post another."""
         column = form.get("column", "")
-        return int(column) if column.isdigit() and int(column) in columns else None
+        return int(column) if _is_index(column) and int(column) in columns else None
 
     def _search(self, form: Mapping[str, str]) -> None:
         # not swapped back: the user is typing in it
@@ -1685,7 +1698,7 @@ class WebTableRenderer(WebFilterBarRenderer[TableViewLike]):
         """Get the row that `form` names, or None for a row a stale page still shows."""
         row = form.get("row", "")
         # ASCII: `int` refuses other digits, such as "²", which `isdigit` takes
-        if not (row.isascii() and row.isdigit()) or int(row) not in self._view.shown_rows:
+        if not _is_index(row) or int(row) not in self._view.shown_rows:
             # swap the table back as it now is
             self._mark_dirty(self._view, self.widget_id, self._view.rows)
             return None
@@ -1743,7 +1756,7 @@ class WebTableRenderer(WebFilterBarRenderer[TableViewLike]):
         menu = self._view.row_menu
         place = form.get("entry", "")
         entries = [] if menu is None else menu.children_views
-        is_place = place.isascii() and place.isdigit() and int(place) < len(entries)
+        is_place = _is_index(place) and int(place) < len(entries)
         entry = entries[int(place)] if is_place else None
         if (
             form.get("opening") != str(self._menu_opening)
@@ -1770,9 +1783,9 @@ class WebTableRenderer(WebFilterBarRenderer[TableViewLike]):
         self._mark_dirty(self._view, self.widget_id, self._view.rows)
         row, column = form.get("row", ""), form.get("column", "")
         if (
-            not row.isdigit()
+            not _is_index(row)
             or int(row) not in self._view.shown_rows
-            or not column.isdigit()
+            or not _is_index(column)
             or not self._is_typed(int(column), self._view.cell_widget(int(row), int(column)))
             or not self._view.cell_style(int(row), int(column)).is_enabled
         ):
@@ -1855,7 +1868,7 @@ class WebTableRenderer(WebFilterBarRenderer[TableViewLike]):
         `CellWidget.path_by`'s cell is of its row's kind.
         """
         row, column = form.get("row", ""), form.get("column", "")
-        if not row.isdigit() or int(row) not in self._view.shown_rows or not column.isdigit():
+        if not _is_index(row) or int(row) not in self._view.shown_rows or not _is_index(column):
             return None
         if form.get("cells") != self._row_digest(int(row)):
             return None
@@ -1977,10 +1990,14 @@ class SourceTableViewLike(ViewLike, Protocol):
     filters: dict[str, str]
     filterable_columns: list[str]
     filter_texts: dict[str, str]
+    selected_ids: list[Any]
+    selection_changed: Signal[list[Any]]
     _rows_version: int
+    _row_ids_scope: object | None
 
     @property
     def _asked_version(self) -> int: ...
+    def _position_of(self, row_id: Any) -> int | None: ...
     @property
     def headers(self) -> list[str]: ...
     @property
@@ -2028,7 +2045,8 @@ class WebSourceTableRenderer(WebFilterBarRenderer[SourceTableViewLike]):
     frame it goes in (`_order_asked`): another tab of the session, whose frame has the headers
     of the order before, asks for the new one. A header is a button sorting by its column
     (`SourceTableView.sort_by`), keeping the focus as it comes back (`autofocus`). A click
-    on a row, or Enter on it, selects it (`select_at`): only the rows come back, the row
+    on a row, or Enter on it, selects it (`select_at`), also when the rows have a new order that
+    the page doesn't show yet (`_clicked_position`): only the rows come back, the row
     keeping the focus. A double click on a row, or Enter, then activates it (`activate_at`,
     posted by `tables.js`), or a click with `activates_on_click`. The web doesn't extend a
     selection. While a column of `filterable_columns` filters, the filter bar
@@ -2063,6 +2081,11 @@ class WebSourceTableRenderer(WebFilterBarRenderer[SourceTableViewLike]):
         self._focused_row: int | None = None
         #: the text the user copied, sent once in the "copied" part; None: nothing to send
         self._copied: str | None = None
+        #: the ids of the windows of rows drawn last, by the rows' version and the position of
+        #: the first row, the oldest first
+        self._drawn: OrderedDict[tuple[str, int], Sequence[Any]] = OrderedDict()
+        #: which rows these ids name (`row_ids_scope` of the source)
+        self._drawn_scope: object | None = None
         self._refresh_dispatcher.update(
             {
                 **dict.fromkeys(
@@ -2223,13 +2246,49 @@ class WebSourceTableRenderer(WebFilterBarRenderer[SourceTableViewLike]):
         self._view.sort_by(column)
 
     def _select(self, form: Mapping[str, str]) -> None:
-        position = form.get("position", "")
-        if not position.isdigit() or int(position) >= self._view.row_count:
+        position = self._clicked_position(form)
+        if position is None:
             # a row a stale page still shows: swap the rows back as they now are
             self._mark_parts("rows")
+            if self._view.selection_mode is SelectionMode.SINGLE and self._view.selected_ids:
+                # the user left the row selected before: what they click next isn't for it
+                self._view.selected_ids = []
+                self._view.selection_changed.emit([])
             return
-        self._focused_row = int(position)
-        self._view.select_at(int(position))
+        self._focused_row = position
+        self._view.select_at(position)
+
+    def _clicked_position(self, form: Mapping[str, str]) -> int | None:
+        """Get where the row that the user clicked is now; None if it isn't shown any more.
+
+        The page can show an older order, such as before a sort whose answer is on its way: the
+        row is the one that this order had at the position posted.
+        """
+        position = form.get("position", "")
+        if not _is_index(position):
+            return None
+        clicked = int(position)
+        version = form.get("version", str(self._version))
+        if version == str(self._version):
+            return clicked if clicked < self._view.row_count else None
+        if self._drawn_scope is not self._view._row_ids_scope:  # noqa: SLF001 (as `_version`)
+            return None  # the same ids name other rows now
+        for (drawn_version, start), ids in self._drawn.items():
+            if drawn_version == version and start <= clicked < start + len(ids):
+                return self._view._position_of(ids[clicked - start])  # noqa: SLF001 (as `_version`)
+        return None
+
+    def _keep_drawn(self, start: int, ids: list[Any]) -> None:
+        """Keep the ids of a window of rows drawn, which the page shows until its next answer."""
+        scope = self._view._row_ids_scope  # noqa: SLF001 (as `_version`)
+        if scope is not self._drawn_scope:
+            self._drawn.clear()
+            self._drawn_scope = scope
+        window = str(self._version), start
+        self._drawn[window] = _compact_ids(ids)
+        self._drawn.move_to_end(window)
+        if len(self._drawn) > _DRAWN_WINDOWS:
+            self._drawn.popitem(last=False)
 
     def _activate(self, form: Mapping[str, str]) -> None:
         if form.get("version") != str(self._version):
@@ -2238,7 +2297,7 @@ class WebSourceTableRenderer(WebFilterBarRenderer[SourceTableViewLike]):
             self._view.activate_selected()
             return
         position = form.get("row", "")
-        if not position.isdigit() or int(position) >= self._view.row_count:
+        if not _is_index(position) or int(position) >= self._view.row_count:
             self._mark_parts("rows")  # a row a stale page still shows
             return
         # the click or Enter before it has selected the row
@@ -2257,7 +2316,7 @@ class WebSourceTableRenderer(WebFilterBarRenderer[SourceTableViewLike]):
             self._mark_parts("frame", "count")
             return
         shown = form.get("start", "")
-        if not shown.isdigit():
+        if not _is_index(shown):
             return
         last_start = max(self._view.row_count - SOURCE_TABLE_WINDOW_ROWS, 0)
         start = min(max(int(shown) - SOURCE_TABLE_WINDOW_ROWS // 5, 0), last_start)
@@ -2428,6 +2487,7 @@ class WebSourceTableRenderer(WebFilterBarRenderer[SourceTableViewLike]):
         view = self._view
         start = min(self._start, max(view.row_count - 1, 0))
         rows = view.rows(start, start + SOURCE_TABLE_WINDOW_ROWS)
+        self._keep_drawn(start, [row_id for row_id, _ in rows])
         # at least 1, the least that HTML takes: a table without a source has no column
         width = max(len(view.headers) + (1 if view.shows_row_numbers else 0), 1)
         if len(rows) == 0:

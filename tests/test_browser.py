@@ -15369,3 +15369,40 @@ def test_a_key_held_down_on_a_value_posts_the_first_change_then_the_last(
         assert len({route.request.post_data for route in held[:4]}) == 4
         for route in held:
             route.continue_()
+
+
+@define_view
+class _KeptRoomsMainView(RoomsDataMainView):
+    """A large table of rooms to sort, and a button that keeps the one selected."""
+
+    keep: ButtonView = child(ButtonView, text="Keep")
+    kept: LabelView = child(LabelView, text="Kept:")
+
+    @override
+    def __attrs_post_init__(self) -> None:
+        super().__attrs_post_init__()
+        self.keep.clicked.connect(self._keep)
+
+    def _keep(self) -> None:
+        self.kept.text += "".join(f" {row_id};" for row_id in self.rooms.selected_ids)
+
+
+def test_a_click_on_a_large_table_s_row_before_a_sort_shows_acts_on_that_row(
+    browser: Browser,
+) -> None:
+    app = WebApplication(build_main_view=_KeptRoomsMainView).create_starlette_app()
+    with _serve(app) as url, browser.new_context(base_url=url) as context:
+        page = context.new_page()
+        page.goto("/")
+        held = _hold_the_posts(page)
+        page.get_by_role("columnheader", name="Room").get_by_role("button").click()
+        _wait_for_held(page, held, 1)
+        # Bedroom, the last room, comes first once sorted: the page still shows Kitchen there
+        page.get_by_role("cell", name="Kitchen").click()
+        page.get_by_role("button", name="Keep").click()
+        _wait_for_held(page, held, 3)
+
+        for route in held:
+            route.continue_()
+        expect(page.get_by_text("Kept:")).to_have_text("Kept: 0;")
+        expect(page.locator("tr[aria-current=true]")).to_contain_text("Kitchen")

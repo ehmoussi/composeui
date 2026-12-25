@@ -3105,8 +3105,8 @@ class SourceTableView(EnlargeMixin, View):
     _selection_cleared: bool = attrs.field(
         default=False, init=False, repr=False, metadata={OMIT: True}
     )
-    #: counts the new orders of the rows: the web refuses a position posted from a page that
-    #: shows an older one
+    #: counts the new orders of the rows: a position posted from a page that shows an older one
+    #: can be another row's
     _rows_version: int = attrs.field(
         default=0, init=False, repr=False, eq=False, metadata={OMIT: True}
     )
@@ -3356,6 +3356,16 @@ class SourceTableView(EnlargeMixin, View):
     def ids(self, start: int, stop: int) -> list[Any]:
         """Get the ids of the rows shown from position `start` to `stop` (excluded)."""
         return list(self._order[max(start, 0) : max(stop, 0)])
+
+    def _position_of(self, row_id: Any) -> Optional[int]:
+        """Get the position of the row `row_id` among the rows shown; None if it isn't one.
+
+        It reads the order up to the row: for a user's action, not for each row.
+        """
+        try:
+            return self._order.index(row_id)
+        except ValueError:
+            return None
 
     def rows(self, start: int, stop: int) -> list[tuple[Any, list[str]]]:
         """Get the id and the formatted cells of the rows shown from `start` to `stop`.

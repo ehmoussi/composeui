@@ -196,6 +196,11 @@ What each backend shows:
     header, or on the row at the same position.
   - A click or Enter on a row selects it (`aria-selected`, or `aria-current` for one row
     at most). A double click or Enter then activates it. The web selects no range.
+  - A click selects the row that the page shows, also while a sort, a filter or new data is on its
+    way. When that row is no longer in the table, or when the server can't tell which row it was,
+    the click selects nothing, and a table that selects one row clears its selection. The server
+    can't tell after new rows in a source whose ids are positions, such as a `DataFrameSource`
+    without `id_column`.
   - The "Export CSV" link above the frame downloads the rows. The server streams them, a
     window at a time.
 

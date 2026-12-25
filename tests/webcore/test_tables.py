@@ -26,6 +26,7 @@ from composeui.core.view import (
     CellStyle,
     CellWidget,
     EditRefusedError,
+    ListSource,
     MainView,
     SelectionMode,
     TableView,
@@ -1856,6 +1857,124 @@ def test_a_large_table_s_row_activated_emits_its_id(
     )
     assert response.status_code == 400
     assert activated == [3]
+
+
+def _click_as_drawn(client: TestClient, table_id: str, position: str, version: str) -> str:
+    """Post a click on the row at `position` of the page that shows `version` of the rows."""
+    response: httpx.Response = client.post(
+        f"/_composeui/widget/{table_id}",
+        data={"event": "select", "position": position, "version": version},
+    )
+    return response.text
+
+
+def test_a_click_on_a_large_table_s_older_page_selects_the_row_that_the_page_shows(
+    rooms_data_views: list[RoomsDataMainView], rooms_data_client: TestClient
+) -> None:
+    page = rooms_data_client.get("/").text
+    (main_view,) = rooms_data_views
+    table = main_view.rooms
+    table_id = _widget_id(table.renderer)
+    version = _version(page, f"{table_id}-rows")
+    kitchen, hall, _bedroom = table.ids(0, 3)
+    emitted: list[list[object]] = []
+    table.selection_changed.connect(emitted.append)
+
+    table.sort_by("name")  # Bedroom, Hall, Kitchen: the page doesn't show them yet
+    answer = _click_as_drawn(rooms_data_client, table_id, "0", version)
+    assert table.selected_ids == [kitchen]
+    rows = _window(answer, table_id)
+    assert [row.get("aria-current") for row in rows] == [None, None, "true"]
+
+    # a row that the new filter hides: none is selected, not even the one before
+    table.filters = {"name": "Kit"}
+    answer = _click_as_drawn(rooms_data_client, table_id, "1", version)
+    assert table.selected_ids == []
+    assert len(_window(answer, table_id)) == 1
+    table.filters = {}
+    _click_as_drawn(rooms_data_client, table_id, "1", version)
+    assert emitted == [[kitchen], [], [hall]]
+
+
+def test_a_click_on_a_large_table_s_older_page_selects_no_row_of_another_source(
+    rooms_data_views: list[RoomsDataMainView], rooms_data_client: TestClient
+) -> None:
+    page = rooms_data_client.get("/").text
+    (main_view,) = rooms_data_views
+    table = main_view.rooms
+    table_id = _widget_id(table.renderer)
+    version = _version(page, f"{table_id}-rows")
+
+    table.source = ListSource(Room, {"name": "Room"}, [Room("Attic", 15.0), Room("Cellar", 12.0)])
+    emitted: list[list[object]] = []
+    table.selection_changed.connect(emitted.append)
+    answer = _click_as_drawn(rooms_data_client, table_id, "0", version)
+    assert len(_window(answer, table_id)) == 2
+    # the page can't have shown this answer yet
+    _click_as_drawn(rooms_data_client, table_id, "0", version)
+
+    assert table.selected_ids == []
+    assert emitted == []
+
+
+def test_a_click_on_a_large_table_s_older_page_finds_the_rows_scrolled_to_last(
+    million_views: list[MillionRowsMainView], million_client: TestClient
+) -> None:
+    page = million_client.get("/").text
+    (main_view,) = million_views
+    table = main_view.table
+    table_id = _widget_id(table.renderer)
+    version = _version(page, f"{table_id}-rows")
+    url = f"/_composeui/widget/{table_id}"
+    for start in range(1, 21):
+        million_client.post(url, data={"event": "scroll", "start": str(start * 1000)})
+        if start == 10:  # back to rows drawn before, which the page shows last for a moment
+            million_client.post(url, data={"event": "scroll", "start": "2000"})
+    table.sort_by("value")
+
+    _click_as_drawn(million_client, table_id, "20000", version)
+    assert table.selected_ids == [20_000]
+    _click_as_drawn(million_client, table_id, "2000", version)
+    assert table.selected_ids == [2000]
+    # scrolled past long ago: the session keeps the ids of the last windows only
+    _click_as_drawn(million_client, table_id, "3", version)
+    assert table.selected_ids == []
+
+
+@pytest.mark.parametrize("index", ["9" * 5000, "\u00b2"])
+def test_a_table_ignores_a_row_or_a_column_that_is_no_index(
+    tables: tuple[TestClient, HorizontalMainView], index: str
+) -> None:
+    client, view = tables
+    table = view.tables.narrow
+    before = [list(row) for row in table.rows]
+    client.get("/")
+    for event in ("select", "sort", "check", "start_edit", "open_menu", "menu_entry"):
+        for row, column in ((index, "0"), ("0", index)):
+            response = client.post(
+                f"/_composeui/widget/{_widget_id(table.renderer)}",
+                data={"event": event, "row": row, "column": column, "entry": index},
+            )
+            assert response.is_success, event
+    assert table.rows == before
+
+
+@pytest.mark.parametrize("position", ["9" * 5000, "\u00b2", "-1", ""])
+def test_a_large_table_ignores_a_position_that_is_no_index(
+    million_views: list[MillionRowsMainView], million_client: TestClient, position: str
+) -> None:
+    page = million_client.get("/").text
+    (main_view,) = million_views
+    table_id = _widget_id(main_view.table.renderer)
+    version = _version(page, f"{table_id}-rows")
+    for data in (
+        {"event": "select", "position": position},
+        {"event": "activate_row", "row": position, "version": version},
+        {"event": "scroll", "start": position},
+    ):
+        response = million_client.post(f"/_composeui/widget/{table_id}", data=data)
+        assert response.is_success
+    assert main_view.table.selected_ids == []
 
 
 def test_a_large_table_s_row_opened_on_a_page_older_than_its_new_order_is_the_row_selected(
