@@ -236,7 +236,8 @@ def test_a_process_stopping_on_sigterm_gets_its_last_output_to_on_output() -> No
     def work(job: Job[int]) -> int:
         def on_output(text: str) -> None:
             output.append(text)
-            if "ready" in "".join(output):
+            # its newline too: with PYTHONUNBUFFERED, `print` writes it apart from the text
+            if "ready\n" in "".join(output):
                 job.cancel()
 
         # a busy machine can be slow to run the handler: no SIGKILL before it does
