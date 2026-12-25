@@ -76,6 +76,9 @@ swaps that the scripts handle.
 - **A chart's log ticks.** uPlot starts the ticks of a log axis at the start of its range, which
   gives ticks that are not round, or no end to them. `logTicks` gives them instead: the digits of
   each power of 10, or even steps when the range holds few of these.
+- **A log axis under its bars.** uPlot can start a log axis at the lowest bar's own value, and the
+  bar then has no height. With bars, the range starts at the power of 10 under the lowest one that
+  the x range shows, even in part (`lowestBar`), or under a lower line.
 - **A chart's axis numbers.** uPlot's own texts round to 3 decimals: 0 for 1e-8, and the same text
   at several ticks of a narrow range. `numberTexts` writes them instead, for a chart and a heatmap,
   with up to 15 significant digits, in the browser's language. A number nearer to 0 than 0.001, or

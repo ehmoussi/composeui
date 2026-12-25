@@ -761,6 +761,16 @@ def test_the_bars_at_an_x_are_side_by_side_around_it() -> None:
     assert ChartView.bar_slots([heating, line, cooling], rooms) == {0: (-0.2, 0.4), 2: (0.2, 0.4)}
 
 
+@pytest.mark.parametrize(
+    ("heights", "power"),
+    [([300, 1000], 2), ([200, 100], 1), ([1], -1), ([0.1, 10], -2), ([1e-7], -8), ([], 0)],
+)
+def test_the_bars_of_a_log_axis_rise_from_the_power_of_10_under_the_lowest(
+    heights: list[float], power: int
+) -> None:
+    assert ChartView.log_base(heights) == power
+
+
 def test_bars_without_categories_share_the_smallest_step_between_their_x() -> None:
     wide = Series.bars("Wide", [1, 1], x=[0, 10])
     narrow = Series.bars("Narrow", [1, 1, 1], x=[10, 12.5, math.nan])

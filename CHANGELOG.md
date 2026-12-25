@@ -179,6 +179,11 @@ backends' modules included, can change in any release without an entry here.
   lost too, and all of them when the series was alone.
 - On the web, the bins of a histogram on a log y axis of a `ChartView` end at their own height. They
   were drawn too high, such as a bin of 100 up to 200 on an axis that starts at 100.
+- On a log y axis of a `ChartView`, the lowest bar shows, unless the app or a zoom starts the axis
+  at its value. When its value was a power of 10, such as 100, the axis started at that value and
+  the bar had no height. On the web, this also happened with other values, such as 300.
+- On the web, a `ChartView` with no point to show, a log y axis and a `maximum` no longer freezes
+  the page.
 - On the web, a `ChartView` shows each bar of a series of more than 4,000 bars. It lost some of
   them, and moved others in a stack.
 - On Qt and the web, when points of a series have the same x, the hover shows the value of the point

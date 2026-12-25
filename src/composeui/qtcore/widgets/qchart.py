@@ -941,7 +941,7 @@ class QChart(pg.PlotWidget):  # type: ignore[misc]
                     for height in heights
                 ]
                 # on a log axis, the bars rise from the power of 10 under the lowest of its
-                base = math.floor(math.log10(min(drawn))) if is_log and len(drawn) > 0 else 0
+                base = ChartView.log_base(drawn) if is_log else 0
                 xs, heights = (np.asarray(values, dtype=float) for values in all_bars[index])
                 tops = np.log10(heights) if is_log else heights
                 # each bar's own start when stacked, else the one of them all
