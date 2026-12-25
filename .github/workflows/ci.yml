@@ -33,13 +33,15 @@ jobs:
           BASE: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}
           HEAD: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.sha || github.sha }}
         run: |
-          if [ "$GITHUB_REF_TYPE" = tag ]; then
+          if [ "$GITHUB_EVENT_NAME" = push ] && [ "$GITHUB_REF_TYPE" = tag ]; then
             code=false  # the release workflow checks the tagged code
             specs=false
             checker=false
             mesh=false
-          elif ! git diff --name-only "$BASE...$HEAD" > changed.txt; then
-            code=true  # nothing to compare with: check everything
+          elif [ -z "$BASE" ] || ! git diff --name-only "$BASE...$HEAD" > changed.txt; then
+            # nothing to compare with, such as a run started by hand, which has no base (an
+            # empty one compares HEAD with itself): check everything
+            code=true
             specs=true
             checker=true
             mesh=true
@@ -379,7 +381,7 @@ jobs:
       - uses: actions/checkout@v7
         with:
           # A release rebuilds both versions with main's current site configuration.
-          ref: ${{ github.ref_type == 'tag' && 'main' || github.sha }}
+          ref: ${{ github.event_name == 'push' && github.ref_type == 'tag' && 'main' || github.sha }}
           fetch-depth: 0  # the tags: setuptools-scm makes the version from them
       # the API reference imports the Qt application module, which loads Qt's libraries
       - name: Install the system libraries Qt needs
@@ -471,7 +473,9 @@ jobs:
           path: docs/_build/html
 
   required:
-    name: Required checks
+    # a run started by hand has another name: on a pull request's commit, its result would stand
+    # for that of the pull request's own run, which has more jobs
+    name: ${{ github.event_name == 'workflow_dispatch' && 'Checks started by hand' || 'Required checks' }}
     if: always()
     needs: [changes, check, typecheck, windows, repeat, slow, macos, browser, specs, mesh, docs]
     runs-on: ubuntu-latest
@@ -509,7 +513,7 @@ jobs:
           )
           if not passed:
               print(json.dumps(results, indent=2))
-              sys.exit("Required checks did not pass")
+              sys.exit("The checks did not pass")
           PY
 
   # the site the docs job built, on GitHub Pages
