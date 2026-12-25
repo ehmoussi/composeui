@@ -390,6 +390,9 @@ declare global {
     observer: ResizeObserver;
     /* the presses that hold the mesh or its axes, by the pointer's id */
     held: Map<number, PointerEvent>;
+    /* the press that is no drag yet: a click, if its release comes first; and whether vtk.js
+       started a move for it */
+    still: {press: PointerEvent; isTaken: boolean} | null;
     /* how many pixels the canvas draws across a pixel of the screen: more than 1 to smooth the
        mesh at rest without a graphics card, on a screen that isn't HiDPI */
     scale: number;

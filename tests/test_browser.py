@@ -1463,8 +1463,66 @@ def test_a_fitted_mesh_fills_its_canvas_at_each_width_until_the_user_moves_it(
         expect(page.get_by_text("Moved")).to_be_visible()
 
 
-def test_a_fit_equal_to_the_user_s_camera_still_fits_the_next_width(browser: Browser) -> None:
-    """A click that doesn't move posts the fitted camera; the same fit set again still fits."""
+def test_a_click_in_place_on_a_mesh_leaves_the_camera_to_the_app(browser: Browser) -> None:
+    """The hand's tremble in a click turns nothing, and the app's fit still follows the width."""
+    pytest.importorskip("numpy")  # the mesh extra's
+    with _serve(_box_app()) as url, browser.new_context(base_url=url) as context:
+        page = context.new_page()
+        page.set_viewport_size({"width": 900, "height": 700})
+        page.goto("/")
+        region = page.get_by_role("region", name="Box")
+        expect(region).to_have_attribute("aria-busy", "false")
+        canvas = region.locator("canvas")
+        at_rest = _drawn_box(canvas)
+        x, y = _press(page, region)
+        page.mouse.move(x + 1, y + 1)
+        page.mouse.up()
+        assert _drawn_box(canvas) == at_rest
+        page.set_viewport_size({"width": 500, "height": 700})
+
+        def fitted() -> None:
+            size = canvas.bounding_box()
+            assert size is not None
+            assert _drawn_box(canvas) == pytest.approx(
+                _fitted_box(size["width"], size["height"]), abs=2
+            )
+
+        _eventually(fitted)
+        # a later post, which the click's would precede
+        with _posted(page):
+            page.get_by_role("button", name="Top").click()
+        expect(page.get_by_text("Not moved")).to_be_visible()
+
+
+def test_a_click_just_after_the_wheel_keeps_the_user_s_zoom(browser: Browser) -> None:
+    """vtk.js tells the end of a wheel's move 0.2 s later, which can come during the click."""
+    pytest.importorskip("numpy")  # the mesh extra's
+    with _serve(_box_app()) as url, browser.new_context(base_url=url) as context:
+        page = context.new_page()
+        page.clock.install()
+        page.goto("/")
+        region = page.get_by_role("region", name="Box")
+        expect(region).to_have_attribute("aria-busy", "false")
+        _pause_clock(page)
+        page.clock.run_for(500)
+        canvas = region.locator("canvas")
+        at_rest = _drawn_box(canvas)
+        page.mouse.move(*_center(region))
+        page.mouse.wheel(0, -100)
+
+        def zoomed() -> None:
+            page.clock.run_for(20)  # a frame, drawn once the browser has given the wheel's turn
+            assert _drawn_box(canvas) != at_rest
+
+        _eventually(zoomed)
+        page.mouse.down()
+        page.clock.run_for(1000)  # the wheel's move ends, the button still down
+        page.mouse.up()
+        page.clock.run_for(1000)
+        expect(page.get_by_text("Moved", exact=True)).to_be_visible()
+
+
+def test_a_fit_set_after_the_user_s_move_fits_the_next_width(browser: Browser) -> None:
     pytest.importorskip("numpy")  # the mesh extra's
 
     def build() -> _BoxMainView:
@@ -1495,13 +1553,12 @@ def test_a_fit_equal_to_the_user_s_camera_still_fits_the_next_width(browser: Bro
             assert _drawn_box(canvas) == pytest.approx(expected, abs=2)
 
         _eventually(fitted_from_the_top)
-        # a click in place: the user's camera, the fitted one's values
-        bounds = region.bounding_box()
-        assert bounds is not None
-        page.mouse.click(bounds["x"] + bounds["width"] / 2, bounds["y"] + bounds["height"] / 2)
+        x, y = _press(page, region)
+        page.mouse.move(x + 20, y, steps=4)
+        page.mouse.up()
         expect(page.get_by_text("Moved", exact=True)).to_be_visible()
-        # the same fit again, which the page already shows: it fits the next width. The page
-        # applies the swap before the resize, else it would fit the new width anyway
+        # the same fit again: it fits the next width. The page applies the swap before the
+        # resize, else it would fit the new width anyway
         region.evaluate("element => { element.dataset.replaced = 'no'; }")
         page.get_by_role("button", name="Top").click()
         page.wait_for_function(

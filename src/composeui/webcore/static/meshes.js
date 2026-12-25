@@ -41,7 +41,7 @@
   /* the width and height of the axes in the corner, in the page's pixels */
   var AXES_SIZE = 96;
   /* what a drag on the axes turns, in degrees per pixel, and how far the pointer goes before
-     a press is a drag, in pixels */
+     a press, on the axes or the mesh, is a drag, in pixels: `MESH_DRAG_DISTANCE` on Qt */
   var AXES_TURN = 2;
   var DRAG_DISTANCE = 3;
   /* the renderers that draw with the processor, by their names: Chromium's SwiftShader, Mesa's
@@ -134,8 +134,26 @@
   /** @param {MeshEntry} entry @param {PointerEvent} press */
   function startHold(entry, press) {
     if (press.button > 2) return; // vtk.js takes the three first buttons only
+    if (entry.still !== null) startMove(entry); // a second finger: no click any more
     entry.held.set(press.pointerId, press);
     if (sizeCanvas(entry)) paint(entry); // the lines' widths are in the canvas's pixels
+  }
+  /* the user moves the camera from here on: theirs stays, at any size. A press in place is no
+     move, though vtk.js starts one: the camera stays the app's. A press that vtk.js didn't take,
+     such as during the wheel's move, starts none: no end of it would come */
+  /** @param {MeshEntry} entry */
+  function startMove(entry) {
+    var still = entry.still;
+    entry.still = null;
+    if (still !== null && !still.isTaken) return;
+    entry.isFitted = entry.isCameraDue = false;
+    entry.isDragging = true;
+  }
+  /* whether the pointer is still where it was pressed, but for a hand's tremble */
+  /** @param {PointerEvent} press @param {PointerEvent} event */
+  function isNear(press, event) {
+    return Math.hypot(event.clientX - press.clientX, event.clientY - press.clientY) <
+      DRAG_DISTANCE;
   }
   /* the pointer released, or its view disabled. vtk.js misses the release when a swap during the
      drag moved the canvas, which loses the pointer: its drag ends here too, which posts the
@@ -146,6 +164,7 @@
     if (press === undefined) return;
     entry.held.delete(pointer);
     entry.window.getInteractor().handlePointerCancel(press);
+    entry.still = null; // after vtk.js's end of the press, which is then no move
     if (sizeCanvas(entry)) paint(entry);
   }
   /** @param {string} color @returns {number[]} red, green, blue from 0 to 1 */
@@ -1086,7 +1105,7 @@
           interactor.setEnableRender(false);
         }
       }),
-      held: new Map(), scale: 1, isDeleted: false
+      held: new Map(), still: null, scale: 1, isDeleted: false
     };
     // in place of vtk.js's light on the camera, which its first draw made
     var light = vtk.Rendering.Core.vtkLight.newInstance();
@@ -1096,10 +1115,11 @@
     entry.renderer.removeAllLights();
     entry.renderer.addLight(light);
     style.onStartInteractionEvent(function () {
-      entry.isFitted = entry.isCameraDue = false;
-      entry.isDragging = true;
+      if (entry.still === null) startMove(entry);
+      else entry.still.isTaken = true; // a press, which may stay in place
     });
     style.onEndInteractionEvent(function () {
+      if (entry.still !== null && !entry.isDragging) return; // released in place
       entry.isDragging = false;
       if (entry.spec.enabled) cameraMoved(entry); // else the server's camera shows already
     });
@@ -1108,8 +1128,25 @@
     container.addEventListener("pointerdown", function (event) {
       var isOnAxes = entry.axes !== null &&
         entry.axes.svg.contains(/** @type {Element} */ (event.target));
-      if (!isOnAxes || event.button !== 0) startHold(entry, event);
+      if (isOnAxes && event.button === 0) return;
+      var isFirst = entry.held.size === 0 && event.button <= 2;
+      startHold(entry, event);
+      if (isFirst) entry.still = {press: event, isTaken: false};
     }, true);
+    // before vtk.js too: it turns the mesh at the first pixel, which a hand's tremble in a
+    // click makes. Its next move goes from the press on: the mesh doesn't lag behind
+    container.addEventListener("pointermove", function (event) {
+      if (entry.still === null || event.buttons === 0) return;
+      var press = entry.still.press;
+      if (event.pointerId !== press.pointerId) return;
+      // a second button comes as a move of the first one's pointer
+      if (event.buttons === press.buttons && isNear(press, event)) event.stopImmediatePropagation();
+      else startMove(entry);
+    }, true);
+    // a zoom while a button is held: no click any more
+    container.addEventListener("wheel", function () {
+      if (entry.still !== null) startMove(entry);
+    }, {capture: true, passive: true});
     // a release that the page didn't get, such as out of the window: as vtk.js sees it. The page
     // gets each release of a finger
     container.addEventListener("pointermove", function (event) {
