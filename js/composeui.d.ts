@@ -303,12 +303,21 @@ declare global {
        on the cells' corners colors: else they share the geometry's */
     ownCorners: boolean;
   }
+  /* the surfaces, as read from their route's body */
+  interface MeshGeometry {
+    counts: [number, number, number][];
+    /* the points, as x, y, z */
+    base: Float32Array;
+    parts: {triangles: Uint32Array; edges: Uint32Array; segments: Uint32Array}[];
+  }
   /* what one of a mesh's routes gives, at the version that the page's JSON names */
-  interface MeshLoad {
+  interface MeshLoad<T> {
     route: string;
+    /* reads a body; it throws on one that can't be read */
+    read: (buffer: ArrayBuffer) => T;
     version: string | null;
     /* what came at this version, until the image takes it */
-    buffer: ArrayBuffer | null;
+    values: T | null;
     /* the request on its way, compared by identity: the answer of another one is dropped */
     request: object | null;
     failures: number;
@@ -326,7 +335,11 @@ declare global {
     /* the JSON that the image shows: an earlier one while what `spec` names is on its way */
     drawn: MeshSpec;
     /* what `spec` names, fetched apart */
-    loads: {geometry: MeshLoad; field: MeshLoad; deformation: MeshLoad};
+    loads: {
+      geometry: MeshLoad<MeshGeometry>;
+      field: MeshLoad<Float32Array>;
+      deformation: MeshLoad<Float32Array>;
+    };
     /* asks for the view once the server shows another version than `spec`: set until the
        answer */
     askTimer: number | undefined;

@@ -7,8 +7,8 @@
    which then calls `sync` at each change of the page.
 
    The view goes from one whole image to the next: the surfaces, the field, the deformation,
-   the title and the legend of the last one stay (`drawn`) until those of the new JSON are all here, or
-   can't be fetched, then the script draws once (`show`).
+   the title and the legend of the last one stay (`drawn`) until those of the new JSON are all
+   here, or can't be fetched, then the script draws once (`show`).
 
    A render window lives as long as its widget is on the page, whatever swaps its element: a
    new element of the same widget gets the old one's canvas, and the surfaces are fetched
@@ -146,9 +146,10 @@
     entry.parts = [];
   }
   /* the surfaces: a header's length, the header, the points, then each part's arrays (see
-     `_geometry` in `graphics.py`) */
-  /** @param {MeshEntry} entry @param {ArrayBuffer} buffer */
-  function showGeometry(entry, buffer) {
+     `_geometry` in `graphics.py`). It throws on a body that is not one, before anything of
+     the image changes */
+  /** @param {ArrayBuffer} buffer @returns {MeshGeometry} */
+  function readGeometry(buffer) {
     var headerLength = new DataView(buffer).getUint32(0, true);
     /** @type {MeshGeometryHeader} */
     var header = JSON.parse(new TextDecoder().decode(new Uint8Array(buffer, 4, headerLength)));
@@ -159,24 +160,34 @@
       offset += length * 4;
       return array;
     }
-    entry.counts = header.parts;
+    var base = new Float32Array(buffer, offset, header.points * 3);
+    offset += header.points * 12;
+    var parts = header.parts.map(function (counts) {
+      var triangles = take(counts[0] * 3);
+      take(counts[0]); // each triangle's cell: for picking, not drawn
+      return {triangles: triangles, edges: take(counts[1] * 2), segments: take(counts[2] * 2)};
+    });
+    if (offset !== buffer.byteLength) throw new Error("Mesh geometry of another length");
+    return {counts: header.parts, base: base, parts: parts};
+  }
+  /** @param {MeshEntry} entry @param {MeshGeometry} geometry */
+  function showGeometry(entry, geometry) {
+    entry.counts = geometry.counts;
     var points = vtk.Common.Core.vtkPoints.newInstance();
-    entry.base = new Float32Array(buffer, offset, header.points * 3);
+    entry.base = geometry.base;
     points.setData(entry.base, 3);
     entry.points = points;
     entry.moved = null; // the points where the geometry has them
-    offset += header.points * 12;
     removeParts(entry);
-    entry.parts = header.parts.map(function (counts, index) {
-      var triangles = take(counts[0] * 3);
-      take(counts[0]); // each triangle's cell: for picking, not drawn
-      var edges = take(counts[1] * 2);
-      var segments = take(counts[2] * 2);
+    entry.parts = geometry.parts.map(function (arrays, index) {
+      var triangles = arrays.triangles;
+      var edges = arrays.edges;
+      var segments = arrays.segments;
       /** @type {MeshPart} */
       var part = {
         faces: addActor(entry, points, triangles, 3),
-        edges: counts[1] > 0 ? addActor(entry, points, edges, 2) : null,
-        lines: counts[2] > 0 ? addActor(entry, points, segments, 2) : null,
+        edges: edges.length > 0 ? addActor(entry, points, edges, 2) : null,
+        lines: segments.length > 0 ? addActor(entry, points, segments, 2) : null,
         triangles: triangles,
         segments: segments,
         ownCorners: false
@@ -203,30 +214,37 @@
     // "The mesh view on the web")
     entry.renderer.resetCameraClippingRange();
   }
-  /* the load of what is fetched from `route`, of nothing yet */
-  /** @param {string} route @returns {MeshLoad} */
-  function newLoad(route) {
+  /** @param {ArrayBuffer} buffer */
+  function readFloats(buffer) { return new Float32Array(buffer); }
+  /* the load of what is fetched from `route` and read with `read`, of nothing yet */
+  /**
+   * @template T
+   * @param {string} route @param {(buffer: ArrayBuffer) => T} read
+   * @returns {MeshLoad<T>}
+   */
+  function newLoad(route, read) {
     return {
-      route: route, version: null, buffer: null, request: null, failures: 0, isOutdated: false
+      route: route, read: read, version: null, values: null, request: null, failures: 0,
+      isOutdated: false
     };
   }
-  /** @param {MeshEntry} entry @returns {MeshLoad[]} */
+  /** @param {MeshEntry} entry @returns {MeshLoad<any>[]} */
   function loadsOf(entry) {
     return [entry.loads.geometry, entry.loads.field, entry.loads.deformation];
   }
   /* a new JSON's version of what `load` fetches: nothing of another version stays, neither
      what came nor what is on its way */
-  /** @param {MeshLoad} load @param {{version: string | null} | null} named */
+  /** @param {MeshLoad<any>} load @param {{version: string | null} | null} named */
   function want(load, named) {
     var version = named === null ? null : named.version;
     load.isOutdated = false; // the server showed it when it made the JSON
     if (version === load.version) return;
     load.version = version;
-    load.buffer = load.request = null;
+    load.values = load.request = null;
     load.failures = 0;
   }
   /* whether the image drawn is made of what `load` fetches, at its version */
-  /** @param {MeshEntry} entry @param {MeshLoad} load */
+  /** @param {MeshEntry} entry @param {MeshLoad<any>} load */
   function isLoadDrawn(entry, load) {
     if (load === entry.loads.geometry) return load.version === entry.version;
     var drawn = load === entry.loads.field ? entry.field : entry.deformation;
@@ -237,7 +255,7 @@
   /** @param {MeshEntry} entry */
   function isIncomplete(entry) {
     return loadsOf(entry).some(function (load) {
-      return load.version !== null && load.buffer === null && load.failures === 0 &&
+      return load.version !== null && load.values === null && load.failures === 0 &&
         !isLoadDrawn(entry, load);
     });
   }
@@ -293,24 +311,19 @@
     if (spec.version === null) {
       removeParts(entry);
       entry.version = null;
-    } else if (geometry.buffer !== null) {
-      // before the surfaces: a body that can't be read is not read again at each draw
-      var buffer = geometry.buffer;
-      geometry.buffer = null;
+    } else if (geometry.values !== null) {
+      showGeometry(entry, geometry.values);
       entry.version = spec.version;
-      showGeometry(entry, buffer);
     }
     if (spec.field === null) entry.field = null;
-    else if (field.buffer !== null) {
-      entry.field = {version: spec.field.version, positions: new Float32Array(field.buffer)};
+    else if (field.values !== null) {
+      entry.field = {version: spec.field.version, positions: field.values};
     }
     if (spec.deformation === null) entry.deformation = null;
-    else if (deformation.buffer !== null) {
-      entry.deformation = {
-        version: spec.deformation.version, displacement: new Float32Array(deformation.buffer)
-      };
+    else if (deformation.values !== null) {
+      entry.deformation = {version: spec.deformation.version, displacement: deformation.values};
     }
-    field.buffer = deformation.buffer = null;
+    geometry.values = field.values = deformation.values = null;
     if (entry.isCameraDue) showCamera(entry);
     paint(entry);
   }
@@ -485,21 +498,23 @@
   /** @param {MeshEntry} entry */
   function loadValues(entry) {
     loadsOf(entry).forEach(function (load) {
-      if (load.version === null || load.buffer !== null || load.request !== null ||
+      if (load.version === null || load.values !== null || load.request !== null ||
           load.isOutdated || load.failures >= MAX_FAILURES || isLoadDrawn(entry, load)) return;
       // this request, not its version: the view can leave a version and come back to it
       var request = load.request = {};
       fetchValues(entry, load.route, load.version).then(function (buffer) {
         // another version wanted since, or the widget left the page: dropped
         if (load.request !== request) return;
-        load.request = null;
         if (buffer === null) {
+          load.request = null;
           load.isOutdated = true;
           askForView(entry);
           return;
         }
+        // while the request stands: a body that can't be read is a failed fetch
+        load.values = load.read(buffer);
+        load.request = null;
         load.failures = 0;
-        load.buffer = buffer;
         show(entry);
       }).catch(function () {
         if (load.request !== request) return;
@@ -919,8 +934,8 @@
       isDragging: false, isFitted: false, isCameraDue: false, counts: null, field: null,
       colored: null, axes: null, base: null, points: null, moved: null, deformation: null,
       loads: {
-        geometry: newLoad("mesh"), field: newLoad("mesh-field"),
-        deformation: newLoad("mesh-deformation")
+        geometry: newLoad("mesh", readGeometry), field: newLoad("mesh-field", readFloats),
+        deformation: newLoad("mesh-deformation", readFloats)
       },
       askTimer: undefined, asks: 0, legend: null, ownLegend: null,
       observer: new ResizeObserver(function () {
