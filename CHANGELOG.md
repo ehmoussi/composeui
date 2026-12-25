@@ -186,6 +186,9 @@ backends' modules included, can change in any release without an entry here.
   the page.
 - On the web, a `ChartView` shows each bar of a series of more than 4,000 bars. It lost some of
   them, and moved others in a stack.
+- On the web, a `ChartView` with a single bar without categories, or a single bin of a histogram,
+  shows it at its own width. The x axis was much longer, such as from -0.5 to 100.5 for a bar at 0,
+  or about 1,000 days for a bar at a date. The bar looked like a line, or didn't show.
 - On Qt and the web, when points of a series have the same x, the hover shows the value of the point
   nearest to the cursor. It always showed the same point. In a stack, it is the bar under the
   cursor. A step line still shows the value that it holds.

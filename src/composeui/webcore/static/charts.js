@@ -274,6 +274,11 @@
     if (y2 !== undefined && y2.stack !== undefined) lineY2s = lineY2s.concat(y2.stack);
     if (categories === undefined) {
       scales.x.range = rangeWith(rangeFunction(scales.x), lineXs, spec.x.log, false);
+      if (barStep !== undefined || spec.series.some(function (series) {
+        return series.ends !== undefined && series.ends.length > 0;
+      })) {
+        scales.x.range = rangeOfLoneX(/** @type {uPlot.Range.Function} */ (scales.x.range));
+      }
     }
     scales.y.range = rangeWith(rangeFunction(scales.y), lineYs, spec.y.log, true);
     if (scales.y2 !== undefined && y2 !== undefined) {
@@ -1107,6 +1112,22 @@
         max === null ? high : Math.max(max, high),
         key
       );
+    };
+  }
+  /* an x range as given, from the data's own x when it is alone: uPlot widens it first, by its
+     size or by 1,000 days, where a bar or a bin has a width of its own. An x too large to hold
+     that width (2 ** 53) keeps uPlot's range: one of no length draws nothing */
+  /** @param {uPlot.Range.Function} range @returns {uPlot.Range.Function} */
+  function rangeOfLoneX(range) {
+    return function (chart, min, max, key) {
+      var all = xs(chart);
+      var first = /** @type {number} */ (all[0]);
+      var isLone = all.length > 0 && first === all[all.length - 1];
+      if (isLone) {
+        var ends = range(chart, first, first, key);
+        if (ends[0] !== ends[1]) return ends;
+      }
+      return range(chart, min, max, key);
     };
   }
   /* the last power of 10 under a value, never the value itself (see `ChartView.log_base`) */

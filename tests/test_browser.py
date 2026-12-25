@@ -11758,6 +11758,82 @@ def test_a_chart_draws_each_point_of_those_at_the_same_x(browser: Browser) -> No
 
 
 @define_view
+class _LoneBarsMainView(MainView):
+    """Charts whose bars or bins have one x, alone, beside a line, or at a time."""
+
+    lone: ChartView = child(ChartView, title="Lone", series=[Series.bars("Load", [5], x=[5])])
+    shared: ChartView = child(
+        ChartView,
+        title="Shared",
+        series=[Series.bars("Load", [5, 7], x=[5, 5])],
+        reference_lines=[ReferenceLine(8, "Limit", vertical=True)],
+    )
+    binned: ChartView = child(
+        ChartView, title="Binned", series=[Series.histogram("Count", [100, 101], [5])]
+    )
+    bounded: ChartView = child(
+        ChartView,
+        title="Bounded",
+        series=[Series.bars("Load", [5], x=[5])],
+        x=Axis(minimum=0),
+    )
+    dated: ChartView = child(
+        ChartView,
+        title="Dated",
+        series=[Series.bars("Load", [5], x=[1_800_000_000])],
+        x=Axis(scale=Scale.TIME),
+    )
+    # an x whose neighbors are 16 apart: half a bar's room is lost there
+    huge: ChartView = child(ChartView, title="Huge", series=[Series.bars("Load", [5], x=[1e17])])
+    change: ButtonView = child(ButtonView, text="Change")
+
+    @override
+    def __attrs_post_init__(self) -> None:
+        super().__attrs_post_init__()
+        self.change.clicked.connect(self._change_bars)
+
+    def _change_bars(self) -> None:
+        xs = [5, 6] if len(self.lone.series[0].y) == 1 else [5]
+        self.lone.series = [Series.bars("Load", xs, x=xs)]
+
+
+def test_a_lone_bar_or_bin_fills_the_x_axis(browser: Browser) -> None:
+    app = WebApplication(build_main_view=_LoneBarsMainView).create_starlette_app()
+    with _serve(app) as url, browser.new_context(base_url=url) as context:
+        page = context.new_page()
+        page.goto("/")
+        expect(page.locator("figure canvas")).to_have_count(6)
+
+        def drawn(title: str) -> Locator:
+            return page.locator("figure").filter(has_text=title).locator("[data-chart]")
+
+        def shown(title: str) -> list[float]:
+            ends: list[float] = drawn(title).evaluate(
+                "element => { const x = ComposeUI.charts.drawn.get(element).scales.x;"
+                " return [x.min, x.max]; }"
+            )
+            return ends
+
+        assert shown("Lone") == [4.5, 5.5]  # half a bar's room on each side
+        assert shown("Shared") == [4.5, 8.5]  # as far as the line
+        assert shown("Binned") == [100, 101]
+        assert shown("Bounded") == [0, 5.5]
+        assert shown("Dated") == [1_799_999_999.5, 1_800_000_000.5]
+        low, high = shown("Huge")
+        assert low < 1e17 < high
+
+        # the bars change in the chart drawn: a second one comes, then goes
+        chart = drawn("Lone").evaluate_handle("element => ComposeUI.charts.drawn.get(element)")
+        for xs, ends in (([5, 6], [4.5, 6.5]), ([5], [4.5, 5.5])):
+            with _posted(page):
+                page.get_by_role("button", name="Change").click()
+            page.wait_for_function(
+                "([chart, count]) => chart.data[0].length === count", arg=[chart, len(xs)]
+            )
+            assert shown("Lone") == ends
+
+
+@define_view
 class _LogBarsMainView(MainView):
     """Charts on a log axis: bars beside lower values, zoomed, hidden, on y2, and no point."""
 
