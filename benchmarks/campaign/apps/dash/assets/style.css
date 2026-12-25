@@ -1,0 +1,206 @@
+:root {
+  --ink: #1f2933;
+  --muted: #52606d;
+  --line: #d9dee4;
+  --page: #f3f5f7;
+  --accent: #2563a8;
+  /* the color of Dash's own controls */
+  --Dash-Fill-Interactive-Strong: #2563a8;
+}
+
+body {
+  margin: 0;
+  background: var(--page);
+  color: var(--ink);
+  font:
+    13px/1.35 system-ui,
+    sans-serif;
+}
+
+#page {
+  display: grid;
+  box-sizing: border-box;
+  height: 100vh;
+  min-width: 1200px;
+  min-height: 780px;
+  padding: 8px;
+  gap: 8px;
+  grid-template-columns: 264px repeat(24, minmax(0, 1fr));
+  grid-template-rows: 36px minmax(0, 330fr) minmax(0, 200fr) minmax(0, 290fr);
+}
+
+header {
+  display: flex;
+  grid-column: 1 / -1;
+  align-items: center;
+  gap: 10px;
+}
+
+h1 {
+  margin: 0 12px 0 4px;
+  font-size: 19px;
+}
+
+#size {
+  width: 140px;
+}
+
+.count {
+  min-width: 170px;
+  margin-left: 8px;
+  font-size: 16px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.warning {
+  color: #a4400a;
+  font-weight: 600;
+}
+
+#connection {
+  flex: 1;
+}
+
+aside,
+.chart,
+.table {
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: white;
+}
+
+aside {
+  display: flex;
+  flex-direction: column;
+  padding: 10px 12px;
+  gap: 8px;
+  grid-row: 2 / -1;
+}
+
+aside hr {
+  width: 100%;
+  margin: 4px 0;
+  border: 0;
+  border-top: 1px solid var(--line);
+}
+
+.filter label {
+  font-weight: 600;
+}
+
+.filter output {
+  float: right;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.chart {
+  display: flex;
+  flex-direction: column;
+  padding: 6px 4px 0;
+}
+
+.chart h2 {
+  margin: 0 8px;
+  font-size: 13px;
+}
+
+.legend {
+  float: right;
+  margin-left: 14px;
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: normal;
+}
+
+.plot {
+  flex: 1;
+  min-height: 0;
+}
+
+.plot > .dash-graph {
+  height: 100%;
+}
+
+.mass,
+.pressure {
+  grid-column: span 12;
+}
+
+.heights,
+.powers {
+  grid-column: span 5;
+}
+
+.warm-up {
+  grid-column: span 6;
+}
+
+.parallel {
+  grid-column: span 8;
+}
+
+.table {
+  grid-column: 2 / -1;
+}
+
+.table:focus-visible {
+  outline: 2px solid var(--accent);
+}
+
+.table .ag-root-wrapper {
+  border: 0;
+}
+
+.table .ag-row-selected .ag-cell {
+  background: #ffe9a8;
+  font-weight: 600;
+}
+
+button:not([class*="dash-"]) {
+  padding: 5px 10px;
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  background: white;
+  color: var(--ink);
+  font: inherit;
+  cursor: pointer;
+}
+
+button:not([class*="dash-"]):hover:enabled {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+button:disabled {
+  color: #9aa5b1;
+  cursor: default;
+}
+
+.buttons {
+  display: flex;
+  gap: 6px;
+}
+
+.buttons button {
+  flex: 1;
+}
+
+/* the colors of the marks and of the curves: see `figures.py` */
+.pointed-text::before,
+.current-text::before {
+  display: inline-block;
+  box-sizing: border-box;
+  width: 12px;
+  height: 12px;
+  margin-right: 6px;
+  border: 3px solid #111;
+  content: "";
+  vertical-align: -1px;
+}
+
+.pointed-text::before {
+  border-color: #ff8c00;
+}

@@ -1,0 +1,3 @@
+fastapi==0.168.4
+numpy
+uvicorn[standard]
