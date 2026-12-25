@@ -68,8 +68,8 @@ class ChartViewLike(ViewLike, Protocol):
     height: int | None
 
 
-#: the points a series sends at most, about twice a wide chart's pixels: a longer one is
-#: thinned to the extremes of each bucket of its points, so its peaks stay
+#: the points a line or a scatter series sends at most, about twice a wide chart's pixels: a
+#: longer one is thinned to the extremes of each bucket of its points, so its peaks stay
 CHART_MAX_POINTS: Final = 4000
 
 
@@ -117,8 +117,8 @@ def _chart_points(
     """Get a series' points as uPlot draws them: by ascending x, thinned when long.
 
     A log axis' values it can't show are left out (`ChartView.drawn_points`), and a bar
-    series or a histogram gives the bars it draws (`ChartView.bars_of`). A histogram's
-    bins are never thinned: a bin left out would be a hole.
+    series or a histogram gives the bars it draws (`ChartView.bars_of`). They are never
+    thinned: a bin left out would be a hole, and a stack's other bars would lose their base.
     """
     if series.is_bars:
         xs, ys = ChartView.bars_of(series, categories, y_log=y_log)
@@ -128,7 +128,7 @@ def _chart_points(
     if any(a[0] > b[0] for a, b in zip(points, points[1:])):
         points.sort(key=lambda point: point[0])
     x, y = [point[0] for point in points], [point[1] for point in points]
-    if isinstance(series, HistogramSeries):
+    if series.is_bars:
         return x, y
     return _thin(x, y, CHART_MAX_POINTS)
 
@@ -187,8 +187,8 @@ def _add_histograms(spec: dict[str, Any], view: ChartViewLike) -> None:
         spec["series"][index]["opacity"] = OVERLAID_OPACITY
 
 
-def _add_stacks(spec: dict[str, Any], view: ChartViewLike, xs: list[list[float]]) -> None:
-    """Give each stacked bar series its bars' bases, at the `xs` sent, and each y axis its reach.
+def _add_stacks(spec: dict[str, Any], view: ChartViewLike) -> None:
+    """Give each stacked bar series its bars' bases, and each y axis its reach.
 
     How far the stacks of a y axis reach, which its range takes in: uPlot fits the
     series' own values.
@@ -197,8 +197,9 @@ def _add_stacks(spec: dict[str, Any], view: ChartViewLike, xs: list[list[float]]
     for index, bases in ChartView.stack_bases(view.series, view.categories).items():
         series = view.series[index]
         bar_xs, heights = ChartView.bars_of(series, view.categories)
-        base_at = dict(zip(bar_xs, bases))
-        spec["series"][index]["bases"] = [base_at[x] for x in xs[index]]
+        # by ascending x, as `_chart_points` sends the bars: those at the same x keep their order
+        order = sorted(range(len(bar_xs)), key=bar_xs.__getitem__)
+        spec["series"][index]["bases"] = [bases[bar] for bar in order]
         reach.setdefault(series.on_y2, []).extend(
             end for base, height in zip(bases, heights) for end in (base, base + height)
         )
@@ -495,7 +496,7 @@ class WebChartRenderer(_WebRegionRenderer[ChartViewLike]):
             for series in view.series
         ]
         if view.bar_mode is BarMode.STACKED:
-            _add_stacks(spec, view, [x for x, _y in points])
+            _add_stacks(spec, view)
         _add_histograms(spec, view)
         if len(points) > 0 and all(x == points[0][0] for x, _y in points):
             # uPlot's own columns: the x shared, then each series' y

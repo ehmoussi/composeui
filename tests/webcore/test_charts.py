@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import datetime
+import itertools
 import json
 import math
 import re
@@ -327,6 +328,22 @@ def test_a_histogram_s_bins_are_never_thinned() -> None:
 
     # a bin left out would be a hole
     assert len(spec["data"][0]) == len(spec["series"][0]["ends"]) == count
+
+
+def test_a_long_stack_keeps_each_bar_on_its_own_base() -> None:
+    heights = [1, 5, 9, 5, 6, 20] * CHART_MAX_POINTS
+    chart = ChartView(
+        series=[Series.bars("Load", [3, *heights], x=[8, *([7] * len(heights))])],
+        bar_mode=BarMode.STACKED,
+    )
+    chart.render(RendererType.WEB)
+    assert isinstance(chart.renderer, WebChartRenderer)
+
+    spec = json.loads(chart.renderer.chart_json())
+
+    # by ascending x, each bar at 7 on those before it
+    assert spec["data"] == [[7] * len(heights) + [8], [*heights, 3]]
+    assert spec["series"][0]["bases"] == [0, *itertools.accumulate(heights[:-1]), 0]
 
 
 def test_a_new_series_list_swaps_the_figure(

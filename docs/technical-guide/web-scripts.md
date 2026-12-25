@@ -123,6 +123,19 @@ swaps that the scripts handle.
   shows that bin, not the point nearest the cursor, which can be the next bin's start. A
   histogram that overlays another (`ChartView.overlaid`) gets its opacity, which the script mixes
   into its fill.
+- **Points at the same x.** uPlot takes one list of x for all the series. Its own `join` keeps one
+  point of a series at each x, the last. `joinPoints` in `charts.js` gives a repeated x a row for
+  each point instead. As `join` does, it writes `undefined` in a row where a series has no point.
+  uPlot also stops at the first point at the x where the range ends: it then doesn't draw the
+  others, nor fit the y ranges to them. `reachLastPoints` makes the range end just past such an x,
+  by about 2 parts in 10^16, while uPlot looks for its points. It then puts the end back, which the
+  image's address and a move read. uPlot still places the mouse in the longer range:
+  `valueAtPosition` stops a clicked or selected x at the end, so that the app gets the data's x. At
+  the cursor, `nearestAlongY` finds the nearest of the points at the same x, from the base of each
+  bar in a stack. A step line shows the last of them, whose value it holds. uPlot's bars are at most
+  as wide as the room between two x, so a bar series with a repeated x would not show: `barPaths`
+  then draws rectangles, as for a histogram (`boxPaths`). `byRow` puts the bases and the bins' ends,
+  which the server sends by the series' own points, in the chart's rows.
 - **A line's gaps.** uPlot cuts at least a pixel out of a line at each gap whose two sides fall on
   different pixels: a long line with many small gaps would fall apart. `drawnGaps` in `charts.js`
   gives uPlot only the gaps wider than a pixel. The server's thinning (`_thin`) keeps one gap of

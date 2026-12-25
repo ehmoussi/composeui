@@ -1085,8 +1085,13 @@ class QChart(pg.PlotWidget):  # type: ignore[misc]
         position = view_box.mapSceneToView(scene_position)
         # horizontal, the x is down the left side
         x = position.y() if self._horizontal else position.x()
+        # in the second view's values, for the series on it
+        position2 = self._view2.mapSceneToView(scene_position)
+        across, across2 = (
+            (position.x(), position2.x()) if self._horizontal else (position.y(), position2.y())
+        )
         # the view's x is its log on a log axis
-        lines = self._hover_lines(10**x if self._x_log else x)
+        lines = self._hover_lines(10**x if self._x_log else x, across, across2)
         if len(lines) == 0:  # past the categories
             self._hover.setVisible(False)
             self._crosshair.setVisible(False)
@@ -1095,7 +1100,7 @@ class QChart(pg.PlotWidget):  # type: ignore[misc]
         self._crosshair.setVisible(True)
         self._hover.setText("\n".join(lines))
         # in the second view's values, where it is drawn
-        self._hover.setPos(self._view2.mapSceneToView(scene_position))
+        self._hover.setPos(position2)
         self._hover.setVisible(True)
 
     def _hover_state(self) -> _HoverCache:
@@ -1105,7 +1110,12 @@ class QChart(pg.PlotWidget):  # type: ignore[misc]
         """
         if self._hover_cache is None:
             series = []
-            for curve in self._series:
+            stacks = (
+                ChartView.stack_bases(self._series, self._categories)
+                if self._bar_mode is BarMode.STACKED
+                else {}
+            )
+            for index, curve in enumerate(self._series):
                 y_log = self._is_log(on_y2=curve.on_y2)
                 points = (
                     ChartView.bars_of(curve, self._categories, y_log=y_log)
@@ -1115,8 +1125,11 @@ class QChart(pg.PlotWidget):  # type: ignore[misc]
                 xs = np.asarray(points[0], dtype=float)
                 ys = np.asarray(points[1], dtype=float)
                 drawn = np.isfinite(xs) & np.isfinite(ys)
+                # a histogram's hover reads its bins, not these points
+                is_stacked = isinstance(curve, BarSeries) and index in stacks
+                bases = np.asarray(stacks[index], dtype=float)[drawn] if is_stacked else None
                 series.append(
-                    _HoverSeries(points, xs[drawn], ys[drawn], ChartView.is_whole(curve.y))
+                    _HoverSeries(points, xs[drawn], ys[drawn], bases, ChartView.is_whole(curve.y))
                 )
             self._hover_cache = _HoverCache(
                 series,
@@ -1129,8 +1142,12 @@ class QChart(pg.PlotWidget):  # type: ignore[misc]
             )
         return self._hover_cache
 
-    def _hover_lines(self, x: float) -> list[str]:
-        """Get what the hover shows at `x`: where it is, then each series' value there."""
+    def _hover_lines(self, x: float, y1: float, y2: float) -> list[str]:
+        """Get what the hover shows at `x`: where it is, then each series' value there.
+
+        Of a series' points at the same x, the nearest to the cursor along its y axis: `y1`, or
+        `y2` on the second one, as the view places them, a log on a log axis.
+        """
         hover = self._hover_state()
         if len(self._categories) > 0:
             category = round(x)
@@ -1164,14 +1181,14 @@ class QChart(pg.PlotWidget):  # type: ignore[misc]
                 y_log = self._is_log(on_y2=curve.on_y2)
                 y = None if found is None or (y_log and not found[2] > 0) else found[2]
             elif isinstance(curve, BarSeries):
-                point = _nearest(drawn, x)
+                point = self._nearest(curve, drawn, x, y2 if curve.on_y2 else y1)
                 y = None if point is None or abs(point[0] - x) > hover.reach else point[1]
             elif self._is_step(curve):
                 # the value held there, rather than the next point's
                 held = ChartView.held_value(*drawn.points, x)
                 y = None if held is None or math.isnan(held) else held
             else:
-                point = _nearest(drawn, x)
+                point = self._nearest(curve, drawn, x, y2 if curve.on_y2 else y1)
                 y = None if point is None else point[1]
             if y is not None:
                 # in its own y axis' unit
@@ -1179,6 +1196,26 @@ class QChart(pg.PlotWidget):  # type: ignore[misc]
                 value = _format(y, unit, is_whole=drawn.is_whole)
                 lines.append(f"{curve.name}: {value}")
         return lines
+
+    def _nearest(
+        self, curve: Series, drawn: _HoverSeries, x: float, y: float
+    ) -> tuple[float, float] | None:
+        """Get the drawn point with the x nearest `x`, then the y nearest `y`; None without any.
+
+        A stacked bar is as near as its nearest part, from its base.
+        """
+        if len(drawn.xs) == 0:
+            return None
+        nearest_x = drawn.xs[np.argmin(np.abs(drawn.xs - x))]
+        is_at = drawn.xs == nearest_x
+        ys = drawn.ys[is_at]
+        if drawn.bases is not None:
+            starts = drawn.bases[is_at]
+            ends = starts + ys
+            away = np.maximum(np.minimum(starts, ends) - y, y - np.maximum(starts, ends))
+            return float(nearest_x), float(ys[np.argmin(np.maximum(away, 0))])
+        places = np.log10(ys) if self._is_log(on_y2=curve.on_y2) else ys
+        return float(nearest_x), float(ys[np.argmin(np.abs(places - y))])
 
     def _is_step(self, curve: Series) -> bool:
         """Tell whether `curve` is drawn in steps: a line's points only, not dots."""
@@ -1193,6 +1230,8 @@ class _HoverSeries(NamedTuple):
     #: the x and y of the points drawn, without the gaps: the nearest one is among them
     xs: np.ndarray[Any, np.dtype[np.float64]]
     ys: np.ndarray[Any, np.dtype[np.float64]]
+    #: where each of its bars starts in a stack; None out of a stack
+    bases: np.ndarray[Any, np.dtype[np.float64]] | None
     #: whether its values are whole numbers, shown without decimals
     is_whole: bool
 
@@ -1205,11 +1244,3 @@ class _HoverCache(NamedTuple):
     time_format: str | None
     #: how far from a bar's x the bar is hovered
     reach: float
-
-
-def _nearest(drawn: _HoverSeries, x: float) -> tuple[float, float] | None:
-    """Get the drawn point with the x nearest `x`, None when none is drawn."""
-    if len(drawn.xs) == 0:
-        return None
-    index = int(np.argmin(np.abs(drawn.xs - x)))
-    return float(drawn.xs[index]), float(drawn.ys[index])
