@@ -386,6 +386,11 @@ declare global {
         endDrag: (() => void) | null;
     } | null;
     observer: ResizeObserver;
+    /* the presses that hold the mesh or its axes, by the pointer's id */
+    held: Map<number, PointerEvent>;
+    /* how many pixels the canvas draws across a pixel of the screen: more than 1 to smooth the
+       mesh at rest without a graphics card, on a screen that isn't HiDPI */
+    scale: number;
     isDeleted: boolean;
   }
 }

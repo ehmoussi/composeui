@@ -160,6 +160,31 @@ renderer (`WebMeshRenderer`) and `meshes.js` keep it out of the fragments, which
   vtk.js made at its first draw, which lights the three sides of a box seen from the iso side
   alike, and adds one camera light. A light left beside it would add to the lamp: the tests
   compare each side's shade with the lamp's angle, on Qt and in the browser.
+- **No antialiasing without a graphics card.** When the processor draws, antialiasing takes two
+  thirds of the time of a frame: on a mesh of 415,000 triangles, 143 ms with it and 51 ms
+  without. A WebGL context keeps the antialiasing that it is made with, and vtk.js makes its
+  context as soon as its window is. So `meshes.js` gives vtk.js a constructor of its view
+  (`registerViewConstructor`) that makes the context first, without antialiasing.
+  - **How the page knows.** It reads the renderer's name from the context that checks for WebGL,
+    such as SwiftShader or llvmpipe. `failIfMajorPerformanceCaveat` doesn't tell: Chromium and
+    Firefox give a context that the processor draws all the same. A name that the browser hides,
+    or that the script doesn't know, counts as a graphics card's, which keeps the antialiasing.
+  - **Smooth at rest.** The canvas at rest has two pixels across per pixel of the page, which the
+    browser shrinks. Such a frame takes about 20 ms more than one without smoothing, and still
+    less than one with antialiasing. With the edges shown, it takes as long as one with
+    antialiasing: vtk.js draws a line of two pixels as several lines. A HiDPI screen has these
+    pixels already: the canvas keeps its size, and its edges their steps, which are smaller there.
+    The script enlarges a canvas up to 16 million pixels (`MAX_PIXELS`), for its memory, and up to
+    the size that WebGL allows: a very large canvas is smoothed less, or not at all.
+  - **While a pointer holds the mesh.** The canvas has one pixel per device pixel (`held`), from
+    the press to the release. It changes its size before vtk.js reads the press: vtk.js keeps the
+    pointer's place in the canvas's pixels, and the mesh would jump. On the axes, the hold starts
+    once the press is a drag: a click on a dot draws once.
+  - **The end of the hold.** A swap that moves the canvas takes the pointer from it, and vtk.js
+    then misses a release elsewhere on the page. So the script listens for the release on the
+    page. `endHold` ends the hold and vtk.js's own drag together (`handlePointerCancel`), also
+    when the view is disabled. A release outside of the page gives no event: the next move over
+    the mesh without a button ends the hold.
 - **The orientation axes, in SVG.** vtk.js has no widget like VTK's
   `vtkCameraOrientationWidget`, which Qt shows: its `vtkInteractiveOrientationWidget` is a grey
   cube whose faces it picks in the pointer's moves, in its own time. `meshes.js` draws the axes
@@ -172,20 +197,21 @@ renderer (`WebMeshRenderer`) and `meshes.js` keep it out of the fragments, which
   them as a user does. The image draws the canvas alone, so the axes stay out of it.
 - **The image, made by the page.** Save Image needs no route: the server has no WebGL to draw
   the mesh. `meshes.js` paints the parts in the light theme's colors, with edges twice as
-  thick, and vtk.js captures the canvas (`captureImages`, `scale`). The canvas has a pixel per
-  device pixel, so the scale is 2 divided by `devicePixelRatio`: the image has two pixels per
-  page's pixel on any screen, as on Qt, and its texts and edges keep their size in it. The
-  script then paints the page's colors again, and draws the capture under the title and over
-  the legend on a canvas of its own. The JSON holds what the legend needs: its title, the
-  scale's colors and the ticks. The page makes the file's name from the title, as Qt does
-  (`image_name`). The markup holds no file name: it would be a changed copy of the title, and
-  a view's text must show exactly as set (`test_every_view_text_is_escaped`). vtk.js captures
-  at its next draw, which it asks for on a later task. A repaint before then, such as a swap, a
-  field loaded or a change of theme, would put the page's colors in the image. So the script
-  draws at once, with the view's `traverseAllPasses`, and the capture happens in the click's
-  task. `render()` would wait for the next frame while the user holds the mesh. The
-  promise's callback then sets the page's colors again, before any other event, and the browser
-  shows no frame without them.
+  thick, and vtk.js captures the canvas (`captureImages`, `scale`). With a graphics card, the
+  canvas has a pixel per device pixel, so the scale is 2 divided by `devicePixelRatio`: the image
+  has two pixels per page's pixel on any screen, as on Qt, and its texts and edges keep their size
+  in it. Without one, the script divides by the canvas's own scale too. It captures up to twice as
+  large, with edges as much thicker, within the same limits as the canvas, and shrinks the capture
+  to smooth it. The script then paints the page's colors again, and draws the capture under the
+  title and over the legend on a canvas of its own. The JSON holds what the legend needs: its title,
+  the scale's colors and the ticks. The page makes the file's name from the title, as Qt does
+  (`image_name`). The markup holds no file name: it would be a changed copy of the title, and a
+  view's text must show exactly as set (`test_every_view_text_is_escaped`). vtk.js captures at its
+  next draw, which it asks for on a later task. A repaint before then, such as a swap, a field
+  loaded or a change of theme, would put the page's colors in the image. So the script draws at
+  once, with the view's `traverseAllPasses`, and the capture happens in the click's task. `render()`
+  would wait for the next frame while the user holds the mesh. The promise's callback then sets the
+  page's colors again, before any other event, and the browser shows no frame without them.
 - **Depth offsets.** vtk.js resolves lines on faces with polygon offsets, as VTK does. A
   group's faces come forward, so that they win over the other cells' faces they lie on, and
   their edges come forward as much, so that the edges stay in front.
@@ -195,16 +221,18 @@ renderer (`WebMeshRenderer`) and `meshes.js` keep it out of the fragments, which
   draw over front faces, and hidden edges show through opaque faces. `showGeometry` resets the
   range after it adds the actors and before `paint` renders. `setCamera` and the keyboard
   handler also reset it before a frame; vtk.js's interactor style resets it during a mouse move.
-- **One draw per change.** While the user holds a mouse button or a finger on the mesh, vtk.js
-  asks for a draw at each frame of the screen, whether the camera moved or not. After the last turn
-  of the wheel, it goes on for about 0.8 s. vtk.js has no option to stop these frames. The script
-  uses the interactor's `setEnableRender` instead. A change of the camera calls `letDraw`, which
-  calls `setEnableRender(true)`, and the end of each frame calls `setEnableRender(false)`: a frame
-  without a change draws nothing. Several changes in one frame give one draw. For any other
-  change, such as a color, the script calls `draw`, which calls `letDraw` and renders. While vtk.js
-  asks for frames, its `render()` does nothing, and the next frame draws the change. A new size
-  empties the canvas: the `ResizeObserver` calls `letDraw` before `view.resize()`, which renders. A
-  plain `render()` draws nothing: call `draw`.
+- **One draw per change.** While the user holds a mouse button or a finger on the mesh, vtk.js asks
+  for a draw at each frame of the screen, whether the camera moved or not. After the last turn of
+  the wheel, it goes on for about 0.8 s. vtk.js has no option to stop these frames. The script uses
+  the interactor's `setEnableRender` instead. A change of the camera calls `letDraw`, which calls
+  `setEnableRender(true)`, and the end of each frame calls `setEnableRender(false)`: a frame without
+  a change draws nothing. Several changes in one frame give one draw. For any other change, such as
+  a color, the script calls `draw`, which calls `letDraw` and renders. While vtk.js asks for frames,
+  its `render()` does nothing, and the next frame draws the change. A new size empties the canvas:
+  the `ResizeObserver` sets the size (`sizeCanvas`), then calls `paint`. While the user holds the
+  mesh, it also draws at once, with the view's `traverseAllPasses`: the next frame would come too
+  late, after one with an empty canvas. Without a graphics card, a press and a release draw once
+  more each, as they change the canvas's size. A plain `render()` draws nothing: call `draw`.
 - **The frames of a mesh that left the page.** The release of the mouse no longer reaches a mesh
   that leaves the page while the user holds it. vtk.js would ask for frames for the life of the
   page. So `remove` cancels the frame that vtk.js asked for, and deletes the interactor too.
