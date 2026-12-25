@@ -93,6 +93,7 @@ class QtMeshRenderer(QtWidgetRenderer[MeshViewLike, QMesh]):
             self._connect(widget.clicked, self._clicked)
             self._connect(widget.rested, self._tell)
             self._connect(widget.save_image_button.clicked, self._save_image)
+            widget.put_camera_back = self._put_camera_back
             self.refresh()
 
     @staticmethod
@@ -245,6 +246,11 @@ class QtMeshRenderer(QtWidgetRenderer[MeshViewLike, QMesh]):
             view.hover_texts,
         )
         widget.hover_label.show_text(text.at(hit.spot))
+
+    def _put_camera_back(self) -> None:
+        view, widget = self._view, self._rendered_object
+        assert widget is not None
+        self._refresh_camera(view, widget, view.camera)
 
     def _camera_moved(self) -> None:
         widget = self._rendered_object

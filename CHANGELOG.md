@@ -266,6 +266,9 @@ backends' modules included, can change in any release without an entry here.
   mesh. It now gets it at the release.
 - On the web, a `MeshView` that the app disabled while the user turned or zoomed the mesh kept the
   user's camera, which the app didn't have. It now shows the app's camera, and the turn stops.
+- On Qt, a `MeshView` that the app disabled or hid while the user turned the mesh kept turning with
+  the mouse once it was back, without a button held, and the mesh no longer fitted the view. The
+  turn now stops, and the view shows the app's camera.
 - On Qt and the web, a click on a `MeshView` that didn't move the mouse set `camera` to the camera
   shown and emitted `camera_changed`. The view then no longer fitted the mesh when its size
   changed. Such a click now leaves the camera as it is, also when the hand moves the mouse by less

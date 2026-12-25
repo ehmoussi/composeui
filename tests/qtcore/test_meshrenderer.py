@@ -538,7 +538,8 @@ def test_a_mesh_view_draws_its_edges_as_wide_and_in_the_color_it_sets_but_not_it
 
 def _fitted(view: MeshView, widget: Any) -> MeshCamera:
     """Get the camera that fits the cells that `view` draws in its canvas, at the canvas's width."""
-    fit = mesh_fit(view.mesh, view.shown_groups, view.other_cells, None)
+    side = view.camera if isinstance(view.camera, CameraPreset) else None
+    fit = mesh_fit(view.mesh, view.shown_groups, view.other_cells, side)
     return fit.camera(widget.canvas.width() / widget.canvas.height())
 
 
@@ -956,6 +957,66 @@ def test_the_text_that_enter_brings_goes_with_the_focus_but_not_the_mouse_s(qtbo
     _rest_text(qtbot, widget)
     QApplication.sendEvent(canvas, QFocusEvent(QEvent.Type.FocusOut))
     assert label.isVisible()
+
+
+@pytest.mark.usefixtures("vtk_shown")
+@pytest.mark.parametrize("end", ["disabled", "hidden", "lost"])
+@pytest.mark.parametrize("distance", [0, 30])
+def test_a_press_whose_release_never_comes_turns_the_mesh_no_more(
+    qtbot: QtBot, end: str, distance: int
+) -> None:
+    view, widget = _hovered_mesh(qtbot, TEXT_CASES["points"].pick().view())
+    canvas = widget.canvas
+    camera = view.mesh.camera
+    before = widget.camera()
+    moves: list[object] = []
+    view.mesh.camera_changed.connect(lambda: moves.append(view.mesh.camera))
+    center = canvas.rect().center()
+    qtbot.mousePress(canvas, Qt.MouseButton.LeftButton, pos=center)
+    if distance > 0:
+        qtbot.mouseMove(canvas, center + QPoint(distance, 0))
+    if end == "disabled":
+        view.mesh.is_enabled = False
+        view.mesh.is_enabled = True
+        # the release, now that the view takes it: of a press that is over
+        qtbot.mouseRelease(canvas, Qt.MouseButton.LeftButton, pos=center)
+    elif end == "hidden":
+        view.mesh.is_visible = False
+        view.mesh.is_visible = True
+    # the pointer comes back with no button
+    _hover(canvas, center + QPoint(60, 20))
+    turned = widget.camera()
+    _hover(canvas, center + QPoint(90, 40))
+    assert _same_camera(widget.camera(), turned)
+    if end == "lost" and distance > 0:
+        assert moves == [turned]  # the user's own
+    else:
+        assert (moves, view.mesh.camera) == ([], camera)
+        assert _same_camera(turned, before)
+    # the view follows the app again, then the user
+    view.mesh.camera = CameraPreset.TOP
+    assert _same_camera(widget.camera(), _fitted(view.mesh, widget))
+    moves.clear()
+    qtbot.mousePress(canvas, Qt.MouseButton.LeftButton, pos=center)
+    qtbot.mouseMove(canvas, center + QPoint(30, 0))
+    qtbot.mouseRelease(canvas, Qt.MouseButton.LeftButton, pos=center + QPoint(30, 0))
+    assert moves == [widget.camera()]
+
+
+@pytest.mark.usefixtures("vtk_shown")
+def test_enter_searches_nothing_while_the_user_turns_the_mesh(qtbot: QtBot) -> None:
+    view, widget = _hovered_mesh(qtbot, TEXT_CASES["points"].pick().view())
+    canvas, center = widget.canvas, widget.canvas.rect().center()
+    picks: list[MeshPick] = []
+    view.mesh.clicked.connect(picks.append)
+    qtbot.mousePress(canvas, Qt.MouseButton.LeftButton, pos=center)
+    qtbot.keyClick(canvas, Qt.Key.Key_Return)
+    qtbot.mouseMove(canvas, center + QPoint(30, 0))
+    qtbot.keyClick(canvas, Qt.Key.Key_Return)
+    qtbot.mouseRelease(canvas, Qt.MouseButton.LeftButton, pos=center + QPoint(30, 0))
+    assert picks == []
+    qtbot.keyClick(canvas, Qt.Key.Key_Return)
+    assert len(picks) == 1
 
 
 @pytest.mark.usefixtures("vtk_shown")
