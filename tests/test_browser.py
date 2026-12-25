@@ -2206,22 +2206,29 @@ def test_a_mesh_back_to_a_field_asked_before_drops_the_first_answer(browser: Bro
 
 
 @pytest.mark.parametrize(
-    ("button", "failing", "last"),
+    ("button", "failing", "last", "is_cut"),
     [
-        ("Bend the beam", "mesh-field", "mesh-deformation"),
-        ("Longer beam", "mesh", "mesh-field"),
+        ("Bend the beam", "mesh-field", "mesh-deformation", False),
+        ("Longer beam", "mesh", "mesh-field", False),
+        ("Bend the beam", "mesh-field", "mesh-deformation", True),
+        ("Longer beam", "mesh", "mesh-field", True),
     ],
 )
 def test_a_mesh_whose_values_fail_to_load_shows_no_other_s_colors_until_they_load(
-    browser: Browser, button: str, failing: str, last: str
+    browser: Browser, button: str, failing: str, last: str, is_cut: bool
 ) -> None:
+    """A request that fails, or whose answer is cut: it can't be read."""
     with _step_page(browser) as (page, region):
         held = _hold_values(page)
         failed: list[str] = []
 
         def fail(route: Route) -> None:
+            if is_cut:
+                answer = route.fetch()
+                route.fulfill(response=answer, body=answer.body()[:-1])
+            else:
+                route.abort()
             failed.append(route.request.url)
-            route.abort()
 
         failing_values = re.compile(rf"/{failing}\?version=")
         page.route(failing_values, fail)

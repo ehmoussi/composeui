@@ -79,7 +79,9 @@ renderer (`WebMeshRenderer`) and `meshes.js` keep it out of the fragments, which
 - **Values that don't come.** A failed fetch ends the wait, and the page draws the view without the
   values. Without a field's, the mesh is in its plain color over the new legend: the last colors
   would pass for the new step's. Without a deformation's, the points are where the geometry has
-  them, and without a geometry's, the last surfaces are in their plain color. Later changes of the
+  them, and without a geometry's, the last surfaces are in their plain color. An answer that can't
+  be read, such as a geometry whose arrays don't end with its body, counts as a failed fetch: the
+  script reads each one as it comes, before it changes anything of the image. Later changes of the
   page ask again, until five fetches failed. When a user goes fast through the steps, the server
   can show a later step than the one that the page asks for. The answer is then a 204, which the
   browser doesn't log as an error, and the page keeps its image: the view's new fragment is on its
