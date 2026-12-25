@@ -14,8 +14,10 @@ from hypothesis import given
 from hypothesis import strategies as st
 from typing_extensions import override
 
+from composeui.core._views.meshes import MeshHoverText, MeshSpot
 from composeui.core.application import _add_reference_to_signals
 from composeui.core.translation import (
+    CATALOGS_DIR,
     T,
     TranslatedText,
     join_text,
@@ -28,6 +30,7 @@ from composeui.core.view import (
     Axis,
     BreadcrumbView,
     ButtonView,
+    CellType,
     CellWidget,
     ChartView,
     Column,
@@ -36,8 +39,11 @@ from composeui.core.view import (
     FormInputView,
     FormLabel,
     GroupFormView,
+    LabelView,
     LanguageMenu,
     MainView,
+    Mesh,
+    MeshView,
     PageView,
     RecordTableView,
     Router,
@@ -535,6 +541,67 @@ def test_a_row_s_label_and_its_help_follow_the_language(
     assert main_view.size.label.help_button_text == "Aide"
     main_view.set_language("en")
     assert main_view.size.label == FormLabel("Mesh size", help="")
+
+
+@define_view
+class CellsMainView(MainView):
+    extension = ".cells"
+
+    mesh: MeshView = child(MeshView)
+    note: LabelView = child(LabelView, text=T("Click on a cell"))
+
+
+def test_a_mistake_in_the_translation_of_a_text_at_the_mouse_stops_no_change_of_language(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    pytest.importorskip("numpy")  # the mesh extra's
+    mesh = Mesh([(0, 0, 0), (1, 0, 0)], {CellType.LINE: [[0, 1]]})
+    catalogs = {
+        "fr": {
+            "Cell: {number}": "Maille : {numéro}",
+            "Point: {number}": "Nœud : {number}",
+            "Click on a cell": "Cliquez sur une maille",
+            "{what}: {{number}}": "{what} : {{numéro}}",
+            "No. {number}": "Une maille",
+        },
+        "de": {"Cell: {number}": "Zelle: {number}"},
+    }
+    for language, catalog in catalogs.items():
+        (tmp_path / f"{language}.json").write_text(json.dumps(catalog), encoding="utf-8")
+    monkeypatch.setattr(CellsMainView, "translations_dir", tmp_path)
+    main_view = CellsMainView()
+
+    def text() -> str:
+        texts = main_view.mesh.hover_texts
+        return MeshHoverText(mesh, None, None, "", texts).at(MeshSpot(0, 0, 1))
+
+    main_view.set_language("fr")
+    assert text() == "Cell: 0\nNœud : 1"  # the mistake's as in the code
+    assert main_view.note.text == "Cliquez sur une maille"
+    assert "Maille : {numéro}" in caplog.text
+    main_view.set_language("de")
+    assert text() == "Zelle: 0\nPoint: 1"
+
+    # a text with a value of the code's: kept in the text as in the code
+    cell = main_view.tr("{what}: {{number}}").format(what="Element")
+    main_view.mesh.hover_texts = {"cell": cell}
+    main_view.set_language("fr")
+    assert text() == "Element: 0"
+
+    # a translation that leaves the number out
+    main_view.mesh.hover_texts = {"cell": main_view.tr("No. {number}")}
+    assert text() == "No. 0"
+    assert "Une maille" in caplog.text
+
+
+@pytest.mark.parametrize("language", [path.stem for path in CATALOGS_DIR.glob("*.json")])
+def test_composeui_s_translations_of_the_text_at_the_mouse_can_be_written(
+    language: str, caplog: pytest.LogCaptureFixture
+) -> None:
+    main_view = CellsMainView()
+    main_view.set_language(language)
+    assert main_view.mesh.hover_texts != MeshView().hover_texts
+    assert caplog.text == ""
 
 
 @define_view

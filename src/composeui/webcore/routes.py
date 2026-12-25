@@ -20,7 +20,7 @@ from composeui.core import chartimage
 from composeui.core._views.containers import _ROUTE_PATTERN
 from composeui.core.client import building_for_browser
 from composeui.core.view import StreamContent
-from composeui.webcore._renderers.graphics import OutdatedMeshError
+from composeui.webcore._renderers.graphics import OutdatedMeshError, UnknownPlaceError
 from composeui.webcore.cookies import cookies_needed_page, cookies_needed_text
 from composeui.webcore.icons import icon_path
 from composeui.webcore.limits import read_fields
@@ -769,6 +769,27 @@ async def mesh_deformation(request: Request) -> Response:
     """Serve the deformation of one of the session's `MeshView`s, at the version its page names."""
     session = await _session_off_loop(request)
     return await _mesh_values(request, None if session is None else session.mesh_deformation)
+
+
+async def mesh_text(request: Request) -> Response:
+    """Serve the text of a place of one of the session's `MeshView`s, where the mouse rests.
+
+    400 for a place that the image lacks, else as the values of the mesh. The browser keeps none.
+    """
+    session = await _session_off_loop(request)
+    if session is None:
+        return PlainTextResponse("Not Found", status_code=404, headers=_NO_STORE)
+    try:
+        text = await run_in_threadpool(
+            session.mesh_text, request.path_params["widget_id"], request.query_params
+        )
+    except OutdatedMeshError:
+        return Response(status_code=204, headers=_NO_STORE)
+    except UnknownPlaceError:
+        return PlainTextResponse("Unknown place", status_code=400, headers=_NO_STORE)
+    if text is None:
+        return PlainTextResponse("Not Found", status_code=404, headers=_NO_STORE)
+    return PlainTextResponse(text, headers=_NO_STORE)
 
 
 async def _mesh_values(

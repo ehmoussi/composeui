@@ -971,16 +971,19 @@
   /**
    * Fetch one of the app's own addresses, naming the page's version; reload the page as
    * htmx does when the answer asks for it.
-   * @param {string} url @returns {Promise<Response>}
+   * @param {string} url @param {AbortSignal} [signal] cancels it
+   * @returns {Promise<Response>}
    */
-  function fetchOwn(url) {
+  function fetchOwn(url, signal) {
     /** @type {Record<string, string>} */
     var headers = {};
     var version = document.body.dataset.version;
     if (version) headers["X-ComposeUI-Version"] = version;
     var tab = document.body.dataset.sessionTab;
     if (tab) headers["X-ComposeUI-Tab"] = tab;
-    return fetch(url, {credentials: "same-origin", headers: headers}).then(function (response) {
+    return fetch(url, {
+      credentials: "same-origin", headers: headers, signal: signal
+    }).then(function (response) {
       checkSaveAnswered();
       if (response.headers.get("HX-Refresh") === "true") {
         if (saving === null || response.headers.get("X-ComposeUI-Stale") !== "true") {

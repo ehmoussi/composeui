@@ -483,8 +483,9 @@ See https://ehmoussi.github.io/composeui/user-guide/building-views.html#structur
   side, and a `MeshCamera` stays; after `camera_changed`, `camera` is a `MeshCamera`, and
   `view.fit_camera()` fits the cells again from its side.
   `clicked` emits a `MeshPick`: the numbers `cell` and `point` from 0, in the mesh's order,
-  `group` (the shown one, or `None`) and `groups` (all of the cell's). `other_cells` draws
-  the cells outside
+  `group` (the shown one, or `None`) and `groups` (all of the cell's). Where the mouse rests, a
+  text shows them with the exact value of the field shown: `hover_texts` sets its lines, and
+  `{}` turns it off. `other_cells` draws the cells outside
   `shown_groups`. `Mesh(..., fields={name: MeshField(values, on=FieldLocation.POINTS)})` holds
   fields, on `POINTS`, `CELLS` or `CORNERS` (a row per corner of each cell, in the cells'
   order); `shown_field`, `shown_component` (`None`: the magnitude), `field_range` and

@@ -7,6 +7,7 @@ import hashlib
 import json
 import math
 import re
+from string import Formatter
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Any, Final, NamedTuple, Optional, Protocol, Union
 
@@ -16,6 +17,7 @@ from typing_extensions import TypeIs, assert_never, override
 from composeui.core._views.base import (
     _COLOR_PATTERN,
     CONVERTER,
+    LOGGER,
     OMIT,
     UI_TEXT,
     EnlargeMixin,
@@ -25,7 +27,7 @@ from composeui.core._views.base import (
 )
 from composeui.core.colorscale import ColorScale
 from composeui.core.signal import Signal, SignalNoArgs
-from composeui.core.translation import T
+from composeui.core.translation import T, TranslatedText, no_translation
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
@@ -205,19 +207,22 @@ class MeshField:
 
         A field of one component has no magnitude: None gives its values, as 0 does.
         """
-        import numpy as np  # noqa: PLC0415 (the mesh extra's: the core imports without it)
+        return _component(self._values.reshape(len(self._values), self.component_count), component)
 
-        values = self._values.reshape(len(self._values), self.component_count)
-        if component is None:
-            if self.component_count == 1:
-                return values[:, 0]
-            # in float64: float32 squares would round, and pass the largest float32 past 1.8e19
-            squares = np.square(values, dtype=np.float64)
-            magnitude: NDArray[Any] = np.sqrt(squares.sum(axis=1))
-            return magnitude
-        if not 0 <= component < self.component_count:
-            return None
-        return values[:, component]
+
+def _component(rows: NDArray[Any], component: Optional[int]) -> Optional[NDArray[Any]]:
+    """Get a component of `rows` of a field, as `MeshField.component_values`."""
+    import numpy as np  # noqa: PLC0415 (the mesh extra's: the core imports without it)
+
+    if component is None:
+        if rows.shape[1] == 1:
+            return rows[:, 0]
+        # in float64: float32 squares would round, and pass the largest float32 past 1.8e19
+        magnitude: NDArray[Any] = np.sqrt(np.square(rows, dtype=np.float64).sum(axis=1))
+        return magnitude
+    if not 0 <= component < rows.shape[1]:
+        return None
+    return rows[:, component]
 
 
 class _MeshShape:
@@ -2237,6 +2242,170 @@ def mesh_pick(mesh: Mesh, cell: int, point: int, group: Optional[str]) -> MeshPi
     return MeshPick(cell, point, group, groups)
 
 
+#: the text of a mesh view at the pointer, by what it's for: the number of the cell and of the
+#: point, the field's value, and the value that a 2D cell takes from the 3D cell under it
+MESH_HOVER_TEXTS: Mapping[str, str] = {
+    "cell": T("Cell: {number}"),
+    "point": T("Point: {number}"),
+    "value": T("{field}: {value}"),
+    "value_of_cell": T("{field}: {value} (cell {number})"),
+}
+
+
+def _placeholders(text: str) -> set[str]:
+    """Get the names of the values that a text at the mouse writes."""
+    return {name for _, name, _, _ in Formatter().parse(text) if name is not None}
+
+
+#: the formats of an `int` that write all its decimal digits: not "1.6e+05" for 159123, nor "10"
+#: for 16. Without digits that it doesn't have, such as "120" with the fill of "{:0<3}", and 99
+#: wide at most: a width of a million takes the memory
+_WHOLE_NUMBER = re.compile(
+    r"(?:(?:[^\d{}]?[<>^=])?[-+ ]?(?:[1-9][0-9]?)?|[-+ ]?0[0-9]{0,2})(?:[,_]?d?|n)"
+)
+
+
+def _writes_in_full(placeholder: str, spec: str) -> bool:
+    """Tell whether a text at the mouse shows all of a value written with the format `spec`."""
+    if placeholder != "number":
+        return spec == ""  # already a text, which "{value:.3}" cuts: "123" for 1234.5
+    return _WHOLE_NUMBER.fullmatch(spec) is not None
+
+
+def _try_hover_text(name: str, text: str) -> None:
+    """Raise `ValueError` for a text at the mouse that can't be written, or not in full."""
+    example = MESH_HOVER_TEXTS[name]
+    try:
+        for _, placeholder, spec, conversion in Formatter().parse(text):
+            # e.g. "{0}", "{cell}", "{number.foo}", "{number!r}"
+            if placeholder is not None and (
+                placeholder not in _placeholders(example)
+                or conversion
+                or not _writes_in_full(placeholder, spec or "")
+            ):
+                raise ValueError(text)  # noqa: TRY301 (with the message of the other mistakes)
+    # e.g. "{", "{number:s}", a text that isn't one
+    except (ValueError, TypeError) as error:
+        msg = f"Cannot write the text {name!r} at the mouse as {text!r}: see {example!r}."
+        raise ValueError(msg) from error
+
+
+def _hover_text(name: str, text: str) -> str:
+    """Get the text to write: `text`, or as in the code for a translation with a mistake.
+
+    One that can't be written, or that doesn't have the same values. A catalog's mistake must not
+    stop a change of language halfway. Raises `ValueError` for a text that the code gives so.
+    """
+    if not isinstance(text, TranslatedText):
+        _try_hover_text(name, text)
+        return text
+    written = text.translated(no_translation)  # with the values that the code gave it
+    _try_hover_text(name, written)
+    try:
+        _try_hover_text(name, text)
+    except ValueError:
+        return written
+    return text if _placeholders(text) == _placeholders(written) else written
+
+
+def _check_hover_texts(
+    _instance: Any, _attribute: attrs.Attribute[Any], texts: Mapping[str, str]
+) -> None:
+    for name, text in texts.items():
+        if name not in MESH_HOVER_TEXTS:
+            names = ", ".join(MESH_HOVER_TEXTS)
+            msg = f"A mesh view has no text {name!r} at the mouse: give one of {names}."
+            raise ValueError(msg)
+        shown = _hover_text(name, text)
+        if shown != text:
+            msg = "Cannot write the text %r at the mouse as its translation %r: it shows as %r."
+            LOGGER.warning(msg, name, text, shown)
+
+
+class MeshSpot(NamedTuple):
+    """A place of a mesh's image: a cell, and its point nearest to the place."""
+
+    cell: int
+    #: the cell whose value shows there first (`MeshSurface.triangle_value_cells`)
+    value_cell: int
+    point: int
+
+
+class MeshHoverText(NamedTuple):
+    """What a mesh view writes of a place of its image: the values of its fields, by name.
+
+    A renderer takes them at once, then makes the text of a place, also in another thread.
+    """
+
+    mesh: Mesh
+    field: Optional[str]
+    component: Optional[int]
+    magnitude_text: str
+    texts: Mapping[str, str]
+
+    def at(self, spot: MeshSpot) -> str:
+        """Get the lines of the text at `spot`: a text that `texts` lacks has none."""
+        lines = [
+            self._write("cell", number=spot.cell),
+            self._write("point", number=spot.point),
+            self._value(spot),
+        ]
+        return "\n".join(line for line in lines if line != "")
+
+    def _write(self, name: str, **values: Any) -> str:
+        if name not in self.texts:
+            return ""
+        # a plain text's `format`: a text that `join_text` joined refuses its own
+        return str.format(_hover_text(name, self.texts[name]), **values)
+
+    def _value(self, spot: MeshSpot) -> str:
+        field = None if self.field is None else self.mesh.fields.get(self.field)
+        if self.field is None or field is None:
+            return ""
+        cell = spot.cell
+        value = _value_at(self.mesh, field, self.component, spot.value_cell, spot.point)
+        if value is None:
+            return ""
+        if value == value:  # noqa: PLR0124 (not NaN, of any type)
+            cell = spot.value_cell
+        else:  # no value there: the cell's own, as the colors do
+            value = _value_at(self.mesh, field, self.component, spot.cell, spot.point)
+        is_own = cell == spot.cell or field.on is FieldLocation.POINTS
+        return self._write(
+            "value" if is_own else "value_of_cell",
+            field=_field_title(field, self.field, self.component, self.magnitude_text),
+            value=_exact_text(value),
+            number=cell,
+        )
+
+
+def _value_at(
+    mesh: Mesh, field: MeshField, component: Optional[int], cell: int, point: int
+) -> Optional[Any]:
+    """Get the value that a field has in `cell`, at `point`; None without this component."""
+    if field.on is FieldLocation.POINTS:
+        row = point
+    elif field.on is FieldLocation.CELLS:
+        row = cell
+    elif field.on is FieldLocation.CORNERS:
+        row = int(corner_numbers(mesh, [cell], [point])[0])
+    else:
+        assert_never(field.on)
+    values = _component(field.values[row : row + 1].reshape(1, -1), component)
+    return None if values is None else values[0]
+
+
+def _exact_text(value: Any) -> str:
+    """Write a NumPy float with the fewest digits that tell it from any other; "-" for NaN.
+
+    Those of its own type: a float32 0.1 is "0.1", not the "0.10000000149011612" of its float64.
+    """
+    if value != value:  # noqa: PLR0124 (NaN, of any type)
+        return "-"
+    text = str(value)
+    return text.removesuffix(".0")
+
+
 class OtherCells(enum.Enum):
     """How a mesh view draws the cells in none of its shown groups."""
 
@@ -2271,6 +2440,10 @@ MESH_AXIS_COLORS: Final = ("#f87171", "#4ade80", "#60a5fa")
 #: how far the pointer goes, in pixels, before a press on the mesh is a drag, which moves the
 #: camera: below, a hand's tremble in a click (`DRAG_DISTANCE` in `meshes.js`)
 MESH_DRAG_DISTANCE: Final = 3
+#: how long the pointer rests on the mesh before the text of the place shows, in seconds, and how
+#: far from the pointer the text is, in pixels (`REST_DELAY` and `HOVER_GAP` in `meshes.js`)
+MESH_REST_DELAY: Final = 0.15
+MESH_HOVER_GAP: Final = 12
 #: how far from a line cell the pointer still picks it, in pixels (`LINE_REACH` in `meshes.js`)
 MESH_LINE_REACH: Final = 4
 #: how near two depths are at the same place, as a share of the depth: 32-bit points round
@@ -2479,12 +2652,14 @@ class MeshView(EnlargeMixin, View):
     cells that it draws at its size. A user's move sets `camera`, and `fit_camera` fits the cells
     again from its side. With `orientation_axes`, axes in a corner turn the camera too: a click on
     the end of an axis looks from it, and a drag turns it. `clicked` emits the cell, the point and
-    the groups that the user clicks. With `shown_field`, the view colors the
-    cells, of the shown groups only if any, by one of the mesh's fields, through `color_scale`, and
-    shows the scale's legend. With `deformation`, the view moves each point by a field on the
-    points, such as a displacement, times `deformation_scale`: the deformed shape shows, magnified,
-    and the view fits it. A button saves the view's image as a PNG file: the title, the mesh as
-    shown, twice its size on the screen, and the legend, on a light background whatever the theme.
+    the groups that the user clicks. Once the mouse rests on the mesh, a text shows the numbers of
+    the cell and of the nearest point, and the exact value of the field shown. With `shown_field`,
+    the view colors the cells, of the shown groups only if any, by one of the mesh's fields, through
+    `color_scale`, and shows the scale's legend. With `deformation`, the view moves each point by a
+    field on the points, such as a displacement, times `deformation_scale`: the deformed shape
+    shows, magnified, and the view fits it. A button saves the view's image as a PNG file: the
+    title, the mesh as shown, twice its size on the screen, and the legend, on a light background
+    whatever the theme.
     A study saves `camera`, `shown_groups`, `other_cells`, `shown_field`, `shown_component`,
     `deformation` and `deformation_scale`, but not the mesh, nor the scale and its range.
     """
@@ -2532,6 +2707,15 @@ class MeshView(EnlargeMixin, View):
     )
     #: the legend's name of the magnitude, e.g. "Displacement (Magnitude)"
     magnitude_text: str = attrs.field(default=T("Magnitude"), metadata={UI_TEXT: True})
+    #: the text that shows where the mouse rests, by what each line is for: "cell" and "point",
+    #: with ``{number}``, "value", with ``{field}`` and ``{value}``, and "value_of_cell", with
+    #: the three, for a 2D cell that shows the value of the 3D cell under it. A text left out
+    #: has no line, and an empty dict shows nothing
+    hover_texts: dict[str, str] = attrs.field(
+        factory=lambda: dict(MESH_HOVER_TEXTS),
+        validator=[_check_hover_texts],
+        metadata={UI_TEXT: True},
+    )
     #: the text of the button that saves the view's image
     save_image_text: str = attrs.field(default=T("Save Image"), metadata={UI_TEXT: True})
     #: True draws the cells' edges

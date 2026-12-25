@@ -658,6 +658,54 @@ def test_a_click_acts_on_what_the_view_is_once_the_surfaces_are_made(
     assert picks == []
 
 
+def test_the_text_of_a_place_is_that_of_the_image_that_the_page_shows(
+    beam: BeamMainView, beam_client: TestClient
+) -> None:
+    view = beam.beam
+    view.mesh, view.shown_groups, view.shown_field = _fielded_pair(), ["right"], "Cell"
+
+    def shown() -> dict[str, str]:
+        spec = _mesh_spec(beam_client, view)
+        return {"version": spec["version"], "field": (spec["field"] or {"version": ""})["version"]}
+
+    def ask(client: TestClient, query: dict[str, str]) -> httpx.Response:
+        place = {"part": "0", "face": "0", "point": "4"}
+        response: httpx.Response = client.get(
+            f"/_composeui/widget/{_widget_id(view.renderer)}/mesh-text", params={**place, **query}
+        )
+        assert response.headers["cache-control"] == "no-store"
+        return response
+
+    first = shown()
+    answer = ask(beam_client, first)
+    assert (answer.status_code, answer.headers["content-type"]) == (
+        200,
+        "text/plain; charset=utf-8",
+    )
+    assert answer.text.splitlines()[::2] == ["Cell: 1", "Cell: 1"]  # its number, its value
+    assert ask(beam_client, {**first, "face": "12"}).status_code == 400
+    assert ask(beam_client, {**first, "point": "1.5"}).status_code == 400
+    # a point of the mesh that isn't the cell's
+    others = [p for p in range(12) if ask(beam_client, {**first, "point": str(p)}).is_error]
+    assert len(others) == 4
+    assert ask(_Browser(beam_client.app), first).status_code == 404
+    # a 2D cell on a 3D one, which has the value
+    view.mesh, view.shown_groups = skinned_cubes(), []
+    assert ask(beam_client, {**shown(), "point": "0"}).text.splitlines()[2] == "Cell: 1 (cell 0)"
+    view.mesh, view.shown_groups = _fielded_pair(), ["right"]
+    # another field, then other surfaces: what the page asked for is no more
+    view.shown_field = None
+    _check_outdated(ask(beam_client, first))
+    second = shown()
+    assert ask(beam_client, second).text.splitlines()[0] == "Cell: 1"
+    view.shown_groups = []
+    _check_outdated(ask(beam_client, second))
+    view.mesh = None
+    _check_outdated(ask(beam_client, second))
+    label = _widget_id(beam.controls.camera.renderer)
+    assert beam_client.get(f"/_composeui/widget/{label}/mesh-text").status_code == 404
+
+
 def test_a_disabled_mesh_view_refuses_a_click(beam: BeamMainView, beam_client: TestClient) -> None:
     picks: list[MeshPick] = []
     beam.beam.clicked.connect(picks.append)

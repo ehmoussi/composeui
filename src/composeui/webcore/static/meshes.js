@@ -51,6 +51,10 @@
   /* how much a face slants at most where a line on it is picked beside the line itself, as the
      depth that it goes for a pixel's size on the screen: `MESH_LINE_SLANT` on Qt */
   var LINE_SLANT = 10;
+  /* how long the pointer rests before the text of the place shows, in ms, and how far from the
+     pointer the text is, in pixels: `MESH_REST_DELAY` and `MESH_HOVER_GAP` on Qt */
+  var REST_DELAY = 150;
+  var HOVER_GAP = 12;
   /* the renderers that draw with the processor, by their names: Chromium's SwiftShader, Mesa's
      llvmpipe and softpipe, Windows's Basic Render Driver, and Apple's Software Renderer */
   var SOFTWARE = /swiftshader|llvmpipe|softpipe|basic render|software/i;
@@ -451,6 +455,7 @@
     geometry.values = field.values = deformation.values = null;
     if (entry.isCameraDue) showCamera(entry);
     paint(entry);
+    restAgain(entry);
   }
   /* whether the browser took the canvas's graphics back, until it gives them back */
   /** @param {MeshEntry} entry @returns {boolean} */
@@ -956,7 +961,9 @@
   /** @param {MeshEntry} entry @param {number} clientX @param {number} clientY
       @returns {MeshHit | null} */
   function hitAt(entry, clientX, clientY) {
-    if (entry.version === null || entry.version !== entry.drawn.version) return null;
+    if (entry.version === null || entry.version !== entry.drawn.version || isLost(entry)) {
+      return null; // no image, or not the JSON's
+    }
     var box = entry.container.getBoundingClientRect();
     var ray = rayAt(entry, clientX - box.left, clientY - box.top);
     return nearestHit(entry, ray, true) || nearestHit(entry, ray, false);
@@ -1022,6 +1029,80 @@
       point: corners.reduce(function (a, b) { return away(b) < away(a) ? b : a; })
     };
   }
+  /* what names a hit to the server: its place, and the version of the image */
+  /** @param {MeshEntry} entry @param {MeshHit} hit */
+  function namedHit(entry, hit) {
+    return {
+      version: /** @type {string} */ (entry.version), part: hit.part, face: hit.face,
+      point: hit.point
+    };
+  }
+  /* the pointer is at another place, or the image changed under it: no text, until it has rested
+     there. Null: off the mesh, or holding it, where nothing is searched */
+  /** @param {MeshEntry} entry @param {MeshPlace | null} place */
+  function rest(entry, place) {
+    var hover = entry.hover;
+    clearTimeout(hover.timer);
+    // one of the few that the browser sends at once: a click must not wait for it
+    if (hover.request !== null) hover.request.abort();
+    hover.request = null;
+    hover.place = place;
+    hover.element.hidden = true;
+    if (place !== null) {
+      hover.timer = setTimeout(function () { tell(entry, place); }, REST_DELAY);
+    }
+  }
+  /* the image, or what the text says of it, changed: the text comes again */
+  /** @param {MeshEntry} entry */
+  function restAgain(entry) {
+    if (entry.hover.place !== null) rest(entry, Object.assign({}, entry.hover.place));
+  }
+  /* where the pointer is on the mesh, in the container's pixels; null off it, or on its axes */
+  /** @param {MeshEntry} entry @param {PointerEvent} event @returns {MeshPlace | null} */
+  function placeOf(entry, event) {
+    var over = document.elementFromPoint(event.clientX, event.clientY);
+    if (!entry.container.contains(over) ||
+        entry.axes !== null && entry.axes.svg.contains(over)) return null;
+    var box = entry.container.getBoundingClientRect();
+    return {
+      x: event.clientX - box.left, y: event.clientY - box.top,
+      isAimed: event.pointerType === "touch"
+    };
+  }
+  /* asks for the text of `place`, whose values the server has with all their digits, and shows
+     it. `rest` cancels the request once the pointer left, or the image changed: its answer never
+     shows. An empty one (204) is for an image that the view no longer shows */
+  /** @param {MeshEntry} entry @param {MeshPlace} place */
+  function tell(entry, place) {
+    var box = entry.container.getBoundingClientRect();
+    var hit = hitAt(entry, box.left + place.x, box.top + place.y);
+    if (hit === null) return;
+    var query = new URLSearchParams();
+    Object.entries(namedHit(entry, hit)).forEach(function (item) {
+      query.set(item[0], String(item[1]));
+    });
+    query.set("field", entry.field === null ? "" : entry.field.version);
+    var request = entry.hover.request = new AbortController();
+    window.ComposeUI.fetch(
+      "/_composeui/widget/" + entry.id + "/mesh-text?" + query, request.signal
+    )
+      .then(function (response) { return response.ok ? response.text() : ""; })
+      .then(function (text) {
+        // read whole just before the cancel, which then comes too late to stop it
+        if (text === "" || request.signal.aborted) return;
+        var element = entry.hover.element;
+        element.hidden = false;
+        element.textContent = text;
+        element.style.left = beside(place.x, element.offsetWidth, entry.container.clientWidth);
+        element.style.top = beside(place.y, element.offsetHeight, entry.container.clientHeight);
+      }, function () {}); // no server, or canceled: no text
+  }
+  /* where the text of this size starts, past the pointer, or before it at the far edge */
+  /** @param {number} at @param {number} size @param {number} room @returns {string} */
+  function beside(at, size, room) {
+    var past = at + HOVER_GAP;
+    return Math.max(0, past + size > room ? at - HOVER_GAP - size : past) + "px";
+  }
   /* the user clicked the image, or pressed Enter: posted at once, with the version of the image,
      which the server compares with its own */
   /** @param {MeshEntry} entry @param {number} clientX @param {number} clientY */
@@ -1030,10 +1111,7 @@
     if (hit === null) return;
     htmx.ajax("post", "/_composeui/widget/" + entry.id, {
       source: entry.element,
-      values: {
-        event: "click", version: /** @type {string} */ (entry.version), part: hit.part,
-        face: hit.face, point: hit.point
-      },
+      values: Object.assign({event: "click"}, namedHit(entry, hit)),
       swap: "none"
     });
   }
@@ -1226,12 +1304,22 @@
     element.appendChild(entry.container);
     entry.ownLegend = /** @type {HTMLElement} */ (element.closest("figure"))
       .querySelector("[data-mesh-legend]");
+    element.addEventListener("blur", function () {
+      // once a swap under way, which takes the focus too, has given the entry its new element
+      setTimeout(function () {
+        var place = entry.hover.place;
+        if (place !== null && place.isAimed && entry.element === element) rest(entry, null);
+      });
+    });
     element.addEventListener("keydown", function (event) {
       if (!entry.spec.enabled) return;
       if (event.key === "Enter") {
         event.preventDefault();
+        // nothing is searched during a drag, of the mesh or of its axes
+        if (entry.held.size > 0 || entry.axes !== null && entry.axes.endDrag !== null) return;
         var box = entry.container.getBoundingClientRect();
         click(entry, box.left + box.width / 2, box.top + box.height / 2);
+        rest(entry, {x: box.width / 2, y: box.height / 2, isAimed: true});
         return;
       }
       var vtkCamera = entry.renderer.getActiveCamera();
@@ -1268,6 +1356,7 @@
       // when the view is enabled again before the post
       if (entry.axes !== null && entry.axes.endDrag !== null) entry.axes.endDrag();
       entry.held.forEach(function (_press, pointer) { endHold(entry, pointer); });
+      rest(entry, null);
       clearTimeout(entry.timer);
       entry.isMoving = false;
       // after a turn of the wheel, vtk.js tells the move 0.2 s later: the camera shown is not
@@ -1317,6 +1406,7 @@
       },
       askTimer: undefined, asks: 0, legend: null, ownLegend: null,
       observer: new ResizeObserver(function () {
+        restAgain(entry);
         if (container.clientWidth === 0 || container.clientHeight === 0) return;
         // a fitted camera fits the new width; the user's camera stays, also while it moves
         if (entry.isFitted && entry.drawn.fit !== null) setCamera(entry, specCamera(entry));
@@ -1329,8 +1419,16 @@
           interactor.setEnableRender(false);
         }
       }),
-      held: new Map(), still: null, scale: 1, isDeleted: false
+      held: new Map(), still: null, scale: 1, isDeleted: false,
+      hover: {element: document.createElement("div"), place: null, timer: undefined,
+        request: null}
     };
+    var hover = entry.hover.element;
+    hover.className = "pointer-events-none absolute z-10 w-max max-w-full whitespace-pre-wrap " +
+      "rounded-field border border-base-300 bg-base-100 p-2 text-xs shadow";
+    hover.setAttribute("role", "status"); // a screen reader says it, after Enter too
+    hover.hidden = true;
+    container.append(hover);
     // in place of vtk.js's light on the camera, which its first draw made
     var light = vtk.Rendering.Core.vtkLight.newInstance();
     light.setLightTypeToCameraLight();
@@ -1350,6 +1448,7 @@
     // on the way down to the canvas: before vtk.js's own handler. The axes start their own hold
     // once dragged (`dragAxes`): a click on a dot draws once
     container.addEventListener("pointerdown", function (event) {
+      rest(entry, null);
       var isOnAxes = entry.axes !== null &&
         entry.axes.svg.contains(/** @type {Element} */ (event.target));
       if (isOnAxes && event.button === 0) return;
@@ -1357,6 +1456,18 @@
       startHold(entry, event);
       if (isFirst) entry.still = {press: event, isTaken: false};
     }, true);
+    // a finger has no rest: its tap shows the text, at its release
+    container.addEventListener("pointermove", function (event) {
+      if (event.pointerType === "touch" || event.buttons !== 0) return;
+      var place = placeOf(entry, event);
+      var last = entry.hover.place;
+      if (place !== null && last !== null &&
+          Math.hypot(place.x - last.x, place.y - last.y) < DRAG_DISTANCE) return;
+      rest(entry, place);
+    }, true);
+    container.addEventListener("pointerleave", function (event) {
+      if (event.pointerType !== "touch") rest(entry, null);
+    });
     // before vtk.js too: it turns the mesh at the first pixel, which a hand's tremble in a
     // click makes. Its next move goes from the press on: the mesh doesn't lag behind
     container.addEventListener("pointermove", function (event) {
@@ -1381,7 +1492,10 @@
       entry.element.focus({preventScroll: true});
     });
     // drawn once per change, not at each frame of a gesture (see `draw`)
-    entry.renderer.getActiveCamera().onModified(function () { letDraw(entry); });
+    entry.renderer.getActiveCamera().onModified(function () {
+      letDraw(entry);
+      restAgain(entry);
+    });
     interactor.onRenderEvent(function () { interactor.setEnableRender(false); });
     /* the browser takes a WebGL context back, such as while the computer sleeps, then gives it
        back empty: vtk.js would draw with what it no longer holds. The surfaces, the shaders and
@@ -1391,7 +1505,9 @@
     // before the event, nor its release, which vtk.js draws without `onAnimation`
     interactor.onAnimation(function () { if (isLost(entry)) interactor.setEnableRender(false); });
     canvas.addEventListener("webglcontextlost", function () {
-      if (!entry.isDeleted) interactor.setEnableRender(false);
+      if (entry.isDeleted) return;
+      interactor.setEnableRender(false);
+      restAgain(entry);
     });
     canvas.addEventListener("webglcontextrestored", function () {
       if (entry.isDeleted) {
@@ -1409,6 +1525,7 @@
       glWindow.releaseGraphicsResources();
       glWindow.setInitialized(false); // the context's settings: vtk.js sets them once
       draw(entry);
+      restAgain(entry);
     });
     adopt(entry, element);
     entry.legend = entry.ownLegend; // from the start: no image that it could contradict
@@ -1424,6 +1541,7 @@
     loadsOf(entry).forEach(function (load) { load.request = null; });
     // before the timer's clear: a drag of the axes that it ends starts a post's timer
     showAxes(entry, false);
+    rest(entry, null);
     clearTimeout(entry.timer);
     clearTimeout(entry.askTimer);
     entry.askTimer = undefined;
@@ -1607,8 +1725,13 @@
         var press = entry.still === null ? null : entry.still.press;
         var isClick = name === "pointerup" && press !== null && press.button === 0 &&
           press.pointerId === release.pointerId && isNear(press, release);
+        var wasHeld = entry.held.has(release.pointerId);
         endHold(entry, release.pointerId);
         if (isClick) click(entry, release.clientX, release.clientY);
+        // the mouse rests again, where its click or its drag ended
+        if (isClick || wasHeld && release.pointerType !== "touch") {
+          rest(entry, placeOf(entry, release));
+        }
       });
     });
   });

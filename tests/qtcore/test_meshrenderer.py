@@ -11,9 +11,10 @@ from typing import TYPE_CHECKING, Any
 
 import attrs
 import pytest
-from qtpy.QtCore import QEvent, QPoint, QPointF, Qt
+from qtpy.QtCore import QEvent, QObject, QPoint, QPointF, Qt
 from qtpy.QtGui import (
     QColor,
+    QFocusEvent,
     QGuiApplication,
     QImage,
     QKeyEvent,
@@ -22,11 +23,13 @@ from qtpy.QtGui import (
     QWheelEvent,
 )
 from qtpy.QtWidgets import QApplication, QFileDialog, QToolButton, QVBoxLayout, QWidget
+from typing_extensions import override
 
 from composeui.core._views.meshes import (
     MESH_AXIS_COLORS,
     MESH_LINE_WIDTH,
     MESH_OTHER_GREY,
+    MESH_REST_DELAY,
     mesh_fit,
 )
 from composeui.core.chartcolors import series_color
@@ -55,10 +58,11 @@ from composeui.core.view import (
 from composeui.qtcore._renderers.graphics import _VTK_PLATFORMS, QMeshDescription
 from composeui.qtcore.qtrenderer import QtWidgetRenderer
 from tests.meshlight import iso_shares
-from tests.meshpicks import PICK_CASES, PickCase, on_screen
+from tests.meshpicks import PICK_CASES, TEXT_CASES, PickCase, on_screen
 from tests.skinnedmesh import skinned_cubes
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
     from pathlib import Path
 
     from pytestqt.qtbot import QtBot
@@ -714,11 +718,14 @@ def test_a_click_in_place_on_a_mesh_leaves_the_camera_to_the_app(qtbot: QtBot) -
     view.mesh.is_enabled = True
     _hover(widget.canvas, center + QPoint(60, 10))
     assert moves == []
-    # two buttons, or the wheel, during a press: a move
+    # the wheel during a press: a move, and no click
+    picks: list[MeshPick] = []
+    view.mesh.clicked.connect(picks.append)
     qtbot.mousePress(widget.canvas, Qt.MouseButton.LeftButton, pos=center)
     _wheel(widget.canvas, center, QPoint(0, 120))
     qtbot.mouseRelease(widget.canvas, Qt.MouseButton.LeftButton, pos=center)
     assert len(moves) > 0
+    assert picks == []
 
 
 def _place_of(case: PickCase, widget: Any) -> QPoint:
@@ -782,6 +789,217 @@ def test_only_a_click_with_the_left_button_or_enter_picks_a_cell(qtbot: QtBot) -
     view.mesh.mesh = None
     qtbot.keyClick(canvas, Qt.Key.Key_Enter)
     assert picks == [0, 1, 1, 0]
+
+
+@pytest.mark.usefixtures("vtk_shown")
+@pytest.mark.parametrize("field", ["is_enabled", "is_visible"])
+def test_no_text_comes_on_a_mesh_that_its_click_disabled_or_hid(qtbot: QtBot, field: str) -> None:
+    case = TEXT_CASES["points"].pick()
+    view, widget = _hovered_mesh(qtbot, case.view())
+    canvas, label = widget.canvas, widget.hover_label
+    view.mesh.clicked.connect(lambda: setattr(view.mesh, field, False))
+    for by_key in (False, True):
+        setattr(view.mesh, field, True)
+        qtbot.waitUntil(canvas.isVisible)
+        with qtbot.assertNotEmitted(label.rested, wait=round(2000 * MESH_REST_DELAY)):
+            if by_key:
+                qtbot.keyPress(canvas, Qt.Key.Key_Return)
+            else:
+                qtbot.mouseClick(canvas, Qt.MouseButton.LeftButton, pos=_place_of(case, widget))
+        assert not getattr(view.mesh, field)
+        assert label.isHidden()
+
+
+class _NoDesktopPointer(QObject):
+    """Keep from a widget that the desktop's own pointer isn't on it, which Qt can say anytime."""
+
+    @override
+    def eventFilter(self, watched: QObject | None, event: QEvent | None) -> bool:
+        return event is not None and event.type() == QEvent.Type.Leave
+
+
+def _hovered_mesh(qtbot: QtBot, mesh: MeshView) -> tuple[_MeshMainView, Any]:
+    """Show `mesh` for a test that moves the pointer on it, alone to do so."""
+    view, widget = _shown_mesh(qtbot, mesh)
+    widget.canvas.installEventFilter(_NoDesktopPointer(widget))
+    return view, widget
+
+
+def _rest_text(qtbot: QtBot, widget: Any) -> str:
+    """Wait for the text at the pointer, and get it."""
+    qtbot.waitUntil(widget.hover_label.isVisible)
+    text: str = widget.hover_label.text()
+    return text
+
+
+@pytest.mark.usefixtures("vtk_shown")
+@pytest.mark.parametrize("name", [name for name, case in TEXT_CASES.items() if case.on_backends])
+def test_a_text_names_the_cell_the_point_and_the_exact_value_where_the_mouse_rests(
+    qtbot: QtBot, name: str
+) -> None:
+    case = TEXT_CASES[name]
+    _view, widget = _hovered_mesh(qtbot, case.pick().view())
+    _hover(widget.canvas, _place_of(case.pick(), widget))
+    assert _rest_text(qtbot, widget) == case.text
+
+
+@pytest.mark.usefixtures("vtk_shown")
+def test_the_text_at_the_mouse_goes_with_each_change_and_comes_back_for_the_new_image(
+    qtbot: QtBot,
+) -> None:
+    case = TEXT_CASES["points"].pick()
+    view, widget = _hovered_mesh(qtbot, case.view())
+    canvas, label = widget.canvas, widget.hover_label
+    place = _place_of(case, widget)
+    _hover(canvas, place)
+    text = _rest_text(qtbot, widget)
+    _hover(canvas, place + QPoint(1, 1))  # a hand's tremble
+    assert label.isVisible()
+
+    # each change of the image, or of the words, hides it at once
+    changes: list[tuple[Callable[[], object], str]] = [
+        (lambda: setattr(view.mesh, "shown_field", "Corner"), "Cell: 1\nPoint: 9\nCorner:"),
+        (lambda: setattr(view.mesh, "shown_field", None), "Cell: 1\nPoint: 9"),
+        (lambda: setattr(view.mesh, "hover_texts", {"cell": "No. {number}"}), "No. 1"),
+        (lambda: _hover_wheel(canvas, place), "No. 1"),
+        (lambda: qtbot.mouseClick(canvas, Qt.MouseButton.LeftButton, pos=place), "No. 1"),
+    ]
+    for change, start in changes:
+        change()
+        assert not label.isVisible()
+        assert _rest_text(qtbot, widget).startswith(start)
+    assert text == TEXT_CASES["points"].text
+
+    # an empty dict shows none; nor is there one beside the mesh, nor on the axes
+    due: list[object] = []
+    widget.rested.connect(due.append)
+    view.mesh.hover_texts = {}
+    qtbot.waitUntil(lambda: len(due) == 1)
+    assert not label.isVisible()
+    view.mesh.hover_texts = {"cell": "No. {number}"}
+    with qtbot.waitSignal(label.rested):
+        _hover(canvas, QPoint(3, canvas.height() - 3))
+    assert not label.isVisible()
+    # the mesh all over the canvas, behind the axes too
+    view.mesh.camera = MeshCamera(position=(1, -1.2, 0.5), focal_point=(1, 0, 0.5))
+    corner = QPoint(canvas.width() - 60, 60)
+    _hover(canvas, corner)
+    assert _rest_text(qtbot, widget) == "No. 1"
+    view.mesh.orientation_axes = True
+    _hover(canvas, QPoint(3, 3))
+    with qtbot.waitSignal(label.rested):
+        _hover(canvas, corner)
+    assert not label.isVisible()
+
+
+def _hover_wheel(canvas: QWidget, position: QPoint) -> None:
+    """Turn the wheel one step with the pointer at `position`."""
+    QApplication.sendEvent(
+        canvas,
+        QWheelEvent(
+            QPointF(position),
+            QPointF(canvas.mapToGlobal(position)),
+            QPoint(),
+            QPoint(0, 120),
+            Qt.MouseButton.NoButton,
+            Qt.KeyboardModifier.NoModifier,
+            Qt.ScrollPhase.NoScrollPhase,
+            False,  # noqa: FBT003 (Qt's signature)
+        ),
+    )
+
+
+@pytest.mark.usefixtures("vtk_shown")
+def test_nothing_is_searched_while_the_user_holds_the_mesh_or_once_the_mouse_left(
+    qtbot: QtBot, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    case = TEXT_CASES["points"].pick()
+    view, widget = _hovered_mesh(qtbot, case.view())
+    canvas, label = widget.canvas, widget.hover_label
+    place = _place_of(case, widget)
+    searched: list[object] = []
+    monkeypatch.setattr(widget, "hit", searched.append)
+
+    def rest() -> None:
+        _hover(canvas, QPoint(5, 5))
+        _hover(canvas, place)
+
+    ends: list[Callable[[], object]] = [
+        lambda: qtbot.mousePress(canvas, Qt.MouseButton.LeftButton, pos=place),
+        lambda: canvas.leaveEvent(QEvent(QEvent.Type.Leave)),
+        lambda: setattr(view.mesh, "is_enabled", False),
+    ]
+    for end in ends:
+        rest()
+        end()
+        qtbot.wait(2 * round(MESH_REST_DELAY * 1000))
+        assert searched == []
+        if end is ends[0]:
+            # a drag, then its release beside the canvas
+            qtbot.mouseMove(canvas, place + QPoint(30, 0))
+            qtbot.wait(2 * round(MESH_REST_DELAY * 1000))
+            qtbot.mouseRelease(canvas, Qt.MouseButton.LeftButton, pos=QPoint(-9, 5))
+            qtbot.wait(2 * round(MESH_REST_DELAY * 1000))
+            assert searched == []
+    assert not label.isVisible()
+
+
+@pytest.mark.usefixtures("vtk_shown")
+def test_the_text_that_enter_brings_goes_with_the_focus_but_not_the_mouse_s(qtbot: QtBot) -> None:
+    _view, widget = _hovered_mesh(qtbot, TEXT_CASES["points"].pick().view())
+    canvas, label = widget.canvas, widget.hover_label
+    qtbot.keyClick(canvas, Qt.Key.Key_Return)
+    assert _rest_text(qtbot, widget).startswith("Cell: ")
+    QApplication.sendEvent(canvas, QFocusEvent(QEvent.Type.FocusOut))
+    assert not label.isVisible()
+    _hover(canvas, _place_of(TEXT_CASES["points"].pick(), widget))
+    _rest_text(qtbot, widget)
+    QApplication.sendEvent(canvas, QFocusEvent(QEvent.Type.FocusOut))
+    assert label.isVisible()
+
+
+@pytest.mark.usefixtures("vtk_shown")
+def test_the_next_step_of_a_field_keeps_what_the_search_was_made_ready_with(
+    qtbot: QtBot, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from vtkmodules.vtkCommonDataModel import (  # noqa: PLC0415 (VTK, with a display only)
+        vtkStaticCellLocator,
+    )
+
+    made: list[object] = []
+
+    def counted() -> object:
+        made.append(None)
+        return vtkStaticCellLocator()
+
+    monkeypatch.setattr("composeui.qtcore.widgets.qmesh.vtkStaticCellLocator", counted)
+    case = TEXT_CASES["points"].pick()
+    view, widget = _hovered_mesh(qtbot, case.view())
+    _hover(widget.canvas, _place_of(case, widget))
+    assert _rest_text(qtbot, widget) == TEXT_CASES["points"].text
+    first = len(made)
+    mesh = view.mesh.mesh
+    assert mesh is not None
+    values = 2 * mesh.fields["Temperature"].values
+    view.mesh.mesh = mesh.with_fields({"Temperature": MeshField(values, on=FieldLocation.POINTS)})
+    assert _rest_text(qtbot, widget) == "Cell: 1\nPoint: 9\nTemperature: 6"
+    assert len(made) == first
+    # another mesh: its own cells
+    view.mesh.mesh = skinned_cubes()
+    assert _rest_text(qtbot, widget) == "Cell: 8\nPoint: 9"
+
+
+@pytest.mark.usefixtures("vtk_shown")
+def test_the_text_at_the_mouse_stays_in_the_view(qtbot: QtBot) -> None:
+    view, widget = _hovered_mesh(qtbot, TEXT_CASES["points"].pick().view())
+    canvas, label = widget.canvas, widget.hover_label
+    # the mesh all over the canvas: up to its corners
+    view.mesh.camera = MeshCamera(position=(1, -1.2, 0.5), focal_point=(1, 0, 0.5))
+    for corner in (QPoint(6, 6), QPoint(canvas.width() - 6, canvas.height() - 6)):
+        _hover(canvas, corner)
+        _rest_text(qtbot, widget)
+        assert canvas.rect().contains(label.geometry())
+        assert not label.geometry().contains(corner)
 
 
 def _hover(canvas: QWidget, position: QPoint) -> None:
