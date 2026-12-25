@@ -1021,6 +1021,7 @@ def test_horizontal_bars_lie_along_the_bottom_axis_the_first_category_at_the_top
     (x_low, x_high), (_y_low, y_high) = chart.shown_range()
     assert (x_low < -0.4, x_high > 2.4, y_high >= 65) == (True, True, True)
     # the pickups' bounds and log scale, along the bottom
+    series = pickups.series
     pickups.y = attrs.evolve(pickups.y, maximum=100)
     qtbot.waitUntil(lambda: view_box.viewRange()[0][1] == 100)
     pickups.y = attrs.evolve(pickups.y, maximum=None, scale=Scale.LOG)
@@ -1029,6 +1030,13 @@ def test_horizontal_bars_lie_along_the_bottom_axis_the_first_category_at_the_top
     assert list(np.asarray(weekdays.opts["width"])) == pytest.approx(
         [math.log10(value) - 1 for value in (40, 65, 30)]
     )
+    # the lowest bar too has a height, at a power of 10
+    pickups.series = [Series.bars("Pickups", [100, 1000, 300])]
+    pickups_bars = next(item for item in plot.items if isinstance(item, pg.BarGraphItem))
+    assert pickups_bars.opts["x0"] == 1
+    assert np.asarray(pickups_bars.opts["width"]).min() == 1
+    pickups.series = series
+    weekdays = next(item for item in plot.items if isinstance(item, pg.BarGraphItem))
     pickups.y = attrs.evolve(pickups.y, scale=Scale.LINEAR)
 
     pickups.horizontal = False

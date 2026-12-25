@@ -98,6 +98,7 @@ from composeui.core.view import (
     PageWidth,
     RadioGroupView,
     RangeSliderView,
+    ReferenceLine,
     Router,
     Scale,
     SelectionMode,
@@ -11650,7 +11651,10 @@ class _RepeatedXMainView(MainView):
     levels: ChartView = child(
         ChartView,
         title="Levels",
-        series=[Series.bars("Level", [100, 300, 200], x=[1, 1, 2])],
+        series=[
+            Series.bars("Level", [200, 300, 100], x=[1, 1, 2]),
+            Series.bars("Limit", [100], x=[3]),
+        ],
         y=Axis(scale=Scale.LOG),
     )
     counts: ChartView = child(
@@ -11723,9 +11727,11 @@ def test_a_chart_draws_each_point_of_those_at_the_same_x(browser: Browser) -> No
         # bars of a stack, each on the one before it: 0 to 1, 1 to 6, then 6 to 9
         assert _drawn_at(stock, [(1, 0.5), (1, 3), (1, 7), (1, 9.2)]) == [True] * 3 + [False]
         assert _drawn_at(stock, [(2, 0.5), (2, 4), (2, 7), (2, 9.2)]) == [True] * 3 + [False]
-        # on a log axis, bars side by side and bins, each up to its own value
-        assert _drawn_at(levels, [(1, 250), (2, 150), (2, 250)]) == [True, True, False]
-        assert _drawn_at(counts, [(1.5, 150), (1.5, 250), (2.5, 250)]) == [True, False, True]
+        # on a log axis, bars side by side and bins, each up to its own value, the lowest too
+        points = [(0.8, 250), (0.8, 350), (1.8, 50), (1.8, 150), (3.2, 50), (3.2, 150)]
+        assert _drawn_at(levels, points) == [True, False] * 3
+        points = [(0.5, 50), (0.5, 150), (1.5, 150), (1.5, 250), (2.5, 250), (2.5, 350)]
+        assert _drawn_at(counts, points) == [True, False] * 3
 
         # points that come later, in the chart drawn
         canvas = live.locator("canvas").element_handle()
@@ -11749,6 +11755,90 @@ def test_a_chart_draws_each_point_of_those_at_the_same_x(browser: Browser) -> No
         _drag_x(live, 1.6, 2)
         page.keyboard.up("Shift")
         expect(page.get_by_text("selected to 2.0", exact=True)).to_be_visible()
+
+
+@define_view
+class _LogBarsMainView(MainView):
+    """Charts on a log axis: bars beside lower values, zoomed, hidden, on y2, and no point."""
+
+    lined: ChartView = child(
+        ChartView,
+        title="Lined",
+        series=[Series.bars("Load", [200, 500], x=[1, 2])],
+        reference_lines=[ReferenceLine(100, "Limit")],
+        y=Axis(scale=Scale.LOG),
+    )
+    zoomed: ChartView = child(
+        ChartView,
+        title="Zoomed",
+        series=[Series.bars("Load", [300, 1000, 100], x=[1, 2, 3])],
+        y=Axis(scale=Scale.LOG),
+        region=ChartRegion(x=(0.5, 2.8)),
+    )
+    hidden: ChartView = child(
+        ChartView,
+        title="Hidden",
+        series=[
+            Series.line("Trend", [1, 2, 3], [100, 300, 200]),
+            Series.bars("Load", [100, 1000, 300], x=[1, 2, 3]),
+        ],
+        hidden_series=["Load"],
+        y=Axis(scale=Scale.LOG),
+    )
+    right: ChartView = child(
+        ChartView,
+        title="Right",
+        series=[
+            Series.bars("Cost", [2000, 3000, 4000], x=[1, 2, 3]),
+            Series.bars("Load", [100, 1000, 300], x=[1, 2, 3], on_y2=True),
+        ],
+        y=Axis(scale=Scale.LOG),
+        y2=Axis(scale=Scale.LOG),
+    )
+    waiting: ChartView = child(
+        ChartView,
+        title="Waiting",
+        series=[Series.line("Trend", [], [])],
+        y=Axis(scale=Scale.LOG, maximum=5000),
+    )
+    tiny: ChartView = child(
+        ChartView,
+        title="Tiny",
+        series=[Series.bars("Load", [5e-324, 1])],
+        y=Axis(scale=Scale.LOG),
+    )
+
+
+def test_a_log_axis_starts_under_the_lowest_bar_shown(browser: Browser) -> None:
+    app = WebApplication(build_main_view=_LogBarsMainView).create_starlette_app()
+    with _serve(app) as url, browser.new_context(base_url=url) as context:
+        page = context.new_page()
+        page.goto("/")
+        # those without a point or a power of 10 under the lowest too: neither freezes the page
+        expect(page.locator("figure canvas")).to_have_count(6)
+
+        def low(title: str, scale: str) -> float | None:
+            value: float | None = (
+                page.locator("figure")
+                .filter(has_text=title)
+                .locator("[data-chart]")
+                .evaluate(
+                    "(element, scale) => ComposeUI.charts.drawn.get(element).scales[scale].min",
+                    scale,
+                )
+            )
+            return value
+
+        assert low("Lined", "y") == 100  # a line needs no room under it
+        assert low("Zoomed", "y") == 10  # the bar of 100, shown in part
+        assert (low("Right", "y"), low("Right", "y2")) == (1000, 10)  # each its own bars
+        assert low("Hidden", "y") == 100
+        assert low("Waiting", "y") is None  # not 0, which a log axis can't show
+        # shown again from the legend
+        hidden = page.locator("figure").filter(has_text="Hidden")
+        with _posted(page):
+            hidden.locator(".u-legend .u-series").filter(has_text="Load").click()
+        assert low("Hidden", "y") == 10
 
 
 def test_the_legend_shows_the_point_nearest_the_cursor_of_those_at_the_same_x(

@@ -217,7 +217,10 @@
         };
       }
     });
-    // the bars and the bins stand on 0, on a linear axis that has some
+    // the bars and the bins stand on 0, on a linear axis that has some, and on a log one from
+    // a power of 10 under the lowest shown, as a bar as low as the axis has no height
+    /** @type {() => [number, number]} */
+    var shownXs;
     [["y", spec.y], ["y2", y2]].forEach(function (pair) {
       var key = /** @type {"y" | "y2"} */ (pair[0]);
       var side = /** @type {ChartAxisSpec | undefined} */ (pair[1]);
@@ -225,7 +228,15 @@
       var hasBars = spec.series.some(function (series) {
         return (series.kind === "bar" || series.kind === "histogram") && yScale(series) === key;
       });
-      if (scale === undefined || side === undefined || side.log || !hasBars) return;
+      if (scale === undefined || side === undefined || !hasBars) return;
+      if (side.log) {
+        scale.range = function (chart, min, max) {
+          if (min === null) return [null, null];
+          var lowest = lowestBar(chart, spec, key, shownXs());
+          return uPlot.rangeLog(Math.min(min, powerUnder(lowest)), max, 10, true);
+        };
+        return;
+      }
       scale.range = function (chart, min, max) {
         return uPlot.rangeNum(Math.min(0, min), Math.max(0, max), 0.1, true);
       };
@@ -278,7 +289,8 @@
     }
     // the region shown, over the bounds; the y ranges fit what the x's shows
     scales.x.range = rangeShown(rangeFunction(scales.x), place, "x", spec.x.log);
-    if (categories === undefined) reachBins(spec, scales);
+    shownXs = keepRange(scales.x);
+    if (categories === undefined) reachBins(spec, scales, shownXs);
     scales.y.range = rangeShown(rangeFunction(scales.y), place, "y", spec.y.log);
     if (scales.y2 !== undefined && y2 !== undefined) {
       scales.y2.range = rangeShown(rangeFunction(scales.y2), place, "y2", y2.log);
@@ -518,6 +530,8 @@
   function logDigits(min, max) {
     /** @type {number[]} */
     var ticks = [];
+    // 0 has no first power of 10: the loop would never end
+    if (!(min > 0)) return ticks;
     for (var power = Math.floor(Math.log10(min)); power <= Math.ceil(Math.log10(max)); power++) {
       for (var digit = 1; digit < 10; digit++) {
         var tick = Number(digit + "e" + power);  // exact, as a product isn't
@@ -948,26 +962,59 @@
   function xs(chart) {
     return /** @type {number[]} */ (chart.data[0]);
   }
+  /* keeps the range that a scale gets, and returns what gives it: uPlot sets the x range
+     before the y ones, which fit what it shows */
+  /** @param {uPlot.Scale} scale @returns {() => [number, number]} */
+  function keepRange(scale) {
+    /** @type {[number, number]} */
+    var shown = [-Infinity, Infinity];
+    var fit = /** @type {uPlot.Range.Function} */ (rangeFunction(scale));
+    /** @type {uPlot.Range.Function} */
+    var keep = function (chart, min, max, key) {
+      var range = fit(chart, min, max, key);
+      shown = [/** @type {number} */ (range[0]), /** @type {number} */ (range[1])];
+      return range;
+    };
+    scale.range = keep;
+    return function () { return shown; };
+  }
+  /* the lowest bar or bin of a log axis that the x range shows, even in part; Infinity without
+     any. uPlot's own lowest value takes in the lines, and leaves out a bar whose middle is out */
+  /**
+   * @param {uPlot} chart @param {ChartSpec} spec @param {"y" | "y2"} key
+   * @param {[number, number]} shown
+   */
+  function lowestBar(chart, spec, key, shown) {
+    var lowest = Infinity;
+    spec.series.forEach(function (series, index) {
+      var isBars = series.kind === "bar" || series.kind === "histogram";
+      var drawn = /** @type {uPlot.Series} */ (chart.series[index + 1]);
+      if (!isBars || yScale(series) !== key || !drawn.show) return;
+      var heights = ownYs(spec, index);
+      ownXs(spec, index).forEach(function (x, at) {
+        var height = heights[at];
+        if (height === null || height === undefined || height <= 0) return;  // not drawn
+        var start = series.kind === "bar" ? x + series.offset - series.width / 2 : x;
+        var end = series.kind === "bar"
+          ? start + series.width : /** @type {number[]} */ (series.ends)[at];
+        if (start < shown[1] && /** @type {number} */ (end) > shown[0]) {
+          lowest = Math.min(lowest, height);
+        }
+      });
+    });
+    return lowest;
+  }
   /* the y ranges taking in each histogram's bins that the x range reaches: uPlot fits them
-     to the points in it alone, and a zoom past a bin's start leaves its top out. The x
-     range, which uPlot sets before the y ones, is kept for them */
-  /** @param {ChartSpec} spec @param {Record<string, uPlot.Scale>} scales */
-  function reachBins(spec, scales) {
+     to the points in it alone, and a zoom past a bin's start leaves its top out */
+  /**
+   * @param {ChartSpec} spec @param {Record<string, uPlot.Scale>} scales
+   * @param {() => [number, number]} shownXs
+   */
+  function reachBins(spec, scales, shownXs) {
     var histograms = spec.series.reduce(function (found, series, index) {
       return series.ends === undefined ? found : found.concat([index]);
     }, /** @type {number[]} */ ([]));
     if (histograms.length === 0) return;
-    /** @type {[number, number]} */
-    var shown = [-Infinity, Infinity];
-    var x = /** @type {uPlot.Scale} */ (scales.x);
-    var fitX = /** @type {uPlot.Range.Function} */ (rangeFunction(x));
-    /** @type {uPlot.Range.Function} */
-    var keepX = function (chart, min, max, key) {
-      var range = fitX(chart, min, max, key);
-      shown = [/** @type {number} */ (range[0]), /** @type {number} */ (range[1])];
-      return range;
-    };
-    x.range = keepX;
     ["y", "y2"].forEach(function (key) {
       var scale = scales[key];
       if (scale === undefined) return;
@@ -978,6 +1025,7 @@
       var reaching = function (chart, min, max, scaleKey) {
         var low = min;
         var high = max;
+        var shown = shownXs();
         histograms.forEach(function (index) {
           var series = /** @type {ChartSeriesSpec} */ (spec.series[index]);
           if (yScale(series) !== key) return;
@@ -1061,11 +1109,19 @@
       );
     };
   }
+  /* the last power of 10 under a value, never the value itself (see `ChartView.log_base`) */
+  /** @param {number} value */
+  function powerUnder(value) {
+    var power = Math.ceil(Math.log10(value)) - 1;
+    // the log of a power of 10 can round past it
+    return Math.pow(10, Math.pow(10, power) < value ? power : power - 1);
+  }
   /* uPlot's own range of a scale, fitting its values */
   /** @param {boolean} log @param {boolean} padded @returns {uPlot.Range.Function} */
   function fittedRange(log, padded) {
     return function (chart, min, max) {
-      if (log) return uPlot.rangeLog(min, max, 10, padded);
+      // no point: no range, as uPlot's starts at 0
+      if (log) return min === null ? [null, null] : uPlot.rangeLog(min, max, 10, padded);
       return padded || min === max ? uPlot.rangeNum(min, max, 0.1, true) : [min, max];
     };
   }

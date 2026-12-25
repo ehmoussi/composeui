@@ -1142,6 +1142,20 @@ class ChartView(EnlargeMixin, View):
         return [x for x, _y in drawn], [y for _x, y in drawn]
 
     @staticmethod
+    def log_base(heights: Sequence[float]) -> int:
+        """Get the exponent of the power of 10 that the bars of a log axis rise from.
+
+        The last power under the lowest of `heights`, all above 0: not equal to it, as its bar
+        would have no height. 0 without any.
+        """
+        if len(heights) == 0:
+            return 0
+        lowest = min(heights)
+        power = math.ceil(math.log10(lowest)) - 1
+        # the log of a power of 10 can round past it
+        return power if 10.0**power < lowest else power - 1
+
+    @staticmethod
     def bar_step(series: Sequence[Series], categories: list[str]) -> float:
         """Get the room between two bars' x: 1 between categories, else the smallest step.
 

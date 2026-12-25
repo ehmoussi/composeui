@@ -520,6 +520,13 @@ async def test_horizontal_bars_are_plotted_along_the_x_axis_the_first_category_a
         assert (plotted.vcoord[0], plotted.hcoord[0]) == ([1], [-0.5])
         assert plotted.text == []  # no label
 
+        # the lowest bar too has a length on a log axis, at a power of 10
+        pickups.y = Axis(scale=Scale.LOG)
+        pickups.series = [Series.bars("Pickups", [100, 1000, 300], x=[0, 1, 2])]
+        await pilot.pause()
+        chart.render()
+        assert min(value for bar in _plot_monitor(chart).x for value in bar) == pytest.approx(1)
+
 
 @pytest.mark.asyncio
 async def test_an_axis_shows_the_app_s_bounds() -> None:

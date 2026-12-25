@@ -536,7 +536,7 @@ class ComposeChart(ImageSaving, Enlargeable, PlotextPlot):
             if curve.is_bars and curve.on_y2 == on_y2
             for height in self._bars(curve)[1]
         ]
-        return 10.0 ** math.floor(math.log10(min(drawn))) if len(drawn) > 0 else 1.0
+        return 10.0 ** ChartView.log_base(drawn)
 
     def _bins(self, curve: HistogramSeries) -> tuple[list[float], list[float]]:
         """Get the outline of a histogram's bins, in plotext's values: steps along their tops.

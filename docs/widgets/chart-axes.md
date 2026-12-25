@@ -25,7 +25,9 @@ titles.
 
 `Scale.LOG` makes an axis a log axis. A log axis leaves out what it cannot show: the chart
 does not draw a point at an x of 0 or less, and a y of 0 or less leaves a gap. An x axis that
-shows categories or bars stays linear.
+shows categories or bars stays linear. On a log y axis, the bars on the screen rise from
+the power of 10 under the lowest one or from lower, so that it shows too: from 10 when the lowest
+is 100. When `minimum` is the value of the lowest bar, that bar has no height.
 
 An axis of numbers writes them in full, up to 15 significant digits, such as 0.25 or
 100,000,000,000. A number nearer to 0 than 0.001, or from 1e12, gets a power of 10, such as
