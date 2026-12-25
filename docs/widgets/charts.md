@@ -268,7 +268,8 @@ its own: a hairline around its title, plot and legend. These are the exceptions:
 - **Fill.** On a line, `fill=True` fills the area between the line of the series and 0, in the color
   of the line. With `fill`, set `fill_color` (`"#rrggbb"`) to give the area its own color, for
   example a pale area under a strong line. This color is the same in every theme. The area under a
-  closed curve goes down to 0 too: it is not the inside of the curve alone.
+  closed curve goes down to 0 too: it is not the inside of the curve alone. A log y axis does not
+  show 0: the area goes down to the bottom of the plot.
 - **Line style.** A line with `style` (a `LineStyle`) is drawn `DASHED`, `DOTTED`, `DASH_DOT`
   or `SOLID`, for example a forecast dashed after the measured values:
   `Series.line("Forecast", days, values, style=LineStyle.DASHED)`. The default, `None`, leaves

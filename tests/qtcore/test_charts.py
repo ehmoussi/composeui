@@ -1406,6 +1406,15 @@ def test_a_series_fill_color_paints_its_area_under_a_line_of_its_own_color(qtbot
     assert pg.mkBrush(load.opts["fillBrush"]).color().name() == "#e2ebf7"
 
 
+def _is_filled(chart: QChart, x: float, y: float, view_box: pg.ViewBox | None = None) -> bool:
+    """Tell whether a place of the plot, its log on a log axis, is of an area in #d00000."""
+    image = chart.grab().toImage()  # first: it fits the axes
+    place = (view_box or _view_box(chart)).mapViewToScene(QPointF(x, y))
+    color = image.pixelColor(chart.mapFromScene(place))
+    # the grid, over the area, darkens it
+    return bool(color.red() > 120 and color.green() < 60 and color.blue() < 60)
+
+
 def test_a_filled_line_that_goes_back_is_filled_down_to_0_under_all_of_it(qtbot: QtBot) -> None:
     view, chart = _rendered_chart(qtbot)
     view.chart.reference_lines = []
@@ -1417,18 +1426,12 @@ def test_a_filled_line_that_goes_back_is_filled_down_to_0_under_all_of_it(qtbot:
     ]
     qtbot.waitUntil(lambda: _view_box(chart).viewRange()[0][1] < 2)
 
-    image = chart.grab().toImage()
-
-    def is_filled(x: float, y: float) -> bool:
-        place = chart.mapFromScene(_view_box(chart).mapViewToScene(QPointF(x, y)))
-        color = image.pixelColor(place)
-        # the grid, over the area, darkens it
-        return bool(color.red() > 120 and color.green() < 60 and color.blue() < 60)
-
     # in the loop and under it, on each side
-    assert all(is_filled(x, y) for x in (-0.73, -0.33, 0.33, 0.73) for y in (0.37, 1.37, 3.13))
-    assert not is_filled(-0.93, 3.7)
-    assert not is_filled(0.93, 3.7)
+    assert all(
+        _is_filled(chart, x, y) for x in (-0.73, -0.33, 0.33, 0.73) for y in (0.37, 1.37, 3.13)
+    )
+    assert not _is_filled(chart, -0.93, 3.7)
+    assert not _is_filled(chart, 0.93, 3.7)
 
 
 def test_a_filled_line_with_gaps_fills_under_each_part_alone(qtbot: QtBot) -> None:
@@ -1440,21 +1443,109 @@ def test_a_filled_line_with_gaps_fills_under_each_part_alone(qtbot: QtBot) -> No
     ]
     qtbot.waitUntil(lambda: 8 < _view_box(chart).viewRange()[0][1] < 10)
 
-    def is_filled(x: float, y: float) -> bool:
-        image = chart.grab().toImage()  # first: it fits the axes
-        place = chart.mapFromScene(_view_box(chart).mapViewToScene(QPointF(x, y)))
-        color = image.pixelColor(place)
-        # the grid, over the area, darkens it
-        return bool(color.red() > 120 and color.green() < 60 and color.blue() < 60)
-
     # under the two parts of the line, from 2 to 3 and from 5 to 6, and nowhere else
-    filled = [x for x in (0.3, 1.3, 2.3, 2.7, 3.3, 4.3, 5.3, 5.7, 6.3, 7.3) if is_filled(x, 2.5)]
+    filled = [
+        x for x in (0.3, 1.3, 2.3, 2.7, 3.3, 4.3, 5.3, 5.7, 6.3, 7.3) if _is_filled(chart, x, 2.5)
+    ]
     assert filled == [2.3, 2.7, 5.3, 5.7]
-    assert not is_filled(2.3, 3.7)  # over the line
-    assert not is_filled(4.5, 0.5)  # pyqtgraph's own area, from the first point to the last
+    assert not _is_filled(chart, 2.3, 3.7)  # over the line
+    assert not _is_filled(chart, 4.5, 0.5)  # pyqtgraph's own area, from the first point to the last
 
     view.chart.series = [Series.line("Load", range(9), y, color="#0000d0")]
-    assert not is_filled(2.3, 2.5)
+    assert not _is_filled(chart, 2.3, 2.5)
+
+
+@pytest.mark.parametrize("on_y2", [False, True], ids=["left", "right"])
+@pytest.mark.parametrize(
+    "y", [[300, 2000, 900, 5000], [0.003, 0.02, 0.009, 0.05]], ids=["over-1", "under-1"]
+)
+def test_a_filled_line_on_a_log_axis_is_filled_down_to_the_bottom_of_the_chart(
+    qtbot: QtBot, y: list[float], *, on_y2: bool
+) -> None:
+    view, chart = _rendered_chart(qtbot)
+    view.chart.reference_lines = []
+    view.chart.y2 = Axis(scale=Scale.LOG)
+    view.chart.y = Axis(scale=Scale.LOG)
+    load = Series.line("Load", range(4), y, color="#0000d0", fill=True, fill_color="#d00000")
+    view.chart.series = [attrs.evolve(load, on_y2=on_y2)]
+    view_box = chart._view2 if on_y2 else _view_box(chart)  # noqa: SLF001 (no public name)
+    logs = [math.log10(value) for value in y]
+
+    def is_filled_from_the_bottom_to_the_line() -> bool:
+        chart.grab()
+        low, high = view_box.viewRange()[1]
+        edge = (high - low) / 50
+        return (
+            _is_filled(chart, 1.02, low + edge, view_box)
+            and _is_filled(chart, 1.02, logs[1] - 2 * edge, view_box)
+            and not _is_filled(chart, 1.02, logs[1] + 2 * edge, view_box)
+        )
+
+    qtbot.waitUntil(is_filled_from_the_bottom_to_the_line)
+    # fitted to the line alone: the axis doesn't go to 1, whose log is 0
+    low, high = view_box.viewRange()[1]
+    assert (low, high) == (pytest.approx(min(logs), abs=0.2), pytest.approx(max(logs), abs=0.2))
+
+    # moved far down: the area follows the bottom
+    view_box.setYRange(min(logs) - 9, max(logs), padding=0)
+    assert is_filled_from_the_bottom_to_the_line()
+
+
+def test_a_filled_line_is_filled_down_to_0_again_once_its_axis_is_not_a_log(qtbot: QtBot) -> None:
+    view, chart = _rendered_chart(qtbot)
+    view.chart.reference_lines = []
+    view.chart.y = Axis(scale=Scale.LOG)
+    view.chart.series = [
+        Series.line("Load", range(4), [3, 4, 3, 4], fill=True, fill_color="#d00000")
+    ]
+    qtbot.waitUntil(lambda: _is_filled(chart, 1.02, math.log10(3)))
+
+    view.chart.y = Axis()
+
+    qtbot.waitUntil(lambda: _is_filled(chart, 1.02, 0.1))  # fitted to 0 too
+    _view_box(chart).setYRange(-2, 5, padding=0)
+    assert _is_filled(chart, 1.02, 0.1)
+    assert not _is_filled(chart, 1.02, -0.3)
+
+
+def test_the_area_of_a_long_filled_line_has_no_holes(qtbot: QtBot) -> None:
+    view, chart = _rendered_chart(qtbot)
+    view.chart.reference_lines = []
+    # a gap near its start: pyqtgraph doesn't fill it itself
+    ys = [3, math.nan, *(3 + x % 2 for x in range(2, 211))]
+    view.chart.series = [Series.line("Load", range(211), ys, fill=True, fill_color="#d00000")]
+    qtbot.waitUntil(lambda: 200 < _view_box(chart).viewRange()[0][1] < 250)
+    chart.setAntialiasing(True)  # smoothed as the rest, its pieces would show between them
+
+    image = chart.grab().toImage()
+
+    start, end = (
+        chart.mapFromScene(_view_box(chart).mapViewToScene(QPointF(x, 1.37))) for x in (2, 210)
+    )
+    # at each pixel under the line, but not at its two ends
+    colors = [image.pixelColor(x, start.y()) for x in range(start.x() + 2, end.x() - 1)]
+    assert len(colors) > 400
+    # the grid darkens the area, and the background, between two of its pieces, would lighten it
+    assert max(color.green() for color in colors) < 20
+
+
+def test_the_paint_of_a_long_filled_line_does_not_grow_faster_than_its_points(
+    qtbot: QtBot,
+) -> None:
+    def make_paint(size: int) -> Callable[[], object]:
+        view, chart = _rendered_chart(qtbot)
+        view.chart.reference_lines = []
+        # a gap near its start: pyqtgraph doesn't fill it itself
+        ys = [3, math.nan, *(3 + x * 37 % 100 for x in range(2, size))]
+        view.chart.series = [Series.line("Load", range(size), ys, fill=True)]
+
+        def paint() -> object:
+            return chart.grab()
+
+        return paint
+
+    # filled in one piece gave about 8
+    assert growth(make_paint, 400) < 4
 
 
 def test_reference_lines_are_styled_labeled_and_in_range(qtbot: QtBot) -> None:

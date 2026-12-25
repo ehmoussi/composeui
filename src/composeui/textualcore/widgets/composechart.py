@@ -118,6 +118,23 @@ def _plotted_range(
     return (10.0**low, 10.0**high) if is_log else (low, high)
 
 
+def _area_points(xs: list[float], ys: list[float]) -> tuple[list[float], list[float]]:
+    """Get the points of the area under a line: each gap at the x of the point before it.
+
+    plotext fills at a gap too, a dot at the level it fills to: at that x, the area covers it.
+    """
+    area_xs: list[float] = []
+    area_ys: list[float] = []
+    last_x: float | None = None
+    for x, y in zip(xs, ys):
+        if math.isfinite(y):
+            last_x = x
+        if last_x is not None:  # a gap before the first point has none under it
+            area_xs.append(last_x)
+            area_ys.append(y)
+    return area_xs, area_ys
+
+
 class ComposeChart(ImageSaving, Enlargeable, PlotextPlot):
     """A chart drawn with plotext's characters: no zoom or hover in a terminal.
 
@@ -488,27 +505,20 @@ class ComposeChart(ImageSaving, Enlargeable, PlotextPlot):
             if len(x) == 0:
                 continue  # not drawn, nor named (see `_points`)
             side = _SIDES[curve.on_y2]
-            # plotext fills in the color of the line: an area of its own, under the line
+            # down to y = 0, e.g. a shape; on a log axis, to the bottom, where plotext stops: its 0
+            # there is the log of 1
+            base = -math.inf if self._y_axis(on_y2=curve.on_y2).is_log else 0
+            marker = self._marker(index)
             if fill and fill_color is not None:
-                draw(
-                    x,
-                    y,
-                    color=Color.parse(fill_color).rgb,
-                    marker="braille",
-                    fillx=True,
-                    yside=side,
-                )
+                color = Color.parse(fill_color).rgb
+                area = _area_points(x, y)
+                draw(*area, color=color, marker="braille", fillx=base, yside=side)
             # plotext leaves a gap at a NaN itself
-            draw(
-                x,
-                y,
-                label=self._label(index),
-                color=colors[index],
-                marker=self._marker(index),
-                # down to y = 0, e.g. a shape
-                fillx=fill and fill_color is None,
-                yside=side,
-            )
+            draw(x, y, label=self._label(index), color=colors[index], marker=marker, yside=side)
+            if fill and fill_color is None:
+                # over the line, which it holds too: the line's cells would cut its edge
+                area = _area_points(x, y)
+                draw(*area, color=colors[index], marker=marker, fillx=base, yside=side)
 
     def _bars(self, curve: Series) -> tuple[list[float], list[float]]:
         """Get the bars of `curve` that are drawn, as its own y axis shows them.

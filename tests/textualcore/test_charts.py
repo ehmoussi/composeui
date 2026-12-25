@@ -1033,8 +1033,47 @@ async def test_a_series_of_its_own_color_is_plotted_so_filled() -> None:
         await pilot.pause()
         chart.render()  # plotext's figure of the view now, not of the last paint
         plotted = _plot_monitor(chart)
-        assert [colors[0] for colors in plotted.color] == [(255, 215, 0)] * 2 + [(0, 0, 0)] * 2
-        assert plotted.fillx == [0] * 4  # filled down to 0; an unfilled one is False
+        assert [colors[0] for colors in plotted.color] == [(255, 215, 0)] * 4 + [(0, 0, 0)] * 4
+        # each line, then its area over it, filled down to 0; an unfilled one is False
+        assert [fill is not False for fill in plotted.fillx] == [False, True] * 4
+
+
+@pytest.mark.parametrize("on_y2", [False, True], ids=["left", "right"])
+@pytest.mark.parametrize("fill_color", [None, "#e2ebf7"], ids=["own-color", "fill-color"])
+@pytest.mark.parametrize(
+    "y",
+    [[math.nan, 300, 2000, math.nan, 5000, 900], [math.nan, 0.003, 0.02, math.nan, 0.05, 0.009]],
+    ids=["over-1", "under-1"],
+)
+@pytest.mark.asyncio
+async def test_a_filled_line_on_a_log_axis_is_filled_down_to_the_bottom_of_the_chart(
+    y: list[float], fill_color: str | None, *, on_y2: bool
+) -> None:
+    view = PipeChartMainView()
+    app = _app_of(view)
+    chart = _widget(view.chart)
+    assert isinstance(chart, ComposeChart)
+
+    async with app.run_test(size=(120, 60)) as pilot:
+        await pilot.pause()
+        view.chart.reference_lines = []
+        setattr(view.chart, "y2" if on_y2 else "y", Axis(scale=Scale.LOG))
+        load = Series.line("Load", range(6), y, fill=True, fill_color=fill_color)
+        view.chart.series = [attrs.evolve(load, on_y2=on_y2)]
+        await pilot.pause()
+        rows = str(chart.render()).splitlines()
+
+    # the plot's rows between its borders, the one with the legend left out
+    rows = [row[row.index("│") + 1 : row.rindex("│")] for row in rows if row.count("│") > 1]
+    # an area under each part, none between, not even a dot at the gap
+    assert len(rows[-1].split()) == 2
+    # the axis goes from the first x, a gap, to the last
+    width = len(rows[-1])
+    assert width - len(rows[-1].lstrip()) == pytest.approx(width / 5, abs=2)
+    assert rows[-1][-1] != " "
+    # each down from its line, which goes up from its lowest point: none above it
+    tops = [sum(cell != " " for cell in row) for row in rows[1:]]
+    assert tops == sorted(tops)
 
 
 @pytest.mark.asyncio
