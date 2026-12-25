@@ -303,6 +303,18 @@ declare global {
        on the cells' corners colors: else they share the geometry's */
     ownCorners: boolean;
   }
+  /* what one of a mesh's routes gives, at the version that the page's JSON names */
+  interface MeshLoad {
+    route: string;
+    version: string | null;
+    /* what came at this version, until the image takes it */
+    buffer: ArrayBuffer | null;
+    /* the request on its way, compared by identity: the answer of another one is dropped */
+    request: object | null;
+    failures: number;
+    /* whether the server answered that it shows another version: not asked again */
+    isOutdated: boolean;
+  }
   interface MeshEntry {
     id: string;
     element: HTMLElement;
@@ -311,13 +323,23 @@ declare global {
     window: any;
     renderer: any;
     spec: MeshSpec;
+    /* the JSON that the image shows: an earlier one while what `spec` names is on its way */
+    drawn: MeshSpec;
+    /* what `spec` names, fetched apart */
+    loads: {geometry: MeshLoad; field: MeshLoad; deformation: MeshLoad};
+    /* asks for the view once the server shows another version than `spec`: set until the
+       answer */
+    askTimer: number | undefined;
+    /* how many times it did for `spec` */
+    asks: number;
+    /* the legend shown, of the image drawn, and the element's own: null without one */
+    legend: HTMLElement | null;
+    ownLegend: HTMLElement | null;
     /* the element's JSON that `spec` comes from */
     text: string;
     parts: MeshPart[];
-    /* the geometry's version shown, and the one being fetched */
+    /* the geometry's version shown */
     version: string | null;
-    loading: string | null;
-    failures: number;
     /* the camera last set or moved, as its 9 numbers */
     camera: number[] | null;
     timer: number | undefined;
@@ -326,14 +348,14 @@ declare global {
     isMoving: boolean;
     /* whether the camera is the spec's fit, which a new size fits again: not since a move */
     isFitted: boolean;
+    /* whether the next image shows its JSON's camera: not once the user moved theirs */
+    isCameraDue: boolean;
     /* the user's move started, and hasn't ended: a fit keeps their camera */
     isDragging: boolean;
     /* each part's counts of the geometry shown, from its header */
     counts: [number, number, number][] | null;
-    /* the field's positions shown, at their version, and the version being fetched */
+    /* the field's positions shown, at their version */
     field: {version: string; positions: Float32Array} | null;
-    fieldLoading: string | null;
-    fieldFailures: number;
     /* what the parts' field values and table were last set from; null: not set */
     colored: string | null;
     /* the geometry's points, the points that the parts share, and what they were last moved
@@ -341,10 +363,8 @@ declare global {
     base: Float32Array | null;
     points: any | null;
     moved: string | null;
-    /* the deformation's values shown, at their version, and the version being fetched */
+    /* the deformation's values shown, at their version */
     deformation: {version: string; displacement: Float32Array} | null;
-    deformationLoading: string | null;
-    deformationFailures: number;
     /* the axes in the corner, while shown: their SVG, what redraws it with the camera, and
        what ends the user's drag of them, while one lasts */
     axes: {

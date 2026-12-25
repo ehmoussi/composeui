@@ -239,6 +239,7 @@ if TYPE_CHECKING:
         Route,
     )
     from playwright.sync_api import Request as PageRequest
+    from playwright.sync_api import Response as PageResponse
     from starlette.requests import Request
     from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
@@ -1922,6 +1923,456 @@ def test_a_field_colors_the_mesh_by_its_scale_with_a_legend_and_without_new_surf
         expect(legend).to_have_count(0)
         _eventually(in_its_group_color)
         assert len(fetched) == 2
+
+
+#: notes the hues of each image that vtk.js draws: what a screenshot could miss
+_RECORD_IMAGES = """
+window.images = [];
+let isNoted = false;
+const small = document.createElement("canvas");
+const pen = small.getContext("2d", {willReadFrequently: true});
+for (const name of ["drawElements", "drawArrays"]) {
+  const draw = WebGL2RenderingContext.prototype[name];
+  WebGL2RenderingContext.prototype[name] = function (...values) {
+    draw.apply(this, values);
+    if (isNoted) return;
+    isNoted = true;
+    queueMicrotask(() => {
+      isNoted = false;
+      small.width = 90;
+      small.height = 60;
+      pen.drawImage(this.canvas, 0, 0, 90, 60);
+      const {data} = pen.getImageData(0, 0, 90, 60);
+      const hues = new Set();
+      for (let at = 0; at < data.length; at += 4) {
+        const [red, green, blue] = [data[at], data[at + 1], data[at + 2]];
+        if (blue > red + 60) hues.add("blue");
+        else if (red > Math.max(green, blue) + 60) hues.add("red");
+        else if (green > Math.max(red, blue) + 60) hues.add("green");
+      }
+      window.images.push([...hues].sort().join(" "));
+    });
+  };
+}
+"""
+
+
+@define_view
+class _StepMeshMainView(MainView):
+    #: all red with the low values, all green with the high ones, blue without a field
+    mesh: MeshView = child(
+        MeshView,
+        title="Low image",
+        description="A beam",
+        edges=False,
+        shown_field="Low",
+        field_range=(0, 1),
+        color_scale=ColorScale(["#ff0000", "#00ff00"]),
+    )
+    low: ButtonView = child(ButtonView, text="Low values")
+    high: ButtonView = child(ButtonView, text="High values")
+    bend: ButtonView = child(ButtonView, text="Bend the beam")
+    lengthen: ButtonView = child(ButtonView, text="Longer beam")
+    note: ButtonView = child(ButtonView, text="Take a note")
+
+    @override
+    def __attrs_post_init__(self) -> None:
+        super().__attrs_post_init__()
+        self.low.clicked.connect(self._low)
+        self.high.clicked.connect(self._high)
+        self.bend.clicked.connect(self._bend)
+        self.lengthen.clicked.connect(self._lengthen)
+        self.note.clicked.connect(self._take_note)
+
+    def _low(self) -> None:
+        self.mesh.shown_field, self.mesh.title = "Low", "Low image"
+
+    def _high(self) -> None:
+        self.mesh.shown_field, self.mesh.title = "High", "High image"
+
+    def _bend(self) -> None:
+        self._high()
+        self.mesh.deformation, self.mesh.deformation_scale = "Displacement", 10
+
+    def _lengthen(self) -> None:
+        self._high()
+        self.mesh.mesh = _step_mesh(8)
+
+    def _take_note(self) -> None:
+        self.note.text = "Noted"
+
+
+def _step_mesh(length: int) -> Mesh:
+    """Get a beam whose field "Low" is 0 everywhere, and "High" 1 on each cell."""
+    from tests.beam import beam  # noqa: PLC0415 (NumPy's)
+
+    plain = beam(length)
+    fields = {
+        "Low": MeshField([0.0] * len(plain.points), on=FieldLocation.POINTS),
+        "High": MeshField([1.0] * plain.cell_count, on=FieldLocation.CELLS),
+        "Displacement": plain.fields["Displacement"],
+    }
+    return Mesh(plain.points, plain.cells, fields=fields)
+
+
+@contextlib.contextmanager
+def _step_page(browser: Browser) -> Generator[tuple[Page, Locator], None, None]:
+    """Open the app of the steps, drawn in red by its low values, its images noted from then."""
+    pytest.importorskip("numpy")  # the mesh extra's
+
+    def build() -> _StepMeshMainView:
+        main_view = _StepMeshMainView()
+        main_view.mesh.mesh = _step_mesh(4)
+        return main_view
+
+    app = WebApplication(build_main_view=build).create_starlette_app()
+    with _serve(app) as url, browser.new_context(base_url=url) as context:
+        context.add_init_script(_COUNT_BODIES)
+        context.add_init_script(_RECORD_IMAGES)
+        page = context.new_page()
+        page.goto("/")
+        region = page.locator("[data-mesh]")
+        expect(region).to_have_attribute("aria-busy", "false")
+        # not in blue first, while the field was on its way
+        assert set(_noted_images(page)) == {"red"}
+        page.evaluate("() => { window.bodiesRead = 0; }")
+        yield page, region
+
+
+def _noted_images(page: Page) -> list[str]:
+    """Get the hues of each image drawn since the last call."""
+    images: list[str] = page.evaluate("() => window.images.splice(0)")
+    return images
+
+
+def _hold_values(page: Page, times: int | None = None) -> dict[str, Route]:
+    """Hold the page's next requests for a mesh's values, by the last part of their address.
+
+    The first `times` of them only, if given.
+    """
+    held: dict[str, Route] = {}
+
+    def hold(route: Route) -> None:
+        held[route.request.url.split("?")[0].rsplit("/", 1)[1]] = route
+
+    page.route(_MESH_VALUES, hold, times=times)
+    return held
+
+
+_MESH_VALUES = re.compile(r"/mesh(-field|-deformation)?\?version=")
+
+
+def _wait_requested(page: Page, requested: Callable[[], bool]) -> None:
+    """Wait until the page sent the requests that `requested` looks for among those held."""
+
+    def check() -> None:
+        page.title()  # Playwright hands over a held request only during a call of its own
+        assert requested()
+
+    _eventually(check)
+
+
+def _colored_width(region: Locator) -> int:
+    """Get how many pixels of the mesh's middle row its beam covers, from what the page shows."""
+    image = pytest.importorskip("PIL.Image")
+    pixels = image.open(io.BytesIO(region.locator("canvas").screenshot())).convert("RGB")
+    row = pixels.height // 2
+    colors = [pixels.getpixel((column, row)) for column in range(pixels.width)]
+    return sum(max(color) - min(color) > 60 for color in colors)
+
+
+def _titles(region: Locator) -> tuple[str | None, str | None]:
+    """Get the title over the mesh, and the name that assistive technology reads."""
+    figure = region.locator("xpath=ancestor::figure")
+    return figure.locator("figcaption").text_content(), region.get_attribute("aria-label")
+
+
+def _legends(page: Page) -> list[str]:
+    """Get the names of the legends that the page shows."""
+    bars = page.locator("[data-color-bar]").filter(visible=True).all()
+    return [str(bar.get_attribute("aria-label")) for bar in bars]
+
+
+@pytest.mark.parametrize(
+    ("button", "first", "last"),
+    [
+        ("Bend the beam", "mesh-field", "mesh-deformation"),
+        ("Bend the beam", "mesh-deformation", "mesh-field"),
+        ("Longer beam", "mesh-field", "mesh"),
+        ("Longer beam", "mesh", "mesh-field"),
+    ],
+)
+def test_a_mesh_keeps_its_last_image_until_all_of_the_next_one_is_here(
+    browser: Browser, button: str, first: str, last: str
+) -> None:
+    with _step_page(browser) as (page, region):
+        width = _colored_width(region)
+        held = _hold_values(page)
+        with _posted(page):
+            page.get_by_role("button", name=button).click()
+        expect(region).to_have_attribute("aria-busy", "true")
+        _wait_requested(page, lambda: set(held) == {first, last})
+        assert _hues(region) == {"red"}
+        assert _legends(page) == ["Low, 0 to 1"]
+        assert _titles(region) == ("Low image", "Low image")
+        held[first].continue_()
+        page.wait_for_function("() => window.bodiesRead === 1")
+        expect(region).to_have_attribute("aria-busy", "true")
+        assert _noted_images(page) == []
+        # what draws the last image again meanwhile, the theme's change and the user's Save
+        # Image, takes nothing of the next one: nor the camera that fits its longer beam
+        page.emulate_media(color_scheme="dark")
+
+        images: list[str] = []
+
+        def drawn_dark() -> None:
+            images.extend(_noted_images(page))
+            assert set(images) == {"red"}
+
+        _eventually(drawn_dark)
+        assert abs(_colored_width(region) - width) <= 2
+        with page.expect_download() as download_info:
+            page.get_by_role("button", name="Save Image").click()
+        assert download_info.value.suggested_filename == "Low image.png"
+        assert set(_noted_images(page)) == {"red"}
+        assert _legends(page) == ["Low, 0 to 1"]
+        held[last].continue_()
+        expect(region).to_have_attribute("aria-busy", "false")
+        assert _noted_images(page) == ["green"]
+        assert _legends(page) == ["High, 0 to 1"]
+        assert _titles(region) == ("High image", "High image")
+
+
+def test_a_mesh_back_to_its_last_field_drops_the_one_on_its_way(browser: Browser) -> None:
+    with _step_page(browser) as (page, region):
+        held = _hold_values(page)
+        with _posted(page):
+            page.get_by_role("button", name="High values").click()
+        expect(region).to_have_attribute("aria-busy", "true")
+        _wait_requested(page, lambda: set(held) == {"mesh-field"})
+        # the server's answer, made before the user goes back, reaches the page after it
+        answer = held["mesh-field"].fetch()
+        assert answer.status == 200
+        with _posted(page):
+            page.get_by_role("button", name="Low values").click()
+        expect(region).to_have_attribute("aria-busy", "false")
+        held["mesh-field"].fulfill(response=answer)
+        page.wait_for_function("() => window.bodiesRead === 1")
+        assert set(_noted_images(page)) == {"red"}
+        assert _legends(page) == ["Low, 0 to 1"]
+
+
+def test_a_mesh_back_to_its_last_field_keeps_nothing_that_came_for_the_step_it_left(
+    browser: Browser,
+) -> None:
+    with _step_page(browser) as (page, region):
+        held = _hold_values(page)
+        with _posted(page):
+            page.get_by_role("button", name="Bend the beam").click()
+        expect(region).to_have_attribute("aria-busy", "true")
+        _wait_requested(page, lambda: set(held) == {"mesh-field", "mesh-deformation"})
+        held["mesh-field"].continue_()
+        page.wait_for_function("() => window.bodiesRead === 1")
+        with _posted(page):  # the field's values, here, wait for the deformation's
+            page.get_by_role("button", name="Low values").click()
+        # the view's new JSON is here
+        expect(region).to_have_attribute("data-mesh", re.compile('"title":"Low image"'))
+        held["mesh-deformation"].continue_()
+        expect(region).to_have_attribute("aria-busy", "false")
+        assert _noted_images(page) == ["red"]
+        assert _legends(page) == ["Low, 0 to 1"]
+
+
+def test_a_mesh_back_to_a_field_asked_before_drops_the_first_answer(browser: Browser) -> None:
+    with _step_page(browser) as (page, region):
+        asked: list[Route] = []
+
+        def hold(route: Route) -> None:
+            asked.append(route)
+
+        page.route(_MESH_VALUES, hold)
+        for name, busy in (("High", "true"), ("Low", "false"), ("High", "true")):
+            with _posted(page):
+                page.get_by_role("button", name=f"{name} values").click()
+            expect(region).to_have_attribute("aria-busy", busy)
+        _wait_requested(page, lambda: len(asked) == 2)
+        assert asked[0].request.url == asked[1].request.url
+        _noted_images(page)
+        with page.expect_event("requestfailed"):
+            asked[0].abort()
+        asked[1].continue_()
+        expect(region).to_have_attribute("aria-busy", "false")
+        assert _noted_images(page) == ["green"]
+
+
+@pytest.mark.parametrize(
+    ("button", "failing", "last"),
+    [
+        ("Bend the beam", "mesh-field", "mesh-deformation"),
+        ("Longer beam", "mesh", "mesh-field"),
+    ],
+)
+def test_a_mesh_whose_values_fail_to_load_shows_no_other_s_colors_until_they_load(
+    browser: Browser, button: str, failing: str, last: str
+) -> None:
+    with _step_page(browser) as (page, region):
+        held = _hold_values(page)
+        failed: list[str] = []
+
+        def fail(route: Route) -> None:
+            failed.append(route.request.url)
+            route.abort()
+
+        failing_values = re.compile(rf"/{failing}\?version=")
+        page.route(failing_values, fail)
+        with _posted(page):
+            page.get_by_role("button", name=button).click()
+        _wait_requested(page, lambda: bool(failed) and set(held) == {last})
+        assert _legends(page) == ["Low, 0 to 1"]
+        held[last].continue_()
+        expect(region).to_have_attribute("aria-busy", "false")
+        assert set(_noted_images(page)) == {"blue"}
+        assert _legends(page) == ["High, 0 to 1"]
+        assert _titles(region) == ("High image", "High image")
+        page.unroute(failing_values)
+        page.unroute(_MESH_VALUES)
+        with _posted(page):  # any change of the page asks again: the tries are not used up
+            page.get_by_role("button", name="Take a note").click()
+
+        def in_its_colors() -> None:
+            assert _hues(region) == {"green"}
+
+        _eventually(in_its_colors)
+
+
+def test_a_mesh_asked_at_a_version_already_left_keeps_its_image_and_asks_for_the_view(
+    browser: Browser,
+) -> None:
+    with _step_page(browser) as (page, region):
+        errors: list[str] = []
+        page.on(
+            "console",
+            lambda message: errors.append(message.text) if message.type == "error" else None,
+        )
+        held = _hold_values(page, times=1)
+        with _posted(page):
+            page.get_by_role("button", name="High values").click()
+        expect(region).to_have_attribute("aria-busy", "true")
+        _wait_requested(page, lambda: set(held) == {"mesh-field"})
+        # another tab of the session takes the view further, before the server reads the request
+        other = page.context.new_page()
+        other.goto("/")
+        with _posted(other):
+            other.get_by_role("button", name="Longer beam").click()
+        # as a console that follows a log: the page changes more often than the wait lasts
+        page.evaluate(
+            "() => { setInterval(() => document.body.append(document.createElement('i')), 50); }"
+        )
+        outdated: list[str] = []
+
+        def count_outdated(response: PageResponse) -> None:
+            if response.status == 204:
+                outdated.append(response.url)
+
+        page.on("response", count_outdated)
+        with page.expect_response(_MESH_VALUES) as answer:
+            held["mesh-field"].continue_()
+        assert answer.value.status == 204
+        # `ASK_DELAY` of `meshes.js`, then the view, its surfaces and its field
+        expect(region).to_have_attribute("aria-busy", "false", timeout=15_000)
+        assert len(outdated) == 1  # not asked again at each change
+        # from one whole image to the next, with no user's action in this tab
+        assert _noted_images(page) == ["green"]
+        assert _legends(page) == ["High, 0 to 1"]
+        assert errors == []
+
+
+_WIDGET = re.compile(r"/_composeui/widget/[^/?]+$")
+
+
+def test_a_mesh_whose_view_never_comes_shows_no_other_s_colors(browser: Browser) -> None:
+    with _step_page(browser) as (page, region):
+        held = _hold_values(page, times=1)
+        with _posted(page):
+            page.get_by_role("button", name="High values").click()
+        _wait_requested(page, lambda: set(held) == {"mesh-field"})
+        other = page.context.new_page()
+        other.goto("/")
+        with _posted(other):
+            other.get_by_role("button", name="Low values").click()
+        asked: list[str] = []
+
+        def fail(route: Route) -> None:
+            asked.append(route.request.url)
+            route.abort()
+
+        page.route(_WIDGET, fail)
+        page.evaluate(
+            "() => { setInterval(() => document.body.append(document.createElement('i')), 50); }"
+        )
+        held["mesh-field"].continue_()  # answered 204
+        # `ASK_DELAY` of `meshes.js` before each of the five requests, and after the last
+        expect(region).to_have_attribute("aria-busy", "false", timeout=30_000)
+        assert len(asked) == 5
+        assert _noted_images(page) == ["blue"]
+        assert _legends(page) == ["High, 0 to 1"]
+
+
+def test_a_mesh_that_asks_for_its_view_asks_again_after_a_failure_and_keeps_the_user_s_move(
+    browser: Browser,
+) -> None:
+    with _step_page(browser) as (page, region):
+        fitted = _colored_width(region)
+        held = _hold_values(page, times=1)
+        views: list[Route] = []
+
+        def hold_view(route: Route) -> None:
+            if route.request.method == "GET":
+                views.append(route)
+            else:
+                route.continue_()
+
+        page.route(_WIDGET, hold_view)
+        with _posted(page):
+            page.get_by_role("button", name="High values").click()
+        _wait_requested(page, lambda: set(held) == {"mesh-field"})
+        other = page.context.new_page()
+        other.goto("/")
+        with _posted(other):
+            other.get_by_role("button", name="Low values").click()
+        held["mesh-field"].continue_()  # answered 204
+        _wait_requested(page, lambda: len(views) == 1)
+        views[0].abort()
+        _wait_requested(page, lambda: len(views) == 2)
+        region.focus()
+        with _posted(page):  # not behind the page's own request
+            region.press("-")
+        moved = _colored_width(region)
+        assert moved < fitted - 10
+        views[1].continue_()
+        expect(region).to_have_attribute("aria-busy", "false")
+        assert abs(_colored_width(region) - moved) <= 2
+
+
+def test_a_mesh_keeps_the_user_s_camera_moved_while_its_next_field_loads(
+    browser: Browser,
+) -> None:
+    with _step_page(browser) as (page, region):
+        fitted = _colored_width(region)
+        held = _hold_values(page)
+        with _posted(page):
+            page.get_by_role("button", name="High values").click()
+        expect(region).to_have_attribute("aria-busy", "true")
+        region.focus()
+        with _posted(page):  # the server has the user's camera, newer than the page's JSON
+            region.press("-")
+        _wait_requested(page, lambda: set(held) == {"mesh-field"})
+        moved = _colored_width(region)
+        assert moved < fitted - 10
+        held["mesh-field"].continue_()
+        expect(region).to_have_attribute("aria-busy", "false")
+        assert _hues(region) == {"green"}
+        assert abs(_colored_width(region) - moved) <= 2
 
 
 def test_a_mesh_s_image_shows_it_light_and_twice_as_large_under_a_dark_page(

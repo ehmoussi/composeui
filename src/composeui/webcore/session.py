@@ -1557,34 +1557,43 @@ class WebSession(RenderTarget):
         return renderer.picture(version)
 
     def mesh_geometry(self, widget_id: str, version: str) -> bytes | None:
-        """Get the geometry of one of this session's mesh views at `version`; None if not one."""
+        """Get the geometry of one of this session's mesh views at `version`; None if not one.
+
+        Raises `OutdatedMeshError` when the view shows another version.
+        """
         with self.lock:
             renderer = self._widget(widget_id)
             if not isinstance(renderer, WebMeshRenderer):
                 return None
             make = renderer.geometry(version)
         # outside the lock: a large mesh's surfaces take a while, and the session's requests go on
-        return None if make is None else make()
+        return make()
 
     def mesh_field(self, widget_id: str, version: str) -> bytes | None:
-        """Get the field of one of this session's mesh views at `version`; None if not one."""
+        """Get the field of one of this session's mesh views at `version`; None if not one.
+
+        Raises `OutdatedMeshError` when the view shows another version.
+        """
         with self.lock:
             renderer = self._widget(widget_id)
             if not isinstance(renderer, WebMeshRenderer):
                 return None
             make = renderer.field(version)
         # outside the lock, as the geometry: it may make the surfaces first
-        return None if make is None else make()
+        return make()
 
     def mesh_deformation(self, widget_id: str, version: str) -> bytes | None:
-        """Get the deformation of one of this session's mesh views at `version`; None if not one."""
+        """Get the deformation of one of this session's mesh views at `version`; None if not one.
+
+        Raises `OutdatedMeshError` when the view shows another version.
+        """
         with self.lock:
             renderer = self._widget(widget_id)
             if not isinstance(renderer, WebMeshRenderer):
                 return None
             make = renderer.deformation(version)
         # outside the lock, as the geometry: it may make the surfaces first
-        return None if make is None else make()
+        return make()
 
     def console_text(self, widget_id: str) -> tuple[str, str] | None:
         """Get the file name and the text of one of this session's consoles; None if not one."""

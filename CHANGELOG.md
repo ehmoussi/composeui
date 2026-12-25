@@ -163,6 +163,11 @@ backends' modules included, can change in any release without an entry here.
   page no longer drops the answer to a request that took long to arrive, such as a large file's,
   when a later request was answered first. When an answer comes more than 5 s after a later one, the
   page loads again. A `SourceTableView` scrolled again before its rows came no longer stays blank.
+- On the web, a `MeshView` keeps its last image until the next one is whole, when its field, its
+  deformation or its mesh changes, such as at each step of a computation. It showed the mesh in its
+  plain color, and undeformed, for a moment at each change: a quick move through the steps
+  flickered. The title and the legend now change with the image. When the steps go faster than the
+  server's answers, the browser no longer logs 404 errors.
 - On Qt, a `SourceTableView` keeps the current row at its position when its rows change, or goes to
   the last row when fewer are left. It forgot it at each change, so the arrow keys started again
   from the first row.

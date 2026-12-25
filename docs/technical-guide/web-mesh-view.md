@@ -34,8 +34,10 @@ renderer (`WebMeshRenderer`) and `meshes.js` keep it out of the fragments, which
   `other_cells`. A change of edges, camera, title or height sends this JSON alone.
   `GET /_composeui/widget/{id}/mesh?version=...` gives the geometry, as `picture` gives an
   image: the session's lock guards the lookup and the read of the view, and the surface is
-  made outside it, in the thread pool. A wrong version, another kind of widget, or no session
-  answers 404. Its address names its content, so the browser keeps it (`private`, `immutable`).
+  made outside it, in the thread pool. Its address names its content, so the browser keeps it
+  (`private`, `immutable`). Another kind of widget, or no session, answers 404. Any version but
+  the one that the view shows answers 204, which the browser doesn't keep (`no-store`): see
+  "Values that don't come".
 - **Binary, not JSON.** The body is a JSON header's length and the header, then the points as
   little-endian float32, then each part's triangles, the cell of each triangle, the edges and
   the segments as uint32, each on 4 bytes, so that the script reads typed arrays in place.
@@ -54,10 +56,37 @@ renderer (`WebMeshRenderer`) and `meshes.js` keep it out of the fragments, which
 - **One render window per widget, across swaps.** A swap of the fragment brings a new
   element: `meshes.js` moves the old element's canvas into it, applies the new JSON, and
   fetches the geometry only when its version changed. An answer for a version that the page
-  no longer shows is dropped, also once the mesh is gone (`mesh=None`). A failed fetch ends
-  the element's `aria-busy`; later changes of the page ask again, until five fetches failed.
+  no longer shows is dropped, also once the mesh is gone (`mesh=None`).
   When the widget leaves the page, the script deletes its render window and frees its WebGL
   context at once: a browser keeps about 16.
+- **One whole image to the next.** The JSON of a new step comes without its values. Until the
+  geometry, the field and the deformation that it names are all here, the page keeps the last image
+  whole (`drawn`): its surfaces, its colors, its moved points, its title, its legend and its
+  camera. The description, the height, the axes and whether the view is enabled are in the
+  fragment, not in the image: they change at once. `show` then draws once. Values drawn as they
+  come would show the mesh in its plain color and undeformed at each step, then the new colors on
+  the old shape. The script keeps the old legend's element under the canvas, and hides the new one
+  meanwhile. It writes the last image's title, from its JSON, in the new caption and in the
+  element's `aria-label`. A change of theme and Save Image draw the last image again. The user can
+  turn the mesh meanwhile: the image that comes then keeps their camera, not the JSON's. A field or
+  a mesh that the app removes needs nothing: the page draws at once. `aria-busy` lasts until the
+  page draws the JSON's image, or draws it without the values of a failed fetch.
+- **One load per kind of values.** The geometry, the field and the deformation each have a
+  `MeshLoad`: the version that the JSON names, and what came, or the request on its way. Another
+  version empties it, so nothing that came for a step that the user left is drawn later. An
+  answer counts only for the load's own request, not for its version: a user can leave a step and
+  come back to it before the first answer.
+- **Values that don't come.** A failed fetch ends the wait, and the page draws the view without the
+  values. Without a field's, the mesh is in its plain color over the new legend: the last colors
+  would pass for the new step's. Without a deformation's, the points are where the geometry has
+  them, and without a geometry's, the last surfaces are in their plain color. Later changes of the
+  page ask again, until five fetches failed. When a user goes fast through the steps, the server
+  can show a later step than the one that the page asks for. The answer is then a 204, which the
+  browser doesn't log as an error, and the page keeps its image: the view's new fragment is on its
+  way. The page doesn't ask for this version again. Without a new fragment after a second, such as
+  when another tab of the session changed the view, it asks for the fragment, and again while the
+  request fails. After five times, it draws the view without the values. A page that changes more
+  often than that, such as one whose console follows a log, doesn't start this second again.
 - **A field apart from the geometry.** The core makes a field's positions on its scale, from 0
   to 1 (`field_coloring`): the magnitude or the component, the range, and NaN for no value. The
   JSON holds the scale's `table(256)` and the field's version: a hash of the geometry's version,
@@ -74,31 +103,27 @@ renderer (`WebMeshRenderer`) and `meshes.js` keep it out of the fragments, which
   back, rather than keep them twice. The session's lock and the cache headers are those of
   the geometry's route. The renderer keeps the coloring, and picks the positions from it again
   at each request. A change of the scale's colors keeps the positions and their version.
-- **The field on the page.** `meshes.js` fetches the positions when the field's version
-  changes. It draws them once both the field and the geometry are at the JSON's versions,
-  whichever arrives first. The parts of the groups, or the whole mesh, map them through a
-  lookup table, interpolated before the mapping, as on Qt. The part of the other cells keeps
-  its grey. For a field on the cells' corners, the script gives each colored part's faces and
+- **The field on the page.** `meshes.js` fetches the positions when the field's version changes, and
+  draws them with the rest of the image. The parts of the groups, or the whole mesh, map them
+  through a lookup table, interpolated before the mapping, as on Qt. The part of the other cells
+  keeps its grey. For a field on the cells' corners, the script gives each colored part's faces and
   lines points of their own, a copy of the geometry's at each corner, moved with them by a
-  deformation: two faces that share a point show their own values there. Qt does the same
-  with its surface (`_own_corners` in `qmesh.py`). The edges keep the shared
-  points. The script sets the positions on the actors again only when the geometry, the
-  field, the scale's table or the theme changes: vtk.js sends them to the GPU again, and a
-  swap such as a camera's answer changes none of them. The legend is HTML under the canvas,
-  made by the same function as a `ColorLegendView`'s.
+  deformation: two faces that share a point show their own values there. Qt does the same with its
+  surface (`_own_corners` in `qmesh.py`). The edges keep the shared points. The script sets the
+  positions on the actors again only when the geometry, the field, the scale's table or the theme
+  changes: vtk.js sends them to the GPU again, and a swap such as a camera's answer changes none of
+  them. The legend is HTML under the canvas, made by the same function as a `ColorLegendView`'s.
 - **A deformation apart from the geometry and the field.** The core gives how far the field named
   by `deformation` moves each point (`mesh_displacement`), and the renderer keeps it at its mesh
-  and field (`MeshDisplacements`). The JSON holds the scale and the deformation's version: a
-  hash of the geometry's version and the digest of the field. The scale is not in the version.
-  `GET /_composeui/widget/{id}/mesh-deformation?version=...` gives float32 x, y and z per point
-  of the geometry, in its order, with the session's lock and the cache headers of the geometry's
-  route. `meshes.js` keeps the geometry's points apart, and gives the parts the points moved by
-  the displacement times the scale, once the geometry and the deformation are at the JSON's
-  versions. It moves them again only when one of the two versions or the scale changes, so a
-  swap such as a camera's answer moves nothing. The fit is of the points moved, which the server
-  computes at each change of the scale: about 20 ms for a million points, and 45 ms for groups
-  shown alone. The page shows it at once, also while the displacements of a new deformation are
-  on their way, or when they can't be fetched.
+  and field (`MeshDisplacements`). The JSON holds the scale and the deformation's version: a hash
+  of the geometry's version and the digest of the field. The scale is not in the version.
+  `GET /_composeui/widget/{id}/mesh-deformation?version=...` gives float32 x, y and z per point of
+  the geometry, in its order, with the session's lock and the cache headers of the geometry's
+  route. `meshes.js` keeps the geometry's points apart, and gives the parts the points moved by the
+  displacement times the scale. It moves them again only when one of the two versions or the scale
+  changes, so a swap such as a camera's answer moves nothing. The fit is of the points moved, which
+  the server computes at each change of the scale: about 20 ms for a million points, and 45 ms for
+  groups shown alone.
 - **The user's camera.** `meshes.js` posts the camera once a move ends, after a pause
   (`camera` event). The server sets it inside `stop_refresh()` and emits `camera_changed`, so
   the page gets no fragment back. A camera in the JSON that differs from the one the script

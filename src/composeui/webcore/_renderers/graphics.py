@@ -553,6 +553,10 @@ class _MeshResults:
         return kept
 
 
+class OutdatedMeshError(Exception):
+    """A mesh view doesn't show the version of the values that a page asks for."""
+
+
 class WebMeshRenderer(WebRenderer[MeshViewLike]):
     """A mesh that the page's script draws with vtk.js, from surfaces of the session's route.
 
@@ -800,9 +804,11 @@ class WebMeshRenderer(WebRenderer[MeshViewLike]):
         ).format(
             legend=self._legend(),
             root=self._root_attributes(oob=oob),
-            caption=Html('<figcaption class="min-w-0 flex-1">{}</figcaption>').format(view.title)
+            caption=Html(
+                '<figcaption class="min-w-0 flex-1" data-mesh-title>{}</figcaption>'
+            ).format(view.title)
             if view.title
-            else Markup('<span class="flex-1"></span>'),
+            else Markup('<span class="min-w-0 flex-1" data-mesh-title></span>'),
             save_image_text=view.save_image_text,
             enlarge=self._enlarge_html(),
             disabled=Markup("") if self.is_enabled else Markup(" disabled"),
@@ -821,41 +827,41 @@ class WebMeshRenderer(WebRenderer[MeshViewLike]):
         has_corner_field = coloring is not None and coloring.on is FieldLocation.CORNERS
         return _Source(version, mesh, tuple(view.shown_groups), view.other_cells, has_corner_field)
 
-    def geometry(self, version: str) -> Callable[[], bytes] | None:
-        """Get what makes the geometry at `version`; None if the view shows another one.
+    def geometry(self, version: str) -> Callable[[], bytes]:
+        """Get what makes the geometry at `version`, or raise `OutdatedMeshError`.
 
         Called under the session's lock, which guards the view: it takes what the geometry
         is made from. The call it gives makes the geometry outside the lock, from those values.
         """
         mesh = self._view.mesh
         if mesh is None:
-            return None
+            raise OutdatedMeshError
         source = self._source(mesh)
         if source.version != version:
-            return None
+            raise OutdatedMeshError
         return functools.partial(self._results.body, source)
 
-    def field(self, version: str) -> Callable[[], bytes] | None:
-        """Get what makes the field's positions at `version`; None if the view shows another.
+    def field(self, version: str) -> Callable[[], bytes]:
+        """Get what makes the field's positions at `version`, or raise `OutdatedMeshError`.
 
         Called under the session's lock, as `geometry` is: the call it gives makes the
         positions outside the lock, from the values it took.
         """
         shown = self._shown_field()
         if shown is None or shown[0] != version:
-            return None
+            raise OutdatedMeshError
         _version, mesh, coloring = shown
         return functools.partial(_make_field, self._results, self._source(mesh), coloring)
 
-    def deformation(self, version: str) -> Callable[[], bytes] | None:
-        """Get what makes the deformation at `version`; None if the view shows another.
+    def deformation(self, version: str) -> Callable[[], bytes]:
+        """Get what makes the deformation at `version`, or raise `OutdatedMeshError`.
 
         Called under the session's lock, as `geometry` is: the call it gives makes the
         displacements outside the lock, from the values it took.
         """
         shown = self._shown_deformation()
         if shown is None or shown[0] != version:
-            return None
+            raise OutdatedMeshError
         _version, mesh, displacement = shown
         return functools.partial(_make_deformation, self._results, self._source(mesh), displacement)
 

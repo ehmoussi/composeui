@@ -43,6 +43,10 @@ from tests.webcore.support import _Browser, _element, _find, _show_pages, _widge
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator
 
+    if sys.version_info >= (3, 11):
+        import httpx2 as httpx
+    else:
+        import httpx
     from starlette.testclient import TestClient
 
     from tests.beam import BeamMainView
@@ -384,26 +388,29 @@ def test_the_geometry_route_gives_each_part_s_surface(
     assert sorted(whole_cells.tolist()) == [0] * 10 + [1] * 10
 
 
+def _check_outdated(response: httpx.Response) -> None:
+    """Check an answer for a version that its view no longer shows: no error, and not kept."""
+    assert response.status_code == 204
+    assert response.headers["cache-control"] == "no-store"
+
+
 def test_the_geometry_route_answers_only_its_session_s_mesh_at_its_version(
     beam: BeamMainView, beam_client: TestClient
 ) -> None:
     widget = _widget_id(beam.beam.renderer)
     version = _mesh_spec(beam_client, beam.beam)["version"]
     label = _widget_id(beam.controls.camera.renderer)
-    for address, params in [
-        (f"/_composeui/widget/{widget}/mesh", {"version": "0" * 16}),
-        (f"/_composeui/widget/{widget}/mesh", {}),
-        (f"/_composeui/widget/{label}/mesh", {"version": version}),
-    ]:
-        assert beam_client.get(address, params=params).status_code == 404
+    address = f"/_composeui/widget/{widget}/mesh"
+    _check_outdated(beam_client.get(address, params={"version": "0" * 16}))
+    _check_outdated(beam_client.get(address))
+    label_address = f"/_composeui/widget/{label}/mesh"
+    assert beam_client.get(label_address, params={"version": version}).status_code == 404
     # another browser, without the session's cookie; not entered: its lifespan would stop the app's
     stranger = _Browser(beam_client.app)
-    address = f"/_composeui/widget/{widget}/mesh"
     assert stranger.get(address, params={"version": version}).status_code == 404
-    address = f"/_composeui/widget/{widget}/mesh"
     assert beam_client.get(address, params={"version": version}).status_code == 200
     beam.beam.mesh = None
-    assert beam_client.get(address, params={"version": version}).status_code == 404
+    _check_outdated(beam_client.get(address, params={"version": version}))
 
 
 _MOVED = {"position": "30,-20,25.5", "focal_point": "10,2,2", "view_up": "0,0,1"}
@@ -710,13 +717,13 @@ def test_a_change_of_field_changes_the_field_s_version_but_not_the_geometry_s(
         versions.append(spec["field"]["version"])
     assert len(set(versions)) == len(versions)
     address = f"/_composeui/widget/{widget}/mesh-field"
-    assert beam_client.get(address, params={"version": versions[0]}).status_code == 404
+    _check_outdated(beam_client.get(address, params={"version": versions[0]}))
     assert beam_client.get(address, params={"version": versions[-1]}).status_code == 200
     stranger = _Browser(beam_client.app)
     assert stranger.get(address, params={"version": versions[-1]}).status_code == 404
     view.shown_field = None
     assert _mesh_spec(beam_client, view)["field"] is None
-    assert beam_client.get(address, params={"version": versions[-1]}).status_code == 404
+    _check_outdated(beam_client.get(address, params={"version": versions[-1]}))
     label = _widget_id(beam.controls.camera.renderer)
     address = f"/_composeui/widget/{label}/mesh-field"
     assert beam_client.get(address, params={"version": versions[-1]}).status_code == 404
@@ -788,7 +795,7 @@ def test_a_change_of_deformation_scale_keeps_the_versions_and_another_field_chan
     assert spec["version"] == first["version"]
     assert spec["deformation"]["version"] != first["deformation"]["version"]
     params = {"version": first["deformation"]["version"]}
-    assert beam_client.get(address, params=params).status_code == 404
+    _check_outdated(beam_client.get(address, params=params))
     params = {"version": spec["deformation"]["version"]}
     assert beam_client.get(address, params=params).status_code == 200
     stranger = _Browser(beam_client.app)
@@ -800,7 +807,7 @@ def test_a_change_of_deformation_scale_keeps_the_versions_and_another_field_chan
     for name in [None, "Missing"]:
         view.deformation = name
         assert _mesh_spec(beam_client, view)["deformation"] is None
-        assert beam_client.get(address, params=params).status_code == 404
+        _check_outdated(beam_client.get(address, params=params))
 
 
 def test_a_mesh_view_gives_its_page_the_fit_of_the_deformed_mesh(

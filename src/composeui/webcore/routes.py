@@ -20,6 +20,7 @@ from composeui.core import chartimage
 from composeui.core._views.containers import _ROUTE_PATTERN
 from composeui.core.client import building_for_browser
 from composeui.core.view import StreamContent
+from composeui.webcore._renderers.graphics import OutdatedMeshError
 from composeui.webcore.cookies import cookies_needed_page, cookies_needed_text
 from composeui.webcore.icons import icon_path
 from composeui.webcore.limits import read_fields
@@ -56,7 +57,7 @@ from composeui.webcore.uploads import UploadRefusal, receive_upload, upload_limi
 from composeui.webcore.webrenderer import UnsupportedEventError
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping
+    from collections.abc import Callable, Mapping
     from contextlib import AbstractContextManager
 
     from markupsafe import Markup
@@ -662,48 +663,41 @@ async def picture(request: Request) -> Response:
 async def mesh_geometry(request: Request) -> Response:
     """Serve the surfaces of one of the session's `MeshView`s, at the version its page names."""
     session = await _session_off_loop(request)
-    if session is None:
-        return PlainTextResponse("Not Found", status_code=404, headers=_NO_STORE)
-    body = await run_in_threadpool(
-        session.mesh_geometry,
-        request.path_params["widget_id"],
-        request.query_params.get("version", ""),
-    )
-    if body is None:
-        return PlainTextResponse("Not Found", status_code=404, headers=_NO_STORE)
-    # its address names its content, as an image's: the browser keeps it, no one else
-    return Response(body, media_type="application/octet-stream", headers=_PICTURE_HEADERS)
+    return await _mesh_values(request, None if session is None else session.mesh_geometry)
 
 
 async def mesh_field(request: Request) -> Response:
     """Serve the field of one of the session's `MeshView`s, at the version its page names."""
     session = await _session_off_loop(request)
-    if session is None:
-        return PlainTextResponse("Not Found", status_code=404, headers=_NO_STORE)
-    body = await run_in_threadpool(
-        session.mesh_field,
-        request.path_params["widget_id"],
-        request.query_params.get("version", ""),
-    )
-    if body is None:
-        return PlainTextResponse("Not Found", status_code=404, headers=_NO_STORE)
-    # its address names its content, as the geometry's
-    return Response(body, media_type="application/octet-stream", headers=_PICTURE_HEADERS)
+    return await _mesh_values(request, None if session is None else session.mesh_field)
 
 
 async def mesh_deformation(request: Request) -> Response:
     """Serve the deformation of one of the session's `MeshView`s, at the version its page names."""
     session = await _session_off_loop(request)
-    if session is None:
+    return await _mesh_values(request, None if session is None else session.mesh_deformation)
+
+
+async def _mesh_values(
+    request: Request, read: Callable[[str, str], bytes | None] | None
+) -> Response:
+    """Answer with what `read`, a method of the session, gives.
+
+    404 without a session or a mesh view, 204 at a version that the view doesn't show.
+    """
+    if read is None:
         return PlainTextResponse("Not Found", status_code=404, headers=_NO_STORE)
-    body = await run_in_threadpool(
-        session.mesh_deformation,
-        request.path_params["widget_id"],
-        request.query_params.get("version", ""),
-    )
+    try:
+        body = await run_in_threadpool(
+            read, request.path_params["widget_id"], request.query_params.get("version", "")
+        )
+    except OutdatedMeshError:
+        # the view changed since the page showed it, as when its user goes fast through the
+        # steps: no error for the browser to log, and nothing for it to keep
+        return Response(status_code=204, headers=_NO_STORE)
     if body is None:
         return PlainTextResponse("Not Found", status_code=404, headers=_NO_STORE)
-    # its address names its content, as the geometry's
+    # its address names its content, as an image's: the browser keeps it, no one else
     return Response(body, media_type="application/octet-stream", headers=_PICTURE_HEADERS)
 
 
