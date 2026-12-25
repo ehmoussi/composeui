@@ -72,7 +72,7 @@ from tests.pipechart import PipeChartMainView
 from tests.qtcore.support import _widget
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import Callable, Iterable
     from pathlib import Path
 
     from numpy.typing import NDArray
@@ -480,7 +480,7 @@ def test_a_scatter_series_is_drawn_as_dots_over_the_lines(qtbot: QtBot) -> None:
 
     assert model.opts["symbol"] is None
     assert model.opts["pen"].color().name() == SERIES_COLORS[False][0]
-    assert measured.opts["pen"].style() == Qt.PenStyle.NoPen
+    assert not measured.curve.isVisible()
     assert measured.opts["symbol"] == "o"
     assert measured.opts["symbolBrush"].color().name() == SERIES_COLORS[False][1]
     assert chart.legend_names() == ["D = 50 mm", "Measured, D = 50 mm"]
@@ -490,7 +490,7 @@ def test_a_scatter_series_is_drawn_as_dots_over_the_lines(qtbot: QtBot) -> None:
         for curve in view.chart.series
     ]
     assert model.opts["symbol"] == "o"
-    assert model.opts["pen"].style() == Qt.PenStyle.NoPen
+    assert not model.curve.isVisible()
 
 
 def _chart_page_chart(qtbot: QtBot, name: str = "energy") -> tuple[ChartPagesMainView, QChart]:
@@ -746,7 +746,7 @@ def test_a_long_series_with_many_small_gaps_is_drawn_whole(qtbot: QtBot, missing
 
     (curve,) = _plot_item(chart).listDataItems()
     drawn_x, drawn_y = curve.getData()
-    assert len(drawn_x) < count / 4  # thinned: a gap in each bucket of points
+    assert len(drawn_x) < count / 4  # thinned, and without the gaps narrower than a pixel
     is_drawn = np.isfinite(drawn_y)
     is_in_gap = (drawn_x > 50_100) & (drawn_x < 59_900)
     assert not is_drawn[is_in_gap].any()  # the wide gap stays a gap
@@ -811,7 +811,7 @@ def test_a_line_shows_a_point_alone_between_two_gaps_as_a_dot(qtbot: QtBot) -> N
     ("x", "y"),
     [
         ([0, 1, 1, 0, 0], [0, 0, 1, 1, 0]),  # it ends where it starts
-        ([0, 0, 1, 1, 2, 2], [1, 5, math.nan, math.nan, 2, 7]),  # as pyqtgraph's thinning gives
+        ([0, 0, 1, 1, 2, 2], [1, 5, math.nan, math.nan, 2, 7]),  # parts straight up
     ],
     ids=["closed", "upright"],
 )
@@ -831,16 +831,16 @@ def test_a_long_line_shows_as_dots_only_what_it_cannot_draw(qtbot: QtBot) -> Non
     view.chart.reference_lines = []
     count = 200_000
     y = [math.nan] * count
-    y[0] = y[-3] = 1  # pyqtgraph's thinning leaves the last points out
+    y[0] = y[-3] = 1  # at its start, and near its end
     y[count // 2 : count // 2 + 3] = [5, 5.001, 5.002]  # far less than a pixel wide
 
     view.chart.series = [Series.line("Run", range(count), y)]
     qtbot.waitUntil(lambda: _view_box(chart).viewRange()[0][1] > count)
     _start, (x, top), end = _places(_dots(chart))
-    assert (x, top) == (pytest.approx(count / 2, abs=100), pytest.approx(5, abs=0.01))
+    assert (x, top) == (count / 2, 5)
     assert end == (count - 3, 1)
 
-    # each point is alone, but the line, thinned, shows them all
+    # each point is alone, but no gap is as wide as a pixel: one line
     view.chart.series = [Series.line("Run", range(count), [1, math.nan] * (count // 2))]
     assert _dots(chart) == []
 
@@ -2704,3 +2704,291 @@ def test_a_heatmap_s_paint_takes_as_long_for_many_cells_as_for_a_few(qtbot: QtBo
 
     # a rectangle per cell gave about 16
     assert growth(make_paint, 60, factor=16) < 6
+
+
+def _scattered(count: int) -> tuple[list[float], list[float]]:
+    """Get points in no order of x, spread over 0 to 1 both ways."""
+    return (
+        [index * 7919 % count / count for index in range(count)],
+        [index * 104729 % 997 / 997 for index in range(count)],
+    )
+
+
+def _drawn_points(chart: QChart) -> list[tuple[float, float]]:
+    (item,) = _plot_item(chart).listDataItems()
+    xs, ys = item.curve.getData()  # the item's own would pick the points again
+    return [(x, y) for x, y in zip(xs.tolist(), ys.tolist()) if math.isfinite(y)]
+
+
+def test_a_chart_shows_each_dot_at_its_place_whatever_their_number_and_order(
+    qtbot: QtBot,
+) -> None:
+    view, chart = _rendered_chart(qtbot)
+    view_box = _view_box(chart)
+    view.chart.reference_lines = []
+    x, y = _scattered(20_000)
+    # a line first: its dots are not the points that it was thinned to
+    view.chart.series = [Series.line("Run", x, y)]
+    qtbot.waitUntil(lambda: 1 <= view_box.viewRange()[0][1] < 2)
+    view.chart.series = [Series.scatter("Run", x, y)]
+
+    assert sorted(_places(_dots(chart))) == sorted(zip(x, y))
+
+    # those in the part that the user zooms into, with the y axis fitted to them
+    y = [value if 0.2 <= at <= 0.3 else value + 50 for at, value in zip(x, y)]
+    view.chart.series = [Series.scatter("Run", x, y)]
+    view_box.setXRange(0.22, 0.28, padding=0)
+    qtbot.waitUntil(lambda: view_box.viewRange()[1][1] < 2)
+    shown = {(at, value) for at, value in _places(_dots(chart)) if 0.22 <= at <= 0.28}
+    assert shown == {(at, value) for at, value in zip(x, y) if 0.22 <= at <= 0.28}
+    view_box.setXRange(0.3, 0.36, padding=0)  # a pan from there
+    shown = {(at, value) for at, value in _places(_dots(chart)) if 0.3 <= at <= 0.36}
+    assert shown == {(at, value) for at, value in zip(x, y) if 0.3 <= at <= 0.36}
+    view_box.enableAutoRange()
+    qtbot.waitUntil(lambda: view_box.viewRange()[1][1] > 50)
+    assert len(_dots(chart)) == len(x)
+
+    # a dot just past the edge shows its half in the view, one far from it doesn't
+    view.chart.series = [Series.scatter("Run", [0, 1, 1.001, 2], [1, 2, 3, 4])]
+    view_box.setXRange(0.5, 1, padding=0)
+    assert _places(_dots(chart)) == [(1, 2), (1.001, 3)]
+
+
+def test_a_dot_far_above_the_view_stays_at_its_place(qtbot: QtBot) -> None:
+    view, chart = _rendered_chart(qtbot)
+    view_box = _view_box(chart)
+    view.chart.reference_lines = []
+    view.chart.series = [Series.scatter("Run", [0, 1, 2], [0, 1, 1e12])]
+
+    view_box.setYRange(0, 1, padding=0)
+    view_box.setXRange(0.5, 2.5, padding=0)
+
+    assert _places(_dots(chart)) == [(1, 1), (2, 1e12)]
+
+
+def test_a_scatter_without_points_has_its_color_in_the_legend(qtbot: QtBot) -> None:
+    view, chart = _rendered_chart(qtbot)
+    view.chart.series = [Series.scatter("Run", [0], [0])]
+    with_points = _legend_image(chart)
+    empty_view, empty = _rendered_chart(qtbot)
+
+    empty_view.chart.series = [Series.scatter("Run", [], [])]
+
+    assert _legend_image(empty) == with_points
+
+
+def test_a_pan_of_a_zoomed_line_takes_as_long_for_many_points_as_for_a_few(
+    qtbot: QtBot,
+) -> None:
+    def make_pan(count: int) -> Callable[[], None]:
+        view, chart = _rendered_chart(qtbot)
+        view_box = _view_box(chart)
+        view.chart.reference_lines = []
+        view.chart.series = [Series.line("Run", range(count), [at % 7 for at in range(count)])]
+        starts = itertools.cycle([1000, 1100])
+
+        def pan() -> None:
+            start = next(starts)
+            view_box.setXRange(start, start + 1000, padding=0)
+            assert start - 1 <= _drawn_points(chart)[0][0] <= start
+
+        pan()  # zoomed, and the x's order read: each run then finds them
+        return pan
+
+    # the points outside the view read at each pan gave 12
+    assert growth(make_pan, 60_000, factor=16) < 6
+
+
+def _spiral() -> tuple[list[float], list[float]]:
+    turns = [index / 20_000 for index in range(20_001)]
+    return (
+        [turn * math.cos(20 * math.pi * turn) for turn in turns],
+        [turn * math.sin(20 * math.pi * turn) for turn in turns],
+    )
+
+
+def _uneven() -> tuple[list[float], list[float]]:
+    """Get a solver's results: many tiny steps, then a few long ones."""
+    x = [index / 100_000 for index in range(100_000)] + [1 + index / 2 for index in range(200)]
+    return x, [math.sin(at / 3) for at in x]
+
+
+def _noisy() -> tuple[list[float], list[float]]:
+    """Get a signal whose peaks are neither the first nor the last point of their pixel."""
+    count = 20_000
+    return (
+        [index / count for index in range(count)],
+        [index * 104729 % 997 / 997 for index in range(count)],
+    )
+
+
+@pytest.mark.parametrize("make_points", [_spiral, _uneven, _noisy])
+@pytest.mark.parametrize("zoom", [None, (0.1, 0.4)], ids=["whole", "zoomed"])
+def test_a_long_line_reaches_as_far_in_each_pixel_as_all_its_points(
+    qtbot: QtBot,
+    make_points: Callable[[], tuple[list[float], list[float]]],
+    zoom: tuple[float, float] | None,
+) -> None:
+    view, chart = _rendered_chart(qtbot)
+    view_box = _view_box(chart)
+    view.chart.reference_lines = []
+    x, y = make_points()
+    view.chart.series = [Series.line("Run", x, y)]
+    qtbot.waitUntil(lambda: view_box.viewRange()[0][0] < min(x))
+    qtbot.waitUntil(lambda: max(x) <= view_box.viewRange()[0][1] < 2 * max(x))
+    if zoom is not None:
+        view_box.setXRange(0.5, 0.6, padding=0)
+        view_box.setXRange(*zoom, padding=0)  # a zoom from another one
+    low, high = view_box.viewRange()[0]
+    halves = int(view_box.width() * 2)  # of a pixel, in the view
+
+    def reaches(points: Iterable[tuple[float, float]]) -> dict[int, tuple[float, float]]:
+        """Get the lowest and the highest point of each pixel."""
+        found: dict[int, tuple[float, float]] = {}
+        for at, value in points:
+            if low <= at <= high:
+                pixel = min(int((at - low) / (high - low) * halves), halves - 1) // 2
+                least, most = found.get(pixel, (value, value))
+                found[pixel] = (min(least, value), max(most, value))
+        return found
+
+    points = list(zip(x, y))
+    drawn = _drawn_points(chart)
+    assert len(drawn) < len(points)
+    assert set(drawn) <= set(points)
+    assert reaches(drawn) == reaches(points)
+    if zoom is None:
+        assert (drawn[0], drawn[-1]) == (points[0], points[-1])
+
+
+def test_a_zoom_into_a_closed_line_shows_both_its_sides(qtbot: QtBot) -> None:
+    view, chart = _rendered_chart(qtbot)
+    view_box = _view_box(chart)
+    view.chart.reference_lines = []
+    x = [0, 1, 2, 2, 2, 3, 4, 5, 5, 4, 3, 2, 1, 0]
+    y = [0, 1, 2, 2.5, 2.2, 3, 90, 90, 95, 95, -3, -2, -1, 0]
+    view.chart.series = [Series.line("Loop", x, y)]
+    qtbot.waitUntil(lambda: view_box.viewRange()[1][1] > 95)
+
+    view_box.setXRange(1.5, 2.5, padding=0)
+
+    # each side in the view, and the points that lead there: the y axis fits these alone
+    qtbot.waitUntil(lambda: view_box.viewRange()[1][1] < 10)
+    sides = [(1, 1), (2, 2), (2, 2.5), (2, 2.2), (3, 3), (3, -3), (2, -2), (1, -1)]
+    assert _drawn_points(chart) == sides
+
+    # dots at the same zoom, then a line again, which needs the points past the view
+    view.chart.series = [Series.scatter("Loop", x, y)]
+    assert _places(_dots(chart)) == [(2, 2), (2, 2.5), (2, 2.2), (2, -2)]
+    view.chart.series = [Series.line("Loop", x, y)]
+    assert _drawn_points(chart) == sides
+
+
+def test_a_long_line_is_drawn_finer_in_a_wider_window(qtbot: QtBot) -> None:
+    view, chart = _rendered_chart(qtbot)
+    view_box = _view_box(chart)
+    view.chart.reference_lines = []
+    x, y = _noisy()
+    view.chart.series = [Series.line("Run", x, y)]
+    view_box.setXRange(0, 1, padding=0)  # the same x at each width
+    narrow_width, narrow = view_box.width(), len(_drawn_points(chart))
+
+    chart.window().resize(1800, 700)
+
+    qtbot.waitUntil(lambda: view_box.width() > 1.5 * narrow_width)
+    assert len(_drawn_points(chart)) > 1.3 * narrow
+
+
+def test_a_long_line_is_not_joined_across_a_few_narrow_gaps(qtbot: QtBot) -> None:
+    view, chart = _rendered_chart(qtbot)
+    view.chart.reference_lines = []
+    # flat parts, at 0 and 1 in turn, each a thousandth after the one before
+    x: list[float] = []
+    y: list[float] = []
+    for part in range(12):
+        x += [part + index / 3000 * 0.999 for index in range(3000)]
+        y += [part % 2] * 3000
+        x.append(part + 0.9995)
+        y.append(math.nan)
+
+    view.chart.series = [Series.line("Run", x, y)]
+    qtbot.waitUntil(lambda: _view_box(chart).viewRange()[0][1] >= max(x))
+
+    (item,) = _plot_item(chart).listDataItems()
+    _xs, heights = item.curve.getData()
+    assert not np.any(np.abs(np.diff(heights)) == 1)
+
+
+@pytest.mark.parametrize("on_y2", [False, True], ids=["y", "y2"])
+def test_dots_that_stay_the_same_are_not_drawn_again(
+    qtbot: QtBot, monkeypatch: pytest.MonkeyPatch, *, on_y2: bool
+) -> None:
+    view, chart = _rendered_chart(qtbot)
+    view_box = _view_box(chart)
+    view.chart.reference_lines = []
+    view.chart.series = [Series.scatter("Run", [0, 1, 2], [0, 1, 2], on_y2=on_y2)]
+    qtbot.waitUntil(lambda: 2 <= view_box.viewRange()[0][1] < 3)
+    dots = next(item for item in chart.items() if isinstance(item, pg.PlotDataItem))
+    drawn: list[object] = []
+    set_data = pg.ScatterPlotItem.setData
+
+    def record(item: pg.ScatterPlotItem, *args: object, **options: object) -> None:
+        drawn.append(item)
+        set_data(item, *args, **options)
+
+    monkeypatch.setattr(pg.ScatterPlotItem, "setData", record)
+
+    view_box.setYRange(0, 1)  # a pan along y, the x still fitted
+    width = view_box.width()
+    chart.window().resize(1200, 700)
+    qtbot.waitUntil(lambda: view_box.width() > width)
+    assert drawn == []
+
+    view_box.setXRange(0.5, 1.5, padding=0)
+    assert [(spot.pos().x(), spot.pos().y()) for spot in dots.scatter.points()] == [(1, 1)]
+    assert len(drawn) == 1
+
+    # other points, in the same style
+    view.chart.series = [Series.scatter("Run", [0, 1, 2], [0, 1.5, 2], on_y2=on_y2)]
+    assert [(spot.pos().x(), spot.pos().y()) for spot in dots.scatter.points()] == [(1, 1.5)]
+    assert len(drawn) == 2
+
+
+def test_the_y_axis_fits_the_peaks_of_a_longer_line_that_comes(qtbot: QtBot) -> None:
+    view, chart = _rendered_chart(qtbot)
+    view_box = _view_box(chart)
+    view.chart.reference_lines = []
+    view.chart.series = [Series.line("Run", [0, 1], [0, 1])]
+    qtbot.waitUntil(lambda: 1 <= view_box.viewRange()[1][1] < 2)
+
+    y = [0.0] * 20_000
+    y[15_000] = 100
+    # no point is in the view that fits the first line
+    view.chart.series = [Series.line("Run", range(1_000, 21_000), y)]
+
+    qtbot.waitUntil(lambda: view_box.viewRange()[0][1] >= 20_999)
+    qtbot.waitUntil(lambda: view_box.viewRange()[1][1] >= 100)
+
+
+def test_the_context_menu_has_no_way_to_move_the_points(qtbot: QtBot) -> None:
+    _view, chart = _rendered_chart(qtbot)
+
+    menu = _plot_item(chart).ctrlMenu
+    assert menu is not None
+    shown = [action.text() for action in menu.actions() if action.isVisible()]
+
+    assert "Grid" in shown
+    assert "Downsample" not in shown
+
+
+def test_a_long_line_s_gap_between_points_at_the_same_x_stays_a_gap(qtbot: QtBot) -> None:
+    view, chart = _rendered_chart(qtbot)
+    view.chart.reference_lines = []
+    x = [*range(20_000), 20_000, 20_000, 20_000]  # no zoom along x would show it
+    y = [0.0] * 20_000 + [1, math.nan, 2]
+    view.chart.series = [Series.line("Run", x, y)]
+    qtbot.waitUntil(lambda: _view_box(chart).viewRange()[0][1] > 20_000)
+
+    (item,) = _plot_item(chart).listDataItems()
+    _xs, ys = item.curve.getData()
+    assert ys[-3:].tolist() == pytest.approx([1, math.nan, 2], nan_ok=True)
