@@ -1002,7 +1002,15 @@ class WebSession(RenderTarget):
             renderer = self._acting(widget_id, event)
             if renderer is None:
                 return None
-            return self._respond(functools.partial(renderer.dispatch, event, form))
+            work = renderer.work_before(event, form)
+            if work is None:
+                return self._respond(functools.partial(renderer.dispatch, event, form))
+        act = work()
+        with self.lock:
+            # the session may have ended meanwhile, and what the page lets act may have changed
+            self._check_not_ended()
+            is_there = self._acting(widget_id, event) is not None
+            return self._respond(act) if is_there else None
 
     def pick_files(
         self, widget_id: str, files: Sequence[ReceivedFile], form: Mapping[str, str] | None = None

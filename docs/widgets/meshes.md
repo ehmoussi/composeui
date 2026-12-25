@@ -161,6 +161,60 @@ Then open http://127.0.0.1:8000 in a browser. For a Qt window, add `--backend qt
   `value_format`, the title or the description. After a study opens, build the mesh again from the
   model. An app that picks a scale for each field sets `color_scale` again too.
 
+## What the user clicks
+
+`clicked` emits a `MeshPick` when the user clicks the mesh: the cell, the point and the groups
+under the pointer. For example, an app shows the cell that the user clicks, to give it a load:
+
+```python
+import composeui as cui
+
+points = [(x, y, 0) for x in range(3) for y in range(2)]
+quads = [[0, 2, 3, 1], [2, 4, 5, 3]]  # two squares that share the points 2 and 3
+
+
+@cui.define_view
+class PlateMainView(cui.MainView):
+    app_title = "Plate"
+    has_file_menu = False  # nothing to save
+
+    plate: cui.MeshView = cui.child(
+        cui.MeshView,
+        title="Plate",
+        mesh=cui.Mesh(points, {cui.CellType.QUAD: quads}, {"left": [0], "right": [1]}),
+        shown_groups=["left", "right"],
+    )
+    chosen: cui.LabelView = cui.child(cui.LabelView, text="Click a cell")
+
+    def __attrs_post_init__(self) -> None:
+        super().__attrs_post_init__()
+        self.plate.clicked.connect(self.choose)
+
+    def choose(self, pick: cui.MeshPick) -> None:
+        self.chosen.text = f"Cell {pick.cell}, near the point {pick.point}, group {pick.group}"
+```
+
+- **The cell.** `cell` is the number of the cell clicked, as in a group (see
+  [The mesh and its groups](#the-mesh-and-its-groups)): `mesh.fields[name].values[pick.cell]` is
+  its value in a field on the cells. Where a 2D cell lies on the face of a 3D one, as in the skin
+  of a MED mesh, it is the 2D cell.
+- **The point.** `point` is the number of the point nearest to the click, among those of the face
+  clicked.
+- **The groups.** `group` is the shown group whose color the place has, or `None` for a cell in
+  none of `shown_groups`. `groups` has the name of every group of the mesh that holds the cell,
+  shown or not.
+- **From 0, in the mesh's order.** The numbers are the rows of the arrays given to `Mesh`: they can
+  differ from those of a solver's file, which often start at 1. `Mesh` numbers the cells kind after
+  kind, so a mesh from [another library](meshes-from-other-libraries.md) whose kinds are mixed
+  has its cells in another order there.
+- **See-through cells.** With `OtherCells.TRANSPARENT`, a click goes through the grey cells to the
+  colored group behind them, as the eye does. It gives a grey cell where no group is behind.
+- **Line cells.** A click at most 4 pixels from a line cell, such as a beam, gives this cell.
+- **No drag.** A press that goes 3 pixels away or more turns the mesh, and emits nothing. A click
+  beside the mesh, on the orientation axes, or on a disabled view emits nothing either.
+- **From the keyboard.** Once the view has the focus, Enter gives the cell at the center of the
+  view.
+
 ## Fields
 
 A field holds values on the points, on the cells, or on the corners of each cell of a mesh,

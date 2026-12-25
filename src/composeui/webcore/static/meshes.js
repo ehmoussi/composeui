@@ -44,6 +44,13 @@
      a press, on the axes or the mesh, is a drag, in pixels: `MESH_DRAG_DISTANCE` on Qt */
   var AXES_TURN = 2;
   var DRAG_DISTANCE = 3;
+  /* how far from a line cell the pointer still picks it, in pixels, and how near two depths are
+     at the same place, as a share of the depth: `MESH_LINE_REACH` and `MESH_SAME_DEPTH` on Qt */
+  var LINE_REACH = 4;
+  var SAME_DEPTH = 1e-5;
+  /* how much a face slants at most where a line on it is picked beside the line itself, as the
+     depth that it goes for a pixel's size on the screen: `MESH_LINE_SLANT` on Qt */
+  var LINE_SLANT = 10;
   /* the renderers that draw with the processor, by their names: Chromium's SwiftShader, Mesa's
      llvmpipe and softpipe, Windows's Basic Render Driver, and Apple's Software Renderer */
   var SOFTWARE = /swiftshader|llvmpipe|softpipe|basic render|software/i;
@@ -283,7 +290,6 @@
     var base = new Float32Array(take(header.points, 3).buffer); // the floats of these bits
     var parts = header.parts.map(function (counts) {
       var triangles = take(counts[0], 3);
-      offset += counts[0] * 4; // each triangle's cell: for picking, not drawn
       return {triangles: triangles, edges: take(counts[1], 2), segments: take(counts[2], 2)};
     });
     if (offset !== buffer.byteLength) throw new Error("Mesh geometry of another length");
@@ -720,13 +726,13 @@
     // each part's triangles, then its segments, part after part
     var perTriangle = on === "corners" ? 3 : 1;
     var perSegment = on === "corners" ? 2 : 1;
-    var counts = /** @type {[number, number, number][]} */ (entry.counts);
+    var counts = /** @type {MeshCounts[]} */ (entry.counts);
     var start = 0;
     for (var before = 0; before < index; before++) {
-      var other = /** @type {[number, number, number]} */ (counts[before]);
+      var other = /** @type {MeshCounts} */ (counts[before]);
       start += other[0] * perTriangle + other[2] * perSegment;
     }
-    var own = /** @type {[number, number, number]} */ (counts[index]);
+    var own = /** @type {MeshCounts} */ (counts[index]);
     var middle = start + own[0] * perTriangle;
     if (on === "corners") setOwnCorners(part, entry.points.getData());
     else shareCorners(entry, part);
@@ -818,6 +824,218 @@
         swap: "none"
       }).then(settled, settled);
     }, POST_DELAY);
+  }
+  /** @param {MeshVector} a @param {MeshVector} b @returns {number} */
+  function dot(a, b) { return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]; }
+  /* `from` moved by `share` of `way` */
+  /** @param {MeshVector} from @param {number} share @param {MeshVector} way
+      @returns {MeshVector} */
+  function along(from, share, way) {
+    return [from[0] + share * way[0], from[1] + share * way[1], from[2] + share * way[2]];
+  }
+  /* the line from the camera through `x` and `y`, in the page's pixels from the corner of the
+     canvas */
+  /** @param {MeshEntry} entry @param {number} x @param {number} y @returns {MeshRay} */
+  function rayAt(entry, x, y) {
+    var vtkCamera = entry.renderer.getActiveCamera();
+    /** @type {MeshVector} */
+    var from = vtkCamera.getPosition();
+    var sight = /** @type {MeshVector} */ (unit(along(vtkCamera.getFocalPoint(), -1, from)));
+    var right = /** @type {MeshVector} */ (unit(cross(sight, vtkCamera.getViewUp())));
+    var up = /** @type {MeshVector} */ (cross(right, sight));
+    var height = entry.container.clientHeight;
+    var pixel = 2 * Math.tan(vtkCamera.getViewAngle() * Math.PI / 360) / height;
+    var across = (x - entry.container.clientWidth / 2) * pixel;
+    var upward = (height / 2 - y) * pixel;
+    return {
+      from: from, sight: sight, right: right, up: up, pixel: pixel,
+      near: vtkCamera.getClippingRange()[0],
+      toward: along(along(sight, across, right), upward, up)
+    };
+  }
+  /* the nearest of `triangles` that the ray crosses, from either side; null: none. Each one in
+     turn (Moller and Trumbore): 5 ms for 420,000, once per click or rest of the mouse, and no
+     index to keep */
+  /**
+   * @param {any} points a Float32Array @param {any} triangles a Uint32Array: without its type,
+   *   which would ask for a check at each of their numbers
+   * @param {MeshRay} ray @returns {{index: number, depth: number} | null}
+   */
+  function nearestTriangle(points, triangles, ray) {
+    var ox = ray.from[0], oy = ray.from[1], oz = ray.from[2];
+    var dx = ray.toward[0], dy = ray.toward[1], dz = ray.toward[2];
+    var nearest = -1;
+    var best = Infinity;
+    for (var at = 0; at < triangles.length; at += 3) {
+      var a = triangles[at] * 3, b = triangles[at + 1] * 3, c = triangles[at + 2] * 3;
+      var ax = points[a], ay = points[a + 1], az = points[a + 2];
+      var ux = points[b] - ax, uy = points[b + 1] - ay, uz = points[b + 2] - az;
+      var vx = points[c] - ax, vy = points[c + 1] - ay, vz = points[c + 2] - az;
+      var px = dy * vz - dz * vy, py = dz * vx - dx * vz, pz = dx * vy - dy * vx;
+      var area = ux * px + uy * py + uz * pz;
+      if (area === 0) continue; // seen from its side
+      var tx = ox - ax, ty = oy - ay, tz = oz - az;
+      var u = (tx * px + ty * py + tz * pz) / area;
+      if (!(u >= 0 && u <= 1)) continue; // also a point that is not a number
+      var qx = ty * uz - tz * uy, qy = tz * ux - tx * uz, qz = tx * uy - ty * ux;
+      var v = (dx * qx + dy * qy + dz * qz) / area;
+      if (!(v >= 0 && u + v <= 1)) continue;
+      var depth = (vx * qx + vy * qy + vz * qz) / area;
+      if (depth >= ray.near && depth < best) {
+        best = depth;
+        nearest = at / 3;
+      }
+    }
+    return nearest === -1 ? null : {index: nearest, depth: best};
+  }
+  /* the segment nearest to the pointer on the screen, at most `LINE_REACH` pixels from it and
+     not behind the depth `farthest`, with the way from the camera to its place; null: none */
+  /**
+   * @param {any} points a Float32Array @param {any} segments a Uint32Array
+   * @param {MeshRay} ray @param {number} farthest
+   * @returns {{index: number, depth: number, distance: number, toward: MeshVector} | null}
+   */
+  function nearestSegment(points, segments, ray, farthest) {
+    /* how far an end stands from the pointer, to the right and up, at its depth, and this depth */
+    /** @param {number} point @returns {MeshVector} */
+    function seen(point) {
+      var away = along(pointAt(points, point), -1, ray.from);
+      var depth = dot(away, ray.sight);
+      var gap = along(away, -depth, ray.toward);
+      return [dot(gap, ray.right), dot(gap, ray.up), depth];
+    }
+    var nearest = null;
+    for (var at = 0; at < segments.length; at += 2) {
+      var a = seen(segments[at]), b = seen(segments[at + 1]);
+      if (a[2] > b[2]) {
+        var farther = a;
+        a = b;
+        b = farther;
+      }
+      if (!(b[2] >= ray.near)) continue; // behind the camera, or not a number
+      // the part in front of it
+      if (a[2] < ray.near) a = along(a, (ray.near - a[2]) / (b[2] - a[2]), along(b, -1, a));
+      // on the screen, in pixels from the pointer
+      var ax = a[0] / a[2] / ray.pixel, ay = a[1] / a[2] / ray.pixel;
+      var ex = b[0] / b[2] / ray.pixel - ax, ey = b[1] / b[2] / ray.pixel - ay;
+      var length = ex * ex + ey * ey;
+      var share = length > 0 ? Math.min(1, Math.max(0, -(ax * ex + ay * ey) / length)) : 0;
+      var x = ax + share * ex, y = ay + share * ey;
+      var distance = Math.hypot(x, y);
+      if (!(distance <= LINE_REACH)) continue;
+      var depth = 1 / ((1 - share) / a[2] + share / b[2]);
+      if (depth <= farthest && (nearest === null || distance < nearest.distance)) {
+        nearest = {
+          index: at / 2, depth: depth, distance: distance,
+          toward: along(along(ray.toward, x * ray.pixel, ray.right), y * ray.pixel, ray.up)
+        };
+      }
+    }
+    return nearest;
+  }
+  /** @param {any} points a Float32Array @param {number} point @returns {MeshVector} */
+  function pointAt(points, point) {
+    return [points[point * 3], points[point * 3 + 1], points[point * 3 + 2]];
+  }
+  /* the points of a face or of a segment of a part: a quad's 4 for either of its halves */
+  /** @param {MeshPart} part @param {MeshCounts} counts @param {number} face
+      @returns {number[]} */
+  function pointsOf(part, counts, face) {
+    var triangles = counts[0], quads = counts[3];
+    if (face >= triangles) {
+      return Array.from(part.segments.subarray((face - triangles) * 2, (face - triangles) * 2 + 2));
+    }
+    var found = Array.from(part.triangles.subarray(face * 3, face * 3 + 3));
+    if (face < triangles - 2 * quads) return found;
+    var other = face < triangles - quads ? face + quads : face - quads;
+    return found.concat(Array.from(part.triangles.subarray(other * 3, other * 3 + 3)));
+  }
+  /* what the image shows at a place of the page: the nearest face, or a line cell in front of
+     it or on it. The see-through cells only where nothing opaque stands behind them: the user
+     sees through them. Null beside the mesh, or while the image is not what the JSON says */
+  /** @param {MeshEntry} entry @param {number} clientX @param {number} clientY
+      @returns {MeshHit | null} */
+  function hitAt(entry, clientX, clientY) {
+    if (entry.version === null || entry.version !== entry.drawn.version) return null;
+    var box = entry.container.getBoundingClientRect();
+    var ray = rayAt(entry, clientX - box.left, clientY - box.top);
+    return nearestHit(entry, ray, true) || nearestHit(entry, ray, false);
+  }
+  /* the nearest face of `shown`, some parts with their place and look; at the depth Infinity:
+     none. The other cells come last: a group's face wins at the same depth, as it is drawn */
+  /**
+   * @param {any} points a Float32Array
+   * @param {{part: MeshPart, index: number, look: MeshPartSpec}[]} shown @param {MeshRay} ray
+   */
+  function nearestFace(points, shown, ray) {
+    var found = {part: -1, face: -1, depth: Infinity, toward: ray.toward};
+    shown.forEach(function (item) {
+      var face = nearestTriangle(points, item.part.triangles, ray);
+      if (face === null ||
+          face.depth > found.depth * (item.look.group ? 1 : 1 - SAME_DEPTH)) return;
+      found = {part: item.index, face: face.index, depth: face.depth, toward: ray.toward};
+    });
+    return found;
+  }
+  /* the nearest hit among the opaque parts, or among the see-through ones */
+  /** @param {MeshEntry} entry @param {MeshRay} ray @param {boolean} isOpaque
+      @returns {MeshHit | null} */
+  function nearestHit(entry, ray, isOpaque) {
+    /** @type {Float32Array} where the deformation moved them */
+    var points = entry.points.getData();
+    var shown = entry.parts.map(function (part, index) {
+      return {part: part, index: index, look: /** @type {MeshPartSpec} */ (
+        entry.drawn.parts[index])};
+    }).filter(function (item) { return (item.look.opacity === 1) === isOpaque; });
+    var found = nearestFace(points, shown, ray);
+    // on a face that slants, the line's place can be farther than the pointer's
+    var farthest = found.depth * (1 + LINE_SLANT * LINE_REACH * ray.pixel);
+    var reach = Infinity;
+    var line = found;
+    shown.forEach(function (item) {
+      var near = nearestSegment(points, item.part.segments, ray, farthest);
+      if (near === null || near.distance >= reach) return;
+      reach = near.distance;
+      line = {
+        part: item.index, face: item.part.triangles.length / 3 + near.index, depth: near.depth,
+        toward: near.toward
+      };
+    });
+    // a line behind the face drawn at its own place is hidden
+    if (line !== found && line.depth <= (1 + SAME_DEPTH) *
+        nearestFace(points, shown, Object.assign({}, ray, {toward: line.toward})).depth) {
+      found = line;
+    }
+    if (found.part === -1) return null;
+    var place = along(ray.from, found.depth, found.toward);
+    /** @param {number} point */
+    function away(point) {
+      return Math.hypot.apply(null, along(pointAt(points, point), -1, place));
+    }
+    var corners = pointsOf(
+      /** @type {MeshPart} */ (entry.parts[found.part]),
+      /** @type {MeshCounts} */ (/** @type {MeshCounts[]} */ (entry.counts)[found.part]),
+      found.face
+    );
+    return {
+      part: found.part, face: found.face, depth: found.depth,
+      point: corners.reduce(function (a, b) { return away(b) < away(a) ? b : a; })
+    };
+  }
+  /* the user clicked the image, or pressed Enter: posted at once, with the version of the image,
+     which the server compares with its own */
+  /** @param {MeshEntry} entry @param {number} clientX @param {number} clientY */
+  function click(entry, clientX, clientY) {
+    var hit = hitAt(entry, clientX, clientY);
+    if (hit === null) return;
+    htmx.ajax("post", "/_composeui/widget/" + entry.id, {
+      source: entry.element,
+      values: {
+        event: "click", version: /** @type {string} */ (entry.version), part: hit.part,
+        face: hit.face, point: hit.point
+      },
+      swap: "none"
+    });
   }
   /* the axes in the top right corner (`orientation_axes`): SVG over the canvas, drawn again
      at each change of the camera. A dot per end of an axis, the plus ones lettered, nearer
@@ -1010,6 +1228,12 @@
       .querySelector("[data-mesh-legend]");
     element.addEventListener("keydown", function (event) {
       if (!entry.spec.enabled) return;
+      if (event.key === "Enter") {
+        event.preventDefault();
+        var box = entry.container.getBoundingClientRect();
+        click(entry, box.left + box.width / 2, box.top + box.height / 2);
+        return;
+      }
       var vtkCamera = entry.renderer.getActiveCamera();
       if (event.key === "+" || event.key === "=") vtkCamera.dolly(ZOOM_STEP);
       else if (event.key === "-") vtkCamera.dolly(1 / ZOOM_STEP);
@@ -1378,8 +1602,13 @@
   // on the page, after the handlers of the canvas and the axes, which may miss it
   ["pointerup", "pointercancel"].forEach(function (name) {
     document.addEventListener(name, function (event) {
+      var release = /** @type {PointerEvent} */ (event);
       meshes.forEach(function (entry) {
-        endHold(entry, /** @type {PointerEvent} */ (event).pointerId);
+        var press = entry.still === null ? null : entry.still.press;
+        var isClick = name === "pointerup" && press !== null && press.button === 0 &&
+          press.pointerId === release.pointerId && isNear(press, release);
+        endHold(entry, release.pointerId);
+        if (isClick) click(entry, release.clientX, release.clientY);
       });
     });
   });

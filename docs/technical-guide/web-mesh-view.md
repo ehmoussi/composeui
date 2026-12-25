@@ -39,8 +39,8 @@ renderer (`WebMeshRenderer`) and `meshes.js` keep it out of the fragments, which
   the one that the view shows answers 204, which the browser doesn't keep (`no-store`): see
   "Values that don't come".
 - **Binary, not JSON.** The body is a JSON header's length and the header, then the points as
-  little-endian float32, then each part's triangles, the cell of each triangle, the edges and
-  the segments as uint32, each on 4 bytes, written as the next point says. The
+  little-endian float32, then each part's triangles, edges and
+  segments as uint32, each on 4 bytes, written as the next point says. The
   renderer makes one geometry at a time, so a request that arrives while the geometry is made
   waits for it, such as the field's request that the page sends at the same time.
 - **Differences between rows, for the gzip.** With the plain numbers of a mesh, the gzip of the
@@ -192,6 +192,27 @@ renderer (`WebMeshRenderer`) and `meshes.js` keep it out of the fragments, which
   (`startMove`), and its end posts the camera. vtk.js tells the end of a wheel's move 0.2 s late,
   so this end can come during the next press: it still posts the zoom. On Qt, `VtkCanvas` keeps
   the press back in the same way, and VTK never hears of a click, but on its axes.
+- **The page finds the face, the server names the cell.** A click in place, or Enter, makes
+  `meshes.js` look for the face under the pointer (`hitAt`): a line from the camera through the
+  pointer, against each triangle in turn. That takes 5 to 12 ms on 420,000 triangles, once per
+  click, and needs no index in memory. vtk.js's own picker draws the scene again with a color per
+  cell, or reads each cell through its API. The page posts the part, the face and the point by
+  their places in the geometry, with its version, and the renderer finds the numbers in the places
+  that it keeps (`_Places`). So the page doesn't get the cells' numbers. The server ignores a
+  click on a geometry that the view no longer shows, and refuses a place that the geometry
+  lacks, or a point that isn't the cell's. When it no longer keeps the places, it makes the
+  surfaces again outside the session's lock (`WebRenderer.work_before`), then takes the lock again
+  to apply the click. The session can end meanwhile, and the view can be disabled or go away: the
+  server checks both again (`WebSession.handle_event`). The page picks nothing while the image
+  isn't the JSON's.
+  - **The same answer on Qt.** `QMesh.hit` follows the same rules with VTK's `vtkStaticCellLocator`
+    for the faces, made at the first click on an image. The opaque parts come first, and the
+    see-through cells only where no opaque part is hit. A group's face wins at the same depth, and
+    a line counts by its distance on the screen, unless a face hides it. `tests/meshpicks.py` holds
+    the places that the tests click on both.
+  - **A quad's four points.** The page has a quad as two triangles, and the nearest point can be
+    the one that the clicked half lacks. The core writes the quads last, first halves then second
+    ones (`MeshSurface.quad_count`), so the script finds the other half by its place.
 - **The orientation axes, in SVG.** vtk.js has no widget like VTK's
   `vtkCameraOrientationWidget`, which Qt shows: its `vtkInteractiveOrientationWidget` is a grey
   cube whose faces it picks in the pointer's moves, in its own time. `meshes.js` draws the axes

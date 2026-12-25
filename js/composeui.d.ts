@@ -288,10 +288,12 @@ declare global {
     legend: {title: string; colors: string[]; marks: [number, string][]} | null;
   }
   /* the header of a mesh view's geometry (`_geometry` in `graphics.py`): the count of points,
-     and each part's counts of triangles, edges and segments */
+     and each part's counts of triangles, edges, segments and quads. A quad is two triangles,
+     its first halves after the other triangles, then its second ones (`MeshSurface`) */
+  type MeshCounts = [number, number, number, number];
   interface MeshGeometryHeader {
     points: number;
-    parts: [number, number, number][];
+    parts: MeshCounts[];
   }
   /* what `meshes.js` keeps of each widget */
   interface MeshPart {
@@ -307,10 +309,32 @@ declare global {
   }
   /* the surfaces, as read from their route's body */
   interface MeshGeometry {
-    counts: [number, number, number][];
+    counts: MeshCounts[];
     /* the points, as x, y, z */
     base: Float32Array;
     parts: {triangles: Uint32Array; edges: Uint32Array; segments: Uint32Array}[];
+  }
+  /* a line from the camera through a point of the screen. Of `toward`, the part along the
+     sight is 1: a point `depth` times it from `from` stands at this depth */
+  type MeshVector = [number, number, number];
+  interface MeshRay {
+    from: MeshVector;
+    toward: MeshVector;
+    /* the camera's sight, right and up, of length 1 */
+    sight: MeshVector;
+    right: MeshVector;
+    up: MeshVector;
+    /* the depth that the image starts at, and a pixel's size at the depth 1 */
+    near: number;
+    pixel: number;
+  }
+  /* a face or a segment of the image under the pointer: its part's place, its own among the
+     part's triangles, then its segments, and the nearest of its points, among the geometry's */
+  interface MeshHit {
+    part: number;
+    face: number;
+    point: number;
+    depth: number;
   }
   /* what one of a mesh's routes gives, at the version that the page's JSON names */
   interface MeshLoad<T> {
@@ -368,7 +392,7 @@ declare global {
     /* the user's move started, and hasn't ended: a fit keeps their camera */
     isDragging: boolean;
     /* each part's counts of the geometry shown, from its header */
-    counts: [number, number, number][] | null;
+    counts: MeshCounts[] | null;
     /* the field's positions shown, at their version */
     field: {version: string; positions: Float32Array} | null;
     /* what the parts' field values and table were last set from; null: not set */

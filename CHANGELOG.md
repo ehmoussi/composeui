@@ -25,6 +25,10 @@ backends' modules included, can change in any release without an entry here.
 - `SourceTableView.shows_row_numbers` set to `False` hides the position that starts each row, on
   every backend. Use it when the rows have a number of their own. By default, the positions show, as
   before.
+- `MeshView.clicked` emits what the user clicks on a mesh, on Qt and the web: a `MeshPick` with the
+  number of the cell, that of the nearest point, the shown group and every group of the cell. Enter
+  gives the cell at the center of the view. See
+  [What the user clicks](https://ehmoussi.github.io/composeui/widgets/meshes.html#what-the-user-clicks).
 - `Mesh.with_fields(fields)` makes a mesh with other fields that shares the points, cells and groups
   of the first one. Use it in an app that shows a field for each step of a computation, or that
   makes a field when the user asks for it: `Mesh(mesh.points, mesh.cells, mesh.groups, fields)`

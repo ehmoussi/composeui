@@ -29,7 +29,9 @@ from composeui.core._views.meshes import (
     cells_outside,
     corner_numbers,
     first_values,
+    has_point,
     mesh_fit,
+    mesh_pick,
     mesh_surfaces,
 )
 from composeui.core.chartcolors import series_color
@@ -51,6 +53,7 @@ from composeui.core.view import (
     MapView,
     Mesh,
     MeshCamera,
+    MeshPick,
     OtherCells,
     PolygonShape,
     TextAnchor,
@@ -59,7 +62,11 @@ from composeui.core.view import (
 from composeui.webcore._renderers.charts import color_legend_html
 from composeui.webcore._renderers.content import _ROLE_MARKUP
 from composeui.webcore.markup import Html
-from composeui.webcore.webrenderer import UnsupportedEventError, WebRenderer
+from composeui.webcore.webrenderer import (
+    UnsupportedEventError,
+    WebRenderer,
+    is_index,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -227,10 +234,11 @@ class MeshViewLike(ViewLike, Protocol):
     deformation_scale: float
     save_image_text: str
     camera_changed: SignalNoArgs
+    clicked: Signal[MeshPick]
 
 
 #: raised when `_geometry` makes other surfaces from the same mesh, or writes them another way
-_GEOMETRY_FORMAT: Final = 3
+_GEOMETRY_FORMAT: Final = 4
 
 
 def _geometry_version(mesh: Mesh, groups: list[str], other_cells: OtherCells) -> str:
@@ -301,9 +309,11 @@ def _geometry(mesh: Mesh, groups: tuple[str, ...], other_cells: OtherCells) -> _
     """Get the surfaces of a mesh view's parts, as the page's script reads them.
 
     A little-endian uint32, the length of a JSON header; the header, padded with spaces to 4
-    bytes; the points used, as float32 x, y, z; then each part's triangles, the cell of each
-    triangle, the edges and the segments, as uint32. `_packed` writes each of these arrays. The
-    other cells' part has no edges: it never draws them.
+    bytes; the points used, as float32 x, y, z; then each part's triangles, edges and segments,
+    as uint32. `_packed` writes each of these arrays. The other cells' part has no edges: it
+    never draws them. The header counts them, and each part's quads (`MeshSurface.quad_count`).
+    The page doesn't have the cells' numbers: it names a face by its place, which `_Places` gives
+    the cell of.
     """
     import numpy as np  # noqa: PLC0415 (the mesh extra's: a mesh view comes with it)
 
@@ -335,7 +345,10 @@ def _geometry(mesh: Mesh, groups: tuple[str, ...], other_cells: OtherCells) -> _
     header = json.dumps(
         {
             "points": len(used),
-            "parts": [[len(s.triangles), len(e), len(s.segments)] for s, e in zip(surfaces, edges)],
+            "parts": [
+                [len(s.triangles), len(e), len(s.segments), s.quad_count]
+                for s, e in zip(surfaces, edges)
+            ],
         },
         separators=(",", ":"),
     ).encode()
@@ -350,11 +363,10 @@ def _geometry(mesh: Mesh, groups: tuple[str, ...], other_cells: OtherCells) -> _
     for surface, part_edges in zip(surfaces, edges):
         part = [
             numbered(surface.triangles),
-            _packed(surface.triangle_cells.astype("<u4").reshape(-1, 1)),
             numbered(part_edges),
             numbered(surface.segments),
         ]
-        segments_at = offset + sum(map(len, part[:3]))
+        segments_at = offset + sum(map(len, part[:2]))
         in_body.append((offset, len(surface.triangles), segments_at, len(surface.segments)))
         offset += sum(map(len, part))
         blocks += part
@@ -507,6 +519,12 @@ class _KeptGeometry:
         #: who read the places since the geometry was made
         self.readers: set[Literal["field", "deformation"]] = set()
 
+    def places_drawn(self, *, keeps_body: bool) -> _Places:
+        """Get the places for a page that drew the geometry: its body has nobody left to serve."""
+        if not keeps_body:
+            self.body = None
+        return self.places
+
 
 class _MeshResults:
     """What a mesh view's renderer made, long to make again: the last of each kind.
@@ -574,10 +592,15 @@ class _MeshResults:
         """
         with self._making:
             kept = self._kept(source)
-            if reader in kept.readers and not source.has_corner_field:
-                kept.body = None
+            if reader in kept.readers:
+                return kept.places_drawn(keeps_body=source.has_corner_field)
             kept.readers.add(reader)
             return kept.places
+
+    def places_drawn(self, source: _Source) -> _Places:
+        """Get where the geometry that a page draws comes from, for the user's click on it."""
+        with self._making:
+            return self._kept(source).places_drawn(keeps_body=source.has_corner_field)
 
     def whole(self, source: _Source) -> _Geometry:
         """Get the geometry with its body, which stays for the next step of the field."""
@@ -595,6 +618,16 @@ class _MeshResults:
         if kept is None or kept.version != source.version:
             kept = self._geometry = _KeptGeometry(source.version, source.geometry())
         return kept
+
+
+class _Picked(NamedTuple):
+    """A face or a segment of the image that the user points at."""
+
+    #: its part's place: a shown group's, then the other cells'
+    part: int
+    cell: int
+    #: the mesh's point nearest to the pointer
+    point: int
 
 
 class OutdatedMeshError(Exception):
@@ -909,9 +942,63 @@ class WebMeshRenderer(WebRenderer[MeshViewLike]):
         _version, mesh, displacement = shown
         return functools.partial(_make_deformation, self._results, self._source(mesh), displacement)
 
+    def _picked(self, mesh: Mesh, places: _Places, form: Mapping[str, str]) -> _Picked:
+        """Get the face that a page names by its place in the geometry; raise `ValueError`."""
+        texts = [form.get(name, "") for name in ("part", "face", "point")]
+        if not all(map(is_index, texts)):
+            raise ValueError(texts)
+        part, face, point = map(int, texts)
+        if (
+            part >= len(places.cells)
+            or face >= len(places.cells[part])
+            or point >= len(places.used)
+        ):
+            raise ValueError(texts)
+        picked = _Picked(part, int(places.cells[part][face]), int(places.used[point]))
+        if not has_point(mesh, picked.cell, picked.point):
+            raise ValueError(texts)
+        return picked
+
+    @override
+    def work_before(
+        self, event: str, form: Mapping[str, str]
+    ) -> Callable[[], Callable[[], None]] | None:
+        source = self._clicked_source(form) if event == "click" else None
+        if source is None:
+            return None
+
+        def find_places() -> Callable[[], None]:
+            # the surfaces, made again if they are no longer kept: long for a large mesh
+            places = self._results.places_drawn(source)
+            return functools.partial(self._click, form, places)
+
+        return find_places
+
+    def _clicked_source(self, form: Mapping[str, str]) -> _Source | None:
+        """Get the source of the image clicked; None for one that the view no longer shows."""
+        mesh = self._view.mesh
+        source = None if mesh is None else self._source(mesh)
+        return None if source is None or source.version != form.get("version") else source
+
+    def _click(self, form: Mapping[str, str], places: _Places) -> None:
+        view = self._view
+        source = self._clicked_source(form)
+        if source is None:
+            return
+        mesh = source.mesh
+        try:
+            picked = self._picked(mesh, places, form)
+        except ValueError:
+            raise UnsupportedEventError(self, "click") from None
+        groups = view.shown_groups
+        group = groups[picked.part] if picked.part < len(groups) else None
+        view.clicked.emit(mesh_pick(mesh, picked.cell, picked.point, group))
+
     @override
     def dispatch(self, event: str, form: Mapping[str, str]) -> None:
         # a disabled view's events: refused before, by `takes_events`
+        if event == "click":
+            return  # on an image that the view no longer shows: `work_before` has the others
         if event != "camera":
             super().dispatch(event, form)
         try:

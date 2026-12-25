@@ -43,7 +43,7 @@ from starlette.routing import Route as StarletteRoute
 
 from composeui.core import chartimage
 from composeui.core._views.files import DOWNLOAD_CHUNK_SIZE
-from composeui.core._views.meshes import mesh_fit
+from composeui.core._views.meshes import mesh_displacement, mesh_fit
 from composeui.core.application import WebSettings
 from composeui.core.chartcolors import series_color
 from composeui.core.client import ClientCapabilities
@@ -91,6 +91,7 @@ from composeui.core.view import (
     Mesh,
     MeshCamera,
     MeshField,
+    MeshPick,
     MeshView,
     MultiComboBoxView,
     OtherCells,
@@ -196,6 +197,7 @@ from tests.maps import AutoMapMainView, ColoredMapMainView, MapMainView
 from tests.markdown import CAPPED_HELP_HEIGHT, HelpMainView, LongHelpMainView
 from tests.menubutton import MenuButtonMainView
 from tests.meshlight import iso_shares
+from tests.meshpicks import PICK_CASES, PickCase, on_screen
 from tests.notifications import runs_main_view
 from tests.opening import OpeningMainView
 from tests.pages import PagesMainView, SectionsMainView, WidePageMainView
@@ -1492,6 +1494,112 @@ def test_a_click_in_place_on_a_mesh_leaves_the_camera_to_the_app(browser: Browse
         with _posted(page):
             page.get_by_role("button", name="Top").click()
         expect(page.get_by_text("Not moved")).to_be_visible()
+
+
+@define_view
+class _PickMainView(MainView):
+    mesh: MeshView
+    picked: LabelView = child(LabelView, text="Nothing")
+
+    @override
+    def __attrs_post_init__(self) -> None:
+        super().__attrs_post_init__()
+        self.mesh.clicked.connect(self._show)
+
+    def _show(self, pick: MeshPick) -> None:
+        self.picked.text = _pick_text(pick)
+
+
+def _pick_text(pick: MeshPick) -> str:
+    return f"Cell {pick.cell}, point {pick.point}, {pick.group}, {pick.groups}"
+
+
+def _place_in(region: Locator, case: PickCase) -> tuple[float, float]:
+    """Find where the page shows the place of `case`."""
+    box = region.bounding_box()
+    assert box is not None
+    camera = case.options.get("camera")
+    if not isinstance(camera, MeshCamera):
+        displacement = mesh_displacement(case.mesh, case.options.get("deformation"))
+        camera = mesh_fit(
+            case.mesh,
+            case.options.get("shown_groups", []),
+            case.options.get("other_cells", OtherCells.TRANSPARENT),
+            camera,
+            None
+            if displacement is None
+            else (displacement, case.options.get("deformation_scale", 1.0)),
+        ).camera(box["width"] / box["height"])
+    x, y = on_screen(camera, box["width"], box["height"], case.target)
+    return box["x"] + x + case.offset[0], box["y"] + y + case.offset[1]
+
+
+@pytest.mark.parametrize("name", list(PICK_CASES))
+def test_a_click_on_a_mesh_gives_its_cell_its_point_and_its_groups(
+    browser: Browser, name: str
+) -> None:
+    case = PICK_CASES[name]
+    app = WebApplication(build_main_view=lambda: _PickMainView(mesh=case.view()))
+    with (
+        _serve(app.create_starlette_app()) as url,
+        browser.new_context(base_url=url) as context,
+    ):
+        page = context.new_page()
+        page.goto("/")
+        region = page.get_by_role("region", name="Mesh")
+        expect(region).to_have_attribute("aria-busy", "false")
+        place = _place_in(region, case)
+        if case.expected is None:
+            posts: list[str] = []
+            page.on("request", lambda request: posts.append(request.method))
+            page.mouse.click(*place)
+            # what the click would post leaves before a later move's
+            with _posted(page):
+                region.press("+")
+            assert posts == ["POST"]
+        else:
+            page.mouse.click(*place)
+            expect(page.get_by_text(_pick_text(case.expected), exact=True)).to_be_visible()
+
+
+def test_only_a_click_with_the_left_button_or_enter_picks_a_cell(browser: Browser) -> None:
+    case = PICK_CASES["from-above"]
+    app = WebApplication(build_main_view=lambda: _PickMainView(mesh=case.view()))
+    with (
+        _serve(app.create_starlette_app()) as url,
+        browser.new_context(base_url=url) as context,
+    ):
+        page = context.new_page()
+        page.goto("/")
+        region = page.get_by_role("region", name="Mesh")
+        expect(region).to_have_attribute("aria-busy", "false")
+        x, y = _place_in(region, case)
+        page.mouse.click(x, y, button="right")
+        page.mouse.move(x, y)
+        page.mouse.down()
+        page.mouse.move(x + 20, y, steps=2)
+        page.mouse.move(x, y, steps=2)
+        with _posted(page):
+            page.mouse.up()  # the camera's
+        # pressed on the mesh, released beside it
+        page.mouse.down()
+        page.mouse.move(x, y - 400)
+        with _posted(page):
+            page.mouse.up()
+        expect(page.get_by_text("Nothing", exact=True)).to_be_visible()
+
+        posts: list[str] = []
+        page.on("request", lambda request: posts.append(request.post_data or ""))
+        region.focus()
+        with _posted(page):
+            page.keyboard.down("Enter")
+        expect(page.get_by_text("Cell ")).to_be_visible()
+        page.keyboard.down("Enter")  # held: the keyboard repeats it, which `page.js` stops
+        page.keyboard.up("Enter")
+        # what the repeat would post leaves before the camera's
+        with _posted(page):
+            page.keyboard.press("+")
+        assert ["event=click" in post for post in posts] == [True, False]
 
 
 def test_a_click_just_after_the_wheel_keeps_the_user_s_zoom(browser: Browser) -> None:

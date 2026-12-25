@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import ctypes
 import math
+from operator import itemgetter
 from typing import TYPE_CHECKING, Any, NamedTuple
 
 import numpy as np
@@ -13,6 +14,7 @@ from qtpy.QtCore import Signal as QtSignal
 from qtpy.QtGui import (
     QColor,
     QImage,
+    QKeyEvent,
     QMouseEvent,
     QOpenGLContext,
     QPainter,
@@ -25,7 +27,9 @@ from qtpy.QtWidgets import QHBoxLayout, QLabel, QToolButton, QVBoxLayout, QWidge
 from typing_extensions import assert_never, override
 from vtkmodules.util.numpy_support import numpy_to_vtk, numpy_to_vtkIdTypeArray, vtk_to_numpy
 from vtkmodules.vtkCommonCore import (
+    mutable,
     vtkCommand,
+    vtkIdList,
     vtkLookupTable,
     vtkPoints,
     vtkUnsignedCharArray,
@@ -34,6 +38,7 @@ from vtkmodules.vtkCommonDataModel import (
     vtkCellArray,
     vtkDataObject,
     vtkPolyData,
+    vtkStaticCellLocator,
 )
 from vtkmodules.vtkFiltersGeneral import vtkWarpVector
 from vtkmodules.vtkInteractionStyle import vtkInteractorStyleTrackballCamera
@@ -57,9 +62,12 @@ from composeui.core._views.meshes import (
     MESH_DRAG_DISTANCE,
     MESH_EDGE_COLOR,
     MESH_LIGHT_POSITION,
+    MESH_LINE_REACH,
+    MESH_LINE_SLANT,
     MESH_LINE_WIDTH,
     MESH_OTHER_GREY,
     MESH_OTHER_OPACITY,
+    MESH_SAME_DEPTH,
     MESH_TABLE_COLORS,
     cells_outside,
     corner_numbers,
@@ -281,6 +289,183 @@ def _own_corners(surface: vtkPolyData, mesh: Mesh, positions: NDArray[Any]) -> v
     return output
 
 
+class MeshHit(NamedTuple):
+    """A face or a line cell of the image, at a place of the canvas."""
+
+    #: the index of its color, a shown group's or the whole mesh's; None for the other cells
+    color: int | None
+    cell: int
+    #: the mesh's point nearest to the place, among those of the face or of the line
+    point: int
+
+
+class _Ray(NamedTuple):
+    """A line from the camera through a point of the screen.
+
+    Of `toward`, the part along the sight is 1: a point `depth` times it from `start` stands at
+    this depth.
+    """
+
+    start: NDArray[Any]
+    toward: NDArray[Any]
+    #: the camera's sight, right and up, of length 1, a row each
+    axes: NDArray[Any]
+    #: the depths that the image starts and ends at
+    near: float
+    far: float
+    #: a pixel's size at the depth 1
+    pixel: float
+
+    def at(self, depth: float) -> NDArray[Any]:
+        place: NDArray[Any] = self.start + depth * self.toward
+        return place
+
+
+class _Found(NamedTuple):
+    """What a ray meets: a cell of a surface drawn, by its number there, and where."""
+
+    surface: _PickSurface
+    cell: int
+    depth: float
+    toward: NDArray[Any]
+
+
+class _PickSurface:
+    """A surface drawn, where the deformation moves it, ready to find what a ray meets."""
+
+    def __init__(
+        self,
+        surface: vtkPolyData,
+        color: int | None,
+        displacement: NDArray[Any] | None,
+        scale: float,
+    ) -> None:
+        self.color = color
+        self._numbers = vtk_to_numpy(surface.GetPointData().GetArray(_POINT_ARRAY))
+        self._cells = vtk_to_numpy(surface.GetCellData().GetArray(_CELL_ARRAY))
+        points = vtk_to_numpy(surface.GetPoints().GetData())
+        if displacement is not None:
+            points = points + scale * displacement[self._numbers]
+        self._points = points
+        self._segments = vtk_to_numpy(surface.GetLines().GetConnectivityArray()).reshape(-1, 2)
+        self._locator: vtkStaticCellLocator | None = None
+        if surface.GetNumberOfPolys() > 0:
+            faces = vtkPolyData()  # alone: the lines are found by their distance on the screen
+            moved = vtkPoints()
+            moved.SetData(numpy_to_vtk(points, deep=True))
+            faces.SetPoints(moved)
+            faces.SetPolys(surface.GetPolys())
+            self._locator = vtkStaticCellLocator()
+            self._locator.SetDataSet(faces)
+            self._locator.BuildLocator()
+
+    def nearest_face(self, ray: _Ray) -> _Found | None:
+        """Find the nearest face that the ray crosses, from either side."""
+        if self._locator is None:
+            return None
+        # references that VTK fills, which its types call numbers
+        share: Any = mutable(0.0)
+        number: Any = mutable(-1)
+        side: Any = mutable(0)
+        place, weights = [0.0] * 3, [0.0] * 3
+        # not 0, with which VTK misses some faces that lie along an axis: their box is flat
+        tolerance = 1e-9 * ray.far
+        if not self._locator.IntersectWithLine(
+            ray.at(ray.near).tolist(),
+            ray.at(ray.far).tolist(),
+            tolerance,
+            share,
+            place,
+            weights,
+            side,
+            number,
+        ):
+            return None
+        depth = ray.near + float(share) * (ray.far - ray.near)
+        return _Found(self, len(self._segments) + int(number), depth, ray.toward)
+
+    def nearest_line(self, ray: _Ray, farthest: float) -> tuple[float, _Found] | None:
+        """Find the line nearest to the ray on the screen, and how far it is, in pixels.
+
+        At most `MESH_LINE_REACH` pixels from it, and not behind the depth `farthest`.
+        """
+        if len(self._segments) == 0:
+            return None
+        sight, right, up = ray.axes
+        away = self._points[self._segments] - ray.start
+        depths = away @ sight
+        # how far each end stands from the pointer at its depth, to the right and up
+        gaps = np.stack([away @ side - depths * (ray.toward @ side) for side in (right, up)], -1)
+        # the farther end last; of a line that crosses the image's start, the part past it
+        is_turned = depths[:, 0] > depths[:, 1]
+        depths[is_turned], gaps[is_turned] = depths[is_turned, ::-1], gaps[is_turned, ::-1]
+        with np.errstate(divide="ignore", invalid="ignore"):  # the lines that `is_near` drops
+            cut = np.clip((ray.near - depths[:, 0]) / (depths[:, 1] - depths[:, 0]), 0, 1)
+            cut = np.where(depths[:, 0] < ray.near, cut, 0)
+            gaps[:, 0] += cut[:, None] * (gaps[:, 1] - gaps[:, 0])
+            starts = np.where(cut > 0, ray.near, depths[:, 0])
+            # on the screen, in pixels from the pointer
+            first = gaps[:, 0] / (starts * ray.pixel)[:, None]
+            way = gaps[:, 1] / (depths[:, 1] * ray.pixel)[:, None] - first
+            lengths = (way**2).sum(axis=1)
+            shares = np.where(lengths > 0, -(first * way).sum(axis=1) / lengths, 0).clip(0, 1)
+            places = first + shares[:, None] * way
+            distances = np.hypot(places[:, 0], places[:, 1])
+            at = 1 / ((1 - shares) / starts + shares / depths[:, 1])
+            is_near = (depths[:, 1] >= ray.near) & (distances <= MESH_LINE_REACH) & (at <= farthest)
+        if not is_near.any():
+            return None
+        index = int(np.where(is_near, distances, np.inf).argmin())
+        x, y = places[index] * ray.pixel
+        found = _Found(self, index, float(at[index]), ray.toward + x * right + y * up)
+        return float(distances[index]), found
+
+    def hit(self, cell: int, place: NDArray[Any]) -> MeshHit:
+        """Get the mesh's numbers of a cell of this surface, and of its point nearest to `place`."""
+        if cell < len(self._segments):
+            corners = self._segments[cell]
+        else:
+            assert self._locator is not None  # it found the face
+            ids = vtkIdList()
+            self._locator.GetDataSet().GetCellPoints(cell - len(self._segments), ids)
+            corners = np.array([ids.GetId(index) for index in range(ids.GetNumberOfIds())])
+        distances = np.linalg.norm(self._points[corners] - place, axis=1)
+        point = self._numbers[corners[distances.argmin()]]
+        return MeshHit(self.color, int(self._cells[cell]), int(point))
+
+
+def _nearest_face(surfaces: list[_PickSurface], ray: _Ray) -> _Found | None:
+    """Find the nearest face of `surfaces`.
+
+    The other cells come last: a group's face wins at the same depth, as it is drawn.
+    """
+    found: _Found | None = None
+    for surface in surfaces:
+        face = surface.nearest_face(ray)
+        gap = MESH_SAME_DEPTH if surface.color is None else 0
+        if face is not None and (found is None or face.depth <= found.depth * (1 - gap)):
+            found = face
+    return found
+
+
+def _nearest(surfaces: list[_PickSurface], ray: _Ray) -> _Found | None:
+    """Find what `surfaces` show on the ray: the nearest face, or a line that it doesn't hide."""
+    found = _nearest_face(surfaces, ray)
+    # on a face that slants, the line's place can be farther than the pointer's
+    slant = 1 + MESH_LINE_SLANT * MESH_LINE_REACH * ray.pixel
+    farthest = math.inf if found is None else found.depth * slant
+    lines = [
+        near for surface in surfaces if (near := surface.nearest_line(ray, farthest)) is not None
+    ]
+    if len(lines) == 0:
+        return found
+    _distance, line = min(lines, key=itemgetter(0))
+    # a line behind the face drawn at its own place is hidden
+    face = _nearest_face(surfaces, ray._replace(toward=line.toward))
+    is_hidden = face is not None and line.depth > face.depth * (1 + MESH_SAME_DEPTH)
+    return found if is_hidden else line
+
+
 def _fill_table(table: vtkLookupTable, scale: ColorScale) -> None:
     """Put the colors of `scale` from 0 to 1 in `table`, as VTK maps a field's positions."""
     colors = scale.table(MESH_TABLE_COLORS)
@@ -357,7 +542,7 @@ class VtkCanvas(QOpenGLWidget):
     VTK hears of a press only once the pointer drags it: a click in place is no move of the camera.
     """
 
-    #: the user clicked in place with the left button, here
+    #: the user clicked in place with the left button, here, or pressed Enter: at the center
     clicked = QtSignal(QPointF)
 
     def __init__(self, parent: QWidget) -> None:
@@ -505,6 +690,14 @@ class VtkCanvas(QOpenGLWidget):
         if event.type() == QEvent.Type.EnabledChange:
             self._press = None  # a disabled widget gets no release
 
+    @override
+    def keyPressEvent(self, event: QKeyEvent) -> None:
+        if event.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter):
+            if not event.isAutoRepeat():
+                self.clicked.emit(QRectF(self.rect()).center())
+        else:
+            super().keyPressEvent(event)
+
     def _start_drag(self) -> None:
         """Give VTK the press that became a drag, where it was."""
         press, self._press = self._press, None
@@ -546,6 +739,8 @@ class QMesh(QWidget):
 
     #: the user moved the camera, and stopped
     camera_moved = QtSignal()
+    #: the user clicked the image, or pressed Enter: a `MeshHit`
+    clicked = QtSignal(object)
 
     def __init__(self) -> None:
         super().__init__()
@@ -604,6 +799,8 @@ class QMesh(QWidget):
         )
         #: how far the deformation moves each of the mesh's points, and by what scale
         self._deformation: tuple[NDArray[Any] | None, float] = (None, 1.0)
+        #: the surfaces drawn, ready to find what the pointer is on, once it was asked
+        self._picked: list[_PickSurface] | None = None
         #: each actor's filter that moves its points, while a deformation shows
         self._warps: list[vtkWarpVector] = []
         #: the field's colors, which the groups' actors map its positions through
@@ -638,6 +835,8 @@ class QMesh(QWidget):
         shown = (mesh, tuple(groups), other_cells, coloring)
         kept = self._shown
         same_displacement = displacement is self._deformation[0]
+        if deformation_scale != self._deformation[1]:
+            self._picked = None  # a change of anything else below
         self._deformation = (displacement, deformation_scale)
         # the mesh by identity: a mesh has no equality
         if (
@@ -656,6 +855,7 @@ class QMesh(QWidget):
             self.canvas.update()
             return
         self._shown = shown
+        self._picked = None
         for actor in self.actors:
             self.renderer.RemoveActor(actor)
         self.actors, self._colors, self._warps = [], [], []
@@ -940,6 +1140,53 @@ class QMesh(QWidget):
         """Handle a click in place: on the axes in the corner, theirs."""
         if self._is_on_axes(position):
             self.canvas.click_vtk(position)
+            return
+        hit = self.hit(position)
+        if hit is not None:
+            self.clicked.emit(hit)
+
+    def hit(self, position: QPointF) -> MeshHit | None:
+        """Find what the image shows at a position of the canvas; None beside the mesh.
+
+        The see-through cells only where nothing opaque stands behind them: the user sees
+        through them.
+        """
+        surfaces, ray = self._pick_surfaces(), self._ray(position)
+        others = self._shown[2]
+        see_through = [
+            surface
+            for surface in surfaces
+            if surface.color is None and others is OtherCells.TRANSPARENT
+        ]
+        opaque = [surface for surface in surfaces if surface not in see_through]
+        found = _nearest(opaque, ray) or _nearest(see_through, ray)
+        if found is None:
+            return None
+        return found.surface.hit(found.cell, ray._replace(toward=found.toward).at(found.depth))
+
+    def _pick_surfaces(self) -> list[_PickSurface]:
+        """Get the surfaces drawn as `hit` searches them, made at the first search of an image."""
+        if self._picked is None:
+            drawn = [] if self._surfaces is None else self._surfaces[2]
+            self._picked = [
+                _PickSurface(surface, color, *self._deformation)
+                for surface, color in drawn
+                if surface.GetNumberOfCells() > 0
+            ]
+        return self._picked
+
+    def _ray(self, position: QPointF) -> _Ray:
+        camera = self.renderer.GetActiveCamera()
+        start = np.array(camera.GetPosition())
+        sight = np.array(camera.GetDirectionOfProjection())
+        right = np.cross(sight, camera.GetViewUp())
+        right /= np.linalg.norm(right)
+        up = np.cross(right, sight)
+        width, height = self.canvas.width(), self.canvas.height()
+        pixel = 2 * math.tan(math.radians(camera.GetViewAngle() / 2)) / height
+        across, upward = position.x() - width / 2, height / 2 - position.y()
+        toward = sight + across * pixel * right + upward * pixel * up
+        return _Ray(start, toward, np.stack([sight, right, up]), *camera.GetClippingRange(), pixel)
 
     def _is_on_axes(self, position: QPointF) -> bool:
         axes = self.orientation_axes
