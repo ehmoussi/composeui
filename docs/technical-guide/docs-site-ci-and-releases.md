@@ -78,15 +78,18 @@ uv sync --group dev --group docs --all-extras
 `.github/workflows/ci.yml` runs on every pull request and every push to `main`. It runs
 the lint, `make mypy`, `make translations`, and `make test` on Python 3.9 to 3.14, and
 `make js-check`, `make browser-test` and `make docs` on Python 3.13. On Windows, it runs
-`.\make.ps1 translations test`, and on macOS `make translations test`, on Python 3.9 and
-3.14. The `without-extras` job runs the tests on Python 3.9 without any extra, as an app with
-one backend installs ComposeUI. The `specs` job runs `make specs`. It runs only for a change of
-`specs/`, the modules that the specs model, the `Makefile` or `ci.yml`. When the pull request
-changes `EVERYSTATE_VERSION` or its SHA-256, the job also checks the specs with TLC, on the
-runner's Java. When it runs, the "Required checks" job needs it to pass. Run `make check test`
-before you commit.
+`.\make.ps1 translations test` on Python 3.9 and 3.14. On macOS, it runs `make translations test` on
+Python 3.14. A push to `main` and a run started by hand run it on Python 3.9 too. GitHub gives few
+macOS machines, and cancels a job that gets none in about 15 minutes, which blocks the merge: a pull
+request asks for one machine, not two.
 
-To check a pushed branch without a pull request, start the workflow by hand:
+The `without-extras` job runs the tests on Python 3.9 without any extra, as an app with one backend
+installs ComposeUI. The `specs` job runs `make specs`. It runs only for a change of `specs/`, the
+modules that the specs model, the `Makefile` or `ci.yml`. When the pull request changes
+`EVERYSTATE_VERSION` or its SHA-256, the job also checks the specs with TLC, on the runner's Java.
+When it runs, the "Required checks" job needs it to pass. Run `make check test` before you commit.
+
+To check a pushed branch on macOS with Python 3.9 before it merges, start the workflow by hand:
 `gh workflow run ci.yml --ref <branch>`. It runs every check, whatever the branch changes, except
 `repeat` and `slow`, which need a pull request. Its last job is "Checks started by hand", not
 "Required checks": it doesn't count for the merge.
