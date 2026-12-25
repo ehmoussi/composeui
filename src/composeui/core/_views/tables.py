@@ -400,7 +400,7 @@ def _parse_value(text: str, field_type: Any, kind: ColumnKind) -> Any:
         if base is decimal.Decimal:
             return decimal.Decimal(text)
         return _CELL_CONVERTER.structure(text, base)
-    except (*_BAD_STATE_ERRORS, decimal.InvalidOperation, OverflowError) as error:
+    except (*_BAD_STATE_ERRORS, decimal.InvalidOperation) as error:
         raise FilterError(problems[kind], text) from error
 
 

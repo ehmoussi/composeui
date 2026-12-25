@@ -232,6 +232,14 @@ backends' modules included, can change in any release without an entry here.
   sort, a filter or new data was on its way, the click selected the row that took its place. When
   the row clicked is no longer in the table, or when the server can't tell which row it was, the
   click selects nothing, and a table that selects one row clears its selection.
+- On the web, the server no longer answers with an HTTP error 500 to a crafted request whose number
+  is malformed, such as "²" or thousands of digits: a row, a column or a position of a table, a
+  notification to close, a crumb of a `BreadcrumbView`, or one of several `server_roots`. The same
+  goes for the lengths of a splitter's panes that are too large. The server ignores such a request
+  or refuses it. ComposeUI's own page never sends one.
+- Open refuses a study file that holds an integer too large for a decimal number (`float`), such as
+  one of 400 digits, on every backend. Before, the error left Open's callback, and the web answered
+  with an HTTP error 500.
 - On Qt, a `SourceTableView` keeps the current row at its position when its rows change, or goes to
   the last row when fewer are left. It forgot it at each change, so the arrow keys started again
   from the first row.

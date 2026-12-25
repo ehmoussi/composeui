@@ -865,7 +865,8 @@ def test_a_crumb_a_stale_page_shows_shows_no_page_but_the_crumbs_as_they_now_are
     assert [attributes.get("aria-current") for attributes in shown] == ["page"]
 
     crumbs.crumbs = (Crumb("Study", route="runs"), Crumb("Run 42"))  # e.g. by a job
-    for index in ("0", "1", "x"):  # the old first crumb, the page shown, no crumb
+    # the old first crumb, the page shown, no crumb
+    for index in ("0", "1", "x", "\u00b2", "9" * 5000):
         response = client.post(
             f"/_composeui/widget/{crumbs_id}",
             data={"event": "click", "index": index, "text": "Runs", "address": "/runs"},

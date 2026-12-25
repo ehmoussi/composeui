@@ -106,13 +106,14 @@ SESSION = "session"
 #: Field metadata key for a private field that holds an app's data, not the view's text: a
 #: change of language leaves it as it is
 _DATA = "data"
-#: what applying structurally wrong state can raise (from cattrs or a field's own
-#: conversion, e.g. ``float("abc")``)
+#: what applying structurally wrong state can raise: cattrs's errors, and a field's own
+#: conversion, such as ``float("abc")`` or ``float`` of an integer of 400 digits
 _BAD_STATE_ERRORS = (
     ValueError,
     TypeError,
     KeyError,
     AttributeError,
+    OverflowError,
     cattrs.BaseValidationError,
     cattrs.StructureHandlerNotFoundError,
 )

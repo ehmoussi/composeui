@@ -1223,7 +1223,7 @@ def test_a_file_path_with_several_server_roots_lists_them_first(tmp_path: Path) 
     body = handle_event(field, "browse", {})
     assert _listed(body, field) == [("browse-root", "0"), ("browse-root", "1")]
     assert str(second.resolve()) in _element(body, f"{field.widget_id}-files-list").text
-    for name in ("2", "x"):  # no such root: the list stays
+    for name in ("2", "x", "\u00b2", "9" * 5000):  # no such root: the list stays
         handle_event(field, "browse-root", {"name": name})
     handle_event(field, "browse-parent", {})
     assert _listed(field.to_html(), field) == [("browse-root", "0"), ("browse-root", "1")]

@@ -830,6 +830,19 @@ def test_a_body_larger_than_any_upload_is_refused_before_it_is_read(
     assert main_view.notification.message == ""  # the route never ran
 
 
+@pytest.mark.parametrize("length", [b"9" * 5000, b"x"], ids=["digits", "text"])
+def test_a_body_of_a_malformed_length_is_counted_as_it_comes(
+    main_view: HelloMainView, client: TestClient, length: bytes
+) -> None:
+    """An HTTP server can let such a length through, which `int` refuses."""
+    headers = {b"Content-Type": b"multipart/form-data; boundary=b", b"Content-Length": length}
+
+    response = client.post("/_composeui/state", content=b"x" * (MAX_BODY_SIZE + 1), headers=headers)
+
+    assert response.status_code == 413
+    assert main_view.notification.message == ""  # the route never ran
+
+
 @pytest.mark.parametrize("separator", ["&", ";"])
 @pytest.mark.parametrize("is_save", [False, True], ids=["event", "save"])
 def test_a_form_of_too_many_fields_is_refused_before_it_is_parsed(

@@ -158,7 +158,9 @@ the checklist; the [OWASP Top 10](https://owasp.org/Top10/) is the overview.
     htmx reads, raise `FreedWidgetError` for a widget of a page that the session freed: the route
     answers with a reload (`freed_widget`), and the post acts on nothing. A renderer
     that overrides `takes_events`, as a table that still scrolls while disabled, checks each event
-    in its `dispatch`.
+    in its `dispatch`. A posted field can hold any text: check an index (a row, a place in a list)
+    with `is_index` (`webrenderer.py`) before `int`, then check its range. `isdigit` alone takes "²"
+    and thousands of digits, which make `int` raise. For another number, catch the `ValueError`.
 11. **Expect a post twice, late, or out of order.** `PostOrder` serves a page's posts in order and
     answers a number that it has seen with 204: don't repeat an effect. It keeps up to 64 numbers
     that have not come yet, however far below the highest one: the post of a large upload arrives

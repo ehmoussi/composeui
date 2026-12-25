@@ -86,8 +86,11 @@ class BodySizeLimitMiddleware:
             # a server of one user: the disk's check of the upload's route still applies
             await self.app(scope, receive, send)
             return
-        length = Headers(scope=scope).get("content-length")
-        if length is not None and length.isdigit() and int(length) > max_size:
+        try:
+            length = int(Headers(scope=scope).get("content-length", "0"))
+        except ValueError:
+            length = 0  # malformed, if the HTTP server lets it through: the body is counted
+        if length > max_size:
             response = PlainTextResponse("Request body too large", status_code=413)
             await response(scope, receive, send)
             return
