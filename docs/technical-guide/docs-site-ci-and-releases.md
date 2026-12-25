@@ -86,6 +86,11 @@ changes `EVERYSTATE_VERSION` or its SHA-256, the job also checks the specs with 
 runner's Java. When it runs, the "Required checks" job needs it to pass. Run `make check test`
 before you commit.
 
+To check a pushed branch without a pull request, start the workflow by hand:
+`gh workflow run ci.yml --ref <branch>`. It runs every check, whatever the branch changes, except
+`repeat` and `slow`, which need a pull request. Its last job is "Checks started by hand", not
+"Required checks": it doesn't count for the merge.
+
 On a pull request, the `repeat` job runs each test module that the pull request adds or
 changes on Windows with Python 3.9, the slowest runner. It runs each module 20 times, and
 fewer when many modules change, down to 3 times. A test that races a timer or another thread
