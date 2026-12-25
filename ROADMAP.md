@@ -263,8 +263,6 @@ these items need.
 
 Not on Textual.
 
-- **The value under the mouse** (Now). Once the mouse rests on the mesh, a text shows the number of
-  the cell and of the point under it, and the exact value of the field shown.
 - **Groups of a dataset of blocks** (Next). `Mesh.from_vtk` of a `vtkMultiBlockDataSet` or a
   `vtkPartitionedDataSetCollection`, as ParaView's readers of MED and Exodus files make one: each
   block, a group of the file, becomes a group of the mesh, and the blocks share their points.

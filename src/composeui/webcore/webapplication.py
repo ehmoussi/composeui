@@ -93,6 +93,7 @@ from composeui.webcore.routes import (
     mesh_deformation,
     mesh_field,
     mesh_geometry,
+    mesh_text,
     open_url,
     page,
     picture,
@@ -248,6 +249,7 @@ def create_starlette_app(  # noqa: PLR0913 (each sets a part of the server)
                     Route(
                         "/widget/{widget_id}/mesh-deformation", mesh_deformation, methods=["GET"]
                     ),
+                    Route("/widget/{widget_id}/mesh-text", mesh_text, methods=["GET"]),
                     Route("/widget/{widget_id}/file", widget_file, methods=["POST"]),
                     Route("/widget/{widget_id}/csv", table_csv, methods=["GET"]),
                     Route("/widget/{widget_id}/text", console_text, methods=["GET"]),

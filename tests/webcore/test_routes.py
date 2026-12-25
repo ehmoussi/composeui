@@ -461,6 +461,7 @@ _READING = {
     ("/_composeui/widget/{widget_id}/mesh", "GET"): "a mesh's geometry",
     ("/_composeui/widget/{widget_id}/mesh-field", "GET"): "a mesh's field",
     ("/_composeui/widget/{widget_id}/mesh-deformation", "GET"): "a mesh's deformation",
+    ("/_composeui/widget/{widget_id}/mesh-text", "GET"): "the text where the mouse rests",
     ("/_composeui/widget/{widget_id}/csv", "GET"): "a table's CSV, as a link does",
     ("/_composeui/widget/{widget_id}/text", "GET"): "a console's text, as a link does",
     ("/_composeui/download/{ticket}", "GET"): "a file that a post or a job kept",

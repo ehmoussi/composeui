@@ -29,6 +29,10 @@ backends' modules included, can change in any release without an entry here.
   number of the cell, that of the nearest point, the shown group and every group of the cell. Enter
   gives the cell at the center of the view. See
   [What the user clicks](https://ehmoussi.github.io/composeui/widgets/meshes.html#what-the-user-clicks).
+- A mesh shows a text where the mouse rests, on Qt and the web: the number of the cell, that of the
+  nearest point, and the value of the field shown, with all its digits. `MeshView.hover_texts` sets
+  its lines, and `hover_texts={}` turns it off. See
+  [The text at the mouse](https://ehmoussi.github.io/composeui/widgets/meshes.html#the-text-at-the-mouse).
 - `Mesh.with_fields(fields)` makes a mesh with other fields that shares the points, cells and groups
   of the first one. Use it in an app that shows a field for each step of a computation, or that
   makes a field when the user asks for it: `Mesh(mesh.points, mesh.cells, mesh.groups, fields)`

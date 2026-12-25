@@ -1689,6 +1689,20 @@ class WebSession(RenderTarget):
         # outside the lock, as the geometry: it may make the surfaces first
         return make()
 
+    def mesh_text(self, widget_id: str, query: Mapping[str, str]) -> str | None:
+        """Get the text of a place of one of this session's mesh views; None if not one.
+
+        Raises `OutdatedMeshError` when the view shows another image than `query` names, and
+        `UnknownPlaceError` for a place that the image lacks.
+        """
+        with self.lock:
+            renderer = self._widget(widget_id)
+            if not isinstance(renderer, WebMeshRenderer):
+                return None
+            make = renderer.hover_text(query)
+        # outside the lock, as the geometry: it may make the surfaces first
+        return make()
+
     def console_text(self, widget_id: str) -> tuple[str, str] | None:
         """Get the file name and the text of one of this session's consoles; None if not one."""
         with self.lock:

@@ -43,7 +43,7 @@ from starlette.routing import Route as StarletteRoute
 
 from composeui.core import chartimage
 from composeui.core._views.files import DOWNLOAD_CHUNK_SIZE
-from composeui.core._views.meshes import mesh_displacement, mesh_fit
+from composeui.core._views.meshes import MESH_REST_DELAY, mesh_displacement, mesh_fit
 from composeui.core.application import WebSettings
 from composeui.core.chartcolors import series_color
 from composeui.core.client import ClientCapabilities
@@ -65,6 +65,7 @@ from composeui.core.view import (
     ComboBoxView,
     ConsoleView,
     DateInputView,
+    DialogView,
     ExpanderView,
     FieldLocation,
     FloatInputView,
@@ -197,7 +198,7 @@ from tests.maps import AutoMapMainView, ColoredMapMainView, MapMainView
 from tests.markdown import CAPPED_HELP_HEIGHT, HelpMainView, LongHelpMainView
 from tests.menubutton import MenuButtonMainView
 from tests.meshlight import iso_shares
-from tests.meshpicks import PICK_CASES, PickCase, on_screen
+from tests.meshpicks import PICK_CASES, TEXT_CASES, PickCase, on_screen
 from tests.notifications import runs_main_view
 from tests.opening import OpeningMainView
 from tests.pages import PagesMainView, SectionsMainView, WidePageMainView
@@ -1333,7 +1334,8 @@ def test_a_mesh_draws_its_edges_as_wide_and_in_the_color_it_sets_but_not_its_lin
 
 @define_view
 class _BoxMainView(MainView):
-    box: MeshView = child(MeshView, title="Box", edges=False)
+    # no text at the mouse, which would be in the pictures of the box
+    box: MeshView = child(MeshView, title="Box", edges=False, hover_texts={})
     camera: LabelView = child(LabelView, text="Not moved")
     top: ButtonView = child(ButtonView, text="Top")
 
@@ -1538,6 +1540,7 @@ def _place_in(region: Locator, case: PickCase) -> tuple[float, float]:
 def test_a_click_on_a_mesh_gives_its_cell_its_point_and_its_groups(
     browser: Browser, name: str
 ) -> None:
+    pytest.importorskip("numpy")  # the mesh extra's
     case = PICK_CASES[name]
     app = WebApplication(build_main_view=lambda: _PickMainView(mesh=case.view()))
     with (
@@ -1563,6 +1566,7 @@ def test_a_click_on_a_mesh_gives_its_cell_its_point_and_its_groups(
 
 
 def test_only_a_click_with_the_left_button_or_enter_picks_a_cell(browser: Browser) -> None:
+    pytest.importorskip("numpy")  # the mesh extra's
     case = PICK_CASES["from-above"]
     app = WebApplication(build_main_view=lambda: _PickMainView(mesh=case.view()))
     with (
@@ -1589,17 +1593,372 @@ def test_only_a_click_with_the_left_button_or_enter_picks_a_cell(browser: Browse
         expect(page.get_by_text("Nothing", exact=True)).to_be_visible()
 
         posts: list[str] = []
-        page.on("request", lambda request: posts.append(request.post_data or ""))
+
+        def record(request: PageRequest) -> None:
+            if request.method == "POST":
+                posts.append(request.post_data or "")
+
+        page.on("request", record)
         region.focus()
         with _posted(page):
             page.keyboard.down("Enter")
-        expect(page.get_by_text("Cell ")).to_be_visible()
+        expect(page.get_by_text("Nothing", exact=True)).to_be_hidden()
         page.keyboard.down("Enter")  # held: the keyboard repeats it, which `page.js` stops
         page.keyboard.up("Enter")
         # what the repeat would post leaves before the camera's
         with _posted(page):
             page.keyboard.press("+")
         assert ["event=click" in post for post in posts] == [True, False]
+
+
+def test_a_press_with_the_wheel_or_with_another_button_or_finger_picks_no_cell(
+    browser: Browser,
+) -> None:
+    pytest.importorskip("numpy")  # the mesh extra's
+    case = PICK_CASES["from-above"]
+    picks: list[MeshPick] = []
+
+    def build() -> _PickMainView:
+        main_view = _PickMainView(mesh=case.view())
+        main_view.mesh.clicked.connect(picks.append)
+        return main_view
+
+    app = WebApplication(build_main_view=build)
+    with (
+        _serve(app.create_starlette_app()) as url,
+        browser.new_context(base_url=url, has_touch=True) as context,
+    ):
+        page = context.new_page()
+        page.goto("/")
+        region = page.get_by_role("region", name="Mesh")
+        expect(region).to_have_attribute("aria-busy", "false")
+        x, y = _place_in(region, case)
+        page.mouse.move(x, y)
+        page.mouse.down()
+        page.mouse.down(button="right")
+        page.mouse.up(button="right")
+        page.mouse.up()
+        page.mouse.down()
+        page.mouse.wheel(0, 100)
+        page.mouse.up()
+        # two fingers, which Playwright has no call for
+        fingers = [{"x": x, "y": y, "id": 0}, {"x": x + 30, "y": y, "id": 1}]
+        touch = context.new_cdp_session(page)
+        for kind, points in [
+            ("touchStart", fingers[:1]),
+            ("touchStart", fingers),
+            ("touchEnd", fingers[:1]),
+            ("touchEnd", []),
+        ]:
+            touch.send("Input.dispatchTouchEvent", {"type": kind, "touchPoints": points})
+        # a click of the user's, posted after what those would post
+        region.press("Enter")
+        expect(page.get_by_text("Nothing", exact=True)).to_be_hidden()
+        assert len(picks) == 1
+
+
+def test_the_axes_of_a_mesh_hide_the_text_of_what_is_behind_them(browser: Browser) -> None:
+    pytest.importorskip("numpy")  # the mesh extra's
+    mesh = TEXT_CASES["points"].pick().view()
+    mesh.orientation_axes = True
+    # the mesh all over the view, behind the axes too
+    mesh.camera = MeshCamera(position=(1, -1.2, 0.5), focal_point=(1, 0, 0.5))
+    app = WebApplication(build_main_view=lambda: _PickMainView(mesh=mesh))
+    with (
+        _serve(app.create_starlette_app()) as url,
+        browser.new_context(base_url=url) as context,
+    ):
+        page = context.new_page()
+        page.goto("/")
+        region = page.get_by_role("region", name="Mesh")
+        expect(region).to_have_attribute("aria-busy", "false")
+        page.mouse.move(*_center(region.locator("svg")))
+        _rest(page)
+        expect(region.get_by_role("status")).to_be_hidden()
+        page.mouse.move(*_center(region))
+        expect(region.get_by_role("status")).to_be_visible()
+        # Enter while the axes are held: nothing
+        page.mouse.move(*_center(region.locator("svg")))
+        page.mouse.down()
+        region.press("Enter")
+        _rest(page)
+        expect(region.get_by_role("status")).to_be_hidden()
+        page.mouse.up()
+
+
+@pytest.mark.parametrize("name", [name for name, case in TEXT_CASES.items() if case.on_backends])
+def test_a_text_names_the_cell_the_point_and_the_exact_value_where_the_mouse_rests(
+    browser: Browser, name: str
+) -> None:
+    pytest.importorskip("numpy")  # the mesh extra's
+    case = TEXT_CASES[name]
+    app = WebApplication(build_main_view=lambda: _PickMainView(mesh=case.pick().view()))
+    with (
+        _serve(app.create_starlette_app()) as url,
+        browser.new_context(base_url=url) as context,
+    ):
+        page = context.new_page()
+        page.goto("/")
+        region = page.get_by_role("region", name="Mesh")
+        expect(region).to_have_attribute("aria-busy", "false")
+        page.mouse.move(*_place_in(region, case.pick()))
+        # a pattern: Playwright compares a text without its lines and its runs of spaces
+        text = re.compile(f"^{re.escape(case.text)}$")
+        expect(region.get_by_role("status")).to_have_text(text, use_inner_text=True)
+
+
+def _rest(page: Page) -> None:
+    """Wait longer than the mouse rests before a text shows, for one that must not."""
+    page.evaluate("(ms) => new Promise((done) => setTimeout(done, ms))", 3000 * MESH_REST_DELAY)
+
+
+@define_view
+class _FieldsMainView(MainView):
+    """A mesh whose user shows another field with a key, the mouse at rest on the mesh."""
+
+    mesh: MeshView
+    switch: ButtonView = child(ButtonView, text="Switch")
+    off: ButtonView = child(ButtonView, text="Off")
+
+    @override
+    def __attrs_post_init__(self) -> None:
+        super().__attrs_post_init__()
+        self.switch.clicked.connect(self._switch)
+        self.off.clicked.connect(self._turn_off)
+
+    def _switch(self) -> None:
+        if self.mesh.shown_field == "Corner":
+            self.mesh.hover_texts = {"cell": "No. {number}"}
+        self.mesh.shown_field = "Corner"
+
+    def _turn_off(self) -> None:
+        self.mesh.is_enabled = False
+
+
+def test_the_text_at_the_mouse_follows_the_image_and_never_shows_another_one_s_value(
+    browser: Browser,
+) -> None:
+    pytest.importorskip("numpy")  # the mesh extra's
+    case = TEXT_CASES["points"]
+    app = WebApplication(build_main_view=lambda: _FieldsMainView(mesh=case.pick().view()))
+    with (
+        _serve(app.create_starlette_app()) as url,
+        browser.new_context(base_url=url) as context,
+    ):
+        page = context.new_page()
+        page.goto("/")
+        region = page.get_by_role("region", name="Mesh")
+        expect(region).to_have_attribute("aria-busy", "false")
+        text = region.get_by_role("status")
+        x, y = _place_in(region, case.pick())
+
+        # the first answer held until the view shows another field: its request is canceled, so
+        # that it takes no place among those that the browser sends at once
+        held: list[Route] = []
+
+        def hold_first(route: Route) -> None:
+            if held:
+                route.continue_()
+            else:
+                held.append(route)
+
+        page.route("**/mesh-text*", hold_first)
+        page.get_by_role("button", name="Switch").focus()
+        with page.expect_request("**/mesh-text*"):
+            page.mouse.move(x, y)
+
+        def is_held() -> None:
+            page.evaluate("0")  # Playwright gives the request to its handler during a call
+            assert len(held) == 1
+
+        _eventually(is_held)
+        with (
+            page.expect_response("**/mesh-text*"),
+            page.expect_event("requestfailed", lambda request: "mesh-text" in request.url),
+        ):
+            page.keyboard.press("Enter")
+        corner = re.compile("Cell: 1\nPoint: 9\nCorner: ")
+        expect(text).to_have_text(corner, use_inner_text=True)
+        page.keyboard.press("Enter")  # other words for the same image
+        expect(text).to_have_text("No. 1", use_inner_text=True)
+
+        # nothing is asked while the user holds the mesh, even at rest
+        asked: list[str] = []
+        page.on("request", lambda request: asked.append(request.url))
+        page.mouse.down()
+        expect(text).to_be_hidden()
+        page.mouse.move(x + 30, y, steps=3)
+        # longer than the wait of a rest: the timer of a page's own
+        _rest(page)
+        assert [url for url in asked if "mesh-text" in url] == []
+        page.mouse.up()
+        expect(text).to_be_visible()  # at rest again, where the drag ended
+        # nor once the mouse left, or the view is disabled
+        page.mouse.move(1, 1)
+        expect(text).to_be_hidden()
+        page.mouse.move(x, y)
+        expect(text).to_be_visible()
+        page.get_by_role("button", name="Off").focus()
+        page.keyboard.press("Enter")
+        expect(text).to_be_hidden()
+        _rest(page)
+        expect(text).to_be_hidden()
+
+
+def test_a_text_read_as_the_mouse_leaves_does_not_show(browser: Browser) -> None:
+    pytest.importorskip("numpy")  # the mesh extra's
+    case = TEXT_CASES["points"]
+    app = WebApplication(build_main_view=lambda: _PickMainView(mesh=case.pick().view()))
+    with (
+        _serve(app.create_starlette_app()) as url,
+        browser.new_context(base_url=url) as context,
+    ):
+        page = context.new_page()
+        # the text whole, but not yet given to the page's script: canceling comes too late
+        page.add_init_script(
+            """
+            const read = Response.prototype.text;
+            Response.prototype.text = async function () {
+              const text = await read.call(this);
+              if (this.url.includes("/mesh-text")) {
+                await new Promise((resolve) => { window.giveText = resolve; });
+              }
+              return text;
+            };
+            """
+        )
+        page.goto("/")
+        region = page.get_by_role("region", name="Mesh")
+        expect(region).to_have_attribute("aria-busy", "false")
+        text = region.get_by_role("status")
+        x, y = _place_in(region, case.pick())
+
+        def is_read() -> None:
+            assert page.evaluate("window.giveText !== undefined")
+
+        page.mouse.move(x, y)
+        _eventually(is_read)
+        page.mouse.move(1, 1)
+        # a task later, the script has done what it does with the text
+        give = "() => { window.giveText(); return new Promise((done) => setTimeout(done)); }"
+        page.evaluate(give)
+        expect(text).to_be_hidden()
+        page.evaluate("window.giveText = undefined")
+        page.mouse.move(x, y)
+        _eventually(is_read)
+        page.evaluate(give)
+        expect(text).to_be_visible()
+
+
+def test_a_tap_or_enter_shows_the_text_and_a_tap_elsewhere_hides_it(browser: Browser) -> None:
+    pytest.importorskip("numpy")  # the mesh extra's
+    case = PICK_CASES["from-above"]
+    app = WebApplication(build_main_view=lambda: _PickMainView(mesh=case.view()))
+    with (
+        _serve(app.create_starlette_app()) as url,
+        browser.new_context(base_url=url, has_touch=True) as context,
+    ):
+        page = context.new_page()
+        page.goto("/")
+        region = page.get_by_role("region", name="Mesh")
+        expect(region).to_have_attribute("aria-busy", "false")
+        text = region.get_by_role("status")
+        page.touchscreen.tap(*_place_in(region, case))
+        expect(text).to_have_text("Cell: 0\nPoint: 3", use_inner_text=True)
+        expect(page.get_by_text("Cell 0, point 3")).to_be_visible()
+        page.touchscreen.tap(2, 2)
+        expect(text).to_be_hidden()
+        region.press("Enter")
+        expect(text).to_be_visible()
+
+
+@define_view
+class _AskedMainView(_PickMainView):
+    """A mesh whose click opens a dialog."""
+
+    question: DialogView = child(DialogView, text="Picked?")
+
+    @override
+    def __attrs_post_init__(self) -> None:
+        super().__attrs_post_init__()
+        self.mesh.clicked.connect(self.question.open)
+
+
+def test_no_text_shows_over_a_dialog_nor_on_a_mesh_that_lost_its_context(
+    browser: Browser,
+) -> None:
+    pytest.importorskip("numpy")  # the mesh extra's
+    case = PICK_CASES["from-above"]
+    app = WebApplication(build_main_view=lambda: _AskedMainView(mesh=case.view()))
+    with (
+        _serve(app.create_starlette_app()) as url,
+        browser.new_context(base_url=url) as context,
+    ):
+        page = context.new_page()
+        page.goto("/")
+        region = page.get_by_role("region", name="Mesh")
+        expect(region).to_have_attribute("aria-busy", "false")
+        text = region.get_by_role("status")
+        place = _place_in(region, case)
+        page.mouse.click(*place)
+        expect(page.get_by_text("Picked?")).to_be_visible()
+        _rest(page)
+        expect(text).to_be_hidden()
+        page.keyboard.press("Escape")
+        expect(page.get_by_text("Picked?")).to_be_hidden()
+
+        page.mouse.move(2, 2)
+        page.mouse.move(*place)
+        expect(text).to_be_visible()
+        # Enter while a button is held: nothing
+        page.mouse.down()
+        region.press("Enter")
+        _rest(page)
+        expect(text).to_be_hidden()
+        page.mouse.move(place[0] + 20, place[1], steps=2)
+        page.mouse.up()
+        expect(text).to_be_visible()
+        expect(page.get_by_text("Picked?")).to_be_hidden()
+
+        lost = region.locator("canvas").evaluate_handle(_LOSE_CONTEXT)
+        expect(text).to_be_hidden()
+        _rest(page)
+        expect(text).to_be_hidden()
+        lost.evaluate("extension => extension.restoreContext()")
+        expect(text).to_be_visible()
+
+
+def test_the_text_that_enter_brings_follows_what_its_click_changes(browser: Browser) -> None:
+    pytest.importorskip("numpy")  # the mesh extra's
+
+    def build() -> _PickMainView:
+        main_view = _PickMainView(mesh=TEXT_CASES["points"].pick().view())
+        mesh = main_view.mesh
+
+        def change() -> None:
+            # another field, then the view disabled
+            mesh.is_enabled = mesh.shown_field == "Temperature"
+            mesh.shown_field = "Corner"
+
+        mesh.clicked.connect(change)
+        return main_view
+
+    app = WebApplication(build_main_view=build)
+    with (
+        _serve(app.create_starlette_app()) as url,
+        browser.new_context(base_url=url) as context,
+    ):
+        page = context.new_page()
+        page.goto("/")
+        region = page.get_by_role("region", name="Mesh")
+        expect(region).to_have_attribute("aria-busy", "false")
+        text = region.get_by_role("status")
+        region.press("Enter")
+        expect(text).to_contain_text("Corner: ")
+        with _posted(page):
+            region.press("Enter")
+        _rest(page)
+        expect(text).to_be_hidden()
 
 
 def test_a_click_just_after_the_wheel_keeps_the_user_s_zoom(browser: Browser) -> None:
@@ -2043,7 +2402,8 @@ def test_a_mesh_shades_each_side_of_a_box_by_its_angle_with_the_lamp(browser: Br
 
 @define_view
 class _HeldMeshMainView(MainView):
-    mesh: MeshView = child(MeshView, title="Held beam", description="A beam")
+    # no text at the mouse, which would be in the pictures of the beam
+    mesh: MeshView = child(MeshView, title="Held beam", description="A beam", hover_texts={})
     remove: ButtonView = child(ButtonView, text="Remove the mesh")
     describe: ButtonView = child(ButtonView, text="Describe the mesh")
     lengthen: ButtonView = child(ButtonView, text="Lengthen the mesh")

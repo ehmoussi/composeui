@@ -26,6 +26,8 @@ from composeui.core._views.meshes import (
     FieldColorings,
     MeshDisplacements,
     MeshFit,
+    MeshHoverText,
+    MeshSpot,
     cells_outside,
     corner_numbers,
     first_values,
@@ -233,6 +235,7 @@ class MeshViewLike(ViewLike, Protocol):
     deformation: str | None
     deformation_scale: float
     save_image_text: str
+    hover_texts: dict[str, str]
     camera_changed: SignalNoArgs
     clicked: Signal[MeshPick]
 
@@ -598,7 +601,7 @@ class _MeshResults:
             return kept.places
 
     def places_drawn(self, source: _Source) -> _Places:
-        """Get where the geometry that a page draws comes from, for the user's click on it."""
+        """Get where the geometry that a page draws comes from, for what is under the pointer."""
         with self._making:
             return self._kept(source).places_drawn(keeps_body=source.has_corner_field)
 
@@ -620,14 +623,40 @@ class _MeshResults:
         return kept
 
 
+class UnknownPlaceError(ValueError):
+    """A page names a place that the image of its mesh doesn't have."""
+
+
 class _Picked(NamedTuple):
-    """A face or a segment of the image that the user points at."""
+    """A face or a segment that a page names by its place in the geometry."""
 
     #: its part's place: a shown group's, then the other cells'
     part: int
-    cell: int
-    #: the mesh's point nearest to the pointer
+    #: its own among the part's triangles, then its segments
+    face: int
+    #: that of its point nearest to the pointer, among the geometry's
     point: int
+
+    @classmethod
+    def read(cls, form: Mapping[str, str]) -> _Picked:
+        """Read a page's fields; raise `UnknownPlaceError` for one not a number from 0."""
+        texts = [form.get(name, "") for name in cls._fields]
+        if not all(map(is_index, texts)):
+            raise UnknownPlaceError(texts)
+        return cls(*map(int, texts))
+
+    def spot(self, mesh: Mesh, places: _Places) -> MeshSpot:
+        """Get the mesh's numbers there; raise `UnknownPlaceError` for one not in the geometry."""
+        if (
+            self.part >= len(places.cells)
+            or self.face >= len(places.cells[self.part])
+            or self.point >= len(places.used)
+        ):
+            raise UnknownPlaceError(self)
+        cell, point = int(places.cells[self.part][self.face]), int(places.used[self.point])
+        if not has_point(mesh, cell, point):
+            raise UnknownPlaceError(self)
+        return MeshSpot(cell, int(places.value_cells[self.part][self.face]), point)
 
 
 class OutdatedMeshError(Exception):
@@ -674,6 +703,7 @@ class WebMeshRenderer(WebRenderer[MeshViewLike]):
                     "deformation",
                     "deformation_scale",
                     "save_image_text",
+                    "hover_texts",
                 ),
                 self._mark_dirty,
             )
@@ -942,22 +972,34 @@ class WebMeshRenderer(WebRenderer[MeshViewLike]):
         _version, mesh, displacement = shown
         return functools.partial(_make_deformation, self._results, self._source(mesh), displacement)
 
-    def _picked(self, mesh: Mesh, places: _Places, form: Mapping[str, str]) -> _Picked:
-        """Get the face that a page names by its place in the geometry; raise `ValueError`."""
-        texts = [form.get(name, "") for name in ("part", "face", "point")]
-        if not all(map(is_index, texts)):
-            raise ValueError(texts)
-        part, face, point = map(int, texts)
+    def hover_text(self, query: Mapping[str, str]) -> Callable[[], str]:
+        """Get what makes the text of a place of the image; raise `OutdatedMeshError`.
+
+        `query` has the place, the geometry's version and the field's, "" without a field: the
+        text is that of the image that the page shows. Called under the session's lock, as
+        `geometry` is: the call it gives reads the values outside the lock, as it may make the
+        surfaces first. Both raise `UnknownPlaceError` for a place that the geometry lacks.
+        """
+        view = self._view
+        mesh = view.mesh
+        picked = _Picked.read(query)
+        source = None if mesh is None else self._source(mesh)
+        field = self._shown_field()
         if (
-            part >= len(places.cells)
-            or face >= len(places.cells[part])
-            or point >= len(places.used)
+            mesh is None
+            or source is None
+            or source.version != query.get("version")
+            or ("" if field is None else field[0]) != query.get("field")
         ):
-            raise ValueError(texts)
-        picked = _Picked(part, int(places.cells[part][face]), int(places.used[point]))
-        if not has_point(mesh, picked.cell, picked.point):
-            raise ValueError(texts)
-        return picked
+            raise OutdatedMeshError
+        text = MeshHoverText(
+            mesh,
+            view.shown_field,
+            view.shown_component,
+            view.magnitude_text,
+            dict(view.hover_texts),
+        )
+        return lambda: text.at(picked.spot(mesh, self._results.places_drawn(source)))
 
     @override
     def work_before(
@@ -987,12 +1029,13 @@ class WebMeshRenderer(WebRenderer[MeshViewLike]):
             return
         mesh = source.mesh
         try:
-            picked = self._picked(mesh, places, form)
-        except ValueError:
+            picked = _Picked.read(form)
+            spot = picked.spot(mesh, places)
+        except UnknownPlaceError:
             raise UnsupportedEventError(self, "click") from None
         groups = view.shown_groups
         group = groups[picked.part] if picked.part < len(groups) else None
-        view.clicked.emit(mesh_pick(mesh, picked.cell, picked.point, group))
+        view.clicked.emit(mesh_pick(mesh, spot.cell, spot.point, group))
 
     @override
     def dispatch(self, event: str, form: Mapping[str, str]) -> None:

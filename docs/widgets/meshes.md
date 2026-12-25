@@ -4,8 +4,9 @@ A `MeshView` shows a 3D mesh that the user rotates, pans and zooms, for example 
 part before a simulation, with the groups where it is fixed and where a load applies. For a
 diagram in the plane, use a [`DrawingView`](showing-results.md#drawing).
 
-These sections cover the mesh and its groups, the view's camera, the fields that color the mesh,
-and what each backend draws. To show a mesh that another library reads, such as a MED file, see
+These sections cover the mesh and its groups, the view's camera, what the user clicks and the text
+at the mouse, the fields that color the mesh, and what each backend draws. To show a mesh that
+another library reads, such as a MED file, see
 [Meshes from other libraries](meshes-from-other-libraries.md).
 The view needs NumPy, which the `mesh` extra installs. On Qt, install the `vtk` extra instead,
 which installs NumPy and VTK. Add it to the extra of your backend:
@@ -214,6 +215,65 @@ class PlateMainView(cui.MainView):
   beside the mesh, on the orientation axes, or on a disabled view emits nothing either.
 - **From the keyboard.** Once the view has the focus, Enter gives the cell at the center of the
   view.
+
+## The text at the mouse
+
+Once the mouse rests on the mesh for 0.15 seconds, a text shows beside it. For example, on a mesh
+colored by the `XX` component of a field `Stress` (see [Fields](#fields)):
+
+```text
+Cell: 159123
+Point: 80412
+Stress (XX): 123.45678
+```
+
+- **The same place as a click's.** The cell and the point are those that `clicked` would give (see
+  [What the user clicks](#what-the-user-clicks)), with the same numbers from 0.
+- **The exact value.** The value has all its digits, as the field holds it: `value_format` is for
+  the legend only. A cell or a point without a value (NaN) shows `-`. The magnitude is computed
+  from the components, and has all the digits of a Python `float`.
+- **A field on the points or the corners.** The value is that of the point shown, not the color's,
+  which changes from one point to the next. A field on the corners gives the value that the cell
+  has at this point.
+- **The skin of 3D cells.** A 2D cell on the face of a 3D one can show the color of the 3D cell.
+  The text then names the cell that has the value: `Stress (XX): 123.45678 (cell 12)`.
+- **Never another step's value.** When the camera or what the mesh shows changes, such as its
+  step, the text goes. It comes back with the new value if the mouse still rests there.
+- **Without a mouse.** A tap on the web, or Enter, shows the text too. Nothing shows during a
+  drag, or on a disabled view.
+
+`hover_texts` holds the texts, in the user's language, by what each line is for:
+
+| Key | Default text | Placeholders |
+| --- | --- | --- |
+| `cell` | `Cell: {number}` | `{number}`, the cell's |
+| `point` | `Point: {number}` | `{number}`, the point's |
+| `value` | `{field}: {value}` | `{field}`, the field's name with its component, and `{value}` |
+| `value_of_cell` | `{field}: {value} (cell {number})` | those of `value`, and `{number}`, that of the 3D cell that has the value |
+
+Leave a key out to show no such line, or give an empty `dict` for no text at all. A text of your
+own for `value` needs one for `value_of_cell` too: without it, a 2D cell on a 3D one shows no value.
+
+`{number}` takes the format of an `int` that shows all its decimal digits, such as `{number:,}`,
+with a width of 99 at most. `{field}` and `{value}` are texts: they take no format. Another key,
+placeholder or format, or a conversion such as `{number!r}`, raises `ValueError`. When a translation
+has such a mistake, or not the same placeholders as the text, the text shows as written in the code,
+and the log names the translation.
+
+This view names the cells its own way, and the next one shows no text:
+
+```python
+import composeui as cui
+
+cube = cui.MeshView(
+    hover_texts={
+        "cell": "Element {number}",
+        "value": "{field} = {value}",
+        "value_of_cell": "{field} = {value} (element {number})",
+    }
+)
+still = cui.MeshView(hover_texts={})
+```
 
 ## Fields
 
@@ -513,9 +573,9 @@ the other built-in text. A disabled view disables its button too.
   the field, the deformation or the mesh changes, such as at each step of a computation, the page
   keeps the last image, its title and its legend until the next one is whole.
 - **Large meshes on the web.** The server sends the outer surface, not the cells: a block of
-  1,000,000 hexahedra sends 3.6 MB, 0.03 MB compressed, which the server makes in about 0.6 s. A
-  surface of 1,000,000 triangles, such as a skin mesh, sends 34 MB. Compressed, it takes about
-  1 MB when the points and the triangles are numbered along a grid, and up to 17 MB when their
+  1,000,000 hexahedra sends 3.1 MB, 0.01 MB compressed, which the server makes in about 0.6 s. A
+  surface of 1,000,000 triangles, such as a skin mesh, sends 30 MB. Compressed, it takes about
+  1 MB when the points and the triangles are numbered along a grid, and up to 16 MB when their
   numbers follow no order. No coordinate is rounded, beyond the float32 that the browser draws.
   The browser keeps the surface: the server sends it again only when the points, cells or groups
   of `mesh`, `shown_groups` or `other_cells` change. The

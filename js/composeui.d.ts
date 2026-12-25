@@ -12,7 +12,7 @@ declare global {
   interface ComposeUI {
     dispatch(target: EventTarget, type: string): void;
     /* one of the app's own addresses, naming the page's version; reloads as htmx would */
-    fetch(url: string): Promise<Response>;
+    fetch(url: string, signal?: AbortSignal): Promise<Response>;
     /* downloads a file that the page made, such as a chart's image */
     saveFile(blob: Blob, name: string): void;
     /* the event that a request gets once its answer shows, or once it failed */
@@ -336,6 +336,13 @@ declare global {
     point: number;
     depth: number;
   }
+  /* where the pointer rests on a mesh, in its container's pixels; or where Enter or a finger
+     aimed, whose text goes with the focus */
+  interface MeshPlace {
+    x: number;
+    y: number;
+    isAimed: boolean;
+  }
   /* what one of a mesh's routes gives, at the version that the page's JSON names */
   interface MeshLoad<T> {
     route: string;
@@ -417,6 +424,15 @@ declare global {
     /* the press that is no drag yet: a click, if its release comes first; and whether vtk.js
        started a move for it */
     still: {press: PointerEvent; isTaken: boolean} | null;
+    /* the text of what is under the pointer; where the pointer rests, another object for each
+       rest: null off the mesh or during a press; the wait before the text is asked for, then its
+       request */
+    hover: {
+      element: HTMLElement;
+      place: MeshPlace | null;
+      timer: number | undefined;
+      request: AbortController | null;
+    };
     /* how many pixels the canvas draws across a pixel of the screen: more than 1 to smooth the
        mesh at rest without a graphics card, on a screen that isn't HiDPI */
     scale: number;

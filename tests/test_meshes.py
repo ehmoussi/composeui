@@ -7,7 +7,7 @@ import json
 import math
 import pickle
 from types import MappingProxyType
-from typing import TYPE_CHECKING, Any, NamedTuple, Optional, Union
+from typing import TYPE_CHECKING, Any, NamedTuple, Optional, Union, cast
 
 import pytest
 from hypothesis import given
@@ -15,6 +15,8 @@ from hypothesis import strategies as st
 
 from composeui.core._views import meshes
 from composeui.core._views.meshes import (
+    MeshHoverText,
+    MeshSpot,
     cells_outside,
     corner_numbers,
     field_coloring,
@@ -24,6 +26,7 @@ from composeui.core._views.meshes import (
     mesh_surfaces,
 )
 from composeui.core.colorscale import ColorScale
+from composeui.core.translation import T
 from composeui.core.view import (
     CameraPreset,
     CameraSide,
@@ -48,6 +51,8 @@ if TYPE_CHECKING:
     from composeui.core._views.meshes import MeshSurface
 
 np = pytest.importorskip("numpy")
+
+from tests.meshpicks import TEXT_CASES  # noqa: E402 (NumPy, which the line above checks)
 
 #: a unit tetrahedron and the triangle under it
 _POINTS = [[0, 0, 0], [1, 0, 0], [0, 1, 0], [0, 0, 1]]
@@ -2457,3 +2462,74 @@ def test_meshes_have_the_same_cells_when_they_differ_by_their_fields_alone() -> 
         Mesh(points, cells),
     ]
     assert not any(has_same_cells(mesh, other) for other in others)
+
+
+@pytest.mark.parametrize(
+    "texts",
+    [
+        {"cells": "{number}"},
+        {"cell": "{"},
+        {"cell": "{0}"},
+        {"point": "{point}"},
+        {"cell": "{value}"},
+        {"value": "{field.x}"},
+        {"cell": "{number:s}"},
+        {"cell": "{number:c}"},  # a letter, for a small number
+        {"cell": "{number:.3}"},  # these three raise once written
+        {"cell": "{number:,_}"},
+        {"cell": "{number:,n}"},
+        {"cell": "{number:<09}"},  # "120000000" for the cell 12
+        {"cell": "{number:9>8}"},
+        {"cell": "{number!s:.3}"},  # these two would cut what they show
+        {"value": "{field}: {value:.3}"},
+        {"cell": "{number:{number}}"},
+        {"cell": "{number:100}"},
+        {"cell": "{number:0100}"},
+        {"cell": "{number:.1e}"},
+        {"cell": "{number:g}"},
+        {"cell": "{number:x}"},  # "10" for the cell 16
+        {"cell": T("{0}")},  # the code's own mistake, not a translation's
+        {"cell": cast("Any", 5)},
+    ],
+)
+def test_a_mesh_view_refuses_a_text_at_the_mouse_that_it_cannot_write(
+    texts: dict[str, str],
+) -> None:
+    with pytest.raises(ValueError, match="at the mouse"):
+        MeshView(hover_texts=texts)
+
+
+@pytest.mark.parametrize(
+    ("text", "shown"),
+    [
+        ("{number:,}", "1,234"),
+        ("{number:_d}", "1_234"),
+        ("{number:+}", "+1234"),
+        ("{number:06}", "001234"),
+        ("{number:>8}", "    1234"),
+        ("{number:*^9,}", "**1,234**"),
+        ("{number:99}", f"{1234:99}"),
+    ],
+)
+def test_a_text_at_the_mouse_writes_a_number_as_its_format_says(text: str, shown: str) -> None:
+    texts = MeshView(hover_texts={"point": text}).hover_texts
+    hover_text = MeshHoverText(TEXT_CASES["no-field"].make_mesh(), None, None, "", texts)
+    assert hover_text.at(MeshSpot(1, 1, 1234)) == shown
+
+
+def test_a_text_at_the_mouse_can_write_a_number_as_the_locale_does() -> None:
+    texts = MeshView(hover_texts={"point": "{number:n}"}).hover_texts
+    hover_text = MeshHoverText(TEXT_CASES["no-field"].make_mesh(), None, None, "", texts)
+    # read now: another test of the process can have set the locale, such as "1,234"
+    assert hover_text.at(MeshSpot(1, 1, 1234)) == format(1234, "n")
+
+
+@pytest.mark.parametrize("name", list(TEXT_CASES))
+def test_the_text_of_a_place_has_the_exact_value_of_its_cell_or_point(name: str) -> None:
+    case = TEXT_CASES[name]
+    view = case.pick().view()
+    assert view.mesh is not None
+    text = MeshHoverText(
+        view.mesh, view.shown_field, view.shown_component, view.magnitude_text, view.hover_texts
+    )
+    assert text.at(MeshSpot(*case.spot)) == case.text

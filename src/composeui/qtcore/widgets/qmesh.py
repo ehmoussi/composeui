@@ -9,10 +9,11 @@ from typing import TYPE_CHECKING, Any, NamedTuple
 
 import numpy as np
 import vtkmodules.vtkRenderingOpenGL2  # noqa: F401 (registers the OpenGL classes)
-from qtpy.QtCore import QEvent, QPointF, QRectF, Qt
+from qtpy.QtCore import QEvent, QPointF, QRectF, Qt, QTimer
 from qtpy.QtCore import Signal as QtSignal
 from qtpy.QtGui import (
     QColor,
+    QFocusEvent,
     QImage,
     QKeyEvent,
     QMouseEvent,
@@ -23,7 +24,7 @@ from qtpy.QtGui import (
     QWheelEvent,
 )
 from qtpy.QtOpenGLWidgets import QOpenGLWidget
-from qtpy.QtWidgets import QHBoxLayout, QLabel, QToolButton, QVBoxLayout, QWidget
+from qtpy.QtWidgets import QFrame, QHBoxLayout, QLabel, QToolButton, QVBoxLayout, QWidget
 from typing_extensions import assert_never, override
 from vtkmodules.util.numpy_support import numpy_to_vtk, numpy_to_vtkIdTypeArray, vtk_to_numpy
 from vtkmodules.vtkCommonCore import (
@@ -61,14 +62,17 @@ from composeui.core._views.meshes import (
     MESH_AXIS_COLORS,
     MESH_DRAG_DISTANCE,
     MESH_EDGE_COLOR,
+    MESH_HOVER_GAP,
     MESH_LIGHT_POSITION,
     MESH_LINE_REACH,
     MESH_LINE_SLANT,
     MESH_LINE_WIDTH,
     MESH_OTHER_GREY,
     MESH_OTHER_OPACITY,
+    MESH_REST_DELAY,
     MESH_SAME_DEPTH,
     MESH_TABLE_COLORS,
+    MeshSpot,
     cells_outside,
     corner_numbers,
     first_values,
@@ -294,9 +298,7 @@ class MeshHit(NamedTuple):
 
     #: the index of its color, a shown group's or the whole mesh's; None for the other cells
     color: int | None
-    cell: int
-    #: the mesh's point nearest to the place, among those of the face or of the line
-    point: int
+    spot: MeshSpot
 
 
 class _Ray(NamedTuple):
@@ -343,6 +345,8 @@ class _PickSurface:
         self.color = color
         self._numbers = vtk_to_numpy(surface.GetPointData().GetArray(_POINT_ARRAY))
         self._cells = vtk_to_numpy(surface.GetCellData().GetArray(_CELL_ARRAY))
+        value_cells = surface.GetCellData().GetArray(_VALUE_CELL_ARRAY)
+        self._value_cells = self._cells if value_cells is None else vtk_to_numpy(value_cells)
         points = vtk_to_numpy(surface.GetPoints().GetData())
         if displacement is not None:
             points = points + scale * displacement[self._numbers]
@@ -431,7 +435,8 @@ class _PickSurface:
             corners = np.array([ids.GetId(index) for index in range(ids.GetNumberOfIds())])
         distances = np.linalg.norm(self._points[corners] - place, axis=1)
         point = self._numbers[corners[distances.argmin()]]
-        return MeshHit(self.color, int(self._cells[cell]), int(point))
+        spot = MeshSpot(int(self._cells[cell]), int(self._value_cells[cell]), int(point))
+        return MeshHit(self.color, spot)
 
 
 def _nearest_face(surfaces: list[_PickSurface], ray: _Ray) -> _Found | None:
@@ -544,6 +549,8 @@ class VtkCanvas(QOpenGLWidget):
 
     #: the user clicked in place with the left button, here, or pressed Enter: at the center
     clicked = QtSignal(QPointF)
+    #: the pointer is here, or Enter aims here; None: off the canvas, or a button held on it
+    pointed = QtSignal(object)
 
     def __init__(self, parent: QWidget) -> None:
         super().__init__(parent)
@@ -562,6 +569,8 @@ class VtkCanvas(QOpenGLWidget):
         self.render_window.AddObserver(vtkCommand.WindowIsCurrentEvent, self._is_current)
         #: the widget's OpenGL context and its surface, from initializeGL until Qt drops them
         self._gl: tuple[QOpenGLContext, QSurface | QOffscreenSurface] | None = None
+        #: whether Enter last aimed at the center, and not the pointer
+        self._is_aimed = False
         #: the press that isn't a drag yet, which VTK doesn't know
         self._press: _Press | None = None
 
@@ -649,6 +658,7 @@ class VtkCanvas(QOpenGLWidget):
     def mousePressEvent(self, event: QMouseEvent) -> None:
         if event.button() not in _BUTTON_EVENTS:
             return
+        self.pointed.emit(None)
         press = _Press(event.button(), event.position(), event.modifiers())
         if event.buttons() == event.button():
             self._press = press
@@ -666,9 +676,23 @@ class VtkCanvas(QOpenGLWidget):
             self._send(name, event.position(), event.modifiers())
         elif press.button == Qt.MouseButton.LeftButton:
             self.clicked.emit(press.position)
+        self._point(event)
+
+    def _point(self, event: QMouseEvent) -> None:
+        """Tell where the pointer is, unless a button is held."""
+        self._is_aimed = False
+        is_free = event.buttons() == Qt.MouseButton.NoButton
+        is_inside = QRectF(self.rect()).contains(event.position())
+        self._point_at(event.position() if is_free and is_inside else None)
+
+    def _point_at(self, place: QPointF | None) -> None:
+        # the app's callback of the click or of the drag may have disabled or hidden the view
+        is_shown = self.isEnabled() and self.isVisible()
+        self.pointed.emit(place if is_shown else None)
 
     @override
     def mouseMoveEvent(self, event: QMouseEvent) -> None:
+        self._point(event)
         if self._press is not None:
             distance = event.position() - self._press.position
             if math.hypot(distance.x(), distance.y()) < MESH_DRAG_DISTANCE:
@@ -689,12 +713,28 @@ class VtkCanvas(QOpenGLWidget):
         super().changeEvent(event)
         if event.type() == QEvent.Type.EnabledChange:
             self._press = None  # a disabled widget gets no release
+            self.pointed.emit(None)
+
+    @override
+    def leaveEvent(self, event: QEvent) -> None:
+        super().leaveEvent(event)
+        self.pointed.emit(None)
+
+    @override
+    def focusOutEvent(self, event: QFocusEvent) -> None:
+        super().focusOutEvent(event)
+        if self._is_aimed:  # the text that Enter brought goes with the focus
+            self._is_aimed = False
+            self.pointed.emit(None)
 
     @override
     def keyPressEvent(self, event: QKeyEvent) -> None:
         if event.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter):
             if not event.isAutoRepeat():
-                self.clicked.emit(QRectF(self.rect()).center())
+                center = QRectF(self.rect()).center()
+                self.clicked.emit(center)
+                self._is_aimed = True
+                self._point_at(center)
         else:
             super().keyPressEvent(event)
 
@@ -734,6 +774,72 @@ def _rgb(color: str) -> tuple[float, float, float]:
 _QWIDGETSIZE_MAX = 16777215
 
 
+class HoverLabel(QLabel):
+    """A text beside the pointer, once it has rested on the widget that the label covers.
+
+    Not a tool tip, a window of its own that some Wayland compositors leave on the screen.
+    """
+
+    #: the pointer has rested, here: the text of this place is due (`show_text`)
+    rested = QtSignal(QPointF)
+
+    def __init__(self, parent: QWidget) -> None:
+        super().__init__(parent)
+        self._covered = parent
+        self.setTextFormat(Qt.TextFormat.PlainText)
+        self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+        self.setFrameShape(QFrame.Shape.Box)
+        self.setMargin(4)
+        self.setAutoFillBackground(True)
+        self.setBackgroundRole(QPalette.ColorRole.ToolTipBase)
+        self.setForegroundRole(QPalette.ColorRole.ToolTipText)
+        self.hide()
+        #: where the pointer rests; None off the widget, or while a button is held on it
+        self._place: QPointF | None = None
+        self._timer = QTimer(self)
+        self._timer.setSingleShot(True)
+        self._timer.setInterval(round(MESH_REST_DELAY * 1000))
+        self._timer.timeout.connect(self._tell)
+
+    def point(self, place: QPointF | None) -> None:
+        """Take the pointer's place; None: where nothing is searched."""
+        if place is not None and self._place is not None:
+            gap = place - self._place
+            if math.hypot(gap.x(), gap.y()) < MESH_DRAG_DISTANCE:
+                return  # a hand's tremble
+        self._place = place
+        self.rest_again()
+
+    def rest_again(self) -> None:
+        """Hide the text, of another place or of an image that changed, until the next rest."""
+        self.hide()
+        if self._place is None:
+            self._timer.stop()
+        else:
+            self._timer.start()
+
+    def _tell(self) -> None:
+        self.rested.emit(self._place)
+
+    def show_text(self, text: str) -> None:
+        """Show `text` where the pointer rests; nothing if it is empty."""
+        if self._place is None or text == "":
+            return
+        self.setText(text)
+        self.adjustSize()
+        self.move(
+            self._beside(self._place.x(), self.width(), self._covered.width()),
+            self._beside(self._place.y(), self.height(), self._covered.height()),
+        )
+        self.show()
+
+    @staticmethod
+    def _beside(at: float, size: int, room: int) -> int:
+        """Get where the text starts: past the pointer, or before it at the far edge."""
+        past = at + MESH_HOVER_GAP
+        return max(0, round(at - MESH_HOVER_GAP - size if past + size > room else past))
+
+
 class QMesh(QWidget):
     """A title above a VTK view of a mesh's surface, which the user rotates, pans and zooms."""
 
@@ -741,6 +847,8 @@ class QMesh(QWidget):
     camera_moved = QtSignal()
     #: the user clicked the image, or pressed Enter: a `MeshHit`
     clicked = QtSignal(object)
+    #: the pointer has rested on the image, whose text is due (`HoverLabel.show_text`): a `MeshHit`
+    rested = QtSignal(object)
 
     def __init__(self) -> None:
         super().__init__()
@@ -766,15 +874,7 @@ class QMesh(QWidget):
         style = self.canvas.interactor.GetInteractorStyle()
         style.AddObserver(vtkCommand.StartInteractionEvent, self._start_interaction)
         style.AddObserver(vtkCommand.EndInteractionEvent, self._end_interaction)
-        # see-through cells drawn in any order: VTK peels the layers of depth
-        render_window.SetAlphaBitPlanes(1)
-        render_window.SetMultiSamples(0)
-        self.renderer.UseDepthPeelingOn()
-        light = vtkLight()
-        light.SetLightTypeToCameraLight()
-        light.SetPosition(MESH_LIGHT_POSITION)
-        light.SetFocalPoint(0.0, 0.0, 0.0)
-        self.renderer.AddLight(light)  # in place of VTK's light on the camera
+        self._set_up_drawing()
         #: what a fitted camera fits, while the view keeps no camera of its own
         self._fit: MeshFit | None = None
         #: the user's move started, and hasn't ended: a fit then keeps their camera
@@ -782,6 +882,12 @@ class QMesh(QWidget):
         #: the focal point and the distance of the camera when the user last pressed on the axes
         self._axes_start: tuple[tuple[float, float, float], float] = ((0.0, 0.0, 0.0), 1.0)
         self.canvas.clicked.connect(self._click)
+        #: the text of what is under the pointer
+        self.hover_label = HoverLabel(self.canvas)
+        self.hover_label.rested.connect(self._tell)
+        self.canvas.pointed.connect(self.hover_label.point)
+        self.canvas.resized.connect(self.hover_label.rest_again)
+        self.renderer.GetActiveCamera().AddObserver(vtkCommand.ModifiedEvent, self._camera_modified)
         # QOpenGLWidget's signal, once its framebuffer takes the new size
         self.canvas.resized.connect(self._fit_width)
         #: each actor shown, with its series color's index, or None for the other cells' grey
@@ -816,6 +922,19 @@ class QMesh(QWidget):
         layout.insertWidget(layout.indexOf(self.canvas) + 1, self.legend)
         self._show_background()
 
+    def _set_up_drawing(self) -> None:
+        """Let VTK draw see-through cells, and light the mesh with one lamp."""
+        render_window = self.canvas.render_window
+        # see-through cells drawn in any order: VTK peels the layers of depth
+        render_window.SetAlphaBitPlanes(1)
+        render_window.SetMultiSamples(0)
+        self.renderer.UseDepthPeelingOn()
+        light = vtkLight()
+        light.SetLightTypeToCameraLight()
+        light.SetPosition(MESH_LIGHT_POSITION)
+        light.SetFocalPoint(0.0, 0.0, 0.0)
+        self.renderer.AddLight(light)  # in place of VTK's light on the camera
+
     def show_mesh(  # noqa: PLR0913 (the view's fields that the drawing is made of)
         self,
         mesh: Mesh | None,
@@ -832,11 +951,12 @@ class QMesh(QWidget):
         positions instead. With `displacement`, each point moves by its row of it times
         `deformation_scale`.
         """
+        self.hover_label.rest_again()
         shown = (mesh, tuple(groups), other_cells, coloring)
         kept = self._shown
         same_displacement = displacement is self._deformation[0]
-        if deformation_scale != self._deformation[1]:
-            self._picked = None  # a change of anything else below
+        if not same_displacement or deformation_scale != self._deformation[1]:
+            self._picked = None  # the points move; other surfaces: `_surfaces_of`
         self._deformation = (displacement, deformation_scale)
         # the mesh by identity: a mesh has no equality
         if (
@@ -855,7 +975,6 @@ class QMesh(QWidget):
             self.canvas.update()
             return
         self._shown = shown
-        self._picked = None
         for actor in self.actors:
             self.renderer.RemoveActor(actor)
         self.actors, self._colors, self._warps = [], [], []
@@ -864,7 +983,7 @@ class QMesh(QWidget):
             self.lookup_table = vtkLookupTable()
             _fill_table(self.lookup_table, scale)
         if mesh is None:
-            self._surfaces = None  # let go of a mesh that no longer shows
+            self._surfaces = self._picked = None  # let go of a mesh that no longer shows
         else:
             self._add_actors(mesh, groups, other_cells, coloring)
         self.canvas.update()
@@ -906,6 +1025,7 @@ class QMesh(QWidget):
                 (others,) = mesh_faces(mesh, [numbers])
                 drawn.append((_surface(mesh, others), None))
         self._surfaces = (mesh, cells, drawn)
+        self._picked = None
         return drawn
 
     def set_canvas_height(self, height: int) -> None:
@@ -1144,6 +1264,15 @@ class QMesh(QWidget):
         hit = self.hit(position)
         if hit is not None:
             self.clicked.emit(hit)
+
+    def _camera_modified(self, _caller: object, _event: str) -> None:
+        self.hover_label.rest_again()
+
+    def _tell(self, place: QPointF) -> None:
+        """Ask for the text of what the image shows where the pointer rests."""
+        hit = None if self._is_on_axes(place) else self.hit(place)
+        if hit is not None:
+            self.rested.emit(hit)
 
     def hit(self, position: QPointF) -> MeshHit | None:
         """Find what the image shows at a position of the canvas; None beside the mesh.

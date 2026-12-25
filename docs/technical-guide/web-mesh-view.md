@@ -52,16 +52,18 @@ renderer (`WebMeshRenderer`) and `meshes.js` keep it out of the fragments, which
   numbered. A pipe of hexahedra whose surface has 415,000 triangles is compressed in 0.07 s
   instead of 0.32 s, to 0.1 MB instead of 4 MB. A mesh of 543,000 tetrahedra that Gmsh made is
   compressed in 0.09 s instead of 0.12 s, to 1.5 MB instead of 1.7 MB. The body stays compressed:
-  without gzip, the pipe's 12 MB would arrive sooner on the same machine, but take 1 s at
+  without gzip, the pipe's 11 MB would arrive sooner on the same machine, but take 1 s at
   100 Mbit/s.
 - **The body leaves the server, its places stay.** The body is most of what a session of a large
   mesh takes, and the browser keeps it. So the renderer keeps, by the geometry's version, only the
-  places that a field and a deformation need (`_Places`): the points used, and the cell of each
-  triangle and segment, as uint32. Three rules say when the body goes (`_MeshResults`):
+  places that a field, a deformation, a click and the text at the mouse need (`_Places`): the points
+  used, and the cell of each triangle and segment, as uint32. Four rules say when the body goes
+  (`_MeshResults`):
   - Once its route sent it. A browser that asks again, such as one that emptied its cache, makes
     the server find the surface again.
   - At the second field, or the second deformation, that the page asks for. A browser that has the
     geometry from another session never asks for it.
+  - At a click, or at a text for the mouse: the page has drawn the geometry.
   - Never while the view shows a field on the cells' corners, which reads the body at each step.
 - **One render window per widget, across swaps.** A swap of the fragment brings a new
   element: `meshes.js` moves the old element's canvas into it, applies the new JSON, and
@@ -196,23 +198,37 @@ renderer (`WebMeshRenderer`) and `meshes.js` keep it out of the fragments, which
   `meshes.js` look for the face under the pointer (`hitAt`): a line from the camera through the
   pointer, against each triangle in turn. That takes 5 to 12 ms on 420,000 triangles, once per
   click, and needs no index in memory. vtk.js's own picker draws the scene again with a color per
-  cell, or reads each cell through its API. The page posts the part, the face and the point by
-  their places in the geometry, with its version, and the renderer finds the numbers in the places
-  that it keeps (`_Places`). So the page doesn't get the cells' numbers. The server ignores a
-  click on a geometry that the view no longer shows, and refuses a place that the geometry
-  lacks, or a point that isn't the cell's. When it no longer keeps the places, it makes the
-  surfaces again outside the session's lock (`WebRenderer.work_before`), then takes the lock again
-  to apply the click. The session can end meanwhile, and the view can be disabled or go away: the
-  server checks both again (`WebSession.handle_event`). The page picks nothing while the image
-  isn't the JSON's.
+  cell, or reads each cell through its API. The page posts the part, the face and the point by their
+  places in the geometry, with its version, and the renderer finds the numbers in the places that it
+  keeps (`_Places`). So the page doesn't get the cells' numbers. The server ignores a click on a
+  geometry that the view no longer shows, and refuses a place that the geometry lacks, or a point
+  that isn't the cell's. When it no longer keeps the places, it makes the surfaces again outside
+  the session's lock (`WebRenderer.work_before`), then takes the lock again to apply the click with
+  these places. The session can end meanwhile, and the view can be disabled or go away: the server
+  checks both again (`WebSession.handle_event`). It keeps the places of the last image only. So the
+  first click after the app shows an earlier image again takes 0.3 to 0.45 s on a million cells,
+  where the places of one more image would take 6 MB in each session. The page picks nothing while
+  the image isn't the JSON's.
   - **The same answer on Qt.** `QMesh.hit` follows the same rules with VTK's `vtkStaticCellLocator`
-    for the faces, made at the first click on an image. The opaque parts come first, and the
-    see-through cells only where no opaque part is hit. A group's face wins at the same depth, and
-    a line counts by its distance on the screen, unless a face hides it. `tests/meshpicks.py` holds
-    the places that the tests click on both.
+    for the faces, made at the first click or text on an image, and kept for the next steps of a
+    field. The opaque parts come first, and the see-through cells only where no opaque part is hit.
+    A group's face wins at the same depth, and a line counts by its distance on the screen, unless a
+    face hides it. `tests/meshpicks.py` holds the places that the tests click on both.
   - **A quad's four points.** The page has a quad as two triangles, and the nearest point can be
     the one that the clicked half lacks. The core writes the quads last, first halves then second
     ones (`MeshSurface.quad_count`), so the script finds the other half by its place.
+- **The text at the mouse, from the server.** The page has the positions on the scale, as float32,
+  not the values. Once the pointer has rested for 0.15 s, `tell` finds the face as a click does,
+  and asks `GET /_composeui/widget/{id}/mesh-text`, with the place and the versions of the
+  geometry and of the field shown. The core makes the text for Qt and the web (`MeshHoverText`).
+  - **Never another image's value.** The server answers 204 for a version that the view no longer
+    shows. `rest` hides the text, sets the pointer's place anew at each move, press, camera or
+    image, and cancels the request for the place before. A browser sends only a few requests at
+    once: those of old places would make a click wait.
+  - **Nothing during a drag.** The timer starts again at each move past 3 pixels, and stops at a
+    press. So the triangles are read once per rest, not once per move.
+  - **No tool tip on Qt.** The text is a label over the canvas (`HoverLabel`): a Qt tool tip is a
+    window of its own, which some Wayland compositors leave on the screen.
 - **The orientation axes, in SVG.** vtk.js has no widget like VTK's
   `vtkCameraOrientationWidget`, which Qt shows: its `vtkInteractiveOrientationWidget` is a grey
   cube whose faces it picks in the pointer's moves, in its own time. `meshes.js` draws the axes

@@ -10,7 +10,7 @@ from typing import TYPE_CHECKING
 from qtpy.QtWidgets import QFileDialog
 from typing_extensions import Protocol, override
 
-from composeui.core._views.meshes import MeshDisplacements, mesh_fit, mesh_pick
+from composeui.core._views.meshes import MeshDisplacements, MeshHoverText, mesh_fit, mesh_pick
 from composeui.core.chartimage import image_name
 from composeui.core.view import CameraPreset, CameraSide, MeshCamera, OtherCells
 from composeui.qtcore._renderers.graphics import (
@@ -51,6 +51,7 @@ class MeshViewLike(MeshColoringLike, Protocol):
     save_image_text: str
     camera_changed: SignalNoArgs
     clicked: Signal[MeshPick]
+    hover_texts: dict[str, str]
 
 
 class QtMeshRenderer(QtWidgetRenderer[MeshViewLike, QMesh]):
@@ -69,6 +70,7 @@ class QtMeshRenderer(QtWidgetRenderer[MeshViewLike, QMesh]):
                 "camera": self._refresh_camera,
                 "height": self._refresh_height,
                 "save_image_text": self._refresh_save_image_text,
+                "hover_texts": self._refresh_hover_texts,
                 "value_format": self._refresh_value_format,
                 **{
                     name: functools.partial(self._refresh_shown, name)
@@ -89,6 +91,7 @@ class QtMeshRenderer(QtWidgetRenderer[MeshViewLike, QMesh]):
             widget = self._rendered_object = QMesh()
             self._connect(widget.camera_moved, self._camera_moved)
             self._connect(widget.clicked, self._clicked)
+            self._connect(widget.rested, self._tell)
             self._connect(widget.save_image_button.clicked, self._save_image)
             self.refresh()
 
@@ -223,7 +226,25 @@ class QtMeshRenderer(QtWidgetRenderer[MeshViewLike, QMesh]):
         assert view.mesh is not None  # the image is its own
         groups = view.shown_groups
         group = groups[hit.color] if hit.color is not None and len(groups) > 0 else None
-        view.clicked.emit(mesh_pick(view.mesh, hit.cell, hit.point, group))
+        view.clicked.emit(mesh_pick(view.mesh, hit.spot.cell, hit.spot.point, group))
+
+    @staticmethod
+    def _refresh_hover_texts(_view: MeshViewLike, widget: QMesh, _value: dict[str, str]) -> None:
+        widget.hover_label.rest_again()  # reads them once the pointer has rested
+
+    def _tell(self, hit: MeshHit) -> None:
+        """Show the text of the place where the pointer rests."""
+        view, widget = self._view, self._rendered_object
+        assert view.mesh is not None  # the image is its own
+        assert widget is not None
+        text = MeshHoverText(
+            view.mesh,
+            view.shown_field,
+            view.shown_component,
+            view.magnitude_text,
+            view.hover_texts,
+        )
+        widget.hover_label.show_text(text.at(hit.spot))
 
     def _camera_moved(self) -> None:
         widget = self._rendered_object
