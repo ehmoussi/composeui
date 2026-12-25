@@ -185,6 +185,13 @@ renderer (`WebMeshRenderer`) and `meshes.js` keep it out of the fragments, which
     page. `endHold` ends the hold and vtk.js's own drag together (`handlePointerCancel`), also
     when the view is disabled. A release outside of the page gives no event: the next move over
     the mesh without a button ends the hold.
+- **A press that stays in place is no move.** vtk.js starts a move at the press, and turns the
+  mesh at the first pixel. `meshes.js` keeps a press apart (`still`) until the pointer goes 3
+  pixels away: it stops the pointer's moves before vtk.js hears them, and the camera stays the
+  app's. The move starts at the third pixel, at a second button or finger, or at the wheel
+  (`startMove`), and its end posts the camera. vtk.js tells the end of a wheel's move 0.2 s late,
+  so this end can come during the next press: it still posts the zoom. On Qt, `VtkCanvas` keeps
+  the press back in the same way, and VTK never hears of a click, but on its axes.
 - **The orientation axes, in SVG.** vtk.js has no widget like VTK's
   `vtkCameraOrientationWidget`, which Qt shows: its `vtkInteractiveOrientationWidget` is a grey
   cube whose faces it picks in the pointer's moves, in its own time. `meshes.js` draws the axes

@@ -3,11 +3,12 @@
 from __future__ import annotations
 
 import ctypes
-from typing import TYPE_CHECKING, Any
+import math
+from typing import TYPE_CHECKING, Any, NamedTuple
 
 import numpy as np
 import vtkmodules.vtkRenderingOpenGL2  # noqa: F401 (registers the OpenGL classes)
-from qtpy.QtCore import QEvent, QRectF, Qt
+from qtpy.QtCore import QEvent, QPointF, QRectF, Qt
 from qtpy.QtCore import Signal as QtSignal
 from qtpy.QtGui import (
     QColor,
@@ -53,6 +54,7 @@ from vtkmodules.vtkRenderingUI import vtkGenericRenderWindowInteractor
 from composeui.core._views.meshes import (
     MESH_AMBIENT,
     MESH_AXIS_COLORS,
+    MESH_DRAG_DISTANCE,
     MESH_EDGE_COLOR,
     MESH_LIGHT_POSITION,
     MESH_LINE_WIDTH,
@@ -337,6 +339,14 @@ def _surface_format() -> QSurfaceFormat:
     return surface_format
 
 
+class _Press(NamedTuple):
+    """A mouse button pressed on the canvas, before the pointer moves enough for a drag."""
+
+    button: Qt.MouseButton
+    position: QPointF
+    modifiers: Qt.KeyboardModifier
+
+
 class VtkCanvas(QOpenGLWidget):
     """A VTK render window drawn in Qt's own OpenGL widget, which the user turns with the mouse.
 
@@ -344,7 +354,11 @@ class VtkCanvas(QOpenGLWidget):
     widget: no window of VTK's own, so it draws on Wayland as on X, Windows and macOS. The order
     of the calls follows pyvistaqt's widget and VTK's C++ ``QVTKOpenGLNativeWidget``. The canvas
     leaves VTK's keys out: they would change the view without the view's fields knowing.
+    VTK hears of a press only once the pointer drags it: a click in place is no move of the camera.
     """
+
+    #: the user clicked in place with the left button, here
+    clicked = QtSignal(QPointF)
 
     def __init__(self, parent: QWidget) -> None:
         super().__init__(parent)
@@ -363,6 +377,8 @@ class VtkCanvas(QOpenGLWidget):
         self.render_window.AddObserver(vtkCommand.WindowIsCurrentEvent, self._is_current)
         #: the widget's OpenGL context and its surface, from initializeGL until Qt drops them
         self._gl: tuple[QOpenGLContext, QSurface | QOffscreenSurface] | None = None
+        #: the press that isn't a drag yet, which VTK doesn't know
+        self._press: _Press | None = None
 
     @override
     def initializeGL(self) -> None:
@@ -434,10 +450,8 @@ class VtkCanvas(QOpenGLWidget):
         self.render_window.SetReadyForRendering(_NOT_READY)
         self._gl = None
 
-    def _send(self, event: QMouseEvent | QWheelEvent, name: str) -> None:
+    def _send(self, name: str, position: QPointF, modifiers: Qt.KeyboardModifier) -> None:
         ratio = self.devicePixelRatioF()
-        position = event.position()
-        modifiers = event.modifiers()
         self.interactor.SetEventInformationFlipY(
             round(position.x() * ratio),
             round(position.y() * ratio),
@@ -448,24 +462,65 @@ class VtkCanvas(QOpenGLWidget):
 
     @override
     def mousePressEvent(self, event: QMouseEvent) -> None:
-        if event.button() in _BUTTON_EVENTS:
-            self._send(event, _BUTTON_EVENTS[event.button()][0])
+        if event.button() not in _BUTTON_EVENTS:
+            return
+        press = _Press(event.button(), event.position(), event.modifiers())
+        if event.buttons() == event.button():
+            self._press = press
+        else:  # a second button, while VTK or this canvas holds the first one
+            self._start_drag()
+            self._send(_BUTTON_EVENTS[press.button][0], press.position, press.modifiers)
 
     @override
     def mouseReleaseEvent(self, event: QMouseEvent) -> None:
-        if event.button() in _BUTTON_EVENTS:
-            self._send(event, _BUTTON_EVENTS[event.button()][1])
+        if event.button() not in _BUTTON_EVENTS:
+            return
+        press, self._press = self._press, None
+        if press is None:
+            name = _BUTTON_EVENTS[event.button()][1]
+            self._send(name, event.position(), event.modifiers())
+        elif press.button == Qt.MouseButton.LeftButton:
+            self.clicked.emit(press.position)
 
     @override
     def mouseMoveEvent(self, event: QMouseEvent) -> None:
-        self._send(event, "MouseMoveEvent")
+        if self._press is not None:
+            distance = event.position() - self._press.position
+            if math.hypot(distance.x(), distance.y()) < MESH_DRAG_DISTANCE:
+                return  # a hand's tremble in a click
+            self._start_drag()
+        self._send("MouseMoveEvent", event.position(), event.modifiers())
 
     @override
     def wheelEvent(self, event: QWheelEvent) -> None:
         delta = event.angleDelta().y()
         if delta != 0:
-            forward = "MouseWheelForwardEvent"
-            self._send(event, forward if delta > 0 else "MouseWheelBackwardEvent")
+            self._start_drag()  # a zoom while a button is held: no click any more
+            name = "MouseWheelForwardEvent" if delta > 0 else "MouseWheelBackwardEvent"
+            self._send(name, event.position(), event.modifiers())
+
+    @override
+    def changeEvent(self, event: QEvent) -> None:
+        super().changeEvent(event)
+        if event.type() == QEvent.Type.EnabledChange:
+            self._press = None  # a disabled widget gets no release
+
+    def _start_drag(self) -> None:
+        """Give VTK the press that became a drag, where it was."""
+        press, self._press = self._press, None
+        if press is not None:
+            self._send(_BUTTON_EVENTS[press.button][0], press.position, press.modifiers)
+
+    def click_vtk(self, position: QPointF) -> None:
+        """Give VTK a click in place at `position`, such as on its axes in the corner."""
+        for name in _BUTTON_EVENTS[Qt.MouseButton.LeftButton]:
+            self._send(name, position, Qt.KeyboardModifier.NoModifier)
+
+    def vtk_position(self, position: QPointF) -> tuple[int, int]:
+        """Get a position of the canvas in VTK's pixels, up from its bottom."""
+        ratio = self.devicePixelRatioF()
+        _width, height = self.render_window.GetSize()
+        return round(position.x() * ratio), height - 1 - round(position.y() * ratio)
 
 
 def _style_axes(axes: vtkCameraOrientationWidget) -> None:
@@ -531,6 +586,7 @@ class QMesh(QWidget):
         self._is_moving = False
         #: the focal point and the distance of the camera when the user last pressed on the axes
         self._axes_start: tuple[tuple[float, float, float], float] = ((0.0, 0.0, 0.0), 1.0)
+        self.canvas.clicked.connect(self._click)
         # QOpenGLWidget's signal, once its framebuffer takes the new size
         self.canvas.resized.connect(self._fit_width)
         #: each actor shown, with its series color's index, or None for the other cells' grey
@@ -879,6 +935,19 @@ class QMesh(QWidget):
         painter.drawImage(QRectF(canvas), mesh)
         painter.end()
         return image
+
+    def _click(self, position: QPointF) -> None:
+        """Handle a click in place: on the axes in the corner, theirs."""
+        if self._is_on_axes(position):
+            self.canvas.click_vtk(position)
+
+    def _is_on_axes(self, position: QPointF) -> bool:
+        axes = self.orientation_axes
+        if axes is None or not axes.GetEnabled():
+            return False
+        x, y = self.canvas.vtk_position(position)
+        state = axes.GetRepresentation().ComputeInteractionState(x, y, 0)
+        return bool(state != vtkCameraOrientationRepresentation.InteractionStateType.Outside)
 
     def _start_axes(self, caller: object, event: str) -> None:
         camera = self.renderer.GetActiveCamera()

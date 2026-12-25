@@ -674,6 +674,40 @@ def test_a_user_who_rotates_or_zooms_the_mesh_sets_the_camera_once_the_move_ends
     assert _distance(widget.camera()) > distance
 
 
+@pytest.mark.usefixtures("vtk_shown")
+def test_a_click_in_place_on_a_mesh_leaves_the_camera_to_the_app(qtbot: QtBot) -> None:
+    """The hand's tremble in a click turns nothing, and the app's fit still follows the width."""
+    view, widget = _shown_mesh(qtbot)
+    moves: list[None] = []
+    view.mesh.camera_changed.connect(lambda: moves.append(None))
+    fitted = widget.camera()
+    center = widget.canvas.rect().center()
+    for button in (Qt.MouseButton.LeftButton, Qt.MouseButton.RightButton):
+        qtbot.mousePress(widget.canvas, button, pos=center)
+        qtbot.mouseMove(widget.canvas, center + QPoint(1, 1))
+        qtbot.mouseRelease(widget.canvas, button, pos=center + QPoint(1, 1))
+    assert moves == []
+    assert _same_camera(widget.camera(), fitted)
+    # the release of a click that VTK never heard of leaves no button down
+    _hover(widget.canvas, center + QPoint(60, 10))
+    assert _same_camera(widget.camera(), fitted)
+    widget.resize(250, 450)
+    qtbot.waitUntil(lambda: widget.canvas.width() < 300)
+    assert _same_camera(widget.camera(), _fitted(view.mesh, widget))
+
+    # a press that the view's disabling ended is no drag once enabled again
+    qtbot.mousePress(widget.canvas, Qt.MouseButton.LeftButton, pos=center)
+    view.mesh.is_enabled = False
+    view.mesh.is_enabled = True
+    _hover(widget.canvas, center + QPoint(60, 10))
+    assert moves == []
+    # two buttons, or the wheel, during a press: a move
+    qtbot.mousePress(widget.canvas, Qt.MouseButton.LeftButton, pos=center)
+    _wheel(widget.canvas, center, QPoint(0, 120))
+    qtbot.mouseRelease(widget.canvas, Qt.MouseButton.LeftButton, pos=center)
+    assert len(moves) > 0
+
+
 def _hover(canvas: QWidget, position: QPoint) -> None:
     """Move the pointer over `canvas` to `position`, no button down."""
     point = QPointF(position)

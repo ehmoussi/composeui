@@ -2223,6 +2223,9 @@ MESH_LIGHT_POSITION: Final = (-0.4, 0.6, 1.0)
 #: the colors of the x, y and z axes that a mesh view shows in its corner, light enough for
 #: VTK's black letters
 MESH_AXIS_COLORS: Final = ("#f87171", "#4ade80", "#60a5fa")
+#: how far the pointer goes, in pixels, before a press on the mesh is a drag, which moves the
+#: camera: below, a hand's tremble in a click (`DRAG_DISTANCE` in `meshes.js`)
+MESH_DRAG_DISTANCE: Final = 3
 
 
 class FieldColoring(NamedTuple):
