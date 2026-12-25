@@ -470,7 +470,9 @@ See https://ehmoussi.github.io/composeui/user-guide/building-views.html#structur
   OpenStreetMap's tile policy.
   See https://ehmoussi.github.io/composeui/widgets/maps.html
 - **Use `MeshView` for a 3D mesh,** with the `mesh` extra (the `vtk` extra on Qt): assign a
-  new `Mesh(points, cells, groups)` to change it; its arrays are read-only.
+  new `Mesh(points, cells, groups)` to change it; its arrays are read-only. To change its
+  fields alone, such as at each step of a computation, assign `mesh.with_fields({name: field})`:
+  it has these fields only, and copies no points or cells.
   `Mesh.from_meshlane` makes one of a meshlane or meshio mesh, such as a MED file that it
   reads, `Mesh.from_medcoupling` one of a
   MEDCoupling mesh, `Mesh.from_mefikit` one of a mefikit mesh, `Mesh.from_pyvista` one of

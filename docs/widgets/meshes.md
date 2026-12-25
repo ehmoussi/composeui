@@ -71,8 +71,9 @@ Then open http://127.0.0.1:8000 in a browser. For a Qt window, add `--backend qt
   hexahedra then 4 quads, the quads are the cells 10 to 13. A number that names no cell
   raises an error.
 - **A new mesh.** The mesh copies the arrays and makes them read-only. To change the mesh,
-  assign a new `Mesh` to `mesh`. `mesh.bounds()` gives the extent of its points, and
-  `mesh.group_cells(names)` the numbers of the cells in the groups `names`.
+  assign a new `Mesh` to `mesh`. To change its fields alone, assign `mesh.with_fields(fields)`
+  (see [One step at a time](#one-step-at-a-time)). `mesh.bounds()` gives the extent of its
+  points, and `mesh.group_cells(names)` the numbers of the cells in the groups `names`.
 
 ## Camera, groups, and edges
 
@@ -213,7 +214,8 @@ view = cui.MeshView(
   of 2 or 3 components names them X, Y and Z, and another field 0, 1, 2 and so on.
 - **The mesh's fields.** `Mesh(..., fields=...)` maps a name to each `MeshField`. A field of
   another count of values than the mesh's points, cells or cells' corners raises an error. To
-  change a field, assign a new `Mesh`.
+  change a field, assign a mesh made by `with_fields` (see
+  [One step at a time](#one-step-at-a-time)).
 - **The field shown.** `shown_field` is `None` by default: the view shows the groups' colors.
   With a name, the view colors the mesh by that field. A name that the mesh doesn't have shows
   the mesh in grey, without a legend.
@@ -286,6 +288,70 @@ view = cui.MeshView(
 The [Heat sink results](../examples-guide.md#heat-sink-results) example reads its von Mises stress
 on the corners of its cells from a VTU file, whose cells hold a component per corner.
 
+### One step at a time
+
+A mesh with a field for each step of a computation holds the values of every step in memory. To
+hold only those of the step shown, keep a mesh without fields. At each step, read the step's
+values, and make a mesh with them. `mesh.with_fields(fields)` gives a new mesh that shares the
+points, cells and groups of `mesh`: only the fields take more memory.
+
+In this example, a [slider](text-number-and-date-fields.md#slider) picks the step, and a
+[reactive method](../user-guide/reactive-methods.md) makes the mesh of that step:
+
+```python
+import numpy as np
+
+import composeui as cui
+
+LAST_STEP = 20
+x, y, z = np.meshgrid(np.arange(11), [0, 1], [0, 1], indexing="ij")
+points = np.column_stack([x.ravel(), y.ravel(), z.ravel()])
+first = 4 * np.arange(10)[:, None]  # the point (x, 0, 0) of each cube
+BEAM = cui.Mesh(points, {cui.CellType.HEXAHEDRON: first + [0, 4, 6, 2, 1, 5, 7, 3]})
+
+
+def read_temperature(step: int) -> np.ndarray:
+    """Get the temperature of each point at `step`: your app reads it in a file of results."""
+    return 20 + 80 * step / LAST_STEP * np.exp(-BEAM.points[:, 0] / 4)
+
+
+@cui.define_view
+class HeatedBeamMainView(cui.MainView):
+    app_title = "Heated beam"
+    has_file_menu = False  # nothing to save
+
+    step: cui.SliderView = cui.child(cui.SliderView, minimum=0, maximum=LAST_STEP)
+    beam: cui.MeshView = cui.child(
+        cui.MeshView,
+        title="Beam",
+        shown_field="Temperature (°C)",
+        field_range=(20, 100),  # the same colors at each step
+    )
+
+    @cui.reactive
+    def show_step(self) -> None:
+        values = read_temperature(self.step.value)
+        field = cui.MeshField(values, on=cui.FieldLocation.POINTS)
+        self.beam.mesh = BEAM.with_fields({"Temperature (°C)": field})
+
+
+if __name__ == "__main__":
+    cui.run(HeatedBeamMainView)
+```
+
+- **The fields of the new mesh.** It has the fields given, and no other. To add a field to those
+  of `mesh`, give them too: `mesh.with_fields({**mesh.fields, "Displacement": displacement})`.
+  `mesh` itself doesn't change.
+- **Memory.** The values of a step leave the memory once each view that showed them shows another
+  mesh. On a surface of 209,000 points and 208,000 quads, all in a group, a field takes 1.7 MB in
+  float64. The points, cells and groups take 13 MB, which each
+  `Mesh(mesh.points, mesh.cells, mesh.groups, fields)` copies.
+- **Each step takes the time to read it.** When a step takes long to read, read it in a
+  [task](../user-guide/tasks.md), so that the app stays responsive. When the user must see each
+  step without a wait, and the memory allows it, give the mesh the fields of all the steps instead.
+- **What the view keeps.** The view keeps its surface and the user's camera. On the web, the
+  browser gets the values of the new step, not the points and the cells.
+
 ## Deformation
 
 The view can draw the mesh deformed by a field on its points, such as the displacement that a
@@ -333,7 +399,10 @@ view = cui.MeshView(
 - **The deformation.** `deformation` is `None` by default: the view draws the points where the
   mesh has them. With the name of a field on the points, of 2 or 3 components, the view moves
   each point by the field's value times `deformation_scale`. A field of 2 components moves the
-  points in x and y. A point without a value (NaN) stays where it is.
+  points in x and y. A point without a value (NaN) stays where it is. On a large mesh, give 0
+  instead of NaN in a field that only deforms: with NaN, each view that shows the deformation
+  keeps a copy of the values with 0 in place of NaN. It also keeps a copy of a field of 2
+  components, with 0 along z.
 - **A field that can't deform.** A name that the mesh doesn't have, a field on the cells or
   their corners, or a field of 1 or of more than 3 components draws the mesh as it is, without
   an error.
@@ -383,7 +452,8 @@ the other built-in text. A disabled view disables its button too.
 - **Large meshes on the web.** The server sends the outer surface, not the cells: a block of
   1,000,000 hexahedra sends 3.6 MB, 1.1 MB compressed, which the server makes in about 0.6 s. A
   surface of 1,000,000 triangles, such as a skin mesh, sends about 30 MB. The browser keeps the
-  surface: the server sends it again only when `mesh`, `shown_groups` or `other_cells` changes. The
+  surface: the server sends it again only when the points, cells or groups of `mesh`,
+  `shown_groups` or `other_cells` change. The
   server doesn't keep it once sent, except for a field on the cells' corners. It makes it again for
   a browser that lost it. A field sends a number of 4 bytes per point or per face of the surface,
   apart from the surface: a change of the field shown, its component or its range sends the field

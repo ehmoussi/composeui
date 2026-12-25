@@ -64,7 +64,8 @@ renderer (`WebMeshRenderer`) and `meshes.js` keep it out of the fragments, which
   the digest of the field shown (`MeshField.digest`), the field's name, the component shown,
   and the range. A field's digest is made the first time it shows, so a mesh's other fields
   are never read. The mesh's `digest` leaves the fields out, so a change of field sends no
-  surface.
+  surface. The meshes that `Mesh.with_fields` makes share one `_MeshShape`, which holds the points,
+  the cells, the groups and their digest: the digest is made once for all the steps.
 - **The field's route.** `GET /_composeui/widget/{id}/mesh-field?version=...` gives the
   positions as float32, one per point of the geometry, or one per triangle, then per segment,
   of each part, in the geometry's order. A field on the cells' corners gives 3 per triangle,
