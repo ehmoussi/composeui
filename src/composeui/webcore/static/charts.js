@@ -1908,15 +1908,14 @@
   /** @type {Map<string, Record<string, string | number> | null>} by the id of each figure
      whose region is being posted, the one to post next, if any */
   var regionsPosted = new Map();
-  /* one region at a time, the last one once the answer to the one before is shown: htmx
-     drops a request that waits on an element, when the answer swaps that element */
+  /* one region at a time, the last one once the answer to the one before is shown: each
+     post leaves at once, and only the last region counts */
   /** @param {string} id @param {Record<string, string | number>} values */
   function postRegion(id, values) {
     if (regionsPosted.has(id)) {
       regionsPosted.set(id, values);
       return;
     }
-    // not the figure, whose clicks wait for each other
     var source = document.getElementById(id + "-plot");
     if (source === null) return;  // the page left
     regionsPosted.set(id, null);

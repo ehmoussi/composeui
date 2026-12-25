@@ -120,6 +120,15 @@ backends' modules included, can change in any release without an entry here.
   with an older text of the field: a shortcut pressed less than 300 ms after the last key, or a
   click while the server or the network was slow. The text typed now always reaches the app first,
   also when the network lost the field's first request.
+- On the web, quick clicks could act on another row than the one chosen, or be lost. After a click
+  on a table's row, a click on a button, then the same on the next row, the button could act on a
+  later row. On a slow network, it did even with 0.3 s between the clicks. Of three quick clicks on
+  one button, the app got two. Each click on a button, a menu's entry or a check box, and each
+  shortcut, now reaches the app, in the user's order. A second click on a button that changes, such
+  as Run that becomes Stop, now acts too, as on Qt. So does a click whose button, check box or row
+  the app's answer draws again as the user presses the mouse. Enter or a shortcut held down acts
+  once. The button that chooses the file of a path field or cell takes no click while the browser
+  sends that file.
 - On the web, a click right after moving a slider or a range slider could run with an older value,
   when the server or the network was slow. The last value now always reaches the app first. A move
   made while an answer was on its way is no longer lost when that answer changes a view around the

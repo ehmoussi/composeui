@@ -7,8 +7,7 @@
      with `data-expand-on-click`, that click expands or collapses the row's detail instead,
      if it has one (its button), and the double click does nothing: Enter still activates
      it. Posted after the click or Enter selecting it, so the server handles it after (see
-     `webcore/order.py`); not from the row, which htmx would make wait for its selection's
-     answer, then drop, the answer swapping the row out. Captured, as
+     `webcore/order.py`). Captured, as
      `page.js`'s Enter, which runs first: it dispatches the `activate` selecting the row. */
   document.addEventListener("keydown", function (event) {
     var target = /** @type {Element} */ (event.target);
@@ -69,6 +68,15 @@
       swap: "none"
     });
   }
+  /* a row's click posts its index, or its position in a large table, with the version of the rows
+     shown: once these changed, the server knows that it can name another row */
+  document.addEventListener("htmx:configRequest", function (event) {
+    if (event.detail.parameters.event !== "select") return;
+    var row = event.detail.elt;
+    if (row.tagName !== "TR") return;
+    event.detail.parameters.version =
+      /** @type {HTMLElement} */ (row.parentElement).dataset.version;
+  });
   /* editing a table cell: the server swaps the table back with a field in the cell (see
      `WebTableRenderer`), posting its text on Enter or when the user leaves it. F2 on a row
      edits its first editable cell, as a double click on the cell does; the field comes
@@ -265,9 +273,9 @@
     start.value = String(Math.min(Math.max(Math.floor(shown), 0), Math.max(count - 1, 0)));
     postWindow(start);
   }
-  /** A copy of the field posts it, as htmx sends one request at a time per element: a post waits
-     for no answer, nor drops the one under way, which can hold other changes. The rows of the
-     place posted already come with its answer.
+  /** A copy of the field posts it, and stays in the page until its answer shows, also when another
+     answer replaces the field: it says which places are posted. The rows of a place posted
+     already come with its answer.
      @param {HTMLInputElement} start */
   function postWindow(start) {
     var frame = /** @type {Element} */ (start.closest("[data-virtual-scroll]"));

@@ -17,6 +17,8 @@ declare global {
     saveFile(blob: Blob, name: string): void;
     /* the event that a request gets once its answer shows, or once it failed */
     ANSWER_SHOWN: string;
+    /* posts now, or once the key held down is released, in place of its last post */
+    onceReleased(post: () => void): void;
     /* added by `charts.js`; `drawn`: each element drawn, or waiting for a width (null) */
     charts?: { sync(): void; redraw(): void; drawn: Map<HTMLElement, uPlot | null> };
     /* added by `maps.js` */

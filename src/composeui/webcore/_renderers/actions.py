@@ -476,7 +476,8 @@ class WebActionRenderer(WebRenderer[ActionView]):
                 '<label {attributes}>{label}<input type="file" name="file"{accept}'
                 ' hidden hx-post="/_composeui/state" hx-encoding="multipart/form-data"'
                 """ hx-trigger="change" hx-vals='{{"trigger": "{widget_id}"}}'"""
-                ' hx-swap="none" autocomplete="off" {CLOSE_DROPDOWN}{key}></label>'
+                ' hx-swap="none" hx-sync="this:queue last" autocomplete="off"'
+                " {CLOSE_DROPDOWN}{key}></label>"
             ).format(
                 attributes=attributes,
                 label=label,
@@ -493,7 +494,7 @@ class WebActionRenderer(WebRenderer[ActionView]):
                 '<label {attributes}>{label}<input type="file" name="file"{accept}'
                 ' hidden hx-post="/_composeui/widget/{widget_id}/file"'
                 ' hx-encoding="multipart/form-data" hx-trigger="change" hx-swap="none"'
-                ' data-clear-after-post autocomplete="off"'
+                ' hx-sync="this:queue last" data-clear-after-post autocomplete="off"'
                 " {CLOSE_DROPDOWN}{key}></label>"
             ).format(
                 attributes=attributes,

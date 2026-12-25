@@ -22,10 +22,11 @@
   }
   /* the event that a request gets once its answer shows, or once it failed (`showAnswers`) */
   var ANSWER_SHOWN = "composeui:answer-shown";
-  /* what the page's other scripts share: `dispatch`, `fetch`, `saveFile` and `ANSWER_SHOWN` from
-     here, then `charts`, `maps` and `meshes`, which their scripts add once loaded */
+  /* what the page's other scripts share: `dispatch`, `fetch`, `saveFile`, `ANSWER_SHOWN` and
+     `onceReleased` from here, then `charts`, `maps` and `meshes`, which their scripts add once
+     loaded */
   window.ComposeUI = {dispatch: dispatch, fetch: fetchOwn, saveFile: saveFile,
-    ANSWER_SHOWN: ANSWER_SHOWN};
+    ANSWER_SHOWN: ANSWER_SHOWN, onceReleased: onceReleased};
   /* the most bytes of files that the page sends together: no limit without the attribute,
      on a server of one user (`upload_limit`) */
   function maxUpload() {
@@ -172,6 +173,112 @@
     event.preventDefault();
     htmx.trigger(link, "cui-follow");
   });
+  /* a key held down repeats, about 30 times a second, and each post leaves at once. So a key that
+     acts, such as Enter on a button, acts once, as a Qt button does. In a text of several lines,
+     Enter still breaks each line, and in a text's search it still goes to each match. A key that
+     changes a value (an arrow on tabs, radio buttons, a splitter's border, a map, or in Firefox a
+     closed drop-down list) posts its first change. It posts the last one at its release, or as
+     the window loses the focus or the user presses the mouse or another key: so before the click
+     that follows. */
+  var ACTING_KEYS = ["Enter", "Escape", "F2", "F10", "ContextMenu"];
+  var REPEATED_ENTER = "textarea,[data-editor-search],[data-console-search]";
+  var isKeyHeld = false;
+  /** @type {(() => void) | null} */
+  var heldPost = null;
+  window.addEventListener("keydown", function (event) {
+    if (!event.repeat) release();
+    isKeyHeld = event.repeat;
+    /* by the physical key where the layout types no Latin letter, as the browser does */
+    var letter = event.key > "\u007f" ? event.code.slice(-1) : event.key;
+    var isCopy = (event.ctrlKey || event.metaKey) && letter.toLowerCase() === "c";
+    if (!event.repeat || event.isComposing) return;
+    if (!isCopy && !ACTING_KEYS.includes(event.key)) return;
+    if (event.key === "Enter" &&
+        /** @type {Element} */ (event.target).matches(REPEATED_ENTER)) return;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+  }, true);
+  function release() {
+    isKeyHeld = false;
+    var post = heldPost;
+    heldPost = null;
+    if (post !== null) post();
+  }
+  window.addEventListener("keyup", release, true);
+  window.addEventListener("blur", release);
+  window.addEventListener("pointerdown", release, true);
+  /** Post now, or in place of the last post of the key held, at its release.
+      @param {() => void} post */
+  function onceReleased(post) {
+    heldPost = null;
+    if (isKeyHeld) heldPost = post;
+    else post();
+  }
+  document.addEventListener("change", function (event) {
+    var choice = /** @type {Element} */ (event.target);
+    if (!isKeyHeld || !choice.matches('select,input[type="radio"]')) return;
+    event.stopImmediatePropagation();
+    onceReleased(function () { choice.dispatchEvent(new Event("change", {bubbles: true})); });
+  }, true);
+  /* A press of the mouse lasts about 0.1 s. When an answer draws the button, the check box or
+     the row pressed again meanwhile, the browser sends no click, as the element pressed is
+     gone: the one in its place gets the click, or the second one of a double click. In a
+     table or a tree, whose ids are places, only while the place holds the same row
+     (`data-version`) or node (its path). A press on a check box's text is one on its box. A
+     touch needs none of this: the browser looks for its target at the
+     release. */
+  /** @type {{element: Element, id: string, holds: string} | null} */
+  var pressed = null;
+  var BOX = 'input[type="checkbox"]';
+  /** Get what tells whether the place of an element still holds the same row or node.
+      @param {Element} element */
+  function heldBy(element) {
+    var body = /** @type {HTMLElement | null} */ (element.closest("tbody"));
+    var path = JSON.parse(element.getAttribute("hx-vals") || "{}").path;
+    return JSON.stringify([body && body.dataset.version, path]);
+  }
+  /** Get the element that has the id `id`, or the only check box in it: a box's field has it.
+      @param {string} id @param {boolean} isBox */
+  function placedAt(id, isBox) {
+    var element = document.getElementById(id);
+    if (element === null || !isBox || element.matches(BOX)) return element;
+    var boxes = element.querySelectorAll(BOX);
+    return boxes.length === 1 ? /** @type {HTMLElement} */ (boxes[0]) : null;
+  }
+  window.addEventListener("mousedown", function (event) {
+    pressed = null;
+    var element = /** @type {Element} */ (event.target).closest(
+      "button[id],tr[id],label:has(" + BOX + ")," + BOX
+    );
+    if (event.button !== 0 || element === null) return;
+    if (element.matches("label")) element = /** @type {Element} */ (element.querySelector(BOX));
+    var id = element.closest("[id]")?.id;
+    if (id !== undefined) pressed = {element: element, id: id, holds: heldBy(element)};
+  }, true);
+  window.addEventListener("click", function () { pressed = null; }, true);
+  window.addEventListener("mouseup", function (event) {
+    var press = pressed;
+    if (press === null || event.button !== 0) return;
+    var kept = press;
+    /* after the browser's own click, if it sends one */
+    setTimeout(function () {
+      if (pressed !== kept) return;
+      pressed = null;
+      if (kept.element.isConnected) return;
+      var element = placedAt(kept.id, kept.element.matches(BOX));
+      var target = document.elementFromPoint(event.clientX, event.clientY);
+      if (element === null || element.matches(":disabled") ||
+          heldBy(element) !== kept.holds ||
+          target === null || !(element.closest("label") || element).contains(target)) return;
+      var given = {
+        bubbles: true, cancelable: true, detail: event.detail, clientX: event.clientX,
+        clientY: event.clientY, ctrlKey: event.ctrlKey, shiftKey: event.shiftKey,
+        metaKey: event.metaKey
+      };
+      target.dispatchEvent(new MouseEvent("click", given));
+      if (event.detail === 2) target.dispatchEvent(new MouseEvent("dblclick", given));
+    }, 0);
+  }, true);
   /* menu shortcuts: Alt+Shift+<key> clicks the item marked with that key. Matched on the
      physical key (`code`), so it works whatever character the keyboard layout, or the
      Option key on macOS, would type. An action hidden, or in a hidden part, leaves its key
@@ -186,7 +293,7 @@
     );
     if (item === null) return;
     event.preventDefault();
-    item.click();
+    if (!event.repeat) item.click();
   });
   /* keeps each form field's aria-invalid in step with its log: while typing, only the log
      is swapped, never the field. The field is invalid while its log shows an error, or
@@ -368,38 +475,76 @@
       }
     }
   });
-  document.addEventListener("htmx:afterRequest", function (event) {
+  /* as the file leaves, not once it's answered: another one can be chosen meanwhile */
+  document.addEventListener("htmx:beforeSend", function (event) {
     var element = /** @type {HTMLInputElement} */ (event.detail.elt);
     if ("clearAfterPost" in element.dataset) element.value = "";
   });
-  /* a file upload's button takes no click while its file goes, and says so beside it. Marked,
-     not `disabled`: a disabled button would lose the focus. The answer swaps in the file's name;
-     a refused file brings none, and the text goes back. */
-  /** @type {Map<HTMLElement, {button: Element, nameId: string, text: string | null}>} */
-  var uploads = new Map();
+  /* the button of a file's field, or of a file's cell, takes no click while its file goes: a
+     small file chosen then would arrive before a large one, which would replace it. A file
+     upload says so beside it too. Marked, not `disabled`: a disabled button would lose the
+     focus. The answer swaps in the file's name; a refused file brings none, and the text goes
+     back. Another answer can draw the field or the text again meanwhile: marked again too. */
+  /** @type {Set<{to: string, text: string | null}>} the place that each file goes to, and the
+      text beside its button */
+  var uploads = new Set();
+  /** @param {Element} input */
+  function fileGoesTo(input) {
+    return input.getAttribute("hx-post") + " " + input.getAttribute("hx-vals");
+  }
+  /** Call `act` with each file input in `part` whose button opens the picker (an action has no
+      such button: its files wait for each other, by `hx-sync`).
+      @param {Element | Document} part
+      @param {(input: HTMLElement, button: Element, name: Element | null) => void} act */
+  function eachPicker(part, act) {
+    part.querySelectorAll('[data-file-browse] ~ input[type="file"]').forEach(function (found) {
+      var input = /** @type {HTMLElement} */ (found);
+      var parent = /** @type {HTMLElement} */ (input.parentElement);
+      act(input, /** @type {Element} */ (parent.querySelector("[data-file-browse]")),
+        "uploadingText" in input.dataset ? parent.querySelector("[aria-live]") : null);
+    });
+  }
+  /** @param {Element | Document} part */
+  function markUploads(part) {
+    if (uploads.size === 0) return;
+    eachPicker(part, function (input, button, name) {
+      uploads.forEach(function (upload) {
+        if (upload.to !== fileGoesTo(input)) return;
+        button.setAttribute("aria-disabled", "true");
+        button.classList.add("btn-disabled");
+        var text = /** @type {string} */ (input.dataset.uploadingText);
+        if (name === null || name.textContent === text) return;
+        upload.text = name.textContent;
+        name.textContent = text;
+      });
+    });
+  }
   document.addEventListener("htmx:beforeRequest", function (event) {
     var input = event.detail.elt;
-    if (!("uploadingText" in input.dataset)) return;
-    var parent = /** @type {HTMLElement} */ (input.parentElement);
-    var button = /** @type {Element} */ (parent.querySelector("[data-file-browse]"));
-    var name = /** @type {Element} */ (parent.querySelector("[aria-live]"));
-    uploads.set(input, { button: button, nameId: name.id, text: name.textContent });
-    button.setAttribute("aria-disabled", "true");
-    button.classList.add("btn-disabled");
-    name.textContent = /** @type {string} */ (input.dataset.uploadingText);
+    if (!input.matches('[data-file-browse] ~ input[type="file"]')) return;
+    var upload = {to: fileGoesTo(input), text: null};
+    uploads.add(upload);
+    markUploads(/** @type {HTMLElement} */ (input.parentElement));
+    /* not `htmx:afterRequest`: it doesn't reach the document from a field drawn again since */
+    event.detail.xhr.addEventListener(ANSWER_SHOWN, function () { endUpload(upload); });
   });
-  document.addEventListener("htmx:afterRequest", function (event) {
-    var input = event.detail.elt;
-    var upload = uploads.get(input);
-    if (upload === undefined) return;
-    uploads.delete(input);
-    upload.button.removeAttribute("aria-disabled");
-    upload.button.classList.remove("btn-disabled");
-    var name = document.getElementById(upload.nameId);
-    if (name !== null && name.textContent === input.dataset.uploadingText) {
-      name.textContent = upload.text;
-    }
+  document.addEventListener("htmx:load", function (event) {
+    /* from around what came, which can be the text beside the button alone */
+    var part = /** @type {Element} */ (event.target);
+    markUploads(part.parentElement || part);
   });
+  /** @param {{to: string, text: string | null}} upload */
+  function endUpload(upload) {
+    uploads.delete(upload);
+    eachPicker(document, function (input, button, name) {
+      if (upload.to !== fileGoesTo(input)) return;
+      button.removeAttribute("aria-disabled");
+      button.classList.remove("btn-disabled");
+      if (name !== null && name.textContent === input.dataset.uploadingText) {
+        name.textContent = upload.text;
+      }
+    });
+  }
   /* the server handles the page's posts in the order they leave (see `webcore/order.py`): a
      field's value, sent as it loses the focus, may else come after the click on the button
      that took it. Each request carries the page's id, by which the server numbers its answer,
@@ -424,9 +569,9 @@
      parsed field, whose text is one short line), and one post at a time: a post waiting for an
      answer isn't followed by one per key, but by one with the last text. As the user leaves
      the field or presses Enter, and before any other post, such as a click's, the text goes at
-     once, also while an older one waits for its answer: a copy of the field posts it, as htmx
-     sends one request at a time per element. So the server, which handles the posts in their
-     order, always has the text typed before the click.
+     once, also while an older one waits for its answer: a copy of the field posts it, which
+     stays in the page when an answer replaces the field. So the server, which handles the
+     posts in their order, always has the text typed before the click.
      A slider's handle (`data-moved-pause`) posts in the same way, its value as its text: after
      a pause of its own, or on release. */
   var TYPING_PAUSE_MS = 300;
@@ -2017,7 +2162,8 @@
     if (step === undefined || border.getAttribute("aria-disabled") === "true") return;
     event.preventDefault();
     moveBorder(border, borderStart(border), step);
-    postPaneLengths(border);
+    var moved = border;
+    onceReleased(function () { postPaneLengths(moved); });
   });
   /* tabs (see `WebTabsRenderer`): a click on a tab shows its panel at once, then htmx
      posts the pick; the arrow keys, Home and End move to a tab that can be picked, and
@@ -2080,8 +2226,10 @@
     var next = keys[event.key];
     if (next === undefined) return;
     event.preventDefault();
-    next.focus();
-    next.click();
+    var picked = next;
+    picked.focus();
+    showTab(picked, false);
+    onceReleased(function () { picked.click(); });
   });
   /* the page's language, for screen readers and the browser's spell checker, and its
      title: the server swaps in its marker when the app changes them (see `page_marker`) */

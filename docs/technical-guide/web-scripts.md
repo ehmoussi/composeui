@@ -27,8 +27,8 @@ swaps that the scripts handle.
   other address, such as an older page's, gets `no-cache`, so a browser never keeps new content
   under it. A weak `ETag` lets the browser keep its copy (304). A request of a range of bytes, or
   of a file outside the folder's own, goes to Starlette's `StaticFiles`, uncompressed.
-- **Classic scripts, no bundler.** Each script keeps its code in a closure, and shares only
-  what the others use, under `window.ComposeUI`: `dispatch`, `fetch`, `saveFile` and the name
+- **Classic scripts, no bundler.** Each script keeps its code in a closure, and shares only what the
+  others use, under `window.ComposeUI`: `dispatch`, `fetch`, `saveFile`, `onceReleased` and the name
   of the `ANSWER_SHOWN` event from `page.js`, and the `sync` functions of `charts.js`, `maps.js` and
   `meshes.js`, which they add once loaded. `page.js` calls them from its observer.
 - **The library, then the script.** `page.js` loads uPlot, then `charts.js` (deck.gl, then
@@ -224,12 +224,12 @@ swaps that the scripts handle.
   than 1 s. It also waits while an input method composes a character, or a word on a phone.
 - **A text field left.** As the user leaves the field or presses Enter, a copy of the field, a
   hidden `<input>`, posts the text as `change`. A copy also posts the text not sent yet before any
-  other post that carries a number, such as the one of a shortcut, and before Save's form. htmx
-  sends one request at a time per element: from the field itself, the text would wait for the
-  older answer, and a click would leave before it. The server would then run the click with the
-  older text. The browser's own `change` is not enough: a field swapped in as the user types has
-  none, and a swap that takes away the field typed in sends one. So `page.js` also listens to
-  `focusout` and Enter, and posts one `change` per edit.
+  other post that carries a number, such as the one of a shortcut, and before Save's form. So the
+  text leaves before the click, also while the field waits for an older answer, and the server
+  never runs the click with the older text. The copy stays in the page until its answer shows, also
+  when another answer replaces the field meanwhile. The browser's own `change` is not enough: a
+  field swapped in as the user types has none, and a swap that takes away the field typed in sends
+  one. So `page.js` also listens to `focusout` and Enter, and posts one `change` per edit.
 - **A text field swapped in.** An answer can bring the field that the user types in, when the app
   sets its text or changes a view around it. Such an answer knows only the posts up to its own
   number (`X-ComposeUI-Post`). When the user typed or posted another text since, `page.js` puts it
@@ -241,15 +241,17 @@ swaps that the scripts handle.
   (`DRAG_REPORT_DELAY_MS`) after the last move. As the user releases the handle, or moves it with
   a key, it posts without the pause, but still one post at a time for each handle: a key held down
   doesn't fill the line of posts. Each post of a range slider holds both ends.
-- **A row opened from an older page.** A click selects its row before `tables.js` posts the
-  row's opening, and a selection's callback can give the table new rows meanwhile. The row's
-  index, or its position in a large table, then names another row. Each table's `<tbody>`
-  carries the version of its rows (`data-version`), which the view counts up with each new
-  `rows` or order, and the opening posts it. The server opens the row selected when the version
-  posted is older: the selection follows its row. A double click posts the version that its
-  first click saw. When that click's answer gives new rows before the second click, the second
-  click lands on another row: `tables.js` stops it on `window`, before `page.js`'s listener on
-  the document posts its selection.
+- **A row opened from an older page.** A click selects its row before `tables.js` posts the row's
+  opening, and a selection's callback can give the table new rows meanwhile. The row's index, or its
+  position in a large table, then names another row. Each table's `<tbody>` carries the version of
+  its rows (`data-version`), which the view counts up with each new `rows` or order, and the opening
+  posts it. The server opens the row selected when the version posted is older: the selection
+  follows its row. A double click posts the version that its first click saw. When that click's
+  answer gives new rows before the second click, the second click lands on another row: `tables.js`
+  stops it on `window`, before `page.js`'s listener on the document posts its selection. When both
+  clicks leave before the first one's answer shows, the second one posts the same index and version
+  as the first. For a `TableView`, the server ignores it if the rows are new since: the first click
+  selected the row.
 - **Types without Node.** The scripts carry JSDoc types. `make js-check` checks them with
   TypeScript's compiler, a binary, in strict mode, with `noUncheckedIndexedAccess`: an element read
   from an array or a map may be missing (`js/tsconfig.json`). `js/composeui.d.ts` declares the
