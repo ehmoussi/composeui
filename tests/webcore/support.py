@@ -9,6 +9,7 @@ import json
 import re
 import sys
 import tempfile
+import time
 from html.parser import HTMLParser
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, NamedTuple
@@ -115,6 +116,7 @@ if TYPE_CHECKING:
     from starlette.types import ASGIApp
 
     from composeui.core.application import WebSettings
+    from composeui.core.jobs import Jobs
 
 
 #: the address of the test client's server: the server refuses the client's own name,
@@ -667,3 +669,26 @@ def _disable_on_submit(main_view: _NoteMainView, container: View) -> str:
 
     main_view.pages.first.submit.clicked.connect(disable)
     return _widget_id(main_view.pages.first.submit.renderer)
+
+
+def join_deliveries(session: WebSession) -> None:
+    """Wait until what the jobs handed to `session` was called, or ignored once it closed."""
+    while True:
+        # the thread that ends looks once more under the lock
+        with session._delivery:  # noqa: SLF001 (its delivery, which no request shows)
+            thread = session._deliverer  # noqa: SLF001 (same)
+        if thread is None:
+            return
+        thread.join(30)
+        assert not thread.is_alive()
+
+
+def wait_for_jobs(jobs: Jobs) -> None:
+    """Wait until every job's thread ended and its outcome's callbacks hold the session's lock.
+
+    The next request, which takes it, comes after them.
+    """
+    deadline = time.monotonic() + 30
+    while jobs.has_workers or jobs.is_running:
+        assert time.monotonic() < deadline
+        time.sleep(0.01)

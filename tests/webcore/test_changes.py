@@ -37,7 +37,7 @@ from composeui.webcore.webrenderer import (
 if TYPE_CHECKING:
     from starlette.testclient import TestClient
 
-    from composeui.core.jobs import Job, Jobs
+    from composeui.core.jobs import Job
     from tests.hello import HelloMainView
     from tests.horizontal import HorizontalMainView
     from tests.pages import PagesMainView
@@ -51,6 +51,7 @@ from tests.webcore.support import (
     _part,
     _swapped,
     _widget_id,
+    wait_for_jobs,
 )
 
 
@@ -183,10 +184,6 @@ def _wait_until(is_done: Callable[[], bool]) -> None:
         time.sleep(0.01)
 
 
-def _wait_for_threads(jobs: Jobs) -> None:
-    _wait_until(lambda: not jobs.has_workers)
-
-
 def test_the_page_asks_soon_after_a_start_then_as_often_as_the_shortest_display_delay(
     pages_views: list[PagesMainView], pages_client: TestClient, clock: SimpleNamespace
 ) -> None:
@@ -225,7 +222,7 @@ def test_the_page_asks_soon_after_a_start_then_as_often_as_the_shortest_display_
     finally:
         release.set()
         release_live.set()
-        _wait_for_threads(main_view.jobs)
+        wait_for_jobs(main_view.jobs)
 
 
 def test_the_page_first_asks_for_a_run_that_waits_for_a_newer_call_once_it_started(
@@ -252,7 +249,7 @@ def test_the_page_first_asks_for_a_run_that_waits_for_a_newer_call_once_it_start
     finally:
         task.cancel()
         release.set()
-        _wait_for_threads(main_view.jobs)
+        wait_for_jobs(main_view.jobs)
 
 
 def test_the_waits_go_on_through_the_runs_that_a_run_s_end_starts(
@@ -299,7 +296,7 @@ def test_the_waits_go_on_through_the_runs_that_a_run_s_end_starts(
         late.cancel()
         for end in ends:
             end.set()
-        _wait_for_threads(main_view.jobs)
+        wait_for_jobs(main_view.jobs)
 
 
 def test_a_run_s_end_starts_one_while_the_user_s_waits_for_a_newer_call(
@@ -325,7 +322,7 @@ def test_a_run_s_end_starts_one_while_the_user_s_waits_for_a_newer_call(
         search.cancel()
         first_ends.set()
         next_ends.set()
-        _wait_for_threads(main_view.jobs)
+        wait_for_jobs(main_view.jobs)
 
 
 def test_the_waits_go_on_through_the_runs_of_a_task_that_repeats(
@@ -352,7 +349,7 @@ def test_the_waits_go_on_through_the_runs_of_a_task_that_repeats(
     finally:
         task.cancel()
         release.set()
-        _wait_for_threads(main_view.jobs)
+        wait_for_jobs(main_view.jobs)
 
 
 class _FollowingModel(Model):
@@ -382,7 +379,7 @@ def test_a_run_that_another_session_s_write_starts_doesn_t_have_the_page_ask_soo
         assert _polled_trigger(pages_client) == "load delay:300ms"
     finally:
         release.set()
-        _wait_for_threads(main_view.jobs)
+        wait_for_jobs(main_view.jobs)
 
 
 def test_a_run_keeps_the_display_delay_that_it_started_with(
@@ -404,7 +401,7 @@ def test_a_run_keeps_the_display_delay_that_it_started_with(
         assert _polled_trigger(pages_client) == "load delay:2000ms"
     finally:
         release.set()
-        _wait_for_threads(main_view.jobs)
+        wait_for_jobs(main_view.jobs)
 
 
 @pytest.mark.parametrize(
@@ -437,7 +434,7 @@ def test_a_stop_shows_soon_whatever_the_display_delay(  # noqa: PLR0913 (a case'
         assert _polled_trigger(pages_client) == f"load delay:{later}ms"
     finally:
         release.set()
-        _wait_for_threads(main_view.jobs)
+        wait_for_jobs(main_view.jobs)
 
 
 def test_the_page_asks_soon_after_a_stop_then_less_and_less_often(
@@ -470,7 +467,7 @@ def test_the_page_asks_soon_after_a_stop_then_less_and_less_often(
         assert _polled_trigger(pages_client) == "load delay:50ms"
     finally:
         release.set()
-        _wait_for_threads(main_view.jobs)
+        wait_for_jobs(main_view.jobs)
     assert _polled_trigger(pages_client) is None
 
 

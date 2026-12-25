@@ -44,7 +44,6 @@ if TYPE_CHECKING:
     from collections.abc import Generator, Iterable, Iterator, Mapping, Sequence
 
     from composeui.core.model import Model
-    from composeui.core.renderer import Renderer, RendererContainer
     from composeui.core.services import RunningServices
     from composeui.core.view import ActionView, ButtonView, LabelView, MainView, View
 
@@ -89,6 +88,18 @@ _LEAST_DISPLAY_DELAY = 0.02
 
 #: seconds between two looks of `Jobs.wait` at its `until()` while no result comes
 _UNTIL_POLL = 0.05
+
+#: the callbacks waiting past which a job that hands over more slows down, and the seconds that it
+#: waits at most each time: the main thread may wait for this job, such as for its transaction
+_WAITING_LIMIT = 1000
+#: the callbacks waiting at which a job that waits goes on. Below the limit, so that it doesn't
+#: switch threads at each callback, and above none: one never called, as its toolkit deleted it,
+#: doesn't keep the job waiting
+_WAITING_LOW = _WAITING_LIMIT // 2
+_ROOM_WAIT = 0.05
+#: seconds without any callback called after which the main thread may wait for the job: until then,
+#: it runs a long callback, or a click's
+_STUCK_SECONDS = 1.0
 
 #: seconds that the jobs' threads have, together, to end as a Qt or Textual app ends
 _CLOSE_SECONDS = 5.0
@@ -141,7 +152,7 @@ def current_job() -> Job[Any, Any] | None:
 def _as_main_thread(callback: Callable[[], None]) -> None:
     """Call `callback` as the main thread does, wherever the backend runs it.
 
-    The web backend runs it in the job's thread, under the session's lock: there, the
+    A main view rendered outside a web session runs it in the job's thread: there too, the
     callback may start jobs, as on the main thread of a toolkit.
     """
     job = current_job()
@@ -168,6 +179,12 @@ def _runs_without_the_user() -> bool:
     """Tell whether this thread runs a block of `_without_the_user`."""
     without: bool = getattr(_CURRENT, "without_the_user", False)
     return without
+
+
+def _is_arriving() -> bool:
+    """Tell whether this thread runs, as the main one, what a job handed over (`Jobs._arrive`)."""
+    is_arriving: bool = getattr(_CURRENT, "is_arriving", False)
+    return is_arriving
 
 
 @batch()
@@ -336,7 +353,9 @@ class Job(Generic[R, ProgressT]):
         """Call `callback` on the main thread, e.g. to show how far the function has gone.
 
         Called in order, before the job's outcome is emitted; not at all once the job is
-        dropped (New, Open, closing the app). Without a toolkit, `Jobs.wait` calls it.
+        dropped (New, Open, closing the app). Once the app runs, returns without
+        waiting for it; a job far ahead of its callbacks slows down.
+        Without a toolkit, `Jobs.wait` calls it.
         """
         self._hand_over(self, callback)
 
@@ -995,7 +1014,7 @@ class JobSlots:
                 if job in self._waiters
                 else []
             )
-        # outside the lock: `can_pass` may take a session's lock, as `on_wait` does
+        # outside the lock: `can_pass` is the app's code, which may take a session's lock
         passable = {other for other in ahead if can_pass(other)}
         with self._lock:
             # the line moved meanwhile: the jobs gone are passed no more, the jobs come keep
@@ -1043,7 +1062,7 @@ class JobSlots:
                 place = 0 if is_free or silent else self._waiting.index(waiter) + 1
                 if place not in {0, reported}:
                     reported = place
-                    # outside the lock: on the web, a report takes a session's lock
+                    # outside the lock: `on_wait` is the app's code, which may take another lock
                     self._lock.release()
                     try:
                         waiter.on_wait(place)
@@ -1078,12 +1097,12 @@ class JobSlots:
 
 
 class _HandOver(enum.Enum):
-    """Where the jobs' results go: queued until the main view is rendered, then to it.
+    """Where the jobs' results go: queued until the renderer takes them, then to it.
 
     Nowhere once the app has ended.
     """
 
-    #: queued, for `Jobs.wait`, or for the renderer once the main view has one
+    #: queued, for `Jobs.wait`, or for the renderer once it takes them
     QUEUED = enum.auto()
     #: queued, for a web session's main view built and not rendered yet: a message's timer
     #: queues its clear there too, rather than run it beside the session's build
@@ -1203,8 +1222,8 @@ class _Timer:
     def _loop(self) -> None:
         while True:
             post = self._next()
-            # in a thread of its own: a web session's post waits for the session's lock, which
-            # a long request holds, and the other tasks' runs mustn't wait for it
+            # in a thread of its own: a post can run its callback there, e.g. for a Textual app
+            # that isn't running yet, and the other tasks' runs mustn't wait for it
             try:
                 threading.Thread(target=post, name="composeui-repeat-post", daemon=True).start()
             except RuntimeError:  # pragma: no cover (no thread left)
@@ -1529,7 +1548,7 @@ class Jobs:
             weakref.WeakValueDictionary()
         )
         # the results handed back while the main view isn't rendered, for `wait`, or for its
-        # renderer once it has one (`hand_over_to`)
+        # renderer once it takes them (`hand_over_to`)
         self._results: queue.SimpleQueue[Callable[[], None]] = queue.SimpleQueue()
         # where the results go: the jobs' threads queue theirs until the renderer has the
         # queued ones, so none waits forever or overtakes one queued before it
@@ -1540,6 +1559,18 @@ class Jobs:
         self._waiting: collections.deque[tuple[Job[Any, Any], Callable[[], None]]] = (
             collections.deque()
         )
+        # how many callbacks the jobs handed over, how many of these reached the main thread
+        # and how many it called, as Textual and Qt call several at once (`_drain`): all under
+        # `_results_lock`
+        self._handed_over = 0
+        self._arrived = 0
+        self._called = 0
+        # how many can be on their way before a job slows down (`_wait_for_room`)
+        self._waiting_limit = _WAITING_LIMIT
+        self._room = threading.Condition(self._results_lock)
+        # `_called` as a job last waited and saw it change, and when: see `_STUCK_SECONDS`
+        self._called_seen = -1
+        self._seen_at = 0.0
         #: the blocks starting a study (`starting_study`), by thread: Textual's Open runs on a
         #: worker, while the main thread starts jobs of its own
         self._starting_study: dict[int, int] = {}
@@ -1893,7 +1924,9 @@ class Jobs:
         started.
         """
         main_view = self._main_view()
-        if main_view is not None and main_view.renderer is not None:
+        # rendered on Textual and its app not run, e.g. in a test: nothing else emits them
+        is_shown = self._delivery is not _HandOver.QUEUED
+        if is_shown and main_view is not None and main_view.renderer is not None:
             msg = "Jobs.wait is for a main view no toolkit shows: its event loop emits them"
             raise RuntimeError(msg)
         deadline = time.monotonic() + timeout
@@ -2012,26 +2045,68 @@ class Jobs:
         if main_view is None:
             return  # the app is gone
         with self._results_lock:
+            self._handed_over += 1
             renderer = main_view.renderer if self._is_handed_over() else None
             if renderer is None:
-                self._queue_result(callback)
+                self._queue_result(functools.partial(self._arrive, callback))
                 return
-            # the web calls each one at once, in the job's thread: drained, a job's callback
-            # could run in another's, inside its transaction. Textual, drained, calls them at
-            # once too until its loop runs: the few callbacks of the app's start can
+            # the web calls each one apart, in order (`RenderTarget.post`): the session's
+            # requests go on between two
             drained = isinstance(renderer, MainRenderer) and renderer.draws_on_main_thread
             if drained:
                 self._waiting.append((job, callback))
-        # outside the lock: a web session's renderer takes the session's lock
+        # outside the lock: a renderer may call it at once, and the callback may hand over more
         renderer.post_on_main_thread(
-            functools.partial(_as_main_thread, self._drain if drained else callback)
+            functools.partial(
+                _as_main_thread,
+                functools.partial(self._arrive, self._drain if drained else callback),
+            )
         )
+
+    def _arrive(self, callback: Callable[[], None]) -> None:
+        """Call `callback`, as the main thread takes what a job handed over."""
+        with self._results_lock:
+            self._arrived += 1
+            if self._on_their_way() <= _WAITING_LOW:
+                self._called_seen = -1  # the next burst's time starts at its first wait
+                self._waiting_limit = _WAITING_LIMIT
+                self._room.notify_all()
+        was_arriving = _is_arriving()
+        _CURRENT.is_arriving = True
+        try:
+            callback()
+        finally:
+            _CURRENT.is_arriving = was_arriving
+
+    def _wait_for_room(self) -> None:
+        """Slow down a job that hands over faster than the main thread calls, to spare the memory.
+
+        Past `_WAITING_LIMIT` callbacks on their way, wait for the others to be called,
+        `_ROOM_WAIT` at most at each one: the job then goes on, and sees that it was canceled.
+        When none was called for `_STUCK_SECONDS`, the main thread may wait for this job: it
+        hands over `_WAITING_LIMIT` more before it waits again, neither held at each one nor
+        without a limit.
+        """
+        if self._on_their_way() <= self._waiting_limit:
+            return
+        if _is_arriving() or threading.current_thread() is threading.main_thread():
+            return  # a callback that hands over more would wait for itself
+        with self._room:
+            self._room.wait_for(lambda: self._on_their_way() <= _WAITING_LOW, _ROOM_WAIT)
+            now = time.monotonic()
+            if self._called != self._called_seen:
+                self._called_seen, self._seen_at = self._called, now
+            is_stuck = now - self._seen_at >= _STUCK_SECONDS
+            self._waiting_limit = _WAITING_LIMIT + (self._on_their_way() if is_stuck else 0)
+
+    def _on_their_way(self) -> int:
+        return self._handed_over - self._arrived
 
     def _post(self, callback: Callable[[], None]) -> None:
         """Have `callback`, of no job, called on the main thread, without waiting for it.
 
-        E.g. a repeating task's next run. Queued as the jobs' results are until the main view
-        is rendered.
+        E.g. a repeating task's next run. Queued as the jobs' results are until the renderer
+        takes them.
         """
         main_view = self._main_view()
         with self._results_lock:
@@ -2041,11 +2116,11 @@ class Jobs:
             if renderer is None:
                 self._queue_result(callback)
                 return
-        # outside the lock: a web session's renderer takes the session's lock
+        # outside the lock: a renderer may call it at once, and the callback may hand over more
         renderer.post_on_main_thread(functools.partial(_as_main_thread, callback))
 
     def _queue_result(self, callback: Callable[[], None]) -> None:
-        """Queue `callback` until the main view is rendered; ignore it once the app has ended."""
+        """Queue `callback` until the renderer takes it; ignore it once the app has ended."""
         if self._delivery is not _HandOver.CLOSED:
             self._results.put(callback)
 
@@ -2090,12 +2165,16 @@ class Jobs:
     def _takes_message_clears(self) -> bool:
         """Tell whether a message's timer gives its clear to `_post`, not to the renderer.
 
-        For a web session's main view, built and not rendered yet, and once the app has ended:
-        its toolkit deletes what its renderer calls.
+        For a web session's main view, built and not rendered yet, for one rendered on Textual
+        whose app doesn't run yet, and once the app has ended: its toolkit deletes what its
+        renderer calls.
         """
         hand_over = self._delivery
         if hand_over is _HandOver.QUEUED:
-            return False
+            # rendered on Textual and its app not run yet: its thread is to clear it too
+            main_view = self._main_view()
+            renderer = None if main_view is None else main_view.renderer
+            return isinstance(renderer, MainRenderer) and renderer.takes_results_once_it_runs
         if hand_over is _HandOver.AWAITING_SESSION:
             return True
         if hand_over is _HandOver.HANDED_OVER:
@@ -2117,11 +2196,12 @@ class Jobs:
             return False
         assert_never(hand_over)
 
-    def hand_over_to(self, renderer: Renderer[Any, Any] | RendererContainer[Any]) -> None:
-        """Hand the results queued before the main view was rendered to `renderer`, its own.
+    def hand_over_to(self, call: Callable[[Callable[[], None]], None]) -> None:
+        """Give the results queued until now to `call`, and the next ones to the renderer.
 
         In order, before any later one: a job started as the app is built, e.g. by
-        `setup_model`, may be over before its main view is shown. `MainView.render` calls it.
+        `setup_model`, may be over before its main view is shown. `MainView.render` calls it, or
+        the app once it runs (`MainRenderer.takes_results_once_it_runs`).
         """
         while True:
             with self._results_lock:
@@ -2129,13 +2209,18 @@ class Jobs:
                     self._delivery = _HandOver.HANDED_OVER
                     return
                 callback = self._results.get()
-            renderer.call_on_main_thread(callback)
+            call(callback)
 
     def _hand_over(self, job: Job[Any, Any], callback: Callable[[], None]) -> None:
+        if job.is_dropped:
+            return  # nothing calls it anymore: a function that goes on doesn't fill the memory
         self._on_main_thread(job, functools.partial(self._call, job, callback))
+        self._wait_for_room()  # not after the outcome, the job's last
 
     def _call(self, job: Job[Any, Any], callback: Callable[[], None]) -> None:
         """Call a job's `callback`, on the main thread; unless the job was dropped."""
+        with self._results_lock:  # a view rendered outside a web session: the jobs' threads
+            self._called += 1
         if job in self._running:
             self._deliver(job, callback)
 

@@ -541,6 +541,10 @@ class _ComposeUIApp(SharedKeysApp):
             self.set_interval(FOLLOW_SECONDS, self.follow_others)
         for callback in self.mounted_callbacks:
             callback()
+        renderer = self._view.renderer
+        assert renderer is not None
+        # what the jobs gave meanwhile, then what they give: the loop takes it from now on
+        self._view.jobs.hand_over_to(renderer.post_on_main_thread)
 
     @override
     async def action_quit(self) -> None:

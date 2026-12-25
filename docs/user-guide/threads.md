@@ -436,9 +436,19 @@ assert main_view.output.text == "Done\n"
 These rules hold for every job, and for the jobs of a task.
 
 - **Where callbacks run.** Qt and Textual deliver job signals and callbacks on the UI thread.
-  On the web, after the main view renders, they run on the job's thread under the session
-  lock. This prevents a request and a job callback from changing the same session at the
-  same time. Callbacks queued before rendering run as part of rendering.
+  On the web, after the main view renders, they run on a thread of the session, under the
+  session lock. This prevents a request and a job callback from changing the same session at
+  the same time. Callbacks queued before rendering run as part of rendering.
+- **A job does not wait for its callbacks.** Once the app runs, `job.report_progress` and
+  `job.call_on_main_thread` return before the callback runs. So a job can call them while it
+  holds a lock or a transaction that a callback of the user's click waits for. An error of the
+  callback does not reach the function of the job. Textual and the web log it, and Qt prints
+  its traceback.
+- **A loop that reports very often.** The callbacks not run yet wait in memory. A report for each
+  file or each step of a computation is fine. In a loop that makes thousands of steps a second,
+  report once every few steps. Once more than 1,000 callbacks wait, the job slows down to their
+  pace. It never waits for good: if none runs for 1 s, such as when a click waits for a lock that
+  the job holds, the job goes on, 1,000 callbacks at a time.
 - **Work and callbacks.** Call `jobs.start`, `jobs.cancel`, and `jobs.drop` from app setup
   or a callback. They raise `CalledInJobError` from the function of a job. To start another
   job, return what it needs, and start it from the callback that gets it. `job.cancel()`

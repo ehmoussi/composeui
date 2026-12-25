@@ -8,10 +8,12 @@ import itertools
 import logging
 import math
 import re
+import subprocess
 import sys
 import threading
 import time
 import types
+from queue import Empty, SimpleQueue
 from typing import TYPE_CHECKING, Any, Optional, Protocol
 from unittest import mock
 
@@ -38,6 +40,7 @@ from starlette.testclient import TestClient
 from composeui.core._views.base import made_signals
 from composeui.core.application import WebSettings
 from composeui.core.model import Model
+from composeui.core.registry import RendererType
 from composeui.core.sqlitemodel import DatabaseModel, SqliteDatabase, SqliteTable, shared, table
 from composeui.core.view import (
     ConsoleView,
@@ -58,6 +61,7 @@ from composeui.core.view import (
     child,
     define_view,
 )
+from composeui.webcore import rendertarget
 from composeui.webcore import session as session_module
 from composeui.webcore.page import (
     FOLLOW_POLL_MS,
@@ -90,7 +94,6 @@ if TYPE_CHECKING:
     from starlette.applications import Starlette
 
     from composeui.core.jobs import Job, Jobs
-    from composeui.core.registry import RendererType
 
 from tests.webcore.support import (
     _MAIN_VIEW_TYPES,
@@ -111,7 +114,12 @@ from tests.webcore.support import (
     _swapped,
     _type_name,
     _widget_id,
+    join_deliveries,
+    wait_for_jobs,
 )
+
+#: the thread that calls what the jobs handed to a session
+_DELIVERY = "composeui-web-post"
 
 
 def test_a_closed_session_runs_none_of_its_jobs_callbacks() -> None:
@@ -137,7 +145,359 @@ def test_a_closed_session_runs_none_of_its_jobs_callbacks() -> None:
     threads[0].join(30)
 
     assert not threads[0].is_alive()
+    join_deliveries(session)
     assert called == []
+
+
+def test_a_job_of_a_main_view_rendered_outside_any_session_gives_its_outcome() -> None:
+    main_view = HelloMainView()
+    main_view.render(RendererType.WEB)  # as a test or a script does
+    results: list[str] = []
+    connected = threading.Event()
+
+    def work(job: Job[str, str]) -> str:
+        assert connected.wait(30)
+        job.report_progress("started")
+        return "over"
+
+    job = main_view.jobs.start(work)
+    job.progress.connect(results.append)
+    job.finished.connect(results.append)
+    connected.set()
+    deadline = time.monotonic() + 30
+    while len(results) < 2:
+        assert time.monotonic() < deadline
+        time.sleep(0.01)
+
+    assert results == ["started", "over"]
+
+
+def test_a_callback_that_a_job_hands_over_as_another_ends_runs_after_it(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(rendertarget, "_DELIVERY_TURN", 60)  # in one turn, whatever its time
+    main_view = HelloMainView()
+    session = WebSession(main_view)
+    called: list[str] = []
+
+    def first() -> None:
+        session.post(lambda: called.append("handed over meanwhile"))
+        called.append("first")
+
+    session.post(first)
+    join_deliveries(session)
+    session.post(lambda: called.append("once all were called"))
+    join_deliveries(session)
+
+    assert called == ["first", "handed over meanwhile", "once all were called"]
+
+
+@pytest.mark.parametrize("error", [RuntimeError, SystemExit])
+def test_a_callback_that_raises_is_logged_and_the_job_goes_on(
+    error: type[BaseException], caplog: pytest.LogCaptureFixture, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    main_view = HelloMainView()
+    session = WebSession(main_view)
+    results: list[str] = []
+
+    class _BrokenHandler(logging.Handler):
+        @override
+        def emit(self, record: logging.LogRecord) -> None:
+            raise error
+
+    # the app's own handler, called after the one that records
+    broken = _BrokenHandler()
+    monkeypatch.setattr(logging.getLogger(), "handlers", [caplog.handler, broken])
+
+    def fail() -> None:
+        main_view.summary.text = "Changed, then failed"
+        raise error
+
+    def work(job: Job[str]) -> str:
+        job.call_on_main_thread(fail)
+        return "over"
+
+    with session.lock:  # the outcome comes once the callback is connected
+        main_view.jobs.start(work).finished.connect(results.append)
+    wait_for_jobs(main_view.jobs)
+    join_deliveries(session)
+
+    assert results == ["over"]
+    (record,) = [each for each in caplog.records if each.levelname == "ERROR"]
+    assert isinstance(record.exc_info, tuple)
+    assert record.exc_info[0] is error
+    # the page gets what the callback changed before its error
+    assert "Changed, then failed" in str(session.poll_jobs())
+
+
+def test_one_thread_calls_what_a_job_hands_over_little_by_little(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    session = WebSession(HelloMainView())
+    monkeypatch.setattr(rendertarget, "_NEXT_POST_WAIT", 60)
+    threads: list[threading.Thread] = []
+
+    def post_and_wait() -> None:
+        called = threading.Event()
+
+        def callback() -> None:
+            threads.append(threading.current_thread())
+            called.set()
+
+        session.post(callback)
+        assert called.wait(30)
+
+    post_and_wait()
+    threads[0].join(0.2)  # time for a thread that waits for no more to end
+    post_and_wait()
+    assert threads == [threads[0]] * 2
+
+    monkeypatch.undo()
+    post_and_wait()  # the thread's next wait is short: it ends
+    join_deliveries(session)
+
+
+def test_a_request_gets_its_turn_between_the_callbacks_of_a_long_queue(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    session = WebSession(HelloMainView())
+    order: list[str] = []
+
+    def request() -> None:
+        with session.lock:
+            order.append("request")
+
+    requests = threading.Thread(target=request)
+
+    def pause(_seconds: float) -> None:
+        # a pause as long as the request needs, which the lock held would make it miss
+        if order == ["first"]:
+            requests.start()
+            requests.join(10)
+
+    monkeypatch.setattr(rendertarget, "_DELIVERY_TURN", 0)  # over at once
+    monkeypatch.setattr(
+        rendertarget, "time", types.SimpleNamespace(monotonic=time.monotonic, sleep=pause)
+    )
+    with session.lock:  # both are queued before the first is called
+        session.post(lambda: order.append("first"))
+        session.post(lambda: order.append("second"))
+    join_deliveries(session)
+
+    assert order == ["first", "request", "second"]
+
+
+class _AskedLock:
+    """A lock that tells when a second thread asks for it."""
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._asked = itertools.count(1)
+        self.is_asked_twice = threading.Event()
+
+    def __enter__(self) -> None:
+        if next(self._asked) == 2:
+            self.is_asked_twice.set()
+        self._lock.acquire()
+
+    def __exit__(self, *_error: object) -> None:
+        self._lock.release()
+
+
+def test_two_jobs_that_hand_over_at_once_start_one_thread(monkeypatch: pytest.MonkeyPatch) -> None:
+    session = WebSession(HelloMainView())
+    lock = _AskedLock()
+    monkeypatch.setattr(session, "_delivery", lock)
+    start = threading.Thread.start
+    deliveries: list[threading.Thread] = []
+    called: list[str] = []
+
+    def second_post() -> None:
+        # as the job that read that no thread runs just before the first one set it
+        session._start_delivering()  # noqa: SLF001 (what `post` does then)
+
+    second = threading.Thread(target=second_post)
+
+    def start_late(thread: threading.Thread) -> None:
+        if thread.name == _DELIVERY:
+            deliveries.append(thread)
+            start(second)
+            assert lock.is_asked_twice.wait(30)
+        start(thread)
+
+    monkeypatch.setattr(threading.Thread, "start", start_late)
+
+    def first() -> None:
+        second.join(30)  # else a late second thread would find this delivery over
+        called.append("first")
+
+    session.post(first)
+    join_deliveries(session)
+
+    assert called == ["first"]
+    assert len(deliveries) == 1
+
+
+class _LatePostQueue(SimpleQueue[Any]):
+    """A queue that gets a callback just as the thread that waited for one gives up."""
+
+    late: Callable[[], None] | None = None
+
+    @override
+    def get(self, block: bool = True, timeout: float | None = None) -> Callable[[], None]:
+        if self.late is not None and self.empty():
+            self.put(self.late)
+            self.late = None
+            raise Empty
+        callback: Callable[[], None] = super().get(block, timeout)
+        return callback
+
+
+def test_a_callback_handed_over_as_the_delivery_ends_is_called(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    session = WebSession(HelloMainView())
+    called: list[str] = []
+    queue = _LatePostQueue()
+    queue.late = lambda: called.append("late")
+    monkeypatch.setattr(session, "_posted", queue)
+
+    session.post(lambda: called.append("first"))
+    join_deliveries(session)
+
+    assert called == ["first", "late"]
+
+
+def test_what_is_handed_over_after_a_failed_delivery_starts_another(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    class _FailingQueue(SimpleQueue[Any]):
+        has_failed = False
+
+        @override
+        def get(self, block: bool = True, timeout: float | None = None) -> Callable[[], None]:
+            if not self.has_failed:
+                self.has_failed = True
+                raise MemoryError
+            callback: Callable[[], None] = super().get(block, timeout)
+            return callback
+
+    session = WebSession(HelloMainView())
+    called: list[str] = []
+    monkeypatch.setattr(session, "_posted", _FailingQueue())
+
+    session.post(lambda: called.append("first"))
+    join_deliveries(session)
+    assert called == []
+    session.post(lambda: called.append("second"))
+    join_deliveries(session)
+
+    assert called == ["first", "second"]
+    assert "The delivery of the jobs' callbacks failed" in caplog.text
+
+
+def test_what_a_job_hands_over_with_no_thread_left_waits_for_the_page_not_the_job(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    main_view = HelloMainView()
+    session = WebSession(main_view)
+    start = threading.Thread.start
+    refused: list[str] = []
+
+    def start_but_deliveries(thread: threading.Thread) -> None:
+        if thread.name == _DELIVERY:
+            refused.append(thread.name)
+            msg = "can't start new thread"
+            raise RuntimeError(msg)
+        start(thread)
+
+    results: list[str] = []
+    with monkeypatch.context() as patch:
+        patch.setattr(threading.Thread, "start", start_but_deliveries)
+
+        def work(job: Job[str, str]) -> str:
+            job.report_progress("half")
+            return "over"
+
+        with session.lock:  # the job's thread ends while a request holds the lock
+            job = main_view.jobs.start(work)
+            job.progress.connect(results.append)
+            job.finished.connect(results.append)
+            deadline = time.monotonic() + 30
+            while main_view.jobs.has_workers:
+                assert time.monotonic() < deadline
+                time.sleep(0.01)
+        assert set(refused) == {_DELIVERY}
+        assert results == []
+        assert "/_composeui/jobs" in str(session.poll_jobs())  # the page asks again
+
+    session.poll_jobs()
+    join_deliveries(session)
+
+    assert results == ["half", "over"]
+    assert not main_view.jobs.is_running
+
+
+_PROGRESS_IN_A_TRANSACTION = """
+import faulthandler, threading
+faulthandler.dump_traceback_later(30, exit=True)
+from composeui.core.sqlitemodel import DatabaseModel, SqliteDatabase, SqliteTable, per_session
+from composeui.core.view import ButtonView, MainView, child, define_view
+from composeui.webcore.session import WebSession
+
+@define_view
+class Main(MainView):
+    read: ButtonView = child(ButtonView, text="Read")
+
+class Numbers(SqliteTable):
+    create = "CREATE TABLE number(value INTEGER);"
+
+class NumbersDatabase(SqliteDatabase):
+    def __init__(self):
+        super().__init__()
+        self.numbers = self.add_table(Numbers)
+
+class NumbersModel(DatabaseModel):
+    study = per_session(NumbersDatabase)
+
+model, view = NumbersModel(), Main()
+numbers = model.study.numbers
+session = WebSession(view, model)
+writing, clicked, over = threading.Event(), threading.Event(), threading.Event()
+read = []
+
+def work(job):
+    with numbers.connection() as db:
+        db.execute("INSERT INTO number VALUES (1)")
+        writing.set()
+        assert clicked.wait(20)
+        job.report_progress(1)  # its transaction still open
+
+def click():
+    clicked.set()
+    read.append(numbers.fetch_column("SELECT value FROM number"))
+
+view.read.clicked.connect(click)
+with session.lock:
+    view.jobs.start(work).finished.connect(lambda _result: over.set())
+assert writing.wait(20)
+session.handle_event(view.read.renderer.widget_id, "click", {})
+assert over.wait(20)
+assert read == [[1]], read
+print("finished")
+"""
+
+
+def test_a_job_reporting_inside_a_transaction_and_a_click_reading_the_model_both_end() -> None:
+    result = subprocess.run(  # noqa: S603 (the script above)
+        [sys.executable, "-c", _PROGRESS_IN_A_TRANSACTION],
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=60,
+    )
+    assert result.returncode == 0, result.stderr  # the stacks of a deadlock
+    assert "finished" in result.stdout
 
 
 @define_view
@@ -532,6 +892,7 @@ def test_a_closed_session_starts_no_run_of_its_repeating_task(
     finally:
         release.set()
     assert delivered.wait(30)
+    join_deliveries(session)
 
     assert runs == [1]
     assert not task.is_running
@@ -1355,10 +1716,7 @@ def _hold_a_job(session: WebSession, stack: contextlib.ExitStack, _tmp_path: Pat
 
     def end() -> None:
         may_end.set()
-        for _ in range(200):  # until its thread is over
-            if not jobs.has_workers:
-                return
-            time.sleep(0.05)
+        wait_for_jobs(jobs)
 
     stack.callback(end)
     jobs.start(lambda _job: may_end.wait(10))

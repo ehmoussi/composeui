@@ -111,7 +111,8 @@ class SharedData(Generic[R, ProgressT]):
         while not run.is_over or reported != run.reports:
             if reported != run.reports:
                 reported, progress = run.reports, run.progress
-                # outside the lock: on the web, a session's lock takes the progress
+                # outside the lock: a backend may run the job's callbacks here, such as Textual
+                # before its app runs
                 self._condition.release()
                 try:
                     job.report_progress(progress)  # type: ignore[arg-type]  # reported once

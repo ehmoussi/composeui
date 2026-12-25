@@ -4,12 +4,15 @@ from __future__ import annotations
 
 import contextlib
 import itertools
+import logging
 import re
 import secrets
 import threading
+import time
 import weakref
 from collections import deque
 from contextvars import ContextVar
+from queue import Empty, SimpleQueue
 from typing import TYPE_CHECKING, Any, Callable, NamedTuple
 
 from composeui.core._views.base import View, view_fields
@@ -22,6 +25,16 @@ if TYPE_CHECKING:
     from composeui.webcore._renderers.containers import WebPageRenderer
     from composeui.webcore._renderers.navigation import WebRouterRenderer
     from composeui.webcore.webrenderer import WebRenderer
+
+LOGGER = logging.getLogger("COMPOSEUI")
+
+#: seconds that the thread calling what the jobs handed over waits for more before it ends: a job
+#: that reports often starts no thread for each report
+_NEXT_POST_WAIT = 0.05
+#: seconds of callbacks one after the other before the session's requests get their turn, and the
+#: pause that gives it: a lock taken again at once leaves the requests waiting for it asleep
+_DELIVERY_TURN = 0.02
+_DELIVERY_PAUSE = 0.0005
 
 #: The query parameter of an address that names the tab's session (`RenderTarget.tab`).
 TAB_QUERY = _TAB_QUERY
@@ -118,6 +131,12 @@ class RenderTarget:
         #: the renderers changed outside any request (`call_on_main_thread` from another
         #: thread), to send with the next response: no response was there to carry them
         self.pending: dict[str, WebRenderer[Any]] = {}
+        #: what the jobs handed over (`post`), not called yet, in order
+        self._posted: SimpleQueue[Callable[[], None]] = SimpleQueue()
+        #: the thread that runs `_deliver`: it calls what is posted meanwhile too. None if none
+        #: does, or while one about to end looks at the queue once more. Set under `_delivery`
+        self._deliverer: threading.Thread | None = None
+        self._delivery = threading.Lock()
         #: the session closed: nothing runs in it anymore, a job's outcome included
         self.has_ended = False
         #: the session's id, which its tab's addresses hold, with a session per tab
@@ -312,8 +331,91 @@ class RenderTarget:
         assert not self.is_taken_from(renderer)
         self.renderers[renderer.widget_id] = renderer
 
+    def post(self, callback: Callable[[], None]) -> None:
+        """Have `callback` run in the session (`call_in_session`), in order, without waiting.
+
+        For a job's thread, which may hold what the request that holds the session's lock waits
+        for, such as a database's turn. A thread that holds nothing else waits for that lock:
+        neither the job's thread, nor the one that gives the lock back, which can be another
+        job's, in the middle of its own transaction.
+        """
+        self._posted.put(callback)
+        # no lock while a thread delivers, the usual case: the thread that `put` wakes would
+        # wait for it. One that ends clears `_deliverer`, then looks at the queue again
+        if self._deliverer is None:
+            self._start_delivering()
+
+    def _start_delivering(self) -> None:
+        """Start the thread that calls what is posted, if none runs.
+
+        When no thread can start, what is posted waits for the next post or request to try again
+        (`take_pending`), and the page asks while a job's outcome is to come. The job doesn't call
+        it: it may hold what the request that holds the session's lock waits for.
+        """
+        with self._delivery:
+            if self._deliverer is not None:
+                return
+            # a daemon, as a job's: the server's end doesn't wait for it
+            thread = threading.Thread(target=self._deliver, name="composeui-web-post", daemon=True)
+            self._deliverer = thread  # before it runs: it can end at once
+            try:
+                thread.start()
+            except (RuntimeError, MemoryError):  # no thread left
+                self._deliverer = None
+
+    def _deliver(self) -> None:
+        """Call what was posted, in order, until nothing more comes for `_NEXT_POST_WAIT`.
+
+        The session's requests go on meanwhile: they wait for one callback, or for those of a
+        `_DELIVERY_TURN`.
+        """
+        try:
+            self._call_posted()
+        except BaseException:  # e.g. no memory left: the next post starts another thread
+            with contextlib.suppress(BaseException):  # an app's log handler that fails
+                LOGGER.exception("The delivery of the jobs' callbacks failed")
+            self._deliverer = None
+
+    def _call_posted(self) -> None:
+        """Call what was posted, as `_deliver` says."""
+        turn_end: float | None = None
+        while True:
+            if self._posted.empty():
+                turn_end = None  # the lock is free while this waits: a new turn
+            try:
+                callback = self._posted.get(timeout=_NEXT_POST_WAIT)
+            except Empty:
+                if self._ends_delivery():
+                    return
+                continue
+            if turn_end is None:
+                turn_end = time.monotonic() + _DELIVERY_TURN
+            elif time.monotonic() >= turn_end:
+                time.sleep(_DELIVERY_PAUSE)
+                turn_end = time.monotonic() + _DELIVERY_TURN
+            self._call(callback)
+
+    def _ends_delivery(self) -> bool:
+        """Tell whether nothing was posted as the thread that delivers ends: it goes on if not."""
+        with self._delivery:
+            self._deliverer = None  # first: a post that comes too late for the look sees it
+            if self._posted.empty():
+                return True
+            self._deliverer = threading.current_thread()
+            return False
+
+    def _call(self, callback: Callable[[], None]) -> None:
+        """Call a job's `callback` in the session, and log its error: those after it still run."""
+        try:
+            call_in_session(self, callback)
+        except BaseException:  # `SystemExit` too
+            with contextlib.suppress(BaseException):  # an app's log handler that fails
+                LOGGER.exception("A job's callback failed")
+
     def take_pending(self) -> dict[str, WebRenderer[Any]]:
         """Get the renderers changed outside any request, sending them is then the caller's."""
+        if not self._posted.empty() and self._deliverer is None:
+            self._start_delivering()  # none could start before
         pending, self.pending = self.pending, {}
         return pending
 
@@ -337,8 +439,10 @@ def call_in_session(target: RenderTarget | None, callback: Callable[[], None]) -
     with target.lock, collect_dirty() as dirty:
         if target.has_ended:
             return
-        callback()
-        target.pending.update(dirty)
+        try:
+            callback()
+        finally:  # what it changed before an error too: the views hold it
+            target.pending.update(dirty)
 
 
 def process_number() -> str:

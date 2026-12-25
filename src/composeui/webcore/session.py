@@ -670,7 +670,7 @@ class WebSession(RenderTarget):
         job would log out again once the user is back from the proxy.
         """
         with self.lock:
-            # a job leaves it as its thread ends: its callback runs then, on that thread
+            # a job leaves it as its callback runs, on a thread of the session
             running = self.main_view.jobs._running  # noqa: SLF001 (the session's own Log out)
             self._log_out_jobs &= running
             renderer = self.main_view.renderer
@@ -1282,7 +1282,8 @@ class WebSession(RenderTarget):
 
         A job may read a replaced file, and may not have opened it yet: nothing says which
         file a job reads, so any job running keeps them all. A request brings this here: while
-        jobs run, the page's poller does.
+        jobs run, the page's poller does. A job's callback may read one too, after the job's
+        thread: it can be still to come (`RenderTarget.post`), the job then still running.
         """
         # through the view: a field on a page not built yet has no renderer
         for widget_id, held in list(self._held_uploads.items()):
@@ -1290,7 +1291,9 @@ class WebSession(RenderTarget):
             # which the app may still read: the app deletes its own files
             if held.is_let_go() and (widget_id in self.renderers or not _is_counted(widget_id)):
                 self._replaced_uploads.append(self._held_uploads.pop(widget_id).directory)
-        if not self.main_view.jobs.has_workers and len(self._replaced_uploads) > 0:
+        jobs = self.main_view.jobs
+        is_read = jobs.has_workers or jobs.is_running
+        if not is_read and len(self._replaced_uploads) > 0:
             # else another view shows its files, e.g. one that the app gave them to, or a
             # path copied in the app's code: they stay until the session ends
             shown = self._shown_folders(self._replaced_uploads)

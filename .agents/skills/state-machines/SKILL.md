@@ -69,7 +69,8 @@ For example, a job, in part:
 | Canceled | Emit it | Allow | Keep the file |
 | Dropped, thread alive | Ignore | Refuse (`Job.is_dropped`) | Keep the file (`Jobs.has_workers`) |
 | Session closed, thread alive | Ignore (`has_ended`) | Refuse | Keep the file (`Jobs.after_workers`) |
-| Thread over | Emit it, unless dropped or the session ended | Cannot happen: no thread is left | Delete the file, if replaced or closed |
+| Thread over, result to come | Emit it, unless dropped or the session ended | Cannot happen: no thread is left | Keep the file (`Jobs.is_running`) |
+| Result delivered | Cannot happen: it is delivered once | Cannot happen: no thread is left | Delete the file, if replaced or closed |
 
 A result normally arrives after its thread is over: the thread only queues it. A form dialog on
 Textual has no thread, and the same method applies:

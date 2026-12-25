@@ -161,6 +161,23 @@ refresh the toolkit with the values that came from it.
 repo overrides it: Qt and Textual run the callback on their main thread, and the web runs it
 under the session's lock. See [A button click](#a-button-click).
 
+A job hands its callbacks over with `post_on_main_thread(callback)` instead, which doesn't wait
+for the callback: the job may hold a lock that the main thread waits for. By
+default, it calls `call_on_main_thread`. Qt's only queues the callback, so Qt keeps the default. The
+main renderers of Textual and the web override it: Textual queues the callback with
+`App.call_later`, and the web with `RenderTarget.post`.
+
+What a job hands over before the main thread can take it stays queued in `Jobs`: until the main view
+is rendered, or on Textual, until the app is mounted (`MainRenderer.takes_results_once_it_runs`).
+Before that, Textual has no event loop to queue in, and would run the callback in the job's thread.
+
+A job that hands over faster than the main thread calls slows down past 1,000 callbacks on their way
+(`Jobs._wait_for_room`), so that a fast loop doesn't fill the memory. It then waits 50 ms at most at
+each callback, so that a job behind a long queue sees that it was canceled. When no callback was
+called for 1 s, the main thread may be waiting for the job: the job hands over 1,000 more before
+each wait. No callback is lost. `Jobs` counts what reached the main thread, not what a renderer
+queues, so the three backends follow the same rule.
+
 ## Signals
 
 `Signal.connect` and `Application.connect` read the parameter names of a callback:
@@ -294,8 +311,7 @@ The state changes under one `threading.Condition`:
   to call.
 - **Each job delivers to itself.** The run only records its progress and its outcome, and
   wakes the waiters. Each waiting job reports the progress and copies the value in its own
-  thread. On the web, reporting takes the session's lock: one busy session doesn't hold back the
-  load or the other sessions.
+  thread: one busy session doesn't hold back the load or the other sessions.
 - **An exception per job.** A failed load's exception, raised in every waiting thread, would
   gather all their frames, and each session's task would keep the others'. `own_copy` gives
   each job a copy, with the load's traceback. A class that can't be copied, as one whose
@@ -527,8 +543,9 @@ the backend's:
   marks the renderer dirty, and the server sends the label's fragment in its response. See
   [A button click on the web](web-backend.md#a-button-click-on-the-web).
 
-A change can also come from another thread, for example a job's. `call_on_main_thread` hands
-it over:
+A change can also come from another thread, for example the timer that clears a message.
+`call_on_main_thread` hands it over. A job uses `post_on_main_thread` instead (see
+[Views and renderers](#views-and-renderers)):
 
 - **Qt.** It queues the change on Qt's main thread (`_MainThreadInvoker`).
 - **Textual.** It runs the change with `App.call_from_thread`.

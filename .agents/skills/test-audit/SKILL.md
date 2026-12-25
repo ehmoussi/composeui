@@ -82,13 +82,15 @@ the work itself:
   their results.
 - **Qt:** use `qtbot.waitUntil(...)` or `qtbot.waitSignal(...)` on the state or
   signal that the work ends with.
-- **Web jobs:** read the views only after a request. A job hands its result to
-  the session in its own thread, under the session's lock, and the reactive
-  methods run there. A flag such as `has_result` or `jobs.is_running` changes
-  before they end. Poll `GET /_composeui/jobs` until the state the test asserts arrives, or
-  send one more request once the flag is set: it takes the lock after the
-  callback is over. A web test of a dashboard example, since removed, read a summary still
-  empty on Windows with Python 3.9.
+- **Web jobs:** read the views only after a request. A job hands its callbacks to a
+  thread of the session (`RenderTarget.post`). That thread calls them under the
+  session's lock, sometimes after the job's thread is over, and the reactive
+  methods run there. A flag such as
+  `has_result` or `jobs.is_running` changes before they end. Poll
+  `GET /_composeui/jobs` until the state the test asserts arrives, or send one more
+  request once the flag is set: it takes the lock after the callback is over.
+  A web test of a dashboard example, since removed, read a summary still empty
+  on Windows with Python 3.9.
 - **A value that later work replaces,** such as a repeating task's result: a wait for it
   misses it once the next run is quicker than the test. Hold the next run with an event
   until the test has read the value. On Windows, a test waited for a result that the next run

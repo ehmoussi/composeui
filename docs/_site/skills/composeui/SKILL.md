@@ -330,6 +330,8 @@ See https://ehmoussi.github.io/composeui/user-guide/building-views.html#structur
 - **Run slow work in jobs** (`main_view.jobs.start(work, *args)`), not in a callback: a
   callback blocks the UI. The function of a job never touches a view. Connect `finished`,
   `failed`, and `progress` (`job.report_progress(value)`), which emit on the main thread.
+  `job.report_progress` and `job.call_on_main_thread` return before their callback runs: a job
+  never reads what a callback makes, and gets no error from it.
   A job can report often: on Qt and Textual, the reactive methods run once for the values
   that a busy main thread gets together. To stop a canceled job from a helper, call
   `job.raise_if_canceled()`.

@@ -144,13 +144,13 @@ The `make` targets set what each kind of test needs.
 A test that waits by chance passes on a fast machine and fails on a slow one.
 `make slow-test` finds it (see [Run the tests](#run-the-tests)).
 
-- A test that reads what a worker thread or a job does waits for that work, not for a fixed
-  number of pauses. After a Textual file action (Open, Save, Save As, `PickFileAction`),
-  call `await app.workers.wait_for_complete()`. For a job, call `main_view.jobs.wait()`. On
-  Qt, use `qtbot.waitUntil(...)`. On the web, read the views only after a request that follows
-  the job's result (`GET /_composeui/jobs`). The job's thread sets a flag such as `has_result`
-  under the session's lock, before its reactive methods fill the views. A fixed wait passes on a
-  fast machine and fails on a slow CI runner, such as Windows with Python 3.9.
+- A test that reads what a worker thread or a job does waits for that work, not for a fixed number
+  of pauses. After a Textual file action (Open, Save, Save As, `PickFileAction`), call `await
+  app.workers.wait_for_complete()`. For a job, call `main_view.jobs.wait()`. On Qt, use
+  `qtbot.waitUntil(...)`. On the web, read the views only after a request that follows the job's
+  result (`GET /_composeui/jobs`). A thread of the session sets a flag such as `has_result` under
+  the session's lock, before the reactive methods fill the views. A fixed wait passes on a fast
+  machine and fails on a slow CI runner, such as Windows with Python 3.9.
 - Concurrency coverage must not depend on scheduling. Explicitly arrange and verify the
   waiting, cancellation, or cleanup state that a test protects. Do not rely on incidental
   execution, elapsed time, or a fixed number of event-loop turns. Required coverage must

@@ -212,7 +212,7 @@ With a login proxy, each session belongs to a user, who can log out.
 - **Log out** (`MainView.on_log_out`, `WebSettings.logout_url`). The entry posts to
   `/_composeui/log-out`, not a link: it runs the app's code, which may ask first, and a GET must not
   change the session. `log_out` only sets `WebMainRenderer.is_logging_out`. A job's callback runs
-  on the job's thread as it ends, under the session's lock, so it can set the flag between two
+  on a thread of the session, under its lock, so it can set the flag between two
   requests. Each answer that sends the session's pending changes checks it
   (`WebSession.take_log_out`): a post and a fragment send the page to the address with
   `HX-Redirect`, a jobs poll too, and a page's load with a 303. So does Open's answer, whether the

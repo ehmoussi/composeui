@@ -12,7 +12,7 @@ import os
 import subprocess
 import sys
 import threading
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, ClassVar
 
 from textual.widget import Widget
 from textual.widgets import (
@@ -24,12 +24,15 @@ from textual.widgets import (
 )
 from textual.widgets._select import SelectCurrent
 
+from composeui.core.application import Application
+from composeui.core.reactivity import reactive, start_reactions
 from composeui.core.registry import RendererType, create_renderer
 from composeui.core.renderer import NoRenderedObjectError, RendererContainer
 from composeui.core.view import (
     InputView,
     LabelView,
     MainView,
+    StatusBar,
     View,
     child,
     define_view,
@@ -81,6 +84,7 @@ from tests.translated import Size, TranslatedMainView
 from tests.workers import WorkersMainView
 
 if TYPE_CHECKING:
+    from composeui.core.jobs import Job
     from composeui.core.view import View
 
 from tests.enlarging import VIEW_HEIGHT, EnlargeMainView, EveryViewMainView
@@ -317,21 +321,82 @@ async def test_a_callback_that_raises_runtime_error_runs_once_on_the_app_s_threa
     assert threads == [threading.get_ident()]
 
 
-def test_a_job_that_ends_before_the_app_runs_gives_its_result() -> None:
+@pytest.mark.asyncio
+async def test_what_the_jobs_give_before_the_app_runs_comes_in_order_once_it_does() -> None:
     view = MainView()
     app = _app_of(view)
-    released = threading.Event()
-    over = threading.Event()
-    results: list[bool] = []
-    job = view.jobs.start(lambda _job: released.wait(10))
-    job.finished.connect(results.append)
-    view.jobs.after_workers(over.set)
-    released.set()
+    given: list[tuple[str, int]] = []
+    first_reported, over = threading.Event(), threading.Event()
 
-    assert over.wait(10)
-    assert not app.is_running
-    assert results == [True]
-    assert not view.jobs.is_running
+    def note(value: str) -> None:
+        given.append((value, threading.get_ident()))
+
+    def first(job: Job[str, str]) -> str:
+        job.report_progress("first")
+        first_reported.set()
+        return "first is over"
+
+    def second(job: Job[None, str]) -> None:
+        assert first_reported.wait(30)
+        job.report_progress("second")
+
+    first_job, second_job = view.jobs.start(first), view.jobs.start(second)
+    first_job.progress.connect(note)
+    second_job.progress.connect(note)
+    first_job.finished.connect(note)
+    view.jobs.after_workers(over.set)
+    assert over.wait(30)
+    assert given == []  # not in a job's thread, which can't touch the widgets
+
+    async with app.run_test() as pilot:
+        await _wait_until(pilot, lambda: not view.jobs.is_running)
+
+    values = [value for value, _thread in given]
+    assert sorted(values) == ["first", "first is over", "second"]
+    assert values.index("first") < values.index("second")
+    assert values.index("first") < values.index("first is over")
+    assert {thread for _value, thread in given} == {threading.get_ident()}
+
+
+@define_view
+class _StatusMainView(MainView):
+    status: StatusBar = child(StatusBar, timeout=0.01)
+    #: the threads that cleared the message
+    cleared_by: ClassVar[list[int]] = []
+
+    @reactive
+    def _note_the_clear(self) -> None:
+        if self.status.message == "":
+            self.cleared_by.append(threading.get_ident())
+
+
+@pytest.mark.asyncio
+async def test_a_message_that_times_out_before_the_app_runs_is_cleared_on_its_thread() -> None:
+    view = Application(build_main_view=_StatusMainView).main_view
+    app = _app_of(view)
+    start_reactions(view)
+    view.cleared_by.clear()
+
+    view.status.show_message("Saved")
+    timers = [thread for thread in threading.enumerate() if isinstance(thread, threading.Timer)]
+    for timer in timers:
+        timer.join(30)  # it fired
+    assert view.status.message == "Saved"
+
+    async with app.run_test() as pilot:
+        await _wait_until(pilot, lambda: view.status.message == "")
+    assert view.cleared_by == [threading.get_ident()]
+
+
+def test_a_test_waits_for_the_jobs_of_an_app_rendered_and_not_run() -> None:
+    view = MainView()
+    _app_of(view)
+    results: list[int] = []
+    view.jobs.start(lambda _job: 3).finished.connect(results.append)
+
+    view.jobs.wait()
+
+    assert results == [3]
 
 
 @define_view

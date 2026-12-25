@@ -36,6 +36,9 @@ backends' modules included, can change in any release without an entry here.
 
 - **Breaking:** `Job.run_process` is now `Job.run_program`, as it runs a program. Its arguments and
   what it returns don't change: rename each call.
+- **Breaking:** on the web, `job.report_progress` and `job.call_on_main_thread` return before their
+  callback runs, as on Qt and Textual. An error of the callback is logged, and no longer stops the
+  job. If the job needs what the callback makes, compute it in the job instead.
 - On the web, a long `TableView` or `RecordTableView` answers sooner to a click on a row, a sort or
   a search. With 10,000 rows, a click took 6 s and now takes 2.3 s. With 2,000 rows, it took 0.6 s
   and now takes 0.5 s. A `SourceTableView` still suits a long table better: it sends only the rows
@@ -109,6 +112,16 @@ backends' modules included, can change in any release without an entry here.
 - On the web, a page stopped showing what a job does, until the user's next action, when one of its
   requests failed, such as during a short network cut or on an error of the server. It now asks
   again after 2 s at most.
+- On Qt and Textual, a job that reported much faster than the app shows used more memory with each
+  report. Once more than 1,000 callbacks wait, a job now slows down to their pace, on every backend.
+- On Textual, the callbacks of a job that reports or ends before the app runs, such as one that
+  `setup_model` starts, wait for the app and run on its thread. So does the end of a message shown
+  for a few seconds. They ran in another thread, where two jobs that reported at once could lose a
+  callback.
+- On the web, a page could stop answering for good, and its job never end, when the job reported its
+  progress, wrote to a table or called `job.call_on_main_thread` while it held a lock or a database
+  transaction that the user's click waited for. The job now goes on without waiting for the page.
+- On the web, what a job's callback changed before it raised an error now shows on the page.
 - A task refuses an `every` that is infinite or not a number. On the web, the app's pages failed
   while such a task waited for its next run. On Windows, an `every` of more than 49 days stopped
   each repeating task of the app after its current run.

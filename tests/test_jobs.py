@@ -10,6 +10,7 @@ import subprocess
 import sys
 import threading
 import time
+import types
 import weakref
 from typing import TYPE_CHECKING, ClassVar, Union, cast
 
@@ -17,6 +18,7 @@ import attrs
 import pytest
 from typing_extensions import override
 
+from composeui.core import jobs as core_jobs
 from composeui.core.application import Application, ModelApplication
 from composeui.core.jobs import (
     CalledInJobError,
@@ -1984,3 +1986,172 @@ def test_new_stops_a_repeating_task_and_a_loaded_callback_starts_it_for_the_new_
 
     assert set(runs[count:]) == {"second"}  # the first study's repeat stopped
     assert not main_view.has_unsaved_changes()
+
+
+def test_a_dropped_job_that_goes_on_keeps_none_of_what_it_hands_over() -> None:
+    main_view = _LoaderMainView()
+    may_go_on = threading.Event()
+    left: list[weakref.ref[Callable[[], None]]] = []
+
+    def work(job: Job[None]) -> None:
+        def callback() -> None:
+            raise AssertionError
+
+        assert may_go_on.wait(30)
+        job.call_on_main_thread(callback)
+        left.append(weakref.ref(callback))
+
+    main_view.jobs.start(work)
+    main_view.jobs.drop()
+    may_go_on.set()
+    ended = threading.Event()
+    main_view.jobs.after_workers(ended.set)
+    assert ended.wait(30)
+
+    assert left[0]() is None  # a job that ends late in a loop fills no memory
+
+
+def test_a_job_that_waited_for_no_one_slows_down_again_once_its_callbacks_are_called(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(core_jobs, "_WAITING_LIMIT", 20)
+    monkeypatch.setattr(core_jobs, "_WAITING_LOW", 10)
+    main_view = _LoaderMainView()
+    handed_over: list[int] = []
+    called: list[int] = []
+    monkeypatch.setattr(core_jobs, "_STUCK_SECONDS", 0.1)
+    first_burst_over, may_go_on, second_burst_over = (threading.Event() for _ in range(3))
+
+    def work(job: Job[None, int]) -> None:
+        for value in range(200):  # nothing calls them yet: more and more can wait
+            job.report_progress(value)
+        first_burst_over.set()
+        assert may_go_on.wait(30)
+        for value in range(200, 300):
+            handed_over.append(value)
+            job.report_progress(value)
+        second_burst_over.set()
+
+    main_view.jobs.start(work).progress.connect(called.append)
+    assert first_burst_over.wait(30)
+    main_view.jobs.wait(until=lambda: len(called) == 200)
+    monkeypatch.setattr(core_jobs, "_ROOM_WAIT", 60)
+    may_go_on.set()
+    deadline = time.monotonic() + 30
+    while len(handed_over) < 21:  # past the limit: the next one waits
+        assert time.monotonic() < deadline
+        time.sleep(0.001)
+
+    # not as many as in the first burst; the wait frees the job, also when this fails
+    goes_on_alone = second_burst_over.wait(0.5)
+    main_view.jobs.wait()
+    assert not goes_on_alone
+    assert called == list(range(300))
+
+
+def test_a_job_whose_callbacks_are_long_waits_for_them(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(core_jobs, "_WAITING_LIMIT", 20)
+    monkeypatch.setattr(core_jobs, "_WAITING_LOW", 10)
+    monkeypatch.setattr(core_jobs, "_STUCK_SECONDS", 60)  # a slow runner's callback is longer
+    main_view = _LoaderMainView()
+    handed_over: list[int] = []
+    called: list[int] = []
+    handed_over_after_ten: list[int] = []
+    is_connected = threading.Event()
+
+    def work(job: Job[None, int]) -> None:
+        assert is_connected.wait(30)
+        for value in range(200):
+            handed_over.append(value)
+            job.report_progress(value)
+
+    def show(value: int) -> None:
+        called.append(value)
+        if len(called) < 10:
+            time.sleep(0.1)  # longer than a wait of the job
+        elif len(called) == 10:
+            handed_over_after_ten.append(len(handed_over))
+
+    main_view.jobs.start(work).progress.connect(show)
+    is_connected.set()
+    main_view.jobs.wait(timeout=60)
+
+    assert called == list(range(200))
+    assert handed_over_after_ten[0] < 100  # not all: what waits would have no limit
+
+
+def test_a_job_that_reports_again_after_a_pause_waits_for_the_first_callbacks(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(core_jobs, "_WAITING_LIMIT", 20)
+    monkeypatch.setattr(core_jobs, "_WAITING_LOW", 0)
+    monkeypatch.setattr(core_jobs, "_ROOM_WAIT", 1)
+    main_view = _LoaderMainView()
+    jobs = main_view.jobs
+    called: list[int] = []
+    durations: list[float] = []
+    other_threads: list[threading.Thread] = []
+    first_burst_over, may_go_on, over, other_may_end = (threading.Event() for _ in range(4))
+
+    def work(job: Job[None, int]) -> None:
+        for value in range(21):  # the last one waits, and sees that all were called
+            job.report_progress(value)
+        first_burst_over.set()
+        assert may_go_on.wait(30)
+        start = time.monotonic()
+        for value in range(21, 121):
+            job.report_progress(value)
+        durations.append(time.monotonic() - start)
+        over.set()
+
+    def end_later(_job: Job[None]) -> None:
+        other_threads.append(threading.current_thread())
+        assert other_may_end.wait(30)
+
+    other = jobs.task(end_later)
+    other.start()
+    jobs.start(work).progress.connect(called.append)
+    jobs.wait(until=lambda: len(called) == 20)
+    other_may_end.set()  # its outcome comes last: something is left once all are called
+    other_threads[0].join(30)
+    jobs.wait(until=lambda: len(called) == 21)
+    assert first_burst_over.wait(30)
+    jobs.wait(until=lambda: not other.is_running)
+
+    # an hour later
+    later = types.SimpleNamespace(monotonic=lambda: time.monotonic() + 3600)
+    monkeypatch.setattr(core_jobs, "time", later)
+    monkeypatch.setattr(core_jobs, "_ROOM_WAIT", 0.05)
+    may_go_on.set()
+    assert over.wait(30)
+    jobs.wait(timeout=30)
+
+    assert called == list(range(121))
+    # 1 s before it runs ahead: the main thread wasn't stuck during the hour
+    assert durations[0] >= 1
+
+
+def test_the_main_thread_never_waits_for_the_callbacks_that_it_is_to_call(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(core_jobs, "_WAITING_LIMIT", 2)
+    monkeypatch.setattr(core_jobs, "_WAITING_LOW", 1)
+    monkeypatch.setattr(core_jobs, "_ROOM_WAIT", 5)
+    main_view = _LoaderMainView()
+    called: list[int] = []
+    release = threading.Event()
+
+    def work(_job: Job[None, int]) -> None:
+        assert release.wait(60)
+
+    job = main_view.jobs.start(work)
+    job.progress.connect(called.append)
+    start = time.monotonic()
+    for value in range(5):  # as a click's callback does
+        job.report_progress(value)
+    duration = time.monotonic() - start
+    release.set()
+    main_view.jobs.wait()
+
+    assert called == list(range(5))
+    assert duration < 5  # not one wait of its own

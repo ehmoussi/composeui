@@ -10,10 +10,11 @@
 (*                                                                         *)
 (* A request holds the session's lock from its start to its answer, so it  *)
 (* is one atomic step: the request's app code, then its answer. A job's    *)
-(* callback runs on the job's own thread as that thread ends, under the    *)
-(* same lock (`call_in_session`): it may call `log_out` at once, and the   *)
-(* flag waits for the session's next request. So does the page's poller,   *)
-(* which polls until an answer that follows the jobs' end.                 *)
+(* callback runs on a thread of the session (`RenderTarget.post`), which   *)
+(* can outlive the job's own, under the same lock. The job runs until      *)
+(* then: its callback may call `log_out` between two requests, and the     *)
+(* flag waits for the session's next one. So does the page's poller, which *)
+(* polls until an answer that follows the jobs' end.                       *)
 (*                                                                         *)
 (* The kinds of request that check the flag can be the widget posts        *)
 (* ("click": a control or a dialog's answer), the route of Log out         *)
@@ -122,7 +123,7 @@ Poll ==
     /\ browser = "app" /\ session = "live" /\ (jobs > 0 \/ flag)
     /\ Request("poll", "none")
 
-\* a job's thread ends: its callback calls `log_out` there, at once
+\* a job is over: its callback calls `log_out`, between two requests
 JobEnd ==
     /\ session = "live" /\ jobs > 0
     /\ jobs' = jobs - 1 /\ flag' = TRUE

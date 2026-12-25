@@ -272,6 +272,8 @@ def _slot_id(route: str) -> str:
 
 
 class TextualMainRenderer(MainRenderer[MainView, _ComposeUIApp]):
+    takes_results_once_it_runs = True
+
     def __init__(self, view: MainView) -> None:
         _ensure_event_loop()
         super().__init__(view)
@@ -402,10 +404,10 @@ class TextualMainRenderer(MainRenderer[MainView, _ComposeUIApp]):
         # `call_from_thread` waits for the callback: a job holding the model's lock, whose
         # callback asks for it, would stop both
         app = self._rendered_object
-        if app is not None and app.is_running:
-            app.call_later(functools.partial(_logging_errors, callback))
-        else:
-            _call_on_app_thread(app, callback)
+        assert app is not None
+        # nothing takes it once the app has ended (`Jobs._close` drops the jobs then), and none
+        # comes before it runs (`takes_results_once_it_runs`)
+        app.call_later(functools.partial(_logging_errors, callback))
 
     @override
     def refresh(self) -> None:

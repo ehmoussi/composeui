@@ -212,6 +212,9 @@ class MainRenderer(Renderer[TView, TObject]):
     #: whether Save writes the study's file where it was opened or saved, on this machine
     #: (Qt, Textual). The web's Save is a download: the browser keeps the file
     saves_in_place: ClassVar[bool] = True
+    #: whether what the jobs hand over waits for the app to run, not only to be rendered: its
+    #: main thread takes nothing before (Textual). Its app then calls `Jobs.hand_over_to`
+    takes_results_once_it_runs: ClassVar[bool] = False
 
     @abstractmethod
     def close(self) -> None:

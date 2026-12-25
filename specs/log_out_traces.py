@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import json
 import threading
+import time
 from typing import TYPE_CHECKING, Any
 
 from starlette.testclient import TestClient
@@ -134,7 +135,7 @@ class _Run:
         renderer = main_view.renderer
         assert isinstance(renderer, WebMainRenderer)
         assert isinstance(main_view, _LogOutMainView)
-        # the log-out jobs whose thread runs: each leaves `_running` as its thread ends
+        # the log-out jobs that run: each leaves `_running` as its callback runs
         jobs = session._log_out_jobs & main_view.jobs._running  # noqa: SLF001 (read, as the spec's `jobs`)
         asks = "close" if main_view.mode == "askclose" else "plain"
         return {
@@ -185,13 +186,19 @@ class _Run:
         )
 
     def end_job(self) -> None:
-        """Let the job end, and log its end once its thread is over, its callback run."""
-        ended = threading.Event()
+        """Let the job end, and log its end once its callback has run, after its thread."""
+        session = self._session
+        assert session is not None
+        jobs = self.main_view.jobs
+        deadline = time.monotonic() + 30
         _RELEASE.set()
-        self.main_view.jobs.after_workers(ended.set)
-        if not ended.wait(30):
-            msg = "the job's thread didn't end"
-            raise TimeoutError(msg)
+        while jobs.is_running:
+            if time.monotonic() > deadline:
+                msg = "the job didn't end"
+                raise TimeoutError(msg)
+            time.sleep(0.01)
+        with session.lock:  # the callback runs under it
+            pass
         _RELEASE.clear()
         self.lines.append({"state": self._state()})
 

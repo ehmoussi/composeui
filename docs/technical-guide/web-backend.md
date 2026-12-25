@@ -225,13 +225,21 @@ a form. `jobs_poll` runs no event: its response sends the changes that the threa
   change. It posts the last one when the user releases the key or presses the mouse or another key,
   or when the window loses the focus (`onceReleased` in `page.js`): so before the click that
   follows.
-- **Changes from threads.** `call_on_main_thread` runs its callback under the session's lock,
-  and keeps what it changed in the session's `pending`. They are sent with the next event's
-  response or fetch (a full page drops them). While the main view's jobs run, the page's
-  `cui-jobs` poller fetches `/_composeui/jobs` again and again, which brings them. The
-  server pushes nothing, so an idle page sends nothing, unless it follows other sessions (below).
-  A response whose event starts jobs swaps the poller in. Once they end, the answer of the next
-  poll brings one that asks nothing.
+- **Changes from threads.** `call_on_main_thread` runs its callback under the session's lock, and
+  keeps what it changed in the session's `pending`. A job hands its callbacks over with
+  `post_on_main_thread`, which doesn't wait for that lock: the job may hold a lock or a database's
+  turn that the request with the session's lock waits for. `RenderTarget.post` queues them, and a
+  short-lived thread, which holds nothing else, calls each one under the lock. The thread waits 50
+  ms for more before it ends, so that a job that reports often doesn't start one for each report.
+  After 20 ms of callbacks, it pauses for a moment: a lock taken again at once leaves the requests
+  that wait for it asleep. When no thread can start, the callbacks stay in the queue until the next
+  request or callback tries again: the job never calls them, as it may hold a lock that they need.
+  `Jobs` limits how many wait (see [Views and renderers](architecture.md#views-and-renderers)). The
+  changes are sent with the next event's response or fetch (a full page drops them). While the main
+  view's jobs run, the page's `cui-jobs` poller fetches `/_composeui/jobs` again and again, which
+  brings them. The server pushes nothing, so an idle page sends nothing, unless it follows other
+  sessions (below). A response whose event starts jobs swaps the poller in. Once they end, the
+  answer of the next poll brings one that asks nothing.
 - **When the page asks.** `jobs_poll_delay` gives the poller the shortest wait that a job or a task
   needs (`Jobs._display_waits`). A running job's wait is its task's `DisplayDelay`, from the start
   of its function: 50 ms, then half of the time since the start, up to 300 ms by default. So a
@@ -281,10 +289,10 @@ a form. `jobs_poll` runs no event: its response sends the changes that the threa
   idle, and need heartbeats through proxies that buffer or close long answers.
 - **Repeating tasks.** Between two runs of a task with `every`, no job runs. One thread of the
   process (`_Timer` in `core/jobs.py`) keeps the next runs of every session in a heap, by the time
-  they are due, and posts each one to its session. The post runs in a short thread of its own, as it
-  waits for the session's lock, which a long request can hold: the other sessions' runs don't wait
-  behind it. While a task only waits, the poller fetches once each `every`, or each `longest` of its
-  `DisplayDelay` if that is longer. A session that only waits for a task's next run can
+  they are due, and posts each one to its session, as a job does. A thread of the session waits for
+  its lock, which a long request can hold: the other sessions' runs don't wait behind it. While a
+  task only waits, the poller fetches once each `every`, or each `longest` of its `DisplayDelay` if
+  that is longer. A session that only waits for a task's next run can
   [hibernate](web-sessions.md#sessions-on-disk): the timer isn't in its saved state, but waking
   opens the study again, which emits `loaded`, and the app's callback starts the task again. A
   session that ends or hibernates leaves its next run in the timer: the run's post finds the session

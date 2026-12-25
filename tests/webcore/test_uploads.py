@@ -75,6 +75,7 @@ from tests.webcore.support import (
     _swapped,
     _type_name,
     _widget_id,
+    join_deliveries,
 )
 
 
@@ -766,7 +767,14 @@ class _SessionUploadsMachine(RuleBasedStateMachine):
         assert not run.thread.is_alive()
         run.has_ended = True
         if self.is_closed:
+            join_deliveries(self.session)  # what it ignores can come after the thread's end
             self._clean_up()
+            return
+        # the session calls what the job handed over after its thread's end, in order: once this
+        # is called, so are they
+        called = threading.Event()
+        self.session.post(called.set)
+        assert called.wait(30)
 
     @precondition(lambda machine: not machine.is_closed)
     @rule()

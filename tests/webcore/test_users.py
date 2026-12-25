@@ -35,6 +35,7 @@ from tests.webcore.support import (
     _swapped,
     _type_name,
     _widget_id,
+    wait_for_jobs,
 )
 
 if TYPE_CHECKING:
@@ -625,15 +626,6 @@ def test_a_second_log_out_while_the_first_one_s_job_runs_does_nothing() -> None:
     assert left_again == "/oauth2/sign_out?rd=%2F"
 
 
-def _wait_for_job_threads(main_view: _SavedLogOutMainView) -> None:
-    """Wait until every job's thread ended: their callbacks ran, under the session's lock."""
-    for _ in range(600):
-        if not main_view.jobs.has_workers:
-            break
-        time.sleep(0.05)
-    assert not main_view.jobs.has_workers
-
-
 def test_a_log_out_clicked_after_the_first_one_s_job_ended_starts_no_other() -> None:
     """Its job's callback logged out, but no request took it yet: the click leaves.
 
@@ -649,7 +641,7 @@ def test_a_log_out_clicked_after_the_first_one_s_job_ended_starts_no_other() -> 
             first = browser.post("/_composeui/log-out")
         finally:
             _SAVE_RELEASE.set()
-        _wait_for_job_threads(main_view)  # before the page polls
+        wait_for_jobs(main_view.jobs)  # before the page polls
         # a second job, if one started, runs until the user is back from the proxy
         _SAVE_RELEASE.clear()
         try:
@@ -657,7 +649,7 @@ def test_a_log_out_clicked_after_the_first_one_s_job_ended_starts_no_other() -> 
             back = browser.get("/", follow_redirects=False)
         finally:
             _SAVE_RELEASE.set()
-        _wait_for_job_threads(main_view)
+        wait_for_jobs(main_view.jobs)
         typed = browser.post(
             f"/_composeui/widget/{_field_id(main_view.form.name)}",
             data={"value": "Bob", "event": "input"},
@@ -690,7 +682,7 @@ def test_log_out_from_a_job_s_callback_leaves_with_the_next_request_after_it(
         finally:
             _SAVE_RELEASE.set()
         # its result waits for the session's next request, as no poll fetches it
-        _wait_for_job_threads(main_view)
+        wait_for_jobs(main_view.jobs)
         loaded = browser.get(where, follow_redirects=False)
         again = browser.get(where, follow_redirects=False)
 

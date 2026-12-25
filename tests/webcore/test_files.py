@@ -832,6 +832,38 @@ def test_a_job_reads_a_file_replaced_before_it_opened_it(replacement: str) -> No
     session.close()
 
 
+def test_a_file_replaced_during_a_job_stays_until_the_job_s_callback_read_it() -> None:
+    main_view = DataFileMainView()
+    session = WebSession(main_view)
+    dataset = main_view.form.dataset
+    field = _part(dataset, "field")
+    _pick_file(session, field.widget_id, "first.csv", b"first")
+    first = dataset.file
+    assert first is not None
+    release, over = threading.Event(), threading.Event()
+    read: list[bytes] = []
+
+    def work(_job: Job[Path], path: Path) -> Path:
+        assert release.wait(30)
+        return path
+
+    def show(path: Path) -> None:
+        read.append(path.read_bytes())
+
+    main_view.jobs.start(work, first.path).finished.connect(show)
+    main_view.jobs.after_workers(over.set)
+    _pick_file(session, field.widget_id, "second.csv", b"second")
+    with session.lock:  # a request that comes between the thread's end and the callback
+        release.set()
+        assert over.wait(30)
+        session.poll_jobs()
+    _wait_for_the_jobs(session, main_view)
+
+    assert read == [b"first"]
+    assert not first.path.exists()
+    session.close()
+
+
 def test_a_file_path_replaced_during_a_job_stays_until_the_job_is_over() -> None:
     main_view = DataFileMainView()
     session = WebSession(main_view)

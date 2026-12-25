@@ -654,6 +654,13 @@ class WebMainRenderer(MainRenderer[MainView, str]):
     def call_on_main_thread(self, callback: Callable[[], None]) -> None:
         call_in_session(self._target, callback)
 
+    @override
+    def post_on_main_thread(self, callback: Callable[[], None]) -> None:
+        if self._target is None:
+            callback()  # rendered outside any session, as in `call_in_session`
+        else:
+            self._target.post(callback)
+
     def _status_html(self) -> Markup:
         """Get the status bar, in a line with its zones if the main view has some."""
         bar = Markup("").join(

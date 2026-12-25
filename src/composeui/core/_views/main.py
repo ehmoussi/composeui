@@ -1546,9 +1546,12 @@ class MainView(View):
     @override
     def render(self, renderer_type: RendererType) -> None:
         super().render(renderer_type)
-        if self.renderer is not None:
+        renderer = self.renderer
+        if renderer is None:
+            return
+        if not (isinstance(renderer, MainRenderer) and renderer.takes_results_once_it_runs):
             # the jobs started before, e.g. by `setup_model`, show their results now
-            self.jobs.hand_over_to(self.renderer)
+            self.jobs.hand_over_to(renderer.call_on_main_thread)
 
     def close(self) -> None:
         self.jobs.drop()

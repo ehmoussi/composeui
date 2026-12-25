@@ -10,8 +10,10 @@
 (*   - the run's worker thread, which posts the run's outcome;             *)
 (*   - the timer thread, which pops a due entry, and the post thread it    *)
 (*     starts for it (`_post_due`), which posts `_run_due` to the main     *)
-(*     thread, as late as it likes: on the web it waits for the session's  *)
-(*     lock.                                                               *)
+(*     thread, as late as it likes.                                        *)
+(* On the web, the main thread is the one with the session's lock: a       *)
+(* request's for the app's calls, and a session's (`RenderTarget.post`)    *)
+(* for what was posted.                                                    *)
 (*                                                                         *)
 (* Time is left out: the timer may pop an entry at any moment, which       *)
 (* covers every `every`, `backoff` and `max_wait` (`repeat_wait` is a pure *)
@@ -143,18 +145,15 @@ Drop ==
 
 \* a web session closes or hibernates (`WebSession.suspend`), a waiting repeat
 \* too: `Jobs._cancel_runs` only, the repeat left on; then `call_in_session`
-\* returns at once
-\* (`has_ended`), so no post reaches the task. A web post runs in its posting
-\* thread under the session's lock, with no queue in between: nothing waits in
-\* `outcomes` or `mainq` when the session ends.
+\* returns at once (`has_ended`), so no post reaches the task: neither those
+\* that waited for the session's lock, nor the later ones.
 SessionEnd ==
     /\ ~ended
-    /\ outcomes = {} /\ mainq = {}
+    /\ outcomes' = {} /\ mainq' = {}
     /\ ended' = TRUE
     /\ job' = IF job = "running" THEN "canceled" ELSE job
-    /\ UNCHANGED <<repeating, workerDone, outcomes, heap, posting, mainq, stopped,
-                   jobsCanceled, timerAfterStop, timerAfterJobsCancel, overlap,
-                   timerAfterEnd>>
+    /\ UNCHANGED <<repeating, workerDone, heap, posting, stopped, jobsCanceled,
+                   timerAfterStop, timerAfterJobsCancel, overlap, timerAfterEnd>>
 
 \* the run's work cancels its own job (`job.cancel()` in the work): the repeat
 \* goes on, its next run after the outcome
