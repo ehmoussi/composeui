@@ -182,8 +182,10 @@ renderer (`WebMeshRenderer`) and `meshes.js` keep it out of the fragments, which
   a view's text must show exactly as set (`test_every_view_text_is_escaped`). vtk.js captures
   at its next draw, which it asks for on a later task. A repaint before then, such as a swap, a
   field loaded or a change of theme, would put the page's colors in the image. So the script
-  draws at once, and the capture happens in the click's task. The page's colors come back in
-  the promise's callback, before any other event.
+  draws at once, with the view's `traverseAllPasses`, and the capture happens in the click's
+  task. `render()` would wait for the next frame while the user holds the mesh. The
+  promise's callback then sets the page's colors again, before any other event, and the browser
+  shows no frame without them.
 - **Depth offsets.** vtk.js resolves lines on faces with polygon offsets, as VTK does. A
   group's faces come forward, so that they win over the other cells' faces they lie on, and
   their edges come forward as much, so that the edges stay in front.

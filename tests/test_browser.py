@@ -2635,14 +2635,6 @@ def test_a_mesh_s_image_shows_it_light_and_twice_as_large_under_a_dark_page(
         # the page's own view, back in the dark theme
         drawn = image.open(io.BytesIO(region.locator("canvas").screenshot())).convert("RGB")
         assert max(drawn.getpixel((2, 2))) < 80
-        # a repaint in the click's own task, as a swap or a theme change makes: the image
-        # was taken before it, in the light theme. The page itself can't time it so close
-        with page.expect_download() as download_info:
-            page.get_by_role("button", name="Save Image").evaluate(
-                "button => { button.click(); window.ComposeUI.meshes.repaint(); }"
-            )
-        saved = image.open(download_info.value.path()).convert("RGB")
-        assert saved.getpixel((saved.width - 2, saved.height // 2)) == (245, 246, 244)
         # without a title: a name of its own, and the image starts at the mesh
         with _posted(page):
             page.get_by_role("button", name="Remove the title").click()
@@ -2654,6 +2646,32 @@ def test_a_mesh_s_image_shows_it_light_and_twice_as_large_under_a_dark_page(
         assert untitled.width == saved.width
         assert untitled.height < saved.height
         assert all(max(pixel) > 200 for pixel in untitled.crop((0, 0, saved.width, 56)).getdata())
+
+
+@pytest.mark.parametrize("is_held", [False, True], ids=["idle", "held"])
+def test_a_mesh_s_image_is_light_despite_a_repaint_in_its_click(
+    browser: Browser, *, is_held: bool
+) -> None:
+    """While the user holds the mesh, vtk.js draws at the next frame: after the repaint."""
+    image = pytest.importorskip("PIL.Image")
+    with (
+        _serve(_field_mesh_app()) as url,
+        browser.new_context(base_url=url, color_scheme="dark") as context,
+    ):
+        page = context.new_page()
+        page.goto("/")
+        region = page.get_by_role("region", name="Heated beam")
+        expect(region).to_have_attribute("aria-busy", "false")
+        region.locator("canvas").hover()
+        if is_held:
+            page.mouse.down()
+        # as a swap or a theme change makes: the page itself can't time it so close
+        with page.expect_download() as download_info:
+            page.get_by_role("button", name="Save Image").evaluate(
+                "button => { button.click(); window.ComposeUI.meshes.repaint(); }"
+            )
+        saved = image.open(download_info.value.path()).convert("RGB")
+        assert saved.getpixel((saved.width - 2, saved.height // 2)) == (245, 246, 244)
 
 
 def test_a_mesh_s_image_is_the_same_on_a_hidpi_screen(browser: Browser) -> None:
