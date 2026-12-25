@@ -251,7 +251,15 @@ swaps that the scripts handle.
   stops it on `window`, before `page.js`'s listener on the document posts its selection. When both
   clicks leave before the first one's answer shows, the second one posts the same index and version
   as the first. For a `TableView`, the server ignores it if the rows are new since: the first click
-  selected the row.
+  selected the row. A large table finds the row again by its id (see the next item).
+- **A click on an older order of a large table.** The page can still show the rows before a sort,
+  a filter or new data, whose answer is on its way. A click posts its row's position with the
+  version of the rows shown. The renderer keeps the ids of the last 16 windows of rows that it
+  drew, so it finds the row that the user clicked, then the row's position now
+  (`_clicked_position`). The ids stay on the server: in the markup, they would make each answer
+  larger. When the row isn't shown any more, or is unknown, the server selects nothing and sends
+  the rows again. A table that selects one row then clears its selection: the next click, such as
+  on a button, must not act on the row selected before.
 - **Types without Node.** The scripts carry JSDoc types. `make js-check` checks them with
   TypeScript's compiler, a binary, in strict mode, with `noUncheckedIndexedAccess`: an element read
   from an array or a map may be missing (`js/tsconfig.json`). `js/composeui.d.ts` declares the

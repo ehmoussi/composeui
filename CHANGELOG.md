@@ -195,6 +195,10 @@ backends' modules included, can change in any release without an entry here.
   plain color, and undeformed, for a moment at each change: a quick move through the steps
   flickered. The title and the legend now change with the image. When the steps go faster than the
   server's answers, the browser no longer logs 404 errors.
+- On the web, a click on a row of a `SourceTableView` selects the row that the page shows. While a
+  sort, a filter or new data was on its way, the click selected the row that took its place. When
+  the row clicked is no longer in the table, or when the server can't tell which row it was, the
+  click selects nothing, and a table that selects one row clears its selection.
 - On Qt, a `SourceTableView` keeps the current row at its position when its rows change, or goes to
   the last row when fewer are left. It forgot it at each change, so the arrow keys started again
   from the first row.
