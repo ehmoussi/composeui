@@ -199,10 +199,15 @@ def test_a_radio_group_in_a_form_is_as_high_as_its_lines_or_its_column(qtbot: Qt
     view.form.element.orientation = Orientation.VERTICAL
     qtbot.waitUntil(lambda: len(_lines(buttons)) == len(buttons) and in_sight())
     assert just_above_name()
+    # widths taken from the buttons, not fixed ones: each system's font changes them
+    widths = [button.sizeHint().width() for button in buttons]
+    around = window.width() - group.width()
+    # narrower than the buttons on one line, even without spacing between them
+    window.resize(around + sum(widths) - 1, 480)
     view.form.element.orientation = Orientation.HORIZONTAL
     qtbot.waitUntil(lambda: 1 < len(_lines(buttons)) < len(buttons) and in_sight())
     assert just_above_name()
-    window.resize(240, 480)  # narrower than two buttons
+    window.resize(around + max(widths), 480)  # narrower than two buttons
     qtbot.waitUntil(lambda: len(_lines(buttons)) == len(buttons) and in_sight())
     assert just_above_name()
 
