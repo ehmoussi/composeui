@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING, Any, NamedTuple
 import numpy as np
 import pyqtgraph as pg
 from pyqtgraph.graphicsItems.LegendItem import ItemSample
+from pyqtgraph.graphicsItems.PlotDataItem import PlotDataset
 from qtpy.QtCore import QEvent, QPointF, QRectF, QSize, Qt
 from qtpy.QtCore import Signal as QtSignal
 from qtpy.QtGui import QAction, QColor, QFont, QPalette
@@ -29,6 +30,12 @@ from composeui.core.view import (
     ScatterSeries,
 )
 from composeui.qtcore.widgets.qcharttoolbar import TOOLBAR_HEIGHT, QChartToolbar
+from composeui.qtcore.widgets.qcurvepoints import (
+    dots_in_view,
+    is_increasing,
+    line_in_view,
+    points_near_view,
+)
 from composeui.qtcore.widgets.qpenstyle import pen_style
 from composeui.qtcore.widgets.qplotbox import QPlotBox
 
@@ -36,7 +43,7 @@ if TYPE_CHECKING:
     from collections.abc import Sequence
 
     import numpy.typing as npt
-    from qtpy.QtGui import QMouseEvent, QResizeEvent
+    from qtpy.QtGui import QBrush, QMouseEvent, QPen, QResizeEvent
     from qtpy.QtWidgets import QWidget
 
     from composeui.core.view import AnySeries, ReferenceLine, Series
@@ -49,6 +56,11 @@ _DARK_LIGHTNESS = 128
 _SIZE_HINT = (600, 480)
 #: a scatter's dots, in pixels
 _DOT_SIZE = 8
+#: the columns that a line is thinned by, per pixel
+_COLUMNS_PER_PIXEL = 2
+
+#: how many heights of the view a line's points can be from it, pyqtgraph's own default
+_DYNAMIC_RANGE_LIMIT = 1e6
 #: a line's points alone between two gaps, in pixels: three times its width
 _LONE_DOT_SIZE = 6
 #: the pixels that a drag moves at most along x, to select no range
@@ -127,33 +139,34 @@ class _XExtent(pg.GraphicsObject):  # type: ignore[misc]
         return QRectF()
 
 
-class _GappedValues(np.ndarray[Any, np.dtype[Any]]):
-    """A series' y whose highest and lowest leave its gaps (NaN) out, as NumPy's own don't.
-
-    pyqtgraph thins a long series to the highest and the lowest of each bucket of its points: a
-    gap of one point would take its whole bucket out, and one in each bucket the whole series.
-    """
-
-    @override
-    def max(self, *args: Any, **options: Any) -> Any:
-        return np.fmax.reduce(np.asarray(self), *args, **options)
-
-    @override
-    def min(self, *args: Any, **options: Any) -> Any:
-        return np.fmin.reduce(np.asarray(self), *args, **options)
-
-
 def _parts(is_drawn: npt.NDArray[np.bool_]) -> tuple[Any, Any]:
     """Get where each part of a line between two gaps starts, and its last point."""
     edges = np.flatnonzero(np.diff(is_drawn, prepend=False, append=False))
     return edges[::2], edges[1::2] - 1
 
 
-class _Curve(pg.PlotDataItem):  # type: ignore[misc]
-    """A series' line and dots, whose x bounds take in all its points, not only those it draws.
+class _Shown(NamedTuple):
+    """What the points that a series draws depend on, besides its data."""
 
-    pyqtgraph thins what it draws for the x that the view shows: a series much narrower than
-    that x keeps no point, and the view, which fits what is drawn, would never fit it.
+    #: dots alone, or a line
+    has_dots: bool = False
+    #: whether the view fits all the data along x
+    is_fitted: bool = True
+    #: the x that show, and the columns that a line is thinned to: none to draw all the points
+    low: float = 0
+    high: float = 0
+    columns: int = 0
+
+    @property
+    def is_whole(self) -> bool:
+        return self.columns == 0
+
+
+class _Curve(pg.PlotDataItem):  # type: ignore[misc]
+    """A series' line or dots, which draws no point that its data doesn't have.
+
+    A long line is thinned to the pixels, again at each zoom; dots never are. Its x bounds take in
+    all its points, not only those that it draws at a zoom, so that the view can fit them again.
 
     A line's points alone between two gaps show as dots too, and each of its parts has its own area.
     """
@@ -165,6 +178,14 @@ class _Curve(pg.PlotDataItem):  # type: ignore[misc]
         #: the area under a line with gaps: pyqtgraph 0.13 fills such a line in one piece, from its
         #: first point to its last, over the gaps
         self._area = pg.PlotCurveItem(pen=None, fillLevel="enclosed", connect="finite")
+        #: the points last picked for the view, which pyqtgraph keeps as those it draws, the ones
+        #: they were picked from, and what the view was (`_shown`)
+        self._picked: PlotDataset | None = None
+        self._picked_from: PlotDataset | None = None
+        self._picked_for = _Shown()
+        #: the x, as drawn, that `_is_ordered` tells the order of
+        self._order_of: npt.NDArray[np.float64] | None = None
+        self._is_ordered = False
         super().__init__(connect="finite")
         self._lone_dots.setParentItem(self)
         self._area.setParentItem(self)
@@ -181,35 +202,26 @@ class _Curve(pg.PlotDataItem):  # type: ignore[misc]
         self._fill_parts()
 
     def _show_lone_points(self) -> None:
-        """Show as dots the parts of a line that have no length, which a line can't show.
-
-        By the points that pyqtgraph draws at this zoom, few of a long series: it thins the points
-        of a bucket to two at the same x, so a part within a bucket has no length either.
-        """
+        """Show as dots the parts of a line narrower and lower than a pixel, which it can't show."""
         self._lone_dots.hide()
         # a scatter series has its own dots; a curve without points is hidden
-        if self.opts["symbol"] is not None or not self.curve.isVisibleTo(self):
+        if self._has_dots or not self.curve.isVisibleTo(self):
             return
         xs, ys = self.curve.getData()
-        if len(xs) == 0:  # all thinned out, for an x that the view still shows
+        is_drawn = np.isfinite(xs) & np.isfinite(ys)
+        if not is_drawn.any():
             return
-        first, last = _parts(np.isfinite(xs) & np.isfinite(ys))
-        bucket = self._adsLastValue  # the points that pyqtgraph thins to two: 1, not thinned
-        is_move = xs[1:] != xs[:-1]
-        if bucket == 1:
-            is_move |= ys[1:] != ys[:-1]
-        # the moves before each point: a closed line ends where it starts, but it has moved
-        moves = np.append(0, np.cumsum(is_move))
-        at = last[moves[first] == moves[last]]
-        lone_xs, lone_ys = xs[at], ys[at]
-        if bucket > 1 and not np.isfinite(ys[-1]):
-            # the thinning leaves out the points past its last whole bucket
-            points = self._datasetMapped
-            end_xs, end_ys = points.x[1 - bucket :], points.y[1 - bucket :]
-            end = np.flatnonzero(np.isfinite(end_xs) & np.isfinite(end_ys))[-1:]
-            lone_xs, lone_ys = np.append(lone_xs, end_xs[end]), np.append(lone_ys, end_ys[end])
-        # those near the x that the view shows: before it first fits a long series, pyqtgraph draws
-        # all its points, and a dot takes much longer than a point of a line
+        first, _last = _parts(is_drawn)
+        # each part's first point among those drawn, without the gaps
+        starts = np.cumsum(is_drawn)[first] - 1
+        is_lone = np.ones(len(first), dtype=bool)
+        pixel = self.getViewBox().viewPixelSize()
+        for values, size in zip((xs[is_drawn], ys[is_drawn]), pixel):
+            extent = np.maximum.reduceat(values, starts) - np.minimum.reduceat(values, starts)
+            is_lone &= extent <= size
+        lone_xs, lone_ys = xs[first[is_lone]], ys[first[is_lone]]
+        # those near the x that the view shows: before it is laid out, a long line has all its
+        # points, and a dot takes much longer than a point of a line
         low, high = self.getViewBox().viewRange()[0]
         is_near = np.abs(lone_xs - (low + high) / 2) < 2 * (high - low)
         lone_xs, lone_ys = lone_xs[is_near], lone_ys[is_near]
@@ -241,10 +253,104 @@ class _Curve(pg.PlotDataItem):  # type: ignore[misc]
 
     @override
     def _getDisplayDataset(self) -> Any:
-        # `setData` makes plain arrays of its own
-        if self._dataset is not None:
-            self._dataset.y = self._dataset.y.view(_GappedValues)
-        return super()._getDisplayDataset()
+        """Get the points to draw: pyqtgraph keeps them until the data or the view changes."""
+        shown = self._shown()
+        if shown != self._picked_for:
+            self._picked_for = shown
+            self._datasetDisplay = self._picked_from = None
+            # a line's points far above or below a tiny view overflow Qt; far dots aren't painted
+            self.opts["dynamicRangeLimit"] = None if shown.has_dots else _DYNAMIC_RANGE_LIMIT
+        dataset = super()._getDisplayDataset()
+        if dataset is None or dataset is self._picked or shown.is_whole:
+            return dataset
+        # pyqtgraph gives the picked points back when it limits the same y again
+        if self._picked_from is None or not any(
+            dataset.x is kept.x and dataset.y is kept.y
+            for kept in (self._picked_from, self._picked)
+            if kept is not None
+        ):
+            self._picked_from = dataset
+            x, y = dataset.x, dataset.y
+            if not shown.is_fitted and self._is_increasing(x):
+                x, y = points_near_view(x, y, shown.low, shown.high)
+            if shown.has_dots:
+                points = dots_in_view(x, y, shown.low, shown.high)
+            else:
+                points = line_in_view(
+                    x,
+                    y,
+                    shown.low,
+                    shown.high,
+                    shown.columns,
+                    keeps_outside=shown.is_fitted,
+                )
+            self._picked = PlotDataset(*points)
+        self._datasetDisplay = self._picked
+        return self._picked
+
+    def _is_increasing(self, x: npt.NDArray[np.float64]) -> bool:
+        """Tell whether `x` increases, read once for the same data."""
+        if self._order_of is not x:
+            self._order_of, self._is_ordered = x, is_increasing(x)
+        return self._is_ordered
+
+    @property
+    def _has_dots(self) -> bool:
+        """Whether the series is drawn as dots alone, not as a line."""
+        return self.opts["symbol"] is not None
+
+    def _shown(self) -> _Shown:
+        """Get what the points to draw depend on, besides the data."""
+        view_box, has_dots = self.getViewBox(), self._has_dots
+        # the plot's widget, not a view, until the plot has added the series
+        if not isinstance(view_box, pg.ViewBox):
+            return _Shown(has_dots=has_dots)
+        # a view that fits the data along x is as wide as it, or about to be: every point counts
+        # the second y axis' view takes its x from the plot's
+        x_view = view_box.linkedView(pg.ViewBox.XAxis) or view_box
+        is_fitted = x_view.autoRangeEnabled()[0] is not False
+        columns = int(view_box.width() * _COLUMNS_PER_PIXEL)
+        if (has_dots and is_fitted) or columns < 1:  # all the dots, or not laid out yet
+            return _Shown(has_dots=has_dots, is_fitted=is_fitted)
+        low, high = view_box.viewRange()[0]
+        # a dot just past the edge shows in part
+        reach = _DOT_SIZE / 2 * view_box.viewPixelSize()[0] if has_dots else 0
+        return _Shown(has_dots, is_fitted, low - reach, high + reach, columns)
+
+    def set_dot_style(self, *, symbol: str, brush: QBrush, pen: QPen) -> None:
+        """Show the points as dots alone, drawn once: each setter of pyqtgraph draws them again."""
+        style = {
+            "fillLevel": None,
+            "fillBrush": None,
+            "pen": None,
+            "symbol": symbol,
+            "symbolSize": _DOT_SIZE,
+            "symbolBrush": brush,
+            "symbolPen": pen,
+        }
+        if any(self.opts[name] != value for name, value in style.items()):
+            self.opts.update(style)
+            self.updateItems()
+            if self._dataset is None:
+                # pyqtgraph leaves the dots without points as they are, and the legend's mark
+                self.scatter.setData(
+                    x=[], y=[], symbol=symbol, size=_DOT_SIZE, brush=brush, pen=pen
+                )
+
+    @override
+    def viewRangeChanged(self, vb: Any = None, ranges: Any = None, changed: Any = None) -> None:
+        # pyqtgraph's own draws a line again for its y alone, but dots don't depend on it
+        if self._has_dots or changed is None or changed[0]:
+            self.fit_points()
+        else:
+            super().viewRangeChanged(vb, ranges, changed)
+
+    def fit_points(self) -> None:
+        """Draw the points again for the x that the view shows, and its width."""
+        if self._has_dots and self._shown() == self._picked_for:
+            return  # the same dots, slow to draw again when they are many
+        self._datasetDisplay = None
+        self.updateItems(styleUpdate=False)
 
     @override
     def dataBounds(
@@ -256,6 +362,10 @@ class _Curve(pg.PlotDataItem):  # type: ignore[misc]
         # pyqtgraph's own bounds along y, which fit the points that a zoomed x shows, and for a
         # part of the data (`frac`, `orthoRange`): its view's menu sets them
         if ax != 0 or frac != 1.0 or orthoRange is not None:
+            shown, picked_for = self._shown(), self._picked_for
+            if shown[:2] != picked_for[:2]:
+                # back from a zoom, the view fits both axes at once: y to all the points too
+                self.fit_points()
             return super().dataBounds(ax, frac, orthoRange)  # type: ignore[no-any-return]
         # pyqtgraph makes new points at each `setData`; a view asks again at each paint
         is_log = bool(self.opts["logMode"][0])
@@ -450,9 +560,8 @@ class QChart(pg.PlotWidget):  # type: ignore[misc]
         plot.autoBtn.clicked.connect(self._box.note_user_change)
         self._legend = plot.legend = _Legend(offset=(30, 30))  # as `addLegend` places it
         self._legend.setParentItem(self._overlay)
-        # pyqtgraph thins and clips what it draws itself: a million points stay fluid
-        plot.setDownsampling(auto=True, mode="peak")
-        plot.setClipToView(True)
+        # `_Curve` thins and clips what it draws itself; pyqtgraph's own ways move the points
+        plot.setContextMenuActionVisible("Downsample", False)  # noqa: FBT003 (pyqtgraph's argument)
         self._show_grid()
         self._add_hover()
         self._add_toolbar()
@@ -641,6 +750,9 @@ class QChart(pg.PlotWidget):  # type: ignore[misc]
         for item in (self._view2, self._overlay):
             item.setGeometry(view_box.sceneBoundingRect())
         self._view2.linkedViewChanged(view_box, self._view2.XAxis)
+        for item in self._items:
+            if isinstance(item, _Curve):
+                item.fit_points()  # a line's points are thinned to the pixels
 
     def _holder(self, *, on_y2: bool) -> pg.PlotItem | pg.ViewBox:
         """Get what holds the items of a y axis: the plot, or the second y axis' view."""
@@ -819,14 +931,7 @@ class QChart(pg.PlotWidget):  # type: ignore[misc]
         )
 
     def _make_item(self, *, is_bars: bool, on_y2: bool) -> pg.PlotDataItem | pg.BarGraphItem:
-        item: pg.PlotDataItem | pg.BarGraphItem
-        if is_bars:
-            item = pg.BarGraphItem(x0=[], height=[], width=1)
-        else:
-            item = _Curve()
-            # as the plot's own items, which it thins and clips itself
-            item.setDownsampling(auto=True, method="peak")
-            item.setClipToView(True)
+        item = pg.BarGraphItem(x0=[], height=[], width=1) if is_bars else _Curve()
         self._add(item, z=-1 if is_bars else 0, on_y2=on_y2)  # the bars under the lines and dots
         return item
 
@@ -969,15 +1074,13 @@ class QChart(pg.PlotWidget):  # type: ignore[misc]
                 )
                 continue
             if isinstance(curve, ScatterSeries):
-                item.setFillLevel(None)
-                item.setBrush(None)
-                item.setPen(None)
-                # past the palette, around again as triangles
-                item.setSymbol("t" if is_dashed(index) else "o")
-                item.setSymbolSize(_DOT_SIZE)
-                item.setSymbolBrush(color)
-                # a ring of the background: overlapping dots stay apart
-                item.setSymbolPen(pg.mkPen(background, width=1))
+                item.set_dot_style(
+                    # past the palette, around again as triangles
+                    symbol="t" if is_dashed(index) else "o",
+                    brush=pg.mkBrush(color),
+                    # a ring of the background: overlapping dots stay apart
+                    pen=pg.mkPen(background, width=1),
+                )
             elif isinstance(curve, LineSeries):
                 # filled down to 0, e.g. a shape
                 item.setFillLevel(0 if curve.fill else None)

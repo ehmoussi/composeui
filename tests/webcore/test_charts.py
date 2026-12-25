@@ -23,6 +23,7 @@ from composeui.core import chartimage
 from composeui.core.chartcolors import OVERLAID_OPACITY
 from composeui.core.registry import RendererType
 from composeui.core.view import (
+    Axis,
     BarMode,
     ChartRegion,
     ChartView,
@@ -292,6 +293,54 @@ def test_a_long_series_with_many_small_gaps_keeps_each_gap_to_its_own_room() -> 
     assert len(gaps) > 100
     # from the point before to the one after: wider, the gaps would take the place of the line
     assert all(xs[index + 1] - xs[index - 1] == 2 for index in gaps[1:])
+
+
+def _sent_points(chart: ChartView) -> tuple[list[float], list[float | None]]:
+    """Get the points that the page gets of a chart's only series."""
+    chart.render(RendererType.WEB)
+    assert isinstance(chart.renderer, WebChartRenderer)
+    xs, ys = json.loads(chart.renderer.chart_json())["data"]
+    return xs, ys
+
+
+def test_every_dot_and_bar_is_sent_however_many() -> None:
+    x = list(range(CHART_MAX_POINTS * 2))
+    y = [index * 7919 % len(x) for index in x]
+
+    for series in (Series.scatter("Runs", x, y), Series.bars("Runs", y, x=x)):
+        assert _sent_points(ChartView(series=[series])) == (x, y)
+
+
+@pytest.mark.parametrize(
+    ("scale", "far", "close"),
+    [
+        # a solver's results: many tiny steps, then a few long ones
+        (Scale.LINEAR, [1 + i / 2 for i in range(200)], [i / 100_000 for i in range(100_000)]),
+        # far apart on a log axis alone
+        (Scale.LOG, [10.0**k for k in range(-9, 0)], [1 + i / 100 for i in range(100_000)]),
+    ],
+    ids=["linear", "log"],
+)
+def test_a_long_line_with_uneven_x_keeps_its_points_far_apart(
+    scale: Scale, far: list[float], close: list[float]
+) -> None:
+    x = sorted([*far, *close])
+    chart = ChartView(x=Axis(scale=scale), series=[Series.line("Run", x, range(len(x)))])
+
+    xs, _ys = _sent_points(chart)
+
+    assert len(xs) <= CHART_MAX_POINTS
+    assert set(far) <= set(xs)
+
+
+def test_a_long_line_with_gaps_and_uneven_x_sends_no_more_points() -> None:
+    steps = [0.1 if index // 40 % 2 == 1 else 1.9 for index in range(CHART_MAX_POINTS * 8)]
+    y = [math.nan if index % 4 == 0 else index % 7 for index in range(len(steps))]
+    line = Series.line("Run", itertools.accumulate(steps), y)
+
+    xs, _ys = _sent_points(ChartView(series=[line]))
+
+    assert 0 < len(xs) <= CHART_MAX_POINTS
 
 
 def test_a_histogram_is_sent_with_where_its_bins_end_and_how_opaque_over_another() -> None:

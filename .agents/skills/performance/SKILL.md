@@ -39,8 +39,9 @@ Ask of each piece of code: how many times does it run, and on how much data?
   value to a Python object first. Filter, sort and group in the engine, and bring back only
   the result.
 - **Read only what is shown.** A `SourceTableView` reads a window of rows
-  (`SOURCE_TABLE_WINDOW`), not the table. A chart needs no more points than the screen has
-  pixels. A step that reads every row to show 50 rows costs as much as the whole table.
+  (`SOURCE_TABLE_WINDOW`), not the table. A chart's line needs no more points than the screen
+  has pixels. Its dots and bars are all drawn: each one is a value that no other stands for. A
+  step that reads every row to show 50 rows costs as much as the whole table.
 - **Don't copy large data without a need.** Each copy of a list of a million rows costs its
   time and its memory. A view attribute that gets a new list pushes it to the renderer.
 - **An action of one session does no work per other session.** A loop over the open sessions,

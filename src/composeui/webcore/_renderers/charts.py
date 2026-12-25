@@ -69,9 +69,13 @@ class ChartViewLike(ViewLike, Protocol):
     height: int | None
 
 
-#: the points a line or a scatter series sends at most, about twice a wide chart's pixels: a
-#: longer one is thinned to the extremes of each bucket of its points, so its peaks stay
+#: the points a line sends at most, about twice a wide chart's pixels: a longer one is
+#: thinned to the extremes of each bucket of its points, so its peaks stay. Dots and
+#: bars are all sent
 CHART_MAX_POINTS: Final = 4000
+#: the widest a bucket of points is before it is split, in even shares of the x range, as many as
+#: the buckets: over 1, so that a bucket of evenly spaced points, about 1 wide, stays whole
+_WIDEST_BUCKET = 1.5
 
 
 def _json_number(value: float) -> float | None:
@@ -79,18 +83,46 @@ def _json_number(value: float) -> float | None:
     return value if math.isfinite(value) else None
 
 
-def _thin(x: list[float], y: list[float], max_points: int) -> tuple[list[float], list[float]]:
+def _thin(
+    x: list[float], y: list[float], max_points: int, *, x_log: bool = False
+) -> tuple[list[float], list[float]]:
     """Keep each bucket's lowest and highest point, and a gap it holds, of a long series."""
     if len(x) <= max_points:
         return x, y
-    # a bucket without a gap keeps two points: with few gaps, buckets of three fit
-    kept = _kept_points(y, max(1, max_points // 3))
-    if len(kept) > max_points:
-        kept = _kept_points(y, max(1, max_points // 5))
+    # as far along the axis as each is drawn
+    places = [math.log10(value) for value in x] if x_log else x
+    # a bucket without a gap keeps two points: with few gaps, buckets of three fit. One with a gap
+    # keeps five, and the wide buckets split into at most as many again
+    kept = _kept_points(y, _bucket_starts(places, max(1, max_points // 3)))
+    for share in (5, 10):
+        if len(kept) > max_points:
+            kept = _kept_points(y, _bucket_starts(places, max(1, max_points // share)))
     return [x[index] for index in kept], [y[index] for index in kept]
 
 
-def _kept_points(y: list[float], bucket_count: int) -> list[int]:
+def _bucket_starts(places: list[float], count: int) -> list[int]:
+    """Get where each bucket of the points starts: `count` equal parts, the wide ones split by x.
+
+    With uneven x, such as a solver's adaptive step, a few points apart can cross most of the
+    chart: in one bucket, they would keep only two.
+    """
+    starts: list[int] = []
+    width = (places[-1] - places[0]) / count
+    for bucket in range(count):
+        start = bucket * len(places) // count
+        end = (bucket + 1) * len(places) // count
+        starts.append(start)
+        if places[end - 1] - places[start] > _WIDEST_BUCKET * width:
+            columns = [(place - places[0]) // width for place in places[start:end]]
+            starts += [
+                start + index
+                for index in range(1, len(columns))
+                if columns[index] != columns[index - 1]
+            ]
+    return starts
+
+
+def _kept_points(y: list[float], starts: list[int]) -> list[int]:
     """Get the indexes of the points that `_thin` keeps, in order: at most five a bucket.
 
     A gap is kept with the points on each side of it, so that it takes its own room. With its
@@ -98,9 +130,7 @@ def _kept_points(y: list[float], bucket_count: int) -> list[int]:
     each bucket would be all gaps.
     """
     kept: set[int] = set()
-    for bucket in range(bucket_count):
-        start = bucket * len(y) // bucket_count
-        end = (bucket + 1) * len(y) // bucket_count
+    for start, end in zip(starts, [*starts[1:], len(y)]):
         drawn = [index for index in range(start, end) if math.isfinite(y[index])]
         if len(drawn) > 0:
             kept.add(min(drawn, key=y.__getitem__))
@@ -115,11 +145,12 @@ def _kept_points(y: list[float], bucket_count: int) -> list[int]:
 def _chart_points(
     series: Series, categories: list[str], *, x_log: bool, y_log: bool
 ) -> tuple[list[float], list[float]]:
-    """Get a series' points as uPlot draws them: by ascending x, thinned when long.
+    """Get a series' points as uPlot draws them: by ascending x, a long line thinned.
 
     A log axis' values it can't show are left out (`ChartView.drawn_points`), and a bar
-    series or a histogram gives the bars it draws (`ChartView.bars_of`). They are never
-    thinned: a bin left out would be a hole, and a stack's other bars would lose their base.
+    series or a histogram gives the bars it draws (`ChartView.bars_of`). Only a line is thinned:
+    each dot is a measurement that no other one stands for, and a bar left out would be a hole, or
+    leave a stack's other bars without their base.
     """
     if series.is_bars:
         xs, ys = ChartView.bars_of(series, categories, y_log=y_log)
@@ -129,9 +160,9 @@ def _chart_points(
     if any(a[0] > b[0] for a, b in zip(points, points[1:])):
         points.sort(key=lambda point: point[0])
     x, y = [point[0] for point in points], [point[1] for point in points]
-    if series.is_bars:
-        return x, y
-    return _thin(x, y, CHART_MAX_POINTS)
+    if isinstance(series, LineSeries):
+        return _thin(x, y, CHART_MAX_POINTS, x_log=x_log)
+    return x, y
 
 
 #: how precise a time axis' times are, by the format they show in (`ChartView.time_format`)

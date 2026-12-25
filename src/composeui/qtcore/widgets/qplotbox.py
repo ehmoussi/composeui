@@ -129,8 +129,8 @@ class QPlotBox(pg.ViewBox):  # type: ignore[misc,no-any-unimported]
     def autoRange(self, *_args: object, **_options: object) -> None:
         """Fit the data, all of it, and each change of it from then on: the menu's View All.
 
-        pyqtgraph's own fits only the part that the zoom leaves drawn (`setClipToView`), and
-        stays there as the data changes.
+        pyqtgraph's own fits only the points that the chart draws at the zoom, and stays there as
+        the data changes.
         """
         self.enableAutoRange()
         self.note_user_change()

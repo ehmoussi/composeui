@@ -144,9 +144,9 @@ swaps that the scripts handle.
   which the server sends by the series' own points, in the chart's rows.
 - **A line's gaps.** uPlot cuts at least a pixel out of a line at each gap whose two sides fall on
   different pixels: a long line with many small gaps would fall apart. `drawnGaps` in `charts.js`
-  gives uPlot only the gaps wider than a pixel. The server's thinning (`_thin`) keeps one gap of
-  each bucket, with the point on each side of it. With the bucket's extremes alone, the gap would
-  reach from one to the other.
+  gives uPlot only the gaps wider than a pixel. The server's thinning of a long line (`_thin`) keeps
+  one gap of each bucket, with the point on each side of it. With the bucket's extremes alone, the
+  gap would reach from one to the other.
 - **A line's points alone.** A line can't show a run of points narrower than a pixel between two of
   the gaps that `drawnGaps` keeps. `lonePoints` shows it as a dot. It counts in pixels, not in
   points, so that a small gap on each side of a point leaves the line whole.
