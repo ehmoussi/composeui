@@ -162,6 +162,9 @@ backends' modules included, can change in any release without an entry here.
   each new result of a study. It went back to the first row at each change. The keyboard's focus
   stays too, on the header or on the row at the same position. A sort, a search, a filter or a new
   `source` still starts from the first row.
+- On the web, Save Image of a `MeshView` could save the page's colors, such as a dark background,
+  when the view changed just after the click while the user held the mesh, or just after a turn of
+  the wheel.
 - On the web, an answer of the server that arrives late no longer shows older content over newer
   content, such as the previous rows of a table, nor the lines of a console in another order. The
   page no longer drops the answer to a request that took long to arrive, such as a large file's,

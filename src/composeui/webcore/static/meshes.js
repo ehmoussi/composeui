@@ -1051,8 +1051,8 @@
   }
   /* the view's image: the canvas drawn again at `IMAGE_SCALE` times its size, in the light
      theme whatever the page's (a figure for a document), under the title and over the
-     field's legend. vtk.js draws it, and the page again, in the click's task: the browser
-     shows no frame between them, and no other event comes between them. */
+     field's legend. vtk.js draws it in the click's task, and the page again before the browser
+     shows a frame: in the same task, or at the next frame while a gesture lasts. */
   /** @param {MeshEntry} entry */
   function saveImage(entry) {
     var image = entry.drawn.image; // the image drawn now, whatever comes before the file
@@ -1076,8 +1076,9 @@
     var captured = renderWindow.captureImages("image/png", {scale: scale})[0];
     // now: vtk.js would draw on its own later, and a repaint before then (a swap, a field
     // loaded, the theme) would give the page's colors. The draw captures at once, and the
-    // page's colors come back in the promise's callback, before any other event.
-    draw(entry);
+    // page's colors come back in the promise's callback, before any other event. The view's own
+    // draw, not `draw`, which waits for the next frame while a gesture lasts.
+    entry.window.getInteractor().getView().traverseAllPasses();
     captured.then(function (url) {
       paint(entry);
       var picture = new Image();
