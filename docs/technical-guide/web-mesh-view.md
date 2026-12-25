@@ -26,8 +26,8 @@ renderer (`WebMeshRenderer`) and `meshes.js` keep it out of the fragments, which
   the 3D cell's, or the 2D cell's where it is NaN (`first_values`). So the geometry doesn't
   depend on the field, and a change of field sends no surface. The other cells' part is apart:
   the groups' faces come forward of it (see "Depth offsets"). `_GEOMETRY_FORMAT` is in the
-  geometry's version: raise it when the same mesh gives other surfaces, as a browser keeps the
-  old ones.
+  geometry's version: raise it when the same mesh gives other surfaces, or when the body is
+  written in another way, as a browser keeps the old ones.
 - **The fragment holds the look, the route the geometry.** The element's `data-mesh` JSON holds
   the parts' colors in both themes, their opacity and edges, the view's own camera or the fit,
   and the geometry's version: a hash of the mesh's `digest`, `shown_groups` and
@@ -40,10 +40,20 @@ renderer (`WebMeshRenderer`) and `meshes.js` keep it out of the fragments, which
   "Values that don't come".
 - **Binary, not JSON.** The body is a JSON header's length and the header, then the points as
   little-endian float32, then each part's triangles, the cell of each triangle, the edges and
-  the segments as uint32, each on 4 bytes, so that the script reads typed arrays in place.
-  The gzip of the responses applies. The renderer makes one geometry at a time, so a
-  request that arrives while the geometry is made waits for it, such as the field's request
-  that the page sends at the same time.
+  the segments as uint32, each on 4 bytes, written as the next point says. The
+  renderer makes one geometry at a time, so a request that arrives while the geometry is made
+  waits for it, such as the field's request that the page sends at the same time.
+- **Differences between rows, for the gzip.** With the plain numbers of a mesh, the gzip of the
+  answer shortens little, and takes half of the wait for a large surface. So `_packed` writes each
+  array as the differences between a row and the one before, column after column: the first byte of
+  every difference, then the second of every one, up to the fourth. A float counts as the integer
+  of the same bits, and the differences wrap at 32 bits: `unpack` in `meshes.js` adds them up, and
+  gets the same numbers, bit for bit. No value is rounded. The gain depends on how the mesh is
+  numbered. A pipe of hexahedra whose surface has 415,000 triangles is compressed in 0.07 s
+  instead of 0.32 s, to 0.1 MB instead of 4 MB. A mesh of 543,000 tetrahedra that Gmsh made is
+  compressed in 0.09 s instead of 0.12 s, to 1.5 MB instead of 1.7 MB. The body stays compressed:
+  without gzip, the pipe's 12 MB would arrive sooner on the same machine, but take 1 s at
+  100 Mbit/s.
 - **The body leaves the server, its places stay.** The body is most of what a session of a large
   mesh takes, and the browser keeps it. So the renderer keeps, by the geometry's version, only the
   places that a field and a deformation need (`_Places`): the points used, and the cell of each
@@ -102,9 +112,9 @@ renderer (`WebMeshRenderer`) and `meshes.js` keep it out of the fragments, which
   of each part, in the geometry's order. A field on the cells' corners gives 3 per triangle,
   then 2 per segment: each one's cell's value at its point, which `corner_numbers` finds. The
   geometry keeps where each part's triangles and segments are in its body, and reads them
-  back, rather than keep them twice. The session's lock and the cache headers are those of
-  the geometry's route. The renderer keeps the coloring, and picks the positions from it again
-  at each request. A change of the scale's colors keeps the positions and their version.
+  back (`_unpacked`), rather than keep them twice. The session's lock and the cache headers are
+  those of the geometry's route. The renderer keeps the coloring, and picks the positions from it
+  again at each request. A change of the scale's colors keeps the positions and their version.
 - **The field on the page.** `meshes.js` fetches the positions when the field's version changes, and
   draws them with the rest of the image. The parts of the groups, or the whole mesh, map them
   through a lookup table, interpolated before the mapping, as on Qt. The part of the other cells

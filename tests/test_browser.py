@@ -1260,6 +1260,8 @@ def test_a_mesh_draws_its_edges_as_wide_and_in_the_color_it_sets_but_not_its_lin
         main_view = _EdgesMainView()
         # a square on the left, its edges drawn, and a beam on the right, a line cell
         points = [[0.0, 0, 0], [1.0, 0, 0], [1.0, 1, 0], [0.0, 1, 0], [2.0, 0.5, 0], [3.0, 0.5, 0]]
+        # far from the origin: the last bits of the coordinates hold the shape
+        points = [[1000.1 + x, y, z] for x, y, z in points]
         mesh = Mesh(points, {CellType.QUAD: [[0, 1, 2, 3]], CellType.LINE: [[4, 5]]})
         main_view.thin.mesh = main_view.wide.mesh = mesh
         return main_view
