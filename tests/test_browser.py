@@ -61,6 +61,7 @@ from composeui.core.view import (
     ChartRegion,
     ChartView,
     CheckBoxView,
+    ComboBoxView,
     ConsoleView,
     DateInputView,
     ExpanderView,
@@ -85,6 +86,7 @@ from composeui.core.view import (
     ListView,
     MainView,
     MapView,
+    Menu,
     Mesh,
     MeshCamera,
     MeshField,
@@ -93,6 +95,7 @@ from composeui.core.view import (
     OtherCells,
     PageView,
     PageWidth,
+    RadioGroupView,
     RangeSliderView,
     Router,
     Scale,
@@ -100,11 +103,16 @@ from composeui.core.view import (
     Series,
     SidebarView,
     SliderView,
+    SplitterView,
     StatusBar,
     StreamContent,
     TableView,
+    TabPage,
+    TabView,
     TextAreaView,
     ToolBar,
+    TreeNode,
+    VerticalView,
     View,
     child,
     define_view,
@@ -216,6 +224,7 @@ from tests.tables import (
     MillionSource,
     OrderMenusMainView,
     OrdersMainView,
+    RoomsDataMainView,
     SortedRoomsMainView,
     StyledTablesMainView,
 )
@@ -231,6 +240,7 @@ if TYPE_CHECKING:
         APIResponse,
         BrowserContext,
         ConsoleMessage,
+        FileChooser,
         FilePayload,
         FloatRect,
         Locator,
@@ -5023,6 +5033,188 @@ def help_page(browser: Browser) -> Iterator[Page]:
         context.close()
 
 
+@define_view
+class _PrintedHelpMainView(HelpMainView):
+    print_help: ButtonView = child(ButtonView, text="Print")
+
+
+def test_a_file_chosen_during_an_action_s_upload_is_sent_after_it(
+    browser: Browser, tmp_path: Path
+) -> None:
+    app = WebApplication(build_main_view=_PrintedHelpMainView).create_starlette_app()
+    with _serve(app) as url, browser.new_context(base_url=url) as context:
+        page = context.new_page()
+        page.goto("/")
+        held = _hold_the_posts(page)
+        picker = page.locator('input[type="file"][accept=".md,.markdown"]')
+        for title in ("First", "Second"):
+            notes = tmp_path / f"{title}.md"
+            notes.write_text(f"# {title}\n", encoding="utf-8")
+            picker.set_input_files(notes)
+        page.get_by_role("button", name="Print").click()  # leaves after any other
+        _wait_for_held(page, held, 2)
+        # the second one waits: a small file would arrive before a large one
+        assert [route.request.url.endswith("/file") for route in held] == [True, False]
+        for route in held[:2]:
+            route.continue_()
+        _wait_for_held(page, held, 3)
+        held[2].continue_()
+
+        expect(page.get_by_role("heading", name="Second")).to_be_visible()
+
+
+@define_view
+class _RedrawnFieldMainView(DataFileMainView):
+    """A study's files, whose buttons a first click draws again, then the texts beside them."""
+
+    redraw: ButtonView = child(ButtonView, text="Redraw")
+    rename: ButtonView = child(ButtonView, text="Rename")
+
+    @override
+    def __attrs_post_init__(self) -> None:
+        super().__attrs_post_init__()
+        self.redraw.clicked.connect(self._redraw)
+        self.rename.clicked.connect(self._rename)
+
+    def _rename(self) -> None:
+        self.form.measurements.browse_text = "Another"
+
+    def _redraw(self) -> None:
+        if self.redraw.tooltip:
+            self.form.dataset.empty_text = "Nothing yet"
+        self.redraw.tooltip += "Drawn "
+        self.form.measurements.browse_text = "Pick"
+        self.form.dataset.browse_text = "Pick"
+
+
+@define_view
+class _RedrawnCellMainView(DataFilesTableMainView):
+    redraw: ButtonView = child(ButtonView, text="Redraw")
+
+    @override
+    def __attrs_post_init__(self) -> None:
+        super().__attrs_post_init__()
+        self.redraw.clicked.connect(self._redraw)
+
+    def _redraw(self) -> None:
+        self.inputs.headers = ["Drawn again", "File"]
+        self.inputs.rows = [*self.inputs.rows, ["Rain", ""]]
+
+
+@pytest.mark.parametrize("place", ["field", "upload", "cell"])
+def test_the_button_of_a_file_takes_no_click_while_its_file_goes(
+    browser: Browser, tmp_path: Path, place: str
+) -> None:
+    app = WebApplication(
+        build_main_view=_RedrawnCellMainView if place == "cell" else _RedrawnFieldMainView
+    ).create_starlette_app()
+    data = tmp_path / "flows.csv"
+    data.write_text("1,2", encoding="utf-8")
+    with _serve(app) as url, browser.new_context(base_url=url) as context:
+        page = context.new_page()
+        choosers: list[FileChooser] = []
+
+        def opened(chooser: FileChooser) -> None:
+            choosers.append(chooser)
+
+        page.on("filechooser", opened)
+        page.goto("/")
+        held = _hold_the_posts(page)
+        button = page.locator("[data-file-browse]").nth(1 if place == "upload" else 0)
+        picker = button.locator("xpath=following-sibling::input[@type='file']")
+        picker.set_input_files(data)
+        _wait_for_held(page, held, 1)
+        expect(button).to_have_attribute("aria-disabled", "true")
+        # another answer draws it again meanwhile
+        page.get_by_role("button", name="Redraw").click()
+        _wait_for_held(page, held, 2)
+        held[1].continue_()
+        if place == "cell":
+            expect(page.get_by_role("cell", name="Rain")).to_be_visible()
+        else:
+            expect(button).to_have_text("Pick" if place == "upload" else "\u2026")
+            expect(page.get_by_role("button", name="Pick").first).to_be_visible()
+        expect(button).to_have_attribute("aria-disabled", "true")
+        button.press("Enter")
+        page.get_by_role("button", name="Redraw").click()  # its post leaves after the key acted
+        _wait_for_held(page, held, 3)
+        assert choosers == []
+        held[2].continue_()
+        if place == "upload":
+            expect(page.locator("[title='Drawn Drawn ']")).to_be_visible()
+            expect(page.get_by_role("group", name="Dataset")).to_contain_text("Uploading...")
+        held[0].continue_()
+        expect(button).not_to_have_attribute("aria-disabled", "true")
+        if place == "field":
+            expect(page.get_by_label("Measurements").first).to_have_value(re.compile("flows.csv$"))
+        else:
+            expect(page.get_by_text("flows.csv")).to_be_visible()
+
+
+@pytest.mark.parametrize("place", ["field", "upload", "cell"])
+def test_the_button_of_a_file_takes_clicks_again_after_a_file_refused_or_lost(
+    browser: Browser, tmp_path: Path, place: str
+) -> None:
+    app = WebApplication(
+        build_main_view=_RedrawnCellMainView if place == "cell" else _RedrawnFieldMainView
+    ).create_starlette_app()
+    refused = tmp_path / "notes.md"
+    refused.write_text("not a dataset", encoding="utf-8")
+    with _serve(app) as url, browser.new_context(base_url=url) as context:
+        page = context.new_page()
+        page.goto("/")
+        held = _hold_the_posts(page)
+        button = page.locator("[data-file-browse]").nth(1 if place == "upload" else 0)
+        picker = button.locator("xpath=following-sibling::input[@type='file']")
+        picker.set_input_files(refused)
+        _wait_for_held(page, held, 1)
+        expect(button).to_have_attribute("aria-disabled", "true")
+        if place == "upload":  # the field above is drawn again meanwhile
+            page.get_by_role("button", name="Rename").click()
+            _wait_for_held(page, held, 2)
+            held[1].continue_()
+            expect(page.get_by_role("button", name="Another").first).to_be_visible()
+        held[0].continue_()  # its answer draws nothing again
+        expect(button).not_to_have_attribute("aria-disabled", "true")
+        if place == "upload":
+            group = page.get_by_role("group", name="Dataset")
+            expect(group).to_contain_text("No file chosen")
+        with page.expect_file_chooser():
+            button.press("Enter")
+
+        picker.set_input_files(refused)
+        _wait_for_held(page, held, 3 if place == "upload" else 2)
+        expect(button).to_have_attribute("aria-disabled", "true")
+        held[-1].abort()
+        expect(button).not_to_have_attribute("aria-disabled", "true")
+
+
+def test_a_file_upload_says_that_its_file_goes_until_its_answer_shows(
+    browser: Browser, tmp_path: Path
+) -> None:
+    app = WebApplication(build_main_view=_RedrawnFieldMainView).create_starlette_app()
+    data = tmp_path / "flows.csv"
+    data.write_text("1,2", encoding="utf-8")
+    with _serve(app) as url, browser.new_context(base_url=url) as context:
+        page = context.new_page()
+        page.goto("/")
+        group = page.get_by_role("group", name="Dataset")
+        held = _hold_the_posts(page)
+        page.get_by_role("button", name="Redraw").click()
+        _wait_for_held(page, held, 1)
+        first = held[0].fetch()
+        group.locator("input[type='file']").set_input_files(data)
+        _wait_for_held(page, held, 2)
+        with page.expect_event("requestfinished", lambda sent: sent.url.endswith("/file")):
+            held[1].continue_()
+        # come, it waits for the first click's answer, whose turn is before
+        ends = "() => performance.getEntriesByType('resource').some(e => e.name.endsWith('/file'))"
+        page.wait_for_function(ends)
+        expect(group).to_contain_text("Uploading...")
+        held[0].fulfill(response=first)
+        expect(group).to_contain_text("flows.csv")
+
+
 def test_a_file_upload_s_button_opens_the_picker_and_shows_the_file_s_name(
     browser: Browser, tmp_path: Path
 ) -> None:
@@ -7149,6 +7341,13 @@ def test_a_console_s_search_highlights_its_matches_and_keeps_the_current_one(
     field.press("Shift+Enter")
     field.press("Shift+Enter")
     expect(count).to_have_text("11 of 11")
+    # Enter held down goes on, as it posts nothing
+    _hold_down(page, "Enter")
+    page.keyboard.up("Enter")
+    expect(count).to_have_text("3 of 11")
+    for _ in range(3):
+        page.keyboard.press("Shift+Enter")
+    expect(count).to_have_text("11 of 11")
     assert current_line() == "Step 19"
     for _ in range(4):  # around the end, to Step 12
         field.press("Enter")
@@ -7425,8 +7624,15 @@ def test_an_enlarged_text_editor_s_search_empties_then_puts_it_back_at_escape(
     browser: Browser, enlarge_deck_base_url: str
 ) -> None:
     context, editor = _enlarged_editor(browser, enlarge_deck_base_url)
+    (page,) = context.pages
     search = editor.get_by_role("searchbox")
     search.fill("comm")
+    expect(editor.locator("[data-editor-matches]")).to_have_text("1 of 2")
+    # Enter held down goes on to each match, as it posts nothing: around, to the first one
+    page.keyboard.down("Enter")
+    expect(editor.locator("[data-editor-matches]")).to_have_text("2 of 2")
+    page.keyboard.down("Enter")
+    page.keyboard.up("Enter")
     expect(editor.locator("[data-editor-matches]")).to_have_text("1 of 2")
 
     search.press("Escape")  # the browser empties the search
@@ -14803,3 +15009,363 @@ def test_a_text_editor_takes_its_height_until_enlarged(
 
     _eventually(taller)
     context.close()
+
+
+@define_view
+class _RunMenu(Menu):
+    title: str = "Run"
+    keep: ActionView = child(ActionView, text="Keep the run", shortcut="Ctrl+k")
+
+
+@define_view
+class _DecisionsMainView(MainView):
+    """Runs to keep, with a button that counts them, a shortcut, and notes.
+
+    `kept` holds the run selected at each decision.
+    """
+
+    run_menu: _RunMenu = child(_RunMenu)
+    runs: TableView = child(TableView)
+    keep: ButtonView = child(ButtonView, text="Keep, 0 kept")
+    kept: LabelView = child(LabelView, text="Kept:")
+    notes: TextAreaView = child(TextAreaView)
+
+    @override
+    def __attrs_post_init__(self) -> None:
+        super().__attrs_post_init__()
+        self.runs.headers = ["Run"]
+        self.runs.rows = [["Run 1"], ["Run 2"], ["Run 3"]]
+        self.keep.clicked.connect(self._keep)
+        self.run_menu.keep.triggered.connect(self._keep)
+
+    def _keep(self) -> None:
+        self.kept.text += "".join(f" {self.runs.rows[row][0]};" for row in self.runs.selected_rows)
+        # the answer draws the button again, while its other clicks wait
+        self.keep.text = f"Keep, {self.kept.text.count(';')} kept"
+
+
+def _hold_the_posts(page: Page) -> list[Route]:
+    """Hold the page's next posts to its widgets, as a slow network does, and get them."""
+    held: list[Route] = []
+
+    def hold(route: Route) -> None:
+        if _reports_permission(route.request):
+            route.continue_()
+        else:
+            held.append(route)
+
+    page.route("**/_composeui/widget/**", hold)
+    return held
+
+
+@pytest.mark.parametrize("way", ["button", "shortcut"])
+def test_quick_clicks_each_act_on_the_row_clicked_before_them(browser: Browser, way: str) -> None:
+    app = WebApplication(build_main_view=_DecisionsMainView).create_starlette_app()
+    with _serve(app) as url, browser.new_context(base_url=url) as context:
+        page = context.new_page()
+        page.goto("/")
+        held = _hold_the_posts(page)
+        clicks = 0
+        for run in ("Run 1", "Run 2", "Run 3"):
+            page.get_by_role("cell", name=run).click()
+            for _ in range(2):  # the second one of a user who clicks twice acts too
+                if way == "button":
+                    page.get_by_role("button", name="Keep, 0 kept").click()
+                else:
+                    page.keyboard.press("Alt+Shift+k")
+            clicks += 3
+            _wait_for_held(page, held, clicks)  # none waits for the answer to another
+
+        for route in held:
+            route.continue_()
+        expect(page.get_by_text("Kept:")).to_have_text(
+            "Kept: Run 1; Run 1; Run 2; Run 2; Run 3; Run 3;"
+        )
+        expect(page.get_by_role("button", name="Keep, 6 kept")).to_be_visible()
+
+
+@pytest.mark.parametrize("pressed", ["Keep, 0 kept", "Run 2"])
+def test_a_click_acts_although_an_answer_draws_its_target_during_the_press(
+    browser: Browser, pressed: str
+) -> None:
+    app = WebApplication(build_main_view=_DecisionsMainView).create_starlette_app()
+    with _serve(app) as url, browser.new_context(base_url=url) as context:
+        page = context.new_page()
+        page.goto("/")
+        held = _hold_the_posts(page)
+        # the answer to this click draws the table; to the next one, the button
+        page.get_by_role("cell", name="Run 1").click()
+        page.get_by_role("button", name="Keep, 0 kept").click()
+        _wait_for_held(page, held, 2)
+        page.get_by_text(pressed, exact=True).hover()
+        page.mouse.down()
+        for route in held:
+            route.continue_()
+        expect(page.get_by_role("button", name="Keep, 1 kept")).to_be_visible()
+        expect(page.locator("tr[aria-current=true]")).to_contain_text("Run 1")
+        page.mouse.up()
+        _wait_for_held(page, held, 3)
+        held[2].continue_()
+
+        if pressed == "Run 2":
+            expect(page.locator("tr[aria-current=true]")).to_contain_text("Run 2")
+        else:
+            expect(page.get_by_role("button", name="Keep, 2 kept")).to_be_visible()
+
+
+def _draw_during_a_press(page: Page, held: list[Route], answers: Callable[[], None]) -> None:
+    """Press the mouse where it is, let the held answers show, then release it."""
+    page.mouse.down(click_count=2)
+    for route in held:
+        route.continue_()
+    answers()
+    page.mouse.up(click_count=2)
+
+
+@pytest.mark.parametrize("activates_on_click", [False, True])
+def test_a_double_click_opens_a_row_once_although_an_answer_draws_it_during_the_press(
+    browser: Browser, *, activates_on_click: bool
+) -> None:
+    def build() -> _DecisionsMainView:
+        main_view = _DecisionsMainView()
+        main_view.runs.activates_on_click = activates_on_click
+        return main_view
+
+    app = WebApplication(build_main_view=build).create_starlette_app()
+    with _serve(app) as url, browser.new_context(base_url=url) as context:
+        page = context.new_page()
+        page.goto("/")
+        held = _hold_the_posts(page)
+        page.get_by_role("cell", name="Run 2").click()
+        first = 2 if activates_on_click else 1
+        _wait_for_held(page, held, first)
+        _draw_during_a_press(
+            page, held, lambda: expect(page.locator("tr[aria-current=true]")).to_be_visible()
+        )
+        page.get_by_role("button", name="Keep, 0 kept").click()  # leaves after any other
+        # the second click of the double click selects again, and only a plain row opens at it
+        _wait_for_held(page, held, 4)
+
+        events = [json.dumps(route.request.post_data_json) for route in held]
+        assert sum("activate_row" in event for event in events) == 1
+        assert events[-1] == '{"event": "click"}'
+
+
+@define_view
+class _RunsToShowMainView(MainView):
+    """A check box whose text a button changes, which draws it again."""
+
+    is_shown: CheckBoxView = child(CheckBoxView, text="Show the runs")
+    rename: ButtonView = child(ButtonView, text="Draw")
+
+    @override
+    def __attrs_post_init__(self) -> None:
+        super().__attrs_post_init__()
+        self.rename.clicked.connect(self._draw)
+
+    def _draw(self) -> None:
+        self.is_shown.text = "Show the 3 runs"
+
+
+def test_a_press_on_a_check_box_s_text_checks_it_although_an_answer_draws_it(
+    browser: Browser,
+) -> None:
+    app = WebApplication(build_main_view=_RunsToShowMainView).create_starlette_app()
+    with _serve(app) as url, browser.new_context(base_url=url) as context:
+        page = context.new_page()
+        page.goto("/")
+        held = _hold_the_posts(page)
+        page.get_by_role("button", name="Draw").click()
+        _wait_for_held(page, held, 1)
+        text = page.get_by_text("Show the runs")
+        text.hover()
+        page.mouse.down()
+        held[0].continue_()
+        expect(page.get_by_text("Show the 3 runs")).to_be_visible()
+        page.mouse.up()
+
+        expect(page.get_by_role("checkbox", name="Show the 3 runs")).to_be_checked()
+        _wait_for_held(page, held, 2)
+
+
+def test_a_click_acts_on_no_other_node_that_an_answer_puts_in_its_place(browser: Browser) -> None:
+    def build() -> SiteMainView:
+        main_view = SiteMainView()
+        main_view.site.nodes = [TreeNode("Hall"), TreeNode("Yard"), TreeNode("Roof")]
+
+        def reverse() -> None:
+            main_view.site.nodes = list(reversed(main_view.site.nodes))
+
+        main_view.site.selection_changed.connect(reverse)
+        return main_view
+
+    app = WebApplication(build_main_view=build).create_starlette_app()
+    with _serve(app) as url, browser.new_context(base_url=url) as context:
+        page = context.new_page()
+        page.goto("/")
+        held = _hold_the_posts(page)
+        page.get_by_role("button", name="Yard").click()
+        _wait_for_held(page, held, 1)
+        page.get_by_role("button", name="Hall").hover()
+        _draw_during_a_press(
+            page,
+            held,
+            # first, once the answer shows
+            lambda: expect(page.locator("[id*='-node-']").first).to_have_text("Roof"),
+        )
+        page.get_by_role("button", name="Yard").click()  # leaves after any other
+        _wait_for_held(page, held, 2)
+
+        assert "Yard" in (held[-1].request.post_data or "")
+
+
+def _hold_down(page: Page, key: str) -> None:
+    """Press `key` and keep it down until it repeated twice, as the browser reports it."""
+    for _ in range(3):
+        page.keyboard.down(key)
+
+
+def test_a_key_held_down_acts_once_but_in_a_text_of_several_lines(browser: Browser) -> None:
+    app = WebApplication(build_main_view=_DecisionsMainView).create_starlette_app()
+    with _serve(app) as url, browser.new_context(base_url=url) as context:
+        page = context.new_page()
+        page.goto("/")
+        page.get_by_role("cell", name="Run 1").click()
+        page.get_by_role("button", name="Keep, 0 kept").focus()
+        _hold_down(page, "Enter")
+        page.keyboard.up("Enter")
+        page.keyboard.down("Alt")
+        page.keyboard.down("Shift")
+        _hold_down(page, "k")
+        for key in ("k", "Shift", "Alt"):
+            page.keyboard.up(key)
+        expect(page.get_by_text("Kept:")).to_have_text("Kept: Run 1; Run 1;")
+        # the server handles this one after any other that left
+        page.get_by_role("cell", name="Run 2").click()
+        page.get_by_role("button", name="Keep,").click()
+        expect(page.get_by_text("Kept:")).to_have_text("Kept: Run 1; Run 1; Run 2;")
+
+        notes = page.locator("textarea")
+        notes.focus()
+        _hold_down(page, "Enter")
+        page.keyboard.up("Enter")
+        expect(notes).to_have_value("\n\n\n")
+
+
+def test_a_key_held_down_on_a_large_table_copies_its_rows_once(browser: Browser) -> None:
+    app = WebApplication(build_main_view=RoomsDataMainView).create_starlette_app()
+    with _serve(app) as url, browser.new_context(base_url=url) as context:
+        page = context.new_page()
+        page.goto("/")
+        with _posted(page):
+            page.get_by_role("cell", name="Kitchen").click()
+        held = _hold_the_posts(page)
+        page.keyboard.down("Control")
+        _hold_down(page, "c")
+        page.keyboard.up("c")
+        page.keyboard.up("Control")
+        page.get_by_role("cell", name="Hall").click()  # leaves after any other
+        _wait_for_held(page, held, 2)
+        for route in held:
+            route.continue_()
+
+
+@define_view
+class _LeftPane(VerticalView):
+    left: LabelView = child(LabelView, text="Left")
+
+
+@define_view
+class _RightPane(VerticalView):
+    right: LabelView = child(LabelView, text="Right")
+
+
+@define_view
+class _TwoPanes(SplitterView):
+    left: _LeftPane = child(_LeftPane)
+    right: _RightPane = child(_RightPane)
+
+
+@define_view
+class _RunTab(TabPage):
+    text: LabelView = child(LabelView, text="A run")
+
+
+@define_view
+class _FourTabs(TabView):
+    first: _RunTab = child(_RunTab, title="Run 1")
+    second: _RunTab = child(_RunTab, title="Run 2")
+    third: _RunTab = child(_RunTab, title="Run 3")
+    fourth: _RunTab = child(_RunTab, title="Run 4")
+
+
+@define_view
+class _HeldKeysMainView(MainView):
+    """The controls that a key held down changes at each repeat."""
+
+    panes: _TwoPanes = child(_TwoPanes)
+    material: ComboBoxView[str] = child(
+        ComboBoxView, values={"Steel": "s", "Copper": "c", "Brass": "b", "Lead": "l"}, value="s"
+    )
+    size: RadioGroupView[int] = child(
+        RadioGroupView, values={"Small": 1, "Medium": 2, "Large": 3, "Huge": 4}, value=1
+    )
+    pages: _FourTabs = child(_FourTabs)
+    map: MapView = child(MapView, title="Sites", tiles=False)
+
+
+@pytest.mark.parametrize(
+    ("control", "key", "back"),
+    [
+        ("select", "ArrowDown", "ArrowUp"),
+        (".cui-splitter-border", "ArrowRight", "ArrowLeft"),
+        ("[data-map]", "+", "-"),
+        ("input[type=radio]:checked", "ArrowDown", "ArrowUp"),
+        ("[role=tab][aria-selected=true]", "ArrowRight", "ArrowLeft"),
+    ],
+)
+def test_a_key_held_down_on_a_value_posts_the_first_change_then_the_last(
+    browser: Browser, control: str, key: str, back: str
+) -> None:
+    app = WebApplication(build_main_view=_HeldKeysMainView).create_starlette_app()
+    with _serve(app) as url, browser.new_context(base_url=url) as context:
+        page = context.new_page()
+        page.goto("/")
+        if control == "[data-map]":
+            expect(page.get_by_role("region", name="Sites").locator("canvas")).to_be_visible()
+        # as in Firefox: an arrow on a closed list changes its value at each repeat, and doesn't
+        # open it. Chromium has `base-select`, and without it, its version 153 ignores the repeats
+        page.locator("select").evaluate(
+            """list => {
+              list.style.appearance = "auto";
+              list.addEventListener("keydown", event => {
+                if (!event.repeat) return;
+                event.preventDefault();
+                list.selectedIndex += event.key === "ArrowDown" ? 1 : -1;
+                list.dispatchEvent(new Event("change", {bubbles: true}));
+              });
+            }"""
+        )
+        held = _hold_the_posts(page)
+        page.locator(control).first.focus()
+        _hold_down(page, key)
+        page.keyboard.up(key)
+        _wait_for_held(page, held, 2)
+        # the key still down, its last value goes before what the user does next
+        _hold_down(page, back)
+        page.get_by_text("Left").first.click()
+        _wait_for_held(page, held, 4)
+        page.keyboard.up(back)
+        page.locator(control).first.focus()
+        _hold_down(page, key)
+        page.keyboard.down("Shift")
+        _wait_for_held(page, held, 6)
+        page.keyboard.up("Shift")
+        page.keyboard.up(key)
+        page.keyboard.press(back)  # leaves after any other
+        _wait_for_held(page, held, 7)
+
+        # the values one, three, two and no steps away: none of them is one in between
+        assert len({route.request.post_data for route in held[:4]}) == 4
+        for route in held:
+            route.continue_()

@@ -150,8 +150,10 @@
       next.longitude = ((next.longitude + 180) % 360 + 360) % 360 - 180;
       state = next;
       map.setProps({initialViewState: Object.assign({minZoom: -1, maxZoom: 18}, next)});
-      mapPost(element, "viewport", {
-        latitude: next.latitude, longitude: next.longitude, zoom: next.zoom + 1
+      window.ComposeUI.onceReleased(function () {
+        mapPost(element, "viewport", {
+          latitude: next.latitude, longitude: next.longitude, zoom: next.zoom + 1
+        });
       });
     });
     return map;

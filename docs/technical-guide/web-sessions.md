@@ -9,22 +9,24 @@ address names.
 
 - **Order.** The server handles a page's posts in the order that the page sends them (`order.py`).
   Without it, a field's value, posted as a click on a button blurs the field, can reach the server
-  after the click. In `htmx:beforeSend`, `page.js` sets the page's id on each
-  request, and a number on each post. The
-  routes await its turn on the event loop, no thread held, for at most `ORDER_TIMEOUT` (2 s) for a
-  post that never comes. The posts that came after the missing one wait for it together: when
-  their waits end, they still start in their order, so a text goes before the click that followed
-  it. While a callback is slow, the posts that wait behind it start one by one, `ORDER_TIMEOUT`
-  apart. A change wakes only the lowest post that waits: to wake them all costs the square of
-  their number. No post replaces one under way (`hx-sync` with `replace`): the page would drop the
-  answer of a post that the server handled, with every change that it holds. A large table sends
-  each place that the user scrolls to from a copy of its field, as htmx sends one request at a time
-  per element. A session keeps the order of `MAX_PAGES` (32) pages. For each page, it keeps up
-  to 64 numbers that later posts overtook, however far below the highest number they are. The post
-  of a large upload takes its turn once received: the user may have typed hundreds of keys since,
-  a post each. Save's form (`cui-save`), submitted without htmx, carries no header: `page.js` sets
-  its hidden `page` and `post` fields as it is submitted. The text typed since a field's last post
-  goes before any other numbered post (see "A text field left" in [Listeners, tables, and
+  after the click. In `htmx:beforeSend`, `page.js` sets the page's id on each request, and a number
+  on each post. The routes await its turn on the event loop, no thread held, for at most
+  `ORDER_TIMEOUT` (2 s) for a post that never comes. The posts that came after the missing one wait
+  for it together: when their waits end, they still start in their order, so a text goes before the
+  click that followed it. While a callback is slow, the posts that wait behind it start one by one,
+  `ORDER_TIMEOUT` apart. A change wakes only the lowest post that waits: to wake them all costs the
+  square of their number. No post replaces one under way (`hx-sync` with `replace`): the page would
+  drop the answer of a post that the server handled, with every change that it holds. Each click
+  leaves at once, also while an earlier one from the same button waits for its answer (see [Requests
+  and updates](web-backend.md#requests-and-updates)). A large table sends each place that the user
+  scrolls to from a copy of its field. The copy stays in the page until its answer shows, also when
+  another answer replaces the field, and tells which places are posted already. A session keeps the
+  order of `MAX_PAGES` (32) pages. For each page, it keeps up to 64 numbers that later posts
+  overtook, however far below the highest number they are. The post of a large upload takes its turn
+  once received: the user may have typed hundreds of keys since, a post each. Save's form
+  (`cui-save`), submitted without htmx, carries no header: `page.js` sets its hidden `page` and
+  `post` fields as it is submitted. The text typed since a field's last post goes before any other
+  numbered post (see "A text field left" in [Listeners, tables, and
   types](web-scripts.md#listeners-tables-and-types)). Holding the posts back in `page.js` fails
   instead: htmx drops a held request whose element a swap has since replaced, and gives no promise
   to wait on for a trigger's request.

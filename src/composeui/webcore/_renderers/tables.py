@@ -707,6 +707,8 @@ class WebTableRenderer(WebFilterBarRenderer[TableViewLike]):
         )
         #: counts the menu's openings: an entry posted from an older one is refused
         self._menu_opening = 0
+        #: the version of the rows and the index that the last click on a row posted
+        self._last_clicked: tuple[str, str] | None = None
         #: the row whose list of entries the page holds filled
         self._menu_list_row: int | None = None
         #: the menu text and enabled state it was made for, and the cell's markup
@@ -1690,6 +1692,12 @@ class WebTableRenderer(WebFilterBarRenderer[TableViewLike]):
         return int(row)
 
     def _select(self, form: Mapping[str, str]) -> None:
+        clicked = form.get("version", str(self._version)), form.get("row", "")
+        if clicked == self._last_clicked and clicked[0] != str(self._version):
+            # the second click of a double click, once the first one's callbacks gave new rows:
+            # the first one selected the row, which has another index now
+            return
+        self._last_clicked = clicked
         row = self._posted_row(form)
         if row is None:
             return

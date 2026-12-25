@@ -199,6 +199,32 @@ a form. `jobs_poll` runs no event: its response sends the changes that the threa
   layout. An element then has its own look at `htmx:oobAfterSwap` and `htmx:afterSwap` already.
   htmx 4 does no such search when `defaultSettleDelay` is 0: drop the patch with it, and keep the
   setting.
+- **htmx patched to send each click at once.** htmx 2 sends one request at a time per element.
+  Unpatched, it held a click on a button until the answer to the button's click before. A click on a
+  table's row left meanwhile, and the button then acted on that later row. Of the clicks held, htmx
+  sent only the last, and none when an answer had replaced the button. A third patch of
+  `make web-deps` sends a post at once, whatever its element has under way, and the server handles
+  the posts in the order that they leave (see [Sessions on the web](web-sessions.md)). A `GET`, such
+  as a poll, keeps htmx's queue. So does an element with an `hx-sync`, its own or one of an element
+  around it: the searches use `this:queue last`, as only their last text counts. So do the file
+  inputs of Open and of a `PickFileAction`. The server takes a file once it is received: a small
+  file, chosen while a large one is on its way, would come first, and the large one would replace
+  it. The button of a file's field or cell takes no click while its file goes, also once another
+  answer draws it again.
+- **A click on a button drawn again.** A press of the mouse lasts about 0.1 s. When an answer
+  replaces the button, the check box or the row pressed meanwhile, the browser sends no click.
+  `page.js` then sends one to the element of the same id, if it is enabled and the mouse is still
+  over it. It sends the second click of a double click in the same way. A press on a check box's
+  text counts as one on its box, which it finds by the id of its field when it has none. In a table
+  or a tree, an id is a place: the script sends the click only while the rows have the same version,
+  or while the place holds the node of the same path.
+- **A key held down.** A key repeats about 30 times a second. A key that acts, such as Enter, F2 or
+  a menu's shortcut, then acts once. In a `<textarea>`, Enter still breaks each line, and in the
+  search of a console or a text editor, it still goes to each match. A key that changes a value,
+  such as an arrow on tabs, on radio buttons, on a splitter's border or on a map, posts its first
+  change. It posts the last one when the user releases the key or presses the mouse or another key,
+  or when the window loses the focus (`onceReleased` in `page.js`): so before the click that
+  follows.
 - **Changes from threads.** `call_on_main_thread` runs its callback under the session's lock,
   and keeps what it changed in the session's `pending`. They are sent with the next event's
   response or fetch (a full page drops them). While the main view's jobs run, the page's

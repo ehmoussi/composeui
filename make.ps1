@@ -109,12 +109,14 @@ $VtkjsVersion = '38.0.9'
 # vtk.js's file without its style block (see Invoke-WebDeps)
 $VtkjsStrippedSha256 = 'e264a02c45fbca3111214212fa1a0694d59b55bf0e937a5f7a2512f2e070a6ae'
 # htmx's file once patched (see Invoke-WebDeps)
-$HtmxPatchedSha256 = '006762aa208eac65b9170cee6ae182f2b33685a477dc755a8067eca3461d94bf'
+$HtmxPatchedSha256 = '39a4db5e41f671e60c8e10d83f8b5ef0a9d9e9dfec90eac2273b430eee4fd2e5'
 $HtmxOobSwapped = 'if(r.shouldSwap){Re(t);je(s,e,e,t,i);Te()}ie(i.elts,'
 $HtmxOobPatched = 'const l=i.elts,k=l.length;if(r.shouldSwap){Re(t);je(s,e,e,t,i);Te()}' +
     'ie(i.elts.slice(i.elts===l?k:k-(l.indexOf(e)>=0?1:0)),'
 $HtmxLookGiven = 'function u(e,t,n,r){qe(e,n,r);'
 $HtmxLookPatched = 'function u(e,t,n,r){'
+$HtmxPostGiven = 'if(c.xhr){if(c.abortable)'
+$HtmxPostPatched = 'if(c.xhr&&!(!d&&t==="post")){if(c.abortable)'
 $WebDeps = @(
     # the declarations of htmx and uPlot, for js-check, not in the package
     @{
@@ -467,7 +469,10 @@ function Invoke-Specs {
 # under the parent of the element swapped, for the one that each id of a fragment replaces, and
 # gives the new one its look until the swap settles. The page settles a swap at once
 # (`defaultSettleDelay`): nothing shows, and the search took 4 s for a table of 10,000 rows. The
-# second patch removes it.
+# second patch removes it. htmx sends one request at a time per element: a click waited for the
+# answer to the one before it, overtaken by a click elsewhere, and only the last one that waited
+# was sent. The third patch sends a post at once, unless its element, or one around it, has an
+# `hx-sync`: the server handles the page's posts in the order they leave (`order.py`).
 function Invoke-WebDeps {
     foreach ($dependency in $WebDeps) {
         Save-Verified $dependency.Url $dependency.Path $dependency.Sha256
@@ -500,7 +505,8 @@ function Invoke-WebDeps {
     $patched = "$PSScriptRoot/$Static/htmx.min.js.tmp"
     # UTF-8 without a BOM, as sed writes it
     $htmx = $htmx.Replace($HtmxOobSwapped, $HtmxOobPatched)
-    [IO.File]::WriteAllText($patched, $htmx.Replace($HtmxLookGiven, $HtmxLookPatched),
+    $htmx = $htmx.Replace($HtmxLookGiven, $HtmxLookPatched)
+    [IO.File]::WriteAllText($patched, $htmx.Replace($HtmxPostGiven, $HtmxPostPatched),
         (New-Object System.Text.UTF8Encoding $false))
     Remove-Item "$Static/htmx.dist.js" -Force
     if (-not (Test-Sha256 $patched $HtmxPatchedSha256)) {

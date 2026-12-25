@@ -164,6 +164,12 @@ The backends then find the view's renderer:
   distribution on the path counts, as for an import.
 - **No scripts of its own on the web.** The page serves only ComposeUI's scripts and
   stylesheets, so a web renderer of a package writes HTML that these scripts already handle.
+- **No `hx-sync` on a control that acts, nor on an element around it.** htmx reads it from the
+  closest one that has it. The page sends each `hx-post` at once, and the server handles them in the
+  order of the user's clicks. With `hx-sync="this:queue all"`, a button holds a click until the
+  answer to the one before it. A click elsewhere, such as on a table's row, overtakes it, and the
+  button acts on another row than the one that the user chose. Keep `hx-sync="this:queue last"` for
+  a value of which only the last one counts, such as a search.
 - **One minor version.** The renderers' base classes, such as `QtWidgetRenderer` and
   `WebRenderer`, are not in the API and can change in any release. Pin ComposeUI to one minor
   version, such as `composeui>=0.6,<0.7`.

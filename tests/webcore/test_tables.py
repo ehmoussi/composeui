@@ -502,6 +502,34 @@ def test_a_row_opened_on_a_page_older_than_its_selection_s_new_rows_is_the_row_s
     assert opened == [first]
 
 
+@pytest.mark.parametrize("mode", list(SelectionMode))
+def test_a_double_click_on_a_row_selects_no_other_row_once_its_first_click_moved_it(
+    tables: tuple[TestClient, HorizontalMainView], mode: SelectionMode
+) -> None:
+    client, view = tables
+    table = view.tables.narrow
+    table.selection_mode = mode
+    table_id = _widget_id(table.renderer)
+    first = table.rows[0]
+    opened: list[list[Any]] = []
+    table.row_activated.connect(lambda row: opened.append(table.rows[row]))
+
+    def reverse() -> None:
+        table.rows = list(reversed(table.rows))
+
+    table.selection_changed.connect(reverse)
+    version = _version(client.get("/").text, f"{table_id}-body")
+    # both clicks leave before the first one's answer shows the new rows
+    for event in ("select", "select", "activate_row"):
+        client.post(
+            f"/_composeui/widget/{table_id}", data={"event": event, "row": "0", "version": version}
+        )
+
+    assert [table.rows[row] for row in table.selected_rows] == [first]
+    # selecting several, nothing says which row the double click meant
+    assert opened == ([first] if mode is SelectionMode.SINGLE else [])
+
+
 def test_a_table_s_rows_are_marked_for_tables_js_once_a_click_opens_them(
     tables: tuple[TestClient, HorizontalMainView],
 ) -> None:
