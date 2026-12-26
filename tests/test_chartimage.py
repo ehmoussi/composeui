@@ -626,6 +626,14 @@ def test_a_filled_line_is_filled_under_the_part_that_goes_back_over_the_rest() -
     assert _filled_at(line, [(1, 0.5), (3, 0.5), (2.5, 1.5), (1.5, 1.5)]) == [True] * 3 + [False]
 
 
+def test_a_filled_step_line_is_filled_up_to_its_gaps() -> None:
+    y = [1, 3, math.nan, 2, math.nan]
+    line = Series.line("Load", range(5), y, fill=True, fill_color="#d00000", step=True)
+
+    points = [(0.5, 0.5), (1.5, 1.5), (3.5, 1), (2.5, 1), (0.5, 2), (3.5, 2.5)]
+    assert _filled_at(line, points) == [True] * 3 + [False] * 3
+
+
 def test_a_filled_line_that_goes_back_with_gaps_alone_fills_nothing() -> None:
     line = Series.line("Load", [0, 1, 0], [math.nan] * 3, fill=True, fill_color="#d00000")
 

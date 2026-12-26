@@ -11915,8 +11915,8 @@ def test_a_line_with_many_small_gaps_is_drawn_whole_and_a_wide_gap_stays_empty(
 
 def test_a_step_line_does_not_rise_across_a_gap(gaps_page: Page) -> None:
     step = _figure(gaps_page, "Step")
-    # of the x from 0 to 20: 1 up to 6, nothing up to 13, then 5
-    assert max(_red_heights(step, 0.32, 0.63)) == 0
+    # of the x from 0 to 20: 1 up to the gap, at 7, nothing up to 13, then 5
+    assert max(_red_heights(step, 0.37, 0.63)) == 0
     assert 0 < max(_red_heights(step, 0.63, 0.98)) <= 4
 
 
@@ -12293,6 +12293,94 @@ class _RepeatedXMainView(MainView):
 _CIRCLE = [
     [function(math.tau * index / 59) for index in range(60)] for function in (math.cos, math.sin)
 ]
+
+
+#: a step line's values: 3 held up to a gap, and 4 up to the one that ends the line
+_HELD = [2, 3, math.nan, 4, math.nan, math.nan]
+
+
+@define_view
+class _HeldStepsMainView(MainView):
+    """Charts of step lines with gaps, whose values are held up to them."""
+
+    linear: ChartView = child(
+        ChartView,
+        title="Linear",
+        series=[
+            Series.line(
+                "Run",
+                range(1, 9),
+                [1, 3, math.nan, 2, 4, 2, math.nan, math.nan],
+                step=True,
+                fill=True,
+            ),
+            # its x are rows of the chart where the other line has no point
+            Series.scatter("Check", [2.5, 6.5, 9], [5, 5, 5]),
+        ],
+    )
+    logs: ChartView = child(
+        ChartView,
+        title="Logs",
+        series=[
+            Series.line(
+                "Run", range(1, 6), [0.01, 0.1, math.nan, 0.05, math.nan], step=True, fill=True
+            )
+        ],
+        y=Axis(scale=Scale.LOG),
+    )
+    lone: ChartView = child(
+        ChartView,
+        title="Lone",
+        series=[
+            Series.line("Run", range(5), [math.nan, 2, math.nan, math.nan, 1], step=True),
+            # the first gap is less than a pixel after its point
+            Series.line("Short", [1, 1.0001, 2, 3, 4], [3, math.nan, math.nan, 4, 4], step=True),
+        ],
+    )
+    slanted: ChartView = child(
+        ChartView, title="Slanted", series=[Series.line("Run", range(1, 7), _HELD, fill=True)]
+    )
+    # a gap less than a pixel wide, after a value held for long: the line crosses it
+    crossed: ChartView = child(
+        ChartView,
+        title="Crossed",
+        series=[
+            Series.line("Run", [0, 2, 2.0001], [1, math.nan, 3], step=True),
+            Series.scatter("Check", [4], [1]),
+        ],
+    )
+    # zoomed before a gap, which is out of the x shown
+    edge: ChartView = child(
+        ChartView,
+        title="Edge",
+        series=[Series.line("Run", range(1, 7), [2, 2, 2, math.nan, 2, 2], fill=True)],
+        region=ChartRegion(x=(2.5, 2.501)),
+    )
+    # zoomed where a value is held: its point is out of the x shown, whose rows are gaps
+    middle: ChartView = child(
+        ChartView,
+        title="Middle",
+        series=[Series.line("Run", range(1, 7), _HELD, step=True)],
+        region=ChartRegion(x=(2.9, 3.2)),
+    )
+    end: ChartView = child(
+        ChartView,
+        title="End",
+        series=[Series.line("Run", range(1, 7), _HELD, step=True)],
+        region=ChartRegion(x=(4.9, 5.1)),
+    )
+    back: ChartView = child(
+        ChartView,
+        title="Back",
+        series=[Series.line("Run", range(6, 0, -1), _HELD, step=True)],
+        region=ChartRegion(x=(3.8, 4.1)),
+    )
+    deep: ChartView = child(
+        ChartView,
+        title="Deep",
+        series=[Series.line("Run", range(1, 7), _HELD, step=True)],
+        region=ChartRegion(x=(4.5, 4.50000003)),
+    )
 
 
 @define_view
@@ -12698,6 +12786,53 @@ def test_a_line_that_goes_back_takes_new_points_and_fits_the_y_range_between_the
     )
     assert _drawn_at(live, [(2, 0), (2, 4), (2, 2)], reach=1) == [True, True, False]
     assert _ranges(live)["y"] == pytest.approx([0, 4.4])
+
+
+def test_a_step_line_holds_its_value_up_to_a_gap(browser: Browser) -> None:
+    app = WebApplication(build_main_view=_HeldStepsMainView).create_starlette_app()
+    with _serve(app) as url, browser.new_context(base_url=url) as context:
+        page = context.new_page()
+        page.goto("/")
+        expect(page.locator("figure canvas")).to_have_count(10)
+        linear, logs, lone = (_figure(page, title) for title in ("Linear", "Logs", "Lone"))
+
+        # the line, then its area, up to the gap at 3 and to the one that ends the line, at 7
+        held: list[tuple[float, float]] = [(2.8, 3), (2.8, 1.5), (6.8, 2), (6.8, 1)]
+        assert _drawn_at(linear, held) == [True] * 4
+        # not in the gaps, nor over the line
+        empty: list[tuple[float, float]] = [
+            (3.2, 3),
+            (3.5, 1),
+            (3.8, 1),
+            (7.2, 2),
+            (7.5, 1),
+            (6.8, 3),
+        ]
+        assert not any(_drawn_at(linear, empty))
+        assert _drawn_at(logs, [(2.8, 0.1), (2.8, 0.02), (4.8, 0.05), (4.8, 0.02)]) == [True] * 4
+        assert not any(_drawn_at(logs, [(3.5, 0.02), (3.5, 0.1), (4.8, 0.09)]))
+
+        # a value held is no dot, as the last point is, and one whose gap is less than a pixel after
+        points: list[tuple[float, float]] = [(1.5, 2), (0.985, 2), (4, 1.03), (1, 3.03)]
+        assert _drawn_at(lone, points) == [True, False, True, True]
+
+        # up to the next point, which is then no dot
+        crossed = _figure(page, "Crossed")
+        assert _drawn_at(crossed, [(1.9, 1), (2, 2), (1.985, 3)]) == [True, True, False]
+
+        # a line that isn't in steps holds nothing
+        slanted = _figure(page, "Slanted")
+        assert _drawn_at(slanted, [(4.5, 4), (4.5, 2)], reach=1) == [False, False]
+
+        # drawn up to the plot's side
+        assert _drawn_at(_figure(page, "Edge"), [(2.501, 1)]) == [True]
+
+        # zoomed on a value held, the y range takes it in
+        assert _drawn_at(_figure(page, "Middle"), [(2.95, 3), (3.05, 3)]) == [True, False]
+        assert _drawn_at(_figure(page, "End"), [(4.95, 4), (5.05, 4)]) == [True, False]
+        assert _drawn_at(_figure(page, "Back"), [(4.05, 3), (3.95, 3)], reach=1) == [True, False]
+        # however far its point is
+        assert _drawn_at(_figure(page, "Deep"), [(4.500000003, 4), (4.500000027, 4)]) == [True] * 2
 
 
 def test_a_line_fits_the_range_of_its_own_y_axis_while_it_is_shown(loops_page: Page) -> None:
