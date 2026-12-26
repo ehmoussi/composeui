@@ -234,6 +234,18 @@ a form. `jobs_poll` runs no event: its response sends the changes that the threa
   server pushes nothing, so an idle page sends nothing, unless it follows other sessions (below).
   A response whose event starts jobs swaps the poller in. Once they end, the answer of the next
   poll brings one that asks nothing.
+- **A wait that would never end.** A job in a transaction that hands over a callback waits for the
+  session's lock. The thread with that lock, a request's or another job's in its callback, can wait
+  for the database. `call_in_session` notes the first wait (`waiting_for_page`). Every 50 ms, a
+  thread that waits for the database (`Turns`, in `core/_turns.py`) looks at what the database's
+  holder waits for, also through another database. It raises `EndlessWaitError` when this is the
+  session's lock that it holds itself. So a wait that ends, however long, never raises. `Turns`
+  gives the database to the threads in the order they came: a `threading.RLock` puts a thread that
+  stops waiting to look behind the others. New and Open drop the jobs first: these stop waiting for
+  the page, and New and Open wait for their transactions to end. A callback of that drop can start
+  another job, which could take the database first: New and Open drop it too, and emit its end once
+  the study is new or open (`Jobs._replacing_study`). Only the database is checked: Python doesn't
+  say which thread sets an `Event`.
 - **When the page asks.** `jobs_poll_delay` gives the poller the shortest wait that a job or a task
   needs (`Jobs._display_waits`). A running job's wait is its task's `DisplayDelay`, from the start
   of its function: 50 ms, then half of the time since the start, up to 300 ms by default. So a

@@ -95,7 +95,9 @@ These are common answers, grouped by kind. Your table can need another one.
 - **A closed session is final.** After a session closes, nothing changes its views or reports to
   its user. Cleanup still runs, such as `Jobs.after_workers` deleting its uploads.
 - **Never wait for the main thread while holding a lock that its callback may need.**
-  `App.call_from_thread` waits. A job's handover must not.
+  `App.call_from_thread` waits. A job's handover must not, except on the web, where it waits for the
+  session's lock: a job in a transaction says so (`waiting_for_page`), and the database refuses the
+  wait that would never end (`EndlessWaitError`).
 - **Compare a timer with the current one before it acts.** Canceling a timer cannot take back a
   call already on its way.
 - **Serialize what depends on global settings,** such as Matplotlib's `rcParams`.

@@ -99,8 +99,9 @@ processes: the process that `run` starts makes a scratch directory and a key tha
 the session cookies, and gives both to the server's processes through environment
 variables. Each process takes the key out of its environment before it runs the app's code, so that
 the programs that the app starts don't inherit it. Each process saves its sessions as it stops, in
-its lifespan's end (`SessionStore.save_all`, with `save_reloaded_state`). The next takes them as
-sessions on disk, and opens one when its cookie comes back, under the same id, as it wakes an idle
-session (see [Sessions on disk](web-sessions.md#sessions-on-disk)). Its pages ask
+its lifespan's end (`SessionStore.save_all`, with `save_reloaded_state`). It drops each session's
+jobs first: a job in a transaction would wait for the session, and the save for the job. The next
+takes them as sessions on disk, and opens one when its cookie comes back, under the same id, as it
+wakes an idle session (see [Sessions on disk](web-sessions.md#sessions-on-disk)). Its pages ask
 `GET /_composeui/reload` every second, naming the process that served them (`reload_poller`):
 another process answers with `HX-Refresh`.

@@ -7,7 +7,7 @@ that page, once: the page that comes back names this version, and a 404 of this 
 a 404. A page before this check names no version: it reloads too.
 
 Save posts a form, which the browser follows: it gets a page that says the study wasn't saved,
-never a page that looks as if it was.
+never a page that looks as if it was. The same page answers a study's download that a job holds up.
 
 A reload says why (`RELOADED_HEADER`), and the reloaded page says so (`reloaded_notice`), with
 whether its last action was lost: the server did nothing of a post that it answered this way.
@@ -55,6 +55,11 @@ OUTDATED_HEADING = T("This page is out of date")
 #: no session: the work went with it
 ENDED_HEADING = T("Your session ended")
 ENDED_MESSAGE = T("Your study wasn't saved, and its unsaved changes are lost.")
+#: a job holds the data that Save copies, and waits for the page (`EndlessWaitError`)
+BUSY_HEADING = T("The app is busy")
+BUSY_MESSAGE = T(
+    "Your study wasn't saved: the app is still writing its data. Try again in a moment."
+)
 BACK_TEXT = T("Back to the app")
 #: a page that followed other sessions' changes, whose session went to disk or ended
 FOLLOW_STOPPED_MESSAGE = T("This page no longer shows the other users' changes.")
@@ -179,9 +184,10 @@ def notice_html(request: Request, heading: str, message: str, *, link: str, link
 
 
 def notice_response(request: Request, heading: str, message: str) -> Response:
-    """Get the page telling that a form's post did nothing, with a link back to the app.
+    """Get the page telling that a request did nothing, with a link back to the app.
 
-    409: the request conflicts with the server's state, an ended session or a new version.
+    409: it conflicts with the server's state, such as an ended session, a new version, or a
+    database that a job holds.
     """
     html = notice_html(request, heading, message, link=back_link(request), link_text=BACK_TEXT)
     return HTMLResponse(html, status_code=409, headers=_NO_STORE)

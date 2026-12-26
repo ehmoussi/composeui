@@ -165,7 +165,7 @@ class Service(Generic[ValueT]):
                 " function, with that job"
             )
             raise RuntimeError(msg)
-        if getattr(TURNS, "held", 0) > 0:
+        if TURNS.held:
             msg = (
                 f"A call to the service {self.__name__} in a transaction of a database"
                 " could wait for ever for a thread that waits for it: make it after"

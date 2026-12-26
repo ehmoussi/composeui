@@ -30,6 +30,7 @@ from typing import TYPE_CHECKING, Any, Callable, Final, NamedTuple, Protocol
 from markupsafe import Markup
 
 from composeui.core._files import partial_path, scratch_directory
+from composeui.core._turns import EndlessWaitError
 from composeui.core._views.dialogs import dialogs_in
 from composeui.core._views.files import MAX_DROP_ENTRIES, PathInputMixin, _publish
 from composeui.core._views.main import session_views
@@ -84,6 +85,7 @@ from composeui.webcore.sessionfolder import (
     write_seen,
     write_user,
 )
+from composeui.webcore.stale import BUSY_MESSAGE
 from composeui.webcore.uploads import MAX_UPLOAD_FILES, UploadRefusal
 from composeui.webcore.webrenderer import (
     UnsupportedEventError,
@@ -826,17 +828,30 @@ class WebSession(RenderTarget):
                     main_view.notify(message, LogType.ERROR)
                     self.pending.update(dirty)
                     return False
-                self._apply(functools.partial(action.dispatch, "triggered", {}))
-                self.pending.update(dirty)
+                try:
+                    self._apply(functools.partial(action.dispatch, "triggered", {}))
+                except EndlessWaitError:
+                    LOGGER.exception("A callback of Save failed: the study wasn't saved.")
+                    raise
+                finally:
+                    self.pending.update(dirty)
                 return True
 
     def save(self, widget_id: str | None) -> tuple[str, bytes, str] | None:
         """Fire Save's own `triggered`, then return `save_state`'s study; None if it is refused.
 
         Under one hold of the lock: Exit in another tab can't close the model between them.
+        Refused too while a job's transaction waits for the page (`EndlessWaitError`): a
+        notification says so.
         """
         with self.lock:
-            return self.save_state(is_save=True) if self.trigger_save(widget_id) else None
+            try:
+                return self.save_state(is_save=True) if self.trigger_save(widget_id) else None
+            except EndlessWaitError:  # in a callback of `triggered`, or as the data is copied
+                with collect_dirty() as dirty:
+                    self.main_view.notify(self.main_view.tr(BUSY_MESSAGE), LogType.ERROR)
+                self.pending.update(dirty)
+                return None
 
     @property
     def _router(self) -> Router | None:
@@ -2465,7 +2480,10 @@ class SessionStore:
         for session_id, session, user, browser in sessions:
             directory = self._directory / session_id
             directory.mkdir(exist_ok=True)
-            session.save_to(directory)
+            with session.lock:
+                # a job in a transaction would wait for the session, and the save for the job
+                session.main_view.jobs._drop_runs()  # noqa: SLF001 (as they end with the process)
+                session.save_to(directory)
             write_user(directory / USER_NAME, user)
             write_user(directory / BROWSER_NAME, browser)
 

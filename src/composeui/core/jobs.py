@@ -71,9 +71,15 @@ YieldT = TypeVar("YieldT")
 #: the job a thread runs, in a job's thread (see `Jobs.start`)
 _CURRENT = threading.local()
 
-#: in a thread, `held`: how many turns on a database it holds (`sqlitemodel`), which another
-#: thread that it waits for could need
-TURNS = threading.local()
+
+class _HeldTurns(threading.local):
+    def __init__(self) -> None:
+        #: an item per turn on a database that this thread holds (`sqlitemodel`), which another
+        #: thread that it waits for could need; another thread can take one out
+        self.held: list[object] = []
+
+
+TURNS = _HeldTurns()
 #: the services of the app building a main view on this thread (`owned_by`)
 _OWNER = threading.local()
 
@@ -290,6 +296,11 @@ class Job(Generic[R, ProgressT]):
     def is_dropped(self) -> bool:
         """Tell whether New, Open or closing the app forgot the job, whose thread may go on."""
         return self._dropped
+
+    @property
+    def _is_ignored(self) -> bool:
+        """Whether its callbacks aren't called any more: dropped, or replaced by a newer run."""
+        return self._dropped or self._superseded
 
     @property
     def is_canceled(self) -> bool:

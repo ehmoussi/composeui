@@ -102,6 +102,10 @@ request order and session lifetime, see [Sessions on the web](web-sessions.md).
   file, and the session marks the study as saved. `GET /_composeui/state` downloads the study
   without marking it as saved. A link can request the file without an explicit Save action, and
   the user may never get the file.
+- **A job that holds the database.** While a job waits for the page in a transaction
+  ([`EndlessWaitError`](web-backend.md)), the study can't be copied. Save answers 204 without the
+  file, and a notification asks the user to try again. The link's GET answers 409 with a page that
+  says the same.
 - **What Save's action changed.** The file can't carry it. `WebSession.trigger_save` keeps the
   changed views in `pending`, as a job's callback does. The next answer sends them, the new
   address, and the language, the title and the jobs' poller if they changed. See "What the

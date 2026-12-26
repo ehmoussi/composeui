@@ -18,6 +18,7 @@ from typing import IO, TYPE_CHECKING, Any, Optional
 
 from composeui.core._files import partial_path, scratch_directory
 from composeui.core._json import read_json
+from composeui.core._turns import EndlessWaitError
 from composeui.core.jobs import starting_study
 from composeui.core.model import InvalidStateError
 
@@ -73,7 +74,7 @@ def new_study(main_view: MainView, model: Model | None) -> None:
         main_view.reset_state()
         if model is not None:
             with starting_study(jobs):
-                model.new()  # its data unchanged when it fails: the study isn't new
+                _new_data(main_view, model)
     with starting_study(jobs):
         # new also when `loaded` raises: as Open
         try:
@@ -83,6 +84,16 @@ def new_study(main_view: MainView, model: Model | None) -> None:
                 main_view.loaded.emit()
         finally:
             main_view._mark_saved()  # noqa: SLF001 (what `loaded`'s callbacks set too)
+
+
+def _new_data(main_view: MainView, model: Model) -> None:
+    """Start new data; when it fails, the data is unchanged: the study isn't new."""
+    try:
+        model.new()
+    except EndlessWaitError:
+        # of a job that the app started as it reset its views: dropped, it stops waiting
+        main_view.jobs.drop()
+        model.new()
 
 
 def save_study(main_view: MainView, model: Model | None, path: Path) -> None:

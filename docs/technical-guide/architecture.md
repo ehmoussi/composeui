@@ -360,7 +360,9 @@ rule: the service's thread is the main thread of its jobs, as a toolkit's is for
   result or an error. The session's job reads it in its own thread, so a session that is busy
   never holds back the service. `Job._when_over` answers for a job that ends without an outcome.
 - **The turns on a database.** `TURNS` counts those of each thread, so that a call in a
-  transaction is refused, rather than wait for a thread that waits for the turn.
+  transaction is refused, rather than wait for a thread that waits for the turn. On the web, it
+  also tells `call_in_session` that a job holds a turn as it waits for the page
+  ([Design of the web backend](web-backend.md), "A wait that would never end").
 - **The order of the end.** The web stops the services after it closes the sessions, also when a
   session fails to close. Qt and Textual ask them to stop first, then close the autosave and the
   model, and wait for the services last. A service's thread drops its jobs (`_Run._end_jobs`), and

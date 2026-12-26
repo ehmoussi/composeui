@@ -17,6 +17,7 @@ from starlette.responses import (
 )
 
 from composeui.core import chartimage
+from composeui.core._turns import EndlessWaitError
 from composeui.core._views.containers import _ROUTE_PATTERN
 from composeui.core.client import building_for_browser
 from composeui.core.view import StreamContent
@@ -38,6 +39,8 @@ from composeui.webcore.page import (
 from composeui.webcore.rendertarget import SESSION_QUERY, TAB_QUERY
 from composeui.webcore.session import MAX_STATE_SIZE, SessionEndedError, answering
 from composeui.webcore.stale import (
+    BUSY_HEADING,
+    BUSY_MESSAGE,
     ENDED_HEADING,
     ENDED_MESSAGE,
     NOT_SAVED_MESSAGE,
@@ -969,12 +972,17 @@ def state_download(request: Request) -> Response:
     """Download the session's state as a file, the web side of `MainView.save_state`.
 
     A plain link, not htmx (htmx can't start downloads); without a session, the
-    browser is sent to the page, which starts one.
+    browser is sent to the page, which starts one. While a job's transaction waits for the
+    page, the browser gets a page that says to try again.
     """
     session = _session(request)
     if session is None:
         return RedirectResponse("/", status_code=303)
-    return _state_file(*session.save_state())
+    try:
+        study = session.save_state()
+    except EndlessWaitError:
+        return notice_response(request, BUSY_HEADING, BUSY_MESSAGE)
+    return _state_file(*study)
 
 
 async def state_save(request: Request) -> Response:
@@ -986,8 +994,9 @@ async def state_save(request: Request) -> Response:
     the user could believe it was. Whether the work is lost depends on the cookie's session:
     none, or one that didn't serve the page, such as the same session woken from the disk.
     A post that names no Save action that the page lets act, such as one disabled since,
-    saves nothing (`WebSession.save`). A session that ends while the post waits gets the page
-    of an ended one. The page that ended it itself goes on where it went (`_goes_on`).
+    saves nothing (`WebSession.save`), nor does one that comes while a job holds the database and
+    waits for the page: a notification says why. A session that ends while the post waits gets
+    the page of an ended one. The page that ended it itself goes on where it went (`_goes_on`).
     """
     form = await read_fields(request)
     tab = form.get(TAB_QUERY)
