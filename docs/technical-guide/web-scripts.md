@@ -158,8 +158,10 @@ swaps that the scripts handle.
   gives uPlot only the gaps wider than a pixel. A step line holds its value up to a gap, but uPlot
   starts each gap at the last point: `drawnGaps` starts it at the gap's own x. uPlot's path ends at
   the last point of the line, so `holdToLastGap` extends it to a gap that ends the line. The
-  server's thinning of a long line (`_thin`) keeps one gap of each bucket, with the point on each
-  side of it. With the bucket's extremes alone, the gap would reach from one to the other.
+  server's thinning of a long line (`_thin`) keeps the widest gap within each bucket, with the point
+  on each side of it. With the bucket's extremes alone, the gap would reach from one to the other.
+  It also keeps the gaps at the two ends of a bucket, which can go on far past it: a step line holds
+  its value up to one.
 - **A line's points alone.** A line can't show a run of points narrower than a pixel between two of
   the gaps that `drawnGaps` keeps. `lonePoints` shows it as a dot. It counts in pixels, not in
   points, so that a small gap on each side of a point leaves the line whole. For a step line, it

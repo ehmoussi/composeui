@@ -308,9 +308,9 @@ Qt, the [toolbar](chart-interactions.md#the-toolbar) adds its own height, 29 pix
   the cursor, and in a stack the bar under the cursor. When a line passes the x several times, it
   shows the value of the part nearest to the cursor. Before the server sends a line of more than
   4,000 points whose x only increase or only decrease, it thins the line to the extremes of each
-  bucket of its points, and keeps one gap of each bucket. A zoom does not bring back the points and
-  the gaps left out. The server sends all the points of a line whose x turn back, such as a spiral.
-  A gap narrower than a pixel does not show.
+  bucket of its points, and keeps the widest gap within each bucket and those at its ends. A zoom
+  does not bring back the points and the gaps left out. The server sends all the points of a line
+  whose x turn back, such as a spiral. A gap narrower than a pixel does not show.
 - **Textual** draws the chart with `textual-plotext` (in the `tui` extra). The user cannot zoom or
   hover, but the chart shows the [region](chart-interactions.md#the-part-shown) that the app sets.
   Its legend names the bars before the lines and the dots.

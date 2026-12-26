@@ -86,17 +86,20 @@ def _json_number(value: float) -> float | None:
 def _thin(
     x: list[float], y: list[float], max_points: int, *, x_log: bool = False
 ) -> tuple[list[float], list[float]]:
-    """Keep each bucket's lowest and highest point, and a gap it holds, of a long series."""
+    """Keep each bucket's lowest and highest point, and its widest gap, of a long series.
+
+    Its x only increase, or only decrease.
+    """
     if len(x) <= max_points:
         return x, y
     # as far along the axis as each is drawn
     places = [math.log10(value) for value in x] if x_log else x
-    # a bucket without a gap keeps two points: with few gaps, buckets of three fit. One with a gap
-    # keeps five, and the wide buckets split into at most as many again
-    kept = _kept_points(y, _bucket_starts(places, max(1, max_points // 3)))
-    for share in (5, 10):
+    # a bucket without a gap keeps two points: with few gaps, buckets of three fit. One with gaps
+    # keeps five, at most ten, and the wide buckets split into at most as many again
+    kept = _kept_points(places, y, _bucket_starts(places, max(1, max_points // 3)))
+    for share in (5, 10, 20):
         if len(kept) > max_points:
-            kept = _kept_points(y, _bucket_starts(places, max(1, max_points // share)))
+            kept = _kept_points(places, y, _bucket_starts(places, max(1, max_points // share)))
     return [x[index] for index in kept], [y[index] for index in kept]
 
 
@@ -112,7 +115,7 @@ def _bucket_starts(places: list[float], count: int) -> list[int]:
         start = bucket * len(places) // count
         end = (bucket + 1) * len(places) // count
         starts.append(start)
-        if places[end - 1] - places[start] > _WIDEST_BUCKET * width:
+        if abs(places[end - 1] - places[start]) > _WIDEST_BUCKET * abs(width):
             columns = [(place - places[0]) // width for place in places[start:end]]
             starts += [
                 start + index
@@ -122,23 +125,34 @@ def _bucket_starts(places: list[float], count: int) -> list[int]:
     return starts
 
 
-def _kept_points(y: list[float], starts: list[int]) -> list[int]:
-    """Get the indexes of the points that `_thin` keeps, in order: at most five a bucket.
+def _kept_points(places: list[float], y: list[float], starts: list[int]) -> list[int]:
+    """Get the indexes of the points that `_thin` keeps, in order: at most ten a bucket.
 
     A gap is kept with the points on each side of it, so that it takes its own room. With its
     bucket's extremes alone, it would reach from one to the other: a series with a small gap in
-    each bucket would be all gaps.
+    each bucket would be all gaps. Of the gaps within a bucket, the widest is kept. So are those at
+    its two ends: they can go on far past it.
     """
     kept: set[int] = set()
     for start, end in zip(starts, [*starts[1:], len(y)]):
         drawn = [index for index in range(start, end) if math.isfinite(y[index])]
-        if len(drawn) > 0:
-            kept.add(min(drawn, key=y.__getitem__))
-            kept.add(max(drawn, key=y.__getitem__))
-        if len(drawn) < end - start:
-            gap = next(i for i in range(start, end) if not math.isfinite(y[i]))
-            after = next((index for index in drawn if index > gap), end)
-            kept.update(index for index in (gap - 1, gap, after) if 0 <= index < len(y))
+        if len(drawn) == 0:
+            kept.update((max(start - 1, 0), start))
+            continue
+        if drawn[0] == start > 0 and not math.isfinite(y[start - 1]):
+            kept.add(start)  # where the gap of the bucket before ends
+        kept.add(min(drawn, key=y.__getitem__))
+        kept.add(max(drawn, key=y.__getitem__))
+        if len(drawn) == end - start:
+            continue
+        if drawn[0] > start:
+            kept.update((max(start - 1, 0), start, drawn[0]))
+        if drawn[-1] < end - 1:
+            kept.update((drawn[-1], drawn[-1] + 1))
+        within = [(before, after) for before, after in zip(drawn, drawn[1:]) if after > before + 1]
+        if len(within) > 0:
+            before, after = max(within, key=lambda gap: abs(places[gap[1]] - places[gap[0]]))
+            kept.update((before, before + 1, after))
     return sorted(kept)
 
 
@@ -181,11 +195,8 @@ def _line_points(
         elif len(x) > 0:  # no place to draw it at: a gap after the point before it
             x.append(x[-1])
             y.append(math.nan)
-    if _is_ascending(x):
+    if _is_ascending(x) or _is_ascending(x[::-1]):
         return _thin(x, y, CHART_MAX_POINTS, x_log=x_log)
-    if _is_ascending(x[::-1]):
-        x, y = _thin(x[::-1], y[::-1], CHART_MAX_POINTS, x_log=x_log)
-        return x[::-1], y[::-1]
     return x, y
 
 
