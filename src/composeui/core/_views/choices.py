@@ -597,6 +597,51 @@ class TreeNode:
     is_bold: bool = False
     is_underlined: bool = False
 
+    # the comparison and the hash that attrs writes, and a deep copy, call themselves for each
+    # level: up to 7 of the 1000 calls that Python allows, for each of `_MAX_TREE_LEVELS`
+
+    @override
+    def __eq__(self, other: object) -> bool:
+        if not isinstance(other, TreeNode):
+            return NotImplemented
+        pairs = [(self, other)]
+        while pairs:
+            node, its_match = pairs.pop()
+            if node is its_match:
+                continue
+            if _node_values(node) != _node_values(its_match):
+                return False
+            pairs.extend(zip(node.children, its_match.children))
+        return True
+
+    @override
+    def __hash__(self) -> int:
+        values = []
+        nodes: list[TreeNode] = [self]
+        while nodes:
+            node = nodes.pop()
+            values.append(_node_values(node))
+            nodes.extend(node.children)
+        return hash(tuple(values))
+
+    def __deepcopy__(self, _memo: dict[int, object]) -> TreeNode:
+        """Give the node itself: neither it nor its children can change."""
+        return self
+
+
+def _node_values(node: TreeNode) -> tuple[object, ...]:
+    """Give the class and the values of `node`, with the number of its children for them."""
+    return (
+        type(node),
+        node.label,
+        node.key,
+        node.icon,
+        node.mark,
+        node.is_bold,
+        node.is_underlined,
+        len(node.children),
+    )
+
 
 def _unstructure_tree_node(node: TreeNode) -> dict[str, Any]:
     # by hand: Python 3.9 doesn't resolve the class naming itself in `children`
@@ -695,6 +740,11 @@ def find_in_tree(nodes: Iterable[TreeNode], search: str) -> Optional[TreeFound]:
     return TreeFound(frozenset(shown), frozenset(opened))
 
 
+#: the most levels of nodes of a `TreeView`: each one takes two levels of a study's JSON, whose
+#: reader stops at `MAX_NESTING`, and two of the 1000 calls that Python allows inside one another
+_MAX_TREE_LEVELS = 400
+
+
 @define_view
 class TreeView(View):
     """Nodes in a tree, e.g. a site's buildings, their floors and their rooms.
@@ -704,7 +754,8 @@ class TreeView(View):
     holds the paths of the expanded nodes, and `toggled` emits a node's path and whether
     it is now expanded. The user selects one node: `selected` holds its path, and
     `selection_changed` emits it. Assign new `nodes` to update the tree: they keep the
-    paths of `expanded` and `selected` still in them, and drop the others.
+    paths of `expanded` and `selected` still in them, and drop the others. A tree holds at most
+    400 levels of nodes: deeper `nodes` raise a `ValueError`.
 
     With `has_search`, a search field above the nodes shows only those whose label holds
     its text, in any case, with the nodes under them, and the nodes above them expanded
@@ -718,6 +769,12 @@ class TreeView(View):
     def _check_nodes(self, _attribute: attrs.Attribute[Any], nodes: list[TreeNode]) -> None:
         paths: set[TreePath] = set()
         for path, _node in walk_tree(nodes):
+            if len(path) > _MAX_TREE_LEVELS:
+                msg = (
+                    f"Cannot set {type(self).__name__}.nodes: they have more than"
+                    f" {_MAX_TREE_LEVELS} levels."
+                )
+                raise ValueError(msg)
             if path in paths:
                 msg = (
                     f"Cannot set {type(self).__name__}.nodes: two nodes at {list(path)} share"

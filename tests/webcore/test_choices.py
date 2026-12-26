@@ -267,7 +267,8 @@ def test_a_tree_posts_its_nodes_selections_and_toggles_swapping_itself_back() ->
     site.nodes = site.nodes[:1]
     fragments = handle_event(tree, "select", _tree_post(buttons["Parking"]))
     assert "Parking" not in _swapped(fragments, tree.widget_id).text
-    handle_event(tree, "toggle", {"path": "not json", "expanded": "true"})
+    for path in ("not json", "[" * 100_000):
+        handle_event(tree, "toggle", {"path": path, "expanded": "true"})
     assert (len(selections), len(toggles)) == (1, 1)
 
     site.is_enabled = False

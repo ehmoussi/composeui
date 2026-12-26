@@ -17,6 +17,7 @@ from pathlib import Path
 from typing import IO, TYPE_CHECKING, Optional
 
 from composeui.core._files import partial_path, scratch_directory
+from composeui.core._json import read_json
 from composeui.core.jobs import starting_study
 from composeui.core.model import InvalidStateError
 
@@ -173,7 +174,7 @@ def open_named_study(  # noqa: PLR0913
             try:
                 # not `archive.read`: it unpacks the whole member before cutting it
                 with archive.open(views) as member:
-                    data = json.loads(member.read(views.file_size))
+                    data = read_json(member.read(views.file_size))
             except ValueError as error:  # also covers bytes that aren't text
                 raise InvalidStateError(invalid) from error
             data = main_view.state_data_from_file(data)

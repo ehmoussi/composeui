@@ -32,6 +32,7 @@ from cattrs.gen import override as attribute_override
 from typing_extensions import override
 
 from composeui.core._files import partial_path
+from composeui.core._json import read_json
 from composeui.core._views import base
 from composeui.core._views.actions import FileMenu, LanguageMenu, ThemeMenu
 from composeui.core._views.base import (
@@ -849,7 +850,7 @@ class MainView(View):
         """Load the state saved in a json file; see `load_state_data`."""
         with filepath.open("rb") as f:
             try:
-                data = json.load(f)
+                data = read_json(f.read())
             except ValueError as error:  # also covers bytes that aren't text
                 msg = f"it isn't a valid {self.extension} file"
                 raise InvalidStateError(msg) from error

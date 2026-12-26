@@ -254,6 +254,25 @@ def test_a_request_finds_its_widget_only_through_the_lookups_that_check_it() -> 
     assert wrong == []
 
 
+def _uses(folder: Path, *names: str) -> list[str]:
+    """Give the places of `folder` that write one of the dotted `names`, or import from it."""
+    return [
+        _where(path, node)
+        for path in _python_files(folder)
+        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8")))
+        if (isinstance(node, ast.Attribute) and ast.unparse(node) in names)
+        or (
+            isinstance(node, ast.ImportFrom)
+            and any(f"{node.module}.{alias.name}" in names for alias in node.names)
+        )
+    ]
+
+
+def test_the_web_reads_json_with_the_reader_that_refuses_a_deep_one() -> None:
+    # a page's post can nest thousands of lists, which `json` reads until the stack overflows
+    assert _uses(SOURCE / "composeui" / "webcore", "json.loads", "json.load") == []
+
+
 def test_mypy_runs_in_a_test_s_process_through_run_mypy_only() -> None:
     # it leaves Python's recursion limit high: a later test overflowed the stack on Windows
     wrong = [

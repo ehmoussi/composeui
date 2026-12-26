@@ -15,6 +15,7 @@ from markupsafe import Markup
 from typing_extensions import Protocol, override
 
 from composeui.core import chartimage
+from composeui.core._json import read_json
 from composeui.core.chartcolors import OVERLAID_OPACITY, SERIES_COLORS
 from composeui.core.renderer import ViewLike
 from composeui.core.view import (
@@ -571,7 +572,7 @@ class WebChartRenderer(_WebRegionRenderer[ChartViewLike]):
         the click, would show the series as they were.
         """
         try:
-            posted = json.loads(form.get("hidden", ""))
+            posted = read_json(form.get("hidden", ""))
         except ValueError:
             posted = None
         if not isinstance(posted, dict) or not all(
