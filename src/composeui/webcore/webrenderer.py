@@ -77,6 +77,10 @@ class UnsupportedEventError(Exception):
         self.renderer = renderer
 
 
+#: no part marked: a widget swaps whole
+_WHOLE: Final[Mapping[str, Any]] = {}
+
+
 def render_dirty(
     dirty: Mapping[str, WebRenderer[Any]], *, tell_outdated: Callable[[], None] | None = None
 ) -> Markup:
@@ -131,6 +135,9 @@ class WebRenderer(Renderer[TView, str]):
     is_labelable: ClassVar[bool] = True
     #: whether the page draws it at its end, whatever holds it, as a dialog
     is_drawn_apart: ClassVar[bool] = False
+    #: the fields, each a set or a bool, that mark the parts to swap, for a widget that can swap
+    #: a part alone, as it now is. Not one that sends what is new, such as a console's lines
+    _part_marks: ClassVar[tuple[str, ...]] = ()
     #: whether it draws a part of a form row other than its field, such as its label: the
     #: row's `tooltip` is its field's
     _is_row_part: ClassVar[bool] = False
@@ -478,9 +485,23 @@ class WebRenderer(Renderer[TView, str]):
         """
         return None
 
-    def show_again(self) -> None:
-        """Send the widget again, as the page lost the answer that may have brought it."""
-        self._mark_dirty(self._view, self.widget_id, None)
+    def changed_parts(self) -> Mapping[str, Any]:
+        """Get the marks of the parts to swap next, which `show_again` takes; empty: the whole."""
+        return {name: getattr(self, name) for name in self._part_marks}
+
+    def show_again(self, parts: Mapping[str, Any] = _WHOLE) -> None:
+        """Send the widget again, as the page lost the answer that may have brought it.
+
+        With the `parts` that the answer brought (`changed_parts`), those alone: the whole would
+        replace a search that the user goes on typing.
+        """
+        if len(parts) == 0:
+            self._mark_dirty(self._view, self.widget_id, None)
+            return
+        for name, value in parts.items():
+            setattr(self, name, getattr(self, name) | value)
+        # only an answer sends parts again, as it collects what changed
+        cast("dict[str, WebRenderer[Any]]", _DIRTY.get())[self.widget_id] = self
 
     def dispatch(self, event: str, form: Mapping[str, str]) -> None:
         """Apply a browser `event` (with its submitted `form` fields) to the view."""

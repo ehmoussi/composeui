@@ -15,7 +15,7 @@ if TYPE_CHECKING:
     from collections.abc import Mapping
 
 from composeui.webcore.changes import _DIRTY
-from composeui.webcore.webrenderer import WebRenderer, _view_html
+from composeui.webcore.webrenderer import _WHOLE, WebRenderer, _view_html
 
 
 class _Swap(enum.Enum):
@@ -102,6 +102,14 @@ class WebDialogRenderer(WebRenderer[DialogView]):
         else:
             self._swap = _Swap.DELETE
             dirty[self.widget_id] = self
+
+    @override
+    def show_again(self, parts: Mapping[str, Any] = _WHOLE) -> None:
+        # the lost answer may have added it, or removed it before it came back: the page
+        # replaces it, or adds it if it lacks it (`page.js`)
+        if self._swap is _Swap.ADD:
+            self._swap = _Swap.REPLACE
+        super().show_again(parts)
 
     @override
     def page_sent(self) -> None:
@@ -227,6 +235,7 @@ class WebFormDialogRenderer(WebDialogRenderer):
     """
 
     _role = "form_dialog"
+    _part_marks = ("_is_whole",)
 
     def __init__(self, view: OkCancelDialogView) -> None:
         super().__init__(view)
@@ -241,6 +250,11 @@ class WebFormDialogRenderer(WebDialogRenderer):
         super().render()
         view = self._form_view
         self._adopt([view.content, view.log_view, *view.buttons])
+
+    @override
+    def changed_parts(self) -> Mapping[str, Any]:
+        # one that the answer adds to the page goes whole, whatever changed in it
+        return {"_is_whole": self._is_whole or self._swap is not _Swap.REPLACE}
 
     @property
     def accept_id(self) -> str:

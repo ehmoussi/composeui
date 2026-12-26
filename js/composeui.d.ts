@@ -64,6 +64,8 @@ declare global {
     "htmx:beforeSwap": CustomEvent<HtmxRequestDetail>;
     /* `target`: the element that the fragment replaces */
     "htmx:oobBeforeSwap": CustomEvent<{ fragment: Element; target: Element }>;
+    /* `content`: a fragment whose element isn't in the page */
+    "htmx:oobErrorNoTarget": CustomEvent<{ content: Element }>;
     "htmx:afterSettle": CustomEvent<{ elt: HTMLElement }>;
     "htmx:load": CustomEvent<{ elt: HTMLElement }>;
   }

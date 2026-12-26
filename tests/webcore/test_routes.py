@@ -55,7 +55,13 @@ from composeui.core.view import (
     define_view,
 )
 from composeui.webcore import webapplication
-from composeui.webcore.order import PAGE_FIELD, PAGE_HEADER, POST_HEADER
+from composeui.webcore.order import (
+    LOST_HEADER,
+    PAGE_FIELD,
+    PAGE_HEADER,
+    POST_HEADER,
+    SHOWN_HEADER,
+)
 from composeui.webcore.page import ANSWER_HEADER, SESSION_TAG_HEADER
 from composeui.webcore.rendertarget import call_in_session
 from composeui.webcore.session import answering
@@ -1213,6 +1219,21 @@ def test_a_click_refused_by_an_upgraded_database_tells_the_user_in_its_answer(
     assert [record.message for record in caplog.records if str(path) in record.message] == [
         f"{path}: {_RESTART} the person who runs it to."
     ]
+
+
+def test_a_lost_answer_s_notice_of_a_table_that_a_database_refuses_comes_again(
+    tmp_path: Path,
+) -> None:
+    with _outdated_book(tmp_path / "book.sqlite") as (browser, session, main_view):
+        browser.headers[PAGE_HEADER] = "0" * 32
+        call_in_session(session, lambda: main_view.set_language("fr"))
+        assert "a mis à jour les données" in _poll(browser).text
+
+        browser.headers.update({SHOWN_HEADER: "1", LOST_HEADER: "1"})
+        answer = _poll(browser)
+
+    notice = _element(answer.text, _widget_id(main_view.notification.renderer))
+    assert "a mis à jour les données" in notice.text
 
 
 def test_a_page_refused_by_an_upgraded_database_says_it_in_a_page_of_its_own(

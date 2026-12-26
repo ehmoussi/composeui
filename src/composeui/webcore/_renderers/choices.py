@@ -170,6 +170,7 @@ class WebComboBoxRenderer(_WebValuesRenderer[TValue]):
 
     _role = "combobox"
     _view: ComboBoxViewLike[TValue]
+    _part_marks = ("_dirty_parts", "_is_whole_dirty")
 
     def __init__(self, view: ComboBoxViewLike[TValue]) -> None:
         super().__init__(view)
@@ -434,6 +435,7 @@ class _WebChoicesRenderer(WebRenderer[MultiValuesViewLike]):
     """
 
     is_labelable = False
+    _part_marks = ("_dirty_parts", "_is_whole_dirty")
 
     def __init__(self, view: MultiValuesViewLike) -> None:
         super().__init__(view)
@@ -689,6 +691,7 @@ class WebTreeRenderer(WebRenderer[TreeView]):
     """
 
     _role = "tree"
+    _part_marks = ("_is_list_dirty", "_is_whole_dirty")
 
     def __init__(self, view: TreeView) -> None:
         super().__init__(view)

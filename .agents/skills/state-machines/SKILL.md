@@ -125,7 +125,9 @@ These are common answers, grouped by kind. Your table can need another one.
 
 ### Requests between the browser and the server
 
-- **An answer can arrive twice, late, or out of order.** Number what can be reordered.
+- **An answer can arrive twice, late, out of order, or never.** Number what can be reordered. Have
+  the receiver name what it lacks, and send the state as it now is, not the text that was lost
+  (`AnswerOrder.lost`).
 - **A failed load needs a way back, if it is safe to repeat.** Clear its pending mark and retry a
   bounded number of times, as `loadLibrary` does. Never retry a post that changes state: `PostOrder`
   refuses a number that it has seen. A repeat of the end of an edit has a new number, and names the

@@ -33,22 +33,46 @@ address names.
   [Listeners, tables, and types](web-scripts.md#listeners-tables-and-types)). Holding the posts back
   in `page.js` fails instead: htmx drops a held request whose element a swap has since replaced, and
   gives no promise to wait on for a trigger's request.
-- **The order of the answers.** An answer can reach the page after a later one. Shown as they
-  come, the earlier one would put older rows over newer ones, or the lines of a console in another
-  order. So each htmx request carries the page's id, and the session numbers its answers to each
-  page as it makes them, under its lock (`ANSWER_HEADER`, `AnswerOrder`). `page.js` shows them in
-  this order. The page can't number its requests instead: a poll that leaves while a large file
-  goes up is answered before the file. A session keeps the numbers of `MAX_ANSWERED_PAGES` (256)
-  pages: the answers to one forgotten start again at 1, and the page, which sees it, follows.
+- **The order of the answers.** An answer can reach the page after a later one. Shown as they come,
+  the earlier one would put older rows over newer ones, or the lines of a console in another order.
+  So each htmx request carries the page's id, and the session numbers its answers to each page as
+  it makes them, under its lock (`ANSWER_HEADER`, `AnswerOrder`). `page.js` shows them in this
+  order. The page can't number its requests instead: a poll that leaves while a large file goes up
+  is answered before the file. A session keeps the numbers of `MAX_ANSWERED_PAGES` (256) pages: the
+  answers to one forgotten start again at 1, and the page, which sees it, follows. The first one
+  brings every widget that the page shows, as the session no longer knows what the page lost.
 - **An answer that comes too early.** Such an answer waits for the earlier ones, and htmx takes its
   request as still under way: a text field's next post waits too (`ANSWER_SHOWN`). It waits only
   while a request under way may bring a missing number, and for `ANSWER_WAIT_MS` (5 s) at most. The
   page counts this time again from each part that it receives of an earlier answer.
-- **An answer that comes after the wait.** The page went on without it, and only the server has
-  every change. So the page doesn't show it, and loads again, at the address that the answer
-  gave, if it opened a page. Before that, it waits until the user has left the field, the form of a
-  table's filter or the slider that they edit, and until no post, such as a file's, and no Save is
-  under way.
+- **An answer that is lost, or that comes after the wait.** The network can fail after the server
+  handled a click: its answer never comes. The page sees the missing number at the next answer. It
+  goes on without the missing one, and drops it if it comes later. Once the page showed an answer,
+  each htmx request gives the number up to which it waits for none (`SHOWN_HEADER`), and those up to
+  it that it lost, if any (`LOST_HEADER`). Until the page reports an answer, `AnswerOrder` keeps the
+  ids of the widgets that it brought, not their HTML. It keeps the last `_MAX_SENT` (256) answers of
+  a page that reports none, and forgets the older ones. The next answer brings these widgets again,
+  as they now are (`WebSession._take_lost`). It also brings the language, the title and the jobs'
+  poller, which any answer may have held, and the page's address if a lost answer gave the last one.
+  The session keeps the ids for that answer too, in case it is lost. The page doesn't load again: a
+  text being typed stays.
+- **The parts of a widget.** A table's search field must not change while the user types in it. So a
+  widget that can swap a part alone, such as a table's rows, names the fields that mark its parts
+  (`_part_marks`). The session keeps these marks with the id, and sends the same parts again. The
+  other widgets come whole: a console or a `ListView` sends only what is new, which would follow
+  lines or items that the page lacks. The page puts the text that the user types in one of its text
+  fields back in the new field ("A text field swapped in" in [The page's scripts](web-scripts.md)).
+- **The dialogs.** A dialog is at the end of the page, apart from the widget that holds it. If its
+  record is gone since the lost answer, the next answer deletes it: nothing else would. If the page
+  never got it, `page.js` adds it (`htmx:oobErrorNoTarget`).
+- **When the page asks.** Once it goes on without an answer, the page polls the jobs' route at once.
+  After a request that got no answer, or an error of the server or of a proxy (5xx), it can't tell
+  whether the server handled the request: only the number of a later answer tells. So it polls
+  `POLL_RETRY_MS` (2 s) later, unless its poller asks sooner, and again until an answer comes. A
+  post waits up to 2 s for the one before it (`ORDER_TIMEOUT`), so the server can take it after that
+  poll. The page then polls once more (`SERVED_LATE_MS`). The change of a click then appears without
+  another click. A poller that only follows other sessions keeps its address, so that its asks don't
+  keep the session alive.
 - **A small change shows at once.** A click must not wait for the thousands of rows of the click
   before it. So the page also shows an answer of at most `EARLY_LENGTH` (20,000 characters) as it
   comes, then again in its turn, over the earlier ones. It does so only when each part replaces a
@@ -280,12 +304,15 @@ With a login proxy, each session belongs to a user, who can log out.
   own setting, never the request's, and `WebSettings` refuses one that isn't a path or an `http` or
   `https` URL in ASCII: it goes in a header. A path that starts with `/\` is refused too: a browser
   reads it as `//`, another site. The answer takes the flag under the lock that ran its request, so
-  another tab's answer can't take it first (`Answer.leaves_to`). Without the session, the route
-  sends the page to the address at once. While a job that `on_log_out` started runs, and while the
-  flag is set, the route runs no `on_log_out` (`WebSession.log_out_clicked`). The flag outlives the
-  job: the job leaves the running set as its callback sets the flag, before a request takes it. A
-  second job's `log_out` would set the flag in a session that stays, and send the user back to the
-  proxy at their next visit. `specs/LogOut.tla` models the flag and these answers.
+  another tab's answer can't take it first (`Answer.leaves_to`). If that answer is lost and the
+  session goes on, the page's next request gets the address again, and a second Log out runs no
+  `on_log_out`. A later log out, such as another tab's, ends this (`AnswerOrder.forget_departures`):
+  the user can have logged in again since. Without the session, the route sends the page to the
+  address at once. While a job that `on_log_out` started runs, and while the flag is set, the route
+  runs no `on_log_out` (`WebSession.log_out_clicked`). The flag outlives the job: the job leaves the
+  running set as its callback sets the flag, before a request takes it. A second job's `log_out`
+  would set the flag in a session that stays, and send the user back to the proxy at their next
+  visit. `specs/LogOut.tla` models the flag and these answers.
 
 ## Sessions on disk
 

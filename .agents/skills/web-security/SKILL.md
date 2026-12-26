@@ -169,8 +169,9 @@ the checklist; the [OWASP Top 10](https://owasp.org/Top10/) is the overview.
     have not come yet, however far below the highest one: the post of a large upload arrives
     after hundreds of keys, a post each. The session numbers its answers to each page
     (`ANSWER_HEADER`), and the page shows them in this order: a route that answers fragments
-    renders them inside `answering(...)` and sends them with `_answered`, else its answer shows
-    as it comes. See the `state-machines` skill.
+    renders them inside `_answering(request)` and sends them with `_answered`, else its answer shows
+    as it comes. A page names the answers that it lost (`LOST_HEADER`), and the session sends
+    their widgets again. See the `state-machines` skill.
 12. **Check what a restored session names.** A saved state holds paths: the session owns a
     folder only after `_saved_uploads` checks that it is ComposeUI's: in the session folder's
     `uploads/`, in a reload's saved sessions' `uploads/`, or else in the process's own folder

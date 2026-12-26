@@ -212,6 +212,8 @@ class WebTextEditorRenderer(WebTextAreaRenderer):
     def takes_events(self) -> bool:
         return super().takes_events and not cast("TextEditorViewLike", self._view).is_read_only
 
+    _part_marks = ("_is_whole",)
+
     def __init__(self, view: TextEditorViewLike) -> None:
         super().__init__(view)
         #: the whole editor is to go to the page, not only the colors of its text
@@ -832,6 +834,7 @@ class WebDateRangeInputRenderer(WebRenderer[DateRangeInputViewLike]):
 
     _role = "date_range_input"
     is_labelable = False
+    _part_marks = ("_dirty_parts", "_is_whole_dirty")
 
     def __init__(self, view: DateRangeInputViewLike) -> None:
         super().__init__(view)

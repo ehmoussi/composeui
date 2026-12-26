@@ -957,6 +957,7 @@ class WebTabsRenderer(WebRenderer[TabView]):
     _role = "tabs"
     #: read by `TabView`: it renders only the tabs, and this renderer their views, once shown
     renders_on_demand = True
+    _part_marks = ("_labels", "_is_whole")
 
     def __init__(self, view: TabView) -> None:
         super().__init__(view)
