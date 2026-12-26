@@ -409,6 +409,15 @@ class Answer(NamedTuple):
     leaves_to: str | None
 
 
+class Departure(NamedTuple):
+    """How a session ended with an answer to one of its pages, such as Exit's."""
+
+    #: the page that the answer takes away (`page_of`)
+    page: str
+    #: where it goes (`Answer.leaves_to`)
+    url: str
+
+
 class SessionEndedError(Exception):
     """A request got its session's lock once the session had ended, such as by another tab's Exit.
 
@@ -493,8 +502,8 @@ class WebSession(RenderTarget):
         self.is_leaving = False
         #: a page of it loaded
         self._has_loaded = False
-        #: the page that this answer takes away (`page_of`); None for one that names none
-        self._leaving_page: str | None = None
+        #: the page that this answer takes away; None for one that names none
+        self.departure: Departure | None = None
         #: the order of each page's posts, which the routes handle in it
         self.post_order = PostOrder()
         #: the requests that take a while outside the session's lock (an upload's body, a
@@ -729,7 +738,7 @@ class WebSession(RenderTarget):
         lock proves nothing: the session can end after it.
         """
         if self.is_over:
-            raise SessionEndedError(self._leaving_page)
+            raise SessionEndedError(None if self.departure is None else self.departure.page)
 
     def _check_not_closed(self) -> None:
         """Raise `SessionEndedError` as a page loads, also once the app closed the session.
@@ -1457,13 +1466,14 @@ class WebSession(RenderTarget):
         """Make the next answer to its page of `body`, under the lock that rendered it."""
         page = _ANSWERED_PAGE.get()
         number = None if page is None else self._answer_order.number(page)
-        # e.g. Exit, or a job's callback: this answer drops the session, once the lock is free. A
-        # request that waits for the lock now comes too late
-        if self.closed and not self.is_leaving:
-            self.is_leaving = True
-            self._leaving_page = page
         # under the same lock as the event: another tab's answer would else take it
         leaves_to = self.take_log_out() or ("/" if self.closed else None)
+        # e.g. Exit, or a job's callback: this answer drops the session, once the lock is free. A
+        # request that waits for the lock now comes too late
+        if leaves_to is not None and self.closed and not self.is_leaving:
+            # the page first: another tab's request may drop the session once it leaves
+            self.departure = None if page is None else Departure(page, leaves_to)
+            self.is_leaving = True
         return Answer(body, self._moved_to(), number, leaves_to)
 
     def _parts(self) -> tuple[str, str, Markup]:
@@ -1775,6 +1785,8 @@ _SESSION_ID = re.compile(r"[A-Za-z0-9_-]{43}")
 #: shortest time in seconds between two checks of every session's expiry, or `ttl` if shorter:
 #: the next check comes with the first request after it
 _MAX_EXPIRY_INTERVAL = 1.0
+#: seconds a page that ended its session has to go to the next one (`SessionStore.left_for`)
+_LEAVING_TIME = 60.0
 
 
 def _release_after_workers(lock: FolderLock, sessions: list[WebSession]) -> None:
@@ -1962,6 +1974,8 @@ class SessionStore:
         #: the expired sessions that a thread closes (`_end_apart`), until each is closed: its
         #: id, user and browser
         self._ending: dict[tuple[str, str | None, str | None], threading.Event] = {}
+        #: where each page that ended its session went, and when (`left_for`)
+        self._left: dict[str, tuple[str, float]] = {}
         self._lock = threading.Lock()
         # absolute: the paths of its uploads, which the fields hold, are then too, on every
         # Python (`mkdtemp` gives a relative one in a relative folder before 3.12)
@@ -2457,7 +2471,30 @@ class SessionStore:
             if entry is None or entry.place is not _Place.LIVE:
                 return
             del self._entries[session_id]
+            assert entry.session is not None  # live
+            departure = entry.session.departure
+            if departure is not None:
+                # at once: the page's next request may come before the session is closed
+                now = time.monotonic()
+                self._left = {
+                    page: (url, since)
+                    for page, (url, since) in self._left.items()
+                    if now - since < _LEAVING_TIME
+                }
+                self._left[departure.page] = departure.url, now
         self._end(session_id, entry)
+
+    def left_for(self, page: str | None) -> str | None:
+        """Get where `page` goes if it ended its own session just now, else None.
+
+        For `_LEAVING_TIME` only: a page still there later never got its answer.
+        """
+        with self._lock:
+            left = None if page is None else self._left.get(page)
+        if left is None:
+            return None
+        url, since = left
+        return url if time.monotonic() - since < _LEAVING_TIME else None
 
     def keep_all(self) -> None:
         """Save every live session into the folder as the server stops, then let it go.

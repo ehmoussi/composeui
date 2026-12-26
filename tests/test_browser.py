@@ -3849,12 +3849,14 @@ def _posted(page: Page) -> contextlib.AbstractContextManager[object]:
 
     Not the permission of notifications that the page reports by itself, as it loads.
     """
-    return page.expect_response(
-        lambda response: (
-            response.request.method == "POST"
-            and "/_composeui/widget/" in response.url
-            and not _reports_permission(response.request)
-        )
+    return page.expect_response(_answers_a_widget_post)
+
+
+def _answers_a_widget_post(response: PageResponse) -> bool:
+    return (
+        response.request.method == "POST"
+        and "/_composeui/widget/" in response.url
+        and not _reports_permission(response.request)
     )
 
 
@@ -4673,6 +4675,79 @@ def test_log_out_in_the_user_menu_goes_to_the_login_proxy_s_address(browser: Bro
         page.get_by_role("button", name="Log out").click()
 
         expect(page).to_have_url(f"{url}/signed-out")
+
+
+@define_view
+class _LeavingMainView(MainView):
+    leave: ButtonView = child(ButtonView)
+    name: InputView = child(InputView)
+
+    @override
+    def __attrs_post_init__(self) -> None:
+        super().__attrs_post_init__()
+        self.leave.text = "Leave"
+        self.leave.clicked.connect(self._leave)
+
+    def _leave(self) -> None:
+        self.log_out()
+        self.close()
+
+
+def test_a_field_changed_while_the_page_leaves_stops_no_log_out(browser: Browser) -> None:
+    settings = WebSettings(user_header="Remote-User", logout_url="/signed-out")
+    app = WebApplication(build_main_view=_LeavingMainView, settings=settings)
+    with (
+        _serve(app.create_starlette_app()) as url,
+        browser.new_context(base_url=url, extra_http_headers={"Remote-User": "ada"}) as context,
+    ):
+        page = context.new_page()
+        waiting: list[Route] = []
+
+        def hold(route: Route) -> None:  # the next page is slow to come
+            waiting.append(route)
+
+        page.route("**/signed-out", hold)
+        page.goto("/")
+        with page.expect_request("**/signed-out"):
+            page.get_by_role("button", name="Leave").click()
+
+        with page.expect_response(_answers_a_widget_post) as posted:
+            # by the keyboard: a locator would wait for the next page
+            page.keyboard.press("Tab")
+            page.keyboard.type("A")
+        assert posted.value.status == 204
+        waiting[0].fulfill(body="Signed out")
+
+        expect(page).to_have_url(f"{url}/signed-out")
+        expect(page.get_by_text("Signed out")).to_be_visible()
+
+
+def test_save_while_the_page_leaves_stops_no_log_out_at_another_site(browser: Browser) -> None:
+    """A form's post stops the page on its way, and its policy lets it go to no other site."""
+    signed_out = "https://sso.example.org/signed-out"
+    settings = WebSettings(user_header="Remote-User", logout_url=signed_out)
+    app = WebApplication(build_main_view=_LeavingMainView, settings=settings)
+    with (
+        _serve(app.create_starlette_app()) as url,
+        browser.new_context(base_url=url, extra_http_headers={"Remote-User": "ada"}) as context,
+    ):
+        page = context.new_page()
+        asked: list[Route] = []
+
+        def answer_the_second(route: Route) -> None:  # the first one is slow to come
+            asked.append(route)
+            if len(asked) > 1:
+                route.fulfill(body="Signed out")
+
+        page.route(signed_out, answer_the_second)
+        page.goto("/")
+        with page.expect_request(signed_out):
+            page.get_by_role("button", name="Leave").click()
+
+        page.keyboard.press("Alt+Shift+KeyS")
+
+        expect(page.get_by_text("Signed out")).to_be_visible()
+        expect(page).to_have_url(signed_out)
 
 
 def test_the_theme_menu_overrides_the_browser_until_set_back_to_system(page: Page) -> None:

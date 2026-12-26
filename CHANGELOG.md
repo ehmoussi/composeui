@@ -146,6 +146,10 @@ backends' modules included, can change in any release without an entry here.
 - On the web, with Starlette 1.0 or later, a page that stayed open without a reload lost its
   session `browser_ttl` after its load, or `session_ttl` if longer, even while the user worked in
   it. Its requests now renew the session's cookie.
+- On the web, after Exit, or Log out in an app that closes too, a click, a change or Save in the
+  page could stop it before the next page came. After Log out, the user stayed logged in. After
+  Exit, the user read that the session ended and that the last action was lost. Now the page goes
+  on to the next one.
 - On the web, when a session expired, the server could answer no other user until its model was
   closed, and an error of the model's `close` went to another user. The server now closes it apart,
   and logs the error.
