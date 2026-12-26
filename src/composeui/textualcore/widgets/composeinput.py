@@ -46,6 +46,9 @@ class ComposeInput(Input):
         super().__init__(*args, **kwargs)
         self.value_changed: Signal[str] = Signal()
         self.value_submitted: SignalNoArgs = SignalNoArgs()
+        #: whether going to another window leaves the edit as it is, until the user is back
+        self.waits_for_return = False
+        self._is_away = False  # so, the edit not finished yet
         self._unit = ""
         self._shows_unit = False  # no: none, or the field is too narrow for it
 
@@ -118,10 +121,25 @@ class ComposeInput(Input):
     def on_input_submitted(self, event: Input.Submitted) -> None:
         self.value_submitted.emit()
 
+    def _come_back(self, has_focus: bool) -> None:
+        if has_focus and self._is_away:
+            self._is_away = False
+            if self.screen.focused is not self:  # another took the focus meanwhile
+                self.value_submitted.emit()
+            elif not all(node.display for node in self.ancestors_with_self):
+                # hidden meanwhile: Textual gives it the focus back, and its keys
+                self.screen.set_focus(None)
+
     def on_blur(self, event: events.Blur) -> None:
         """Match Qt's `QLineEdit.editingFinished`, which fires on Enter *or* blur.
 
         `Input.Submitted` alone only covers Enter; without this, tabbing/clicking
         away from a field (instead of pressing Enter) never fires `editing_finished`.
         """
+        if self.waits_for_return and self.is_attached and self.screen.focused is self:
+            return  # back in the terminal before Textual handled the blur
+        if self.waits_for_return and not self.app.app_focus:
+            self._is_away = True  # Textual takes the focus away with the terminal's
+            self.watch(self.app, "app_focus", self._come_back, init=False)  # once
+            return
         self.value_submitted.emit()

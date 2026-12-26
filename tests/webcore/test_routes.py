@@ -42,7 +42,7 @@ from composeui.core.view import (
     define_view,
 )
 from composeui.webcore import webapplication
-from composeui.webcore.order import PAGE_FIELD, PAGE_HEADER
+from composeui.webcore.order import PAGE_FIELD, PAGE_HEADER, POST_HEADER
 from composeui.webcore.page import ANSWER_HEADER, SESSION_TAG_HEADER
 from composeui.webcore.session import answering
 from composeui.webcore.webapplication import WebApplication, _GZipMiddleware
@@ -667,6 +667,22 @@ def test_a_request_that_waited_while_another_tab_exited_reloads_its_page(
         assert session.has_ended
         assert not _has_acted(main_view)
         assert main_view.notification.message == ""
+
+
+@_EXITS
+def test_a_repeated_post_that_waited_while_another_tab_exited_reloads_its_page(
+    *, answered: bool
+) -> None:
+    with _acting_page() as (page, main_view):
+        request = _click_request(main_view)
+        page.client.request(**request, headers={POST_HEADER: "1"})
+        session = _exit_in_another_tab(page, main_view, answered=answered)
+
+        request["data"]["lost"] = "1"
+        answer: httpx.Response = page.client.request(**request, headers={POST_HEADER: "2"})
+
+        assert (answer.headers["hx-refresh"], answer.text) == ("true", "")
+        assert session.has_ended
 
 
 def test_a_session_saved_to_the_disk_while_a_request_waited_wakes_for_its_page() -> None:

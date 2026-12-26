@@ -1012,6 +1012,13 @@ class WebSession(RenderTarget):
             is_there = self._acting(widget_id, event) is not None
             return self._respond(act) if is_there else None
 
+    def show_again(self, widget_id: str, event: str) -> Answer | None:
+        """Answer an `event` that the widget had already, whose answer the page lost."""
+        with self.lock:
+            self._check_not_ended()
+            renderer = self._acting(widget_id, event)
+            return None if renderer is None else self._respond(renderer.show_again)
+
     def pick_files(
         self, widget_id: str, files: Sequence[ReceivedFile], form: Mapping[str, str] | None = None
     ) -> Answer | None:

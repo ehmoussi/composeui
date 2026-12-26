@@ -17,19 +17,22 @@ address names.
   `ORDER_TIMEOUT` apart. A change wakes only the lowest post that waits: to wake them all costs the
   square of their number. No post replaces one under way (`hx-sync` with `replace`): the page would
   drop the answer of a post that the server handled, with every change that it holds. Each click
-  leaves at once, also while an earlier one from the same button waits for its answer (see [Requests
-  and updates](web-backend.md#requests-and-updates)). A large table sends each place that the user
-  scrolls to from a copy of its field. The copy stays in the page until its answer shows, also when
-  another answer replaces the field, and tells which places are posted already. A session keeps the
-  order of `MAX_PAGES` (32) pages. For each page, it keeps up to 64 numbers that later posts
-  overtook, however far below the highest number they are. The post of a large upload takes its turn
-  once received: the user may have typed hundreds of keys since, a post each. Save's form
+  leaves at once, also while an earlier one from the same button waits for its answer (see
+  [Requests and updates](web-backend.md#requests-and-updates)). A large table sends each place that
+  the user scrolls to from a copy of its field. The copy stays in the page until its answer shows,
+  also when another answer replaces the field, and tells which places are posted already. A session
+  keeps the order of `MAX_PAGES` (32) pages. For each page, it keeps up to 64 numbers that later
+  posts overtook, however far below the highest number they are. The post of a large upload takes
+  its turn once received: the user may have typed hundreds of keys since, a post each. The end of an
+  edit that got no answer comes again under a new number, and names the first one's as `lost`:
+  `PostOrder.take_over` tells whether that one came (see "An end of edit without an answer" in
+  [Listeners, tables, and types](web-scripts.md#listeners-tables-and-types)). Save's form
   (`cui-save`), submitted without htmx, carries no header: `page.js` sets its hidden `page` and
   `post` fields as it is submitted. The text typed since a field's last post goes before any other
-  numbered post (see "A text field left" in [Listeners, tables, and
-  types](web-scripts.md#listeners-tables-and-types)). Holding the posts back in `page.js` fails
-  instead: htmx drops a held request whose element a swap has since replaced, and gives no promise
-  to wait on for a trigger's request.
+  numbered post (see "A text field left" in
+  [Listeners, tables, and types](web-scripts.md#listeners-tables-and-types)). Holding the posts back
+  in `page.js` fails instead: htmx drops a held request whose element a swap has since replaced, and
+  gives no promise to wait on for a trigger's request.
 - **The order of the answers.** An answer can reach the page after a later one. Shown as they
   come, the earlier one would put older rows over newer ones, or the lines of a console in another
   order. So each htmx request carries the page's id, and the session numbers its answers to each

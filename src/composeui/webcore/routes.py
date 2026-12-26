@@ -524,12 +524,16 @@ async def widget_event(request: Request) -> Response:
     with session.held(), answering(page_of(request.headers)):
         fields = await read_fields(request)
         event = fields.pop("event", "")
+        lost = fields.pop("lost", None)
         widget_id = request.path_params["widget_id"]
         try:
             # in the order the page sent its posts, waiting for its turn off any thread
             async with session.post_order.turn(request.headers):
                 # view callbacks are plain sync code: keep them off the event loop
-                result = await run_in_threadpool(session.handle_event, widget_id, event, fields)
+                if lost is None or session.post_order.take_over(request.headers, lost):
+                    result = await run_in_threadpool(session.handle_event, widget_id, event, fields)
+                else:  # its answer alone was lost
+                    result = await run_in_threadpool(session.show_again, widget_id, event)
         except UnsupportedEventError as e:
             return PlainTextResponse(str(e), status_code=400)
         if result is None:

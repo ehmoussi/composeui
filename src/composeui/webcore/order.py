@@ -146,6 +146,21 @@ class PostOrder:
             kept.next = max(kept.next, number + 1)
             kept.wake()
 
+    def take_over(self, headers: Mapping[str, str], lost: str) -> bool:
+        """Tell whether the page's post numbered `lost` never came, to handle its repeat instead.
+
+        The page got no answer to it, so it can't tell. If it comes later, it is a duplicate.
+        For the post with `headers`, during its turn: an earlier post that came is handled.
+        """
+        post = post_of(headers)
+        if post is None or _POST_PATTERN.fullmatch(lost) is None or int(lost) >= post[1]:
+            return True
+        try:
+            self._page(post[0]).admit(int(lost))
+        except DuplicatePostError:
+            return False
+        return True
+
     async def _wait(self, posts: _Page, number: int) -> None:
         """Wait until the post with `number` can be handled."""
 

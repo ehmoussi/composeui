@@ -460,6 +460,10 @@ class WebRenderer(Renderer[TView, str]):
         """
         return None
 
+    def show_again(self) -> None:
+        """Send the widget again, as the page lost the answer that may have brought it."""
+        self._mark_dirty(self._view, self.widget_id, None)
+
     def dispatch(self, event: str, form: Mapping[str, str]) -> None:
         """Apply a browser `event` (with its submitted `form` fields) to the view."""
         raise UnsupportedEventError(self, event)

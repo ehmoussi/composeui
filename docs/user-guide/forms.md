@@ -40,7 +40,7 @@ The fields:
 | --- | --- | --- |
 | `InputView` | `text` | Types a line of text |
 | `TextAreaView` | `text`, with its lines (see [Text area](../widgets/text-number-and-date-fields.md#text-area)) | Types several lines of text |
-| `FloatInputView` | `value`, a `float` or `None`, from `minimum` to `maximum`, with `decimals` and a [`unit`](#a-numbers-unit) | Types a decimal number |
+| `FloatInputView` | `value`, a `float` or `None`, from `minimum` to `maximum`, with `decimals` and a [`unit`](#a-numbers-unit) (see [Decimal numbers](#decimal-numbers)) | Types a decimal number |
 | `IntInputView` | `value`, an `int` or `None`, with a [`unit`](#a-numbers-unit) (see [Integer input](../widgets/text-number-and-date-fields.md#integer-input)) | Types a whole number |
 | `ParsedInputView` | `value`, read from `text` by the app's `parse` (see [Text read by the app](../widgets/text-number-and-date-fields.md#text-read-by-the-app)) | Types a value in the app's format, such as "4 GB" |
 | `DateInputView` | `value`, a `datetime.date` or `None` (see [Date input](../widgets/text-number-and-date-fields.md#date-input)) | Types or picks a date |
@@ -131,6 +131,25 @@ The "?" button's name for screen readers is `help_button_text`, "Help" by defaul
 takes its label as a text, such as `label="Room name"`.
 
 ![The help button reveals a hint beside the room name field](../images/guide/form-help-web.png)
+
+### Decimal numbers
+
+In a `FloatInputView`, the user types a point or a comma for the decimals: "1.5" and "1,5" both give
+1.5. The rule is the same on every backend and in every language of the system. When the user
+presses Enter or leaves the field, a number typed with a comma shows with a point.
+
+- **Thousands.** The field takes no separator of thousands: "1,500" gives 1.5, not 1500.
+- **Exponents.** "2e-3" gives 0.002.
+- **Text that isn't a number.** The field never gives the app "nan", "inf" or a number too large,
+  such as "1e999": `value` keeps the last number read. The app's code can still set `value` to
+  `float("nan")` or `float("inf")`. When the user presses Enter or leaves the field on such a text,
+  Qt and the web show `value` again. They emit `editing_finished` only if the typing changed
+  `value`, as the 1 of "1e" does. Textual keeps the text, shows the field as invalid, and always
+  emits `editing_finished`.
+- **Another window.** The user can go to another window with a number half typed, such as "7e", and
+  finish it once back: the field keeps the text, and emits no `editing_finished` meanwhile. `value`
+  already holds the last number read. A `DateInputView` does the same on Textual and the web, and an
+  `IntInputView` on the web.
 
 ### A number's unit
 

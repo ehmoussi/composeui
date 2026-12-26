@@ -39,6 +39,8 @@ class WebDriver:
         self._client: Optional[TestClient] = None
         self._main_view: Optional[MainView] = None
         self._part = 0  # the text box typed in, which posts `change` once left
+        #: what it posted, until the page is read again, which shows the values instead
+        self._typed: Optional[dict[str, str]] = None
         #: whether a row's menu is open: its list, while the focus is in it; its entry's
         #: click takes the focus away
         self._is_menu_open = False
@@ -68,11 +70,19 @@ class WebDriver:
         assert condition()
 
     async def type(self, view: View, text: str, *, part: int = 0) -> None:
-        self._post(view, part, "input", text)
+        _, attributes, _ = self._text_boxes(view)[part]  # before the post: it loads the page
+        typed = self._post(view, part, "input", text)
         self._part = part
+        self._typed = typed
+        if typed is not None and attributes.get("data-finished-text") == "decimal":
+            # as `page.js` does once the field is left, before it posts the text
+            self._typed = {**typed, "value": typed["value"].replace(",", ".")}
 
     async def leave(self, view: View) -> None:
-        self._post(view, self._part, "change", self.shown_text(view, part=self._part))
+        if self._typed is not None:  # the text typed, as the field still shows it
+            self._send(view, {**self._typed, "event": "change"})
+        else:
+            self._post(view, self._part, "change", self.shown_text(view, part=self._part))
 
     def shown_text(self, view: View, *, part: int = 0) -> str:
         return _shown_text(self._text_boxes(view)[part])
@@ -407,6 +417,7 @@ class WebDriver:
         """
         assert self._client is not None
         assert self._main_view is not None
+        self._typed = None
         router = next(
             (view for view in self._main_view.children_views if isinstance(view, Router)), None
         )
@@ -439,13 +450,16 @@ class WebDriver:
         assert boxes
         return boxes
 
-    def _post(self, view: View, part: int, event: str, text: str) -> None:
+    def _post(self, view: View, part: int, event: str, text: str) -> Optional[dict[str, str]]:
+        """Post `text` as the field's, and get what it posted, None for a read-only field."""
         _, attributes, _ = self._text_boxes(view)[part]
         if "readonly" in attributes:  # a browser neither types in it nor posts it
-            return
+            return None
         box_values: dict[str, str] = json.loads(attributes.get("hx-vals") or "{}")
         value = text.replace("\n", "\r\n")
-        self._send(view, {**box_values, "value": value, "event": event})
+        form = {**box_values, "value": value, "event": event}
+        self._send(view, form)
+        return form
 
     def _send(self, view: View, form: Mapping[str, str]) -> None:
         assert self._client is not None

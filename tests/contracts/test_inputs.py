@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import datetime
+import math
 from pathlib import Path
 from typing import TYPE_CHECKING, NamedTuple
 
@@ -262,6 +263,91 @@ async def test_a_field_reports_the_user_s_text_not_the_code_s_and_finishes_editi
         async with driver.by_code():
             case.set_again(view)
         assert (driver.shown_text(field), seen[reported:]) == (case.shown_again, [])
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("typed", "value"),
+    [
+        ("1,5", 1.5),
+        (",5", 0.5),
+        ("1,500", 1.5),  # a comma never separates thousands
+        ("-3,25", -3.25),
+        ("2,5e-1", 0.25),
+    ],
+)
+async def test_a_decimal_field_reads_a_comma_as_a_point_and_shows_a_point_once_left(
+    driver: Driver, typed: str, value: float
+) -> None:
+    view = _FieldsMainView()
+    ratio = view.ratio
+    seen: list[tuple[str, float | None]] = []
+    ratio.text_changed.connect(lambda _text: seen.append(("changed", ratio.value)))
+    ratio.text_edited.connect(lambda _text: seen.append(("edited", ratio.value)))
+    ratio.editing_finished.connect(lambda: seen.append(("finished", ratio.value)))
+
+    async with driver.open(view):
+        await driver.type(ratio, typed)
+        assert set(seen[-2:]) == {("changed", value), ("edited", value)}
+
+        typing = len(seen)
+        await driver.leave(ratio)
+        shown = driver.shown_text(ratio)
+        assert ("," in shown, float(shown), ratio.value) == (False, value, value)
+        # the text written again isn't the user's: not reported
+        assert seen[typing:] == [("finished", value)]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("typed", ["nan", "-inf", "1e999"])
+async def test_a_decimal_field_never_gives_the_app_a_text_that_is_no_decimal_number(
+    driver: Driver, typed: str
+) -> None:
+    view = _FieldsMainView()
+    ratio = view.ratio
+    ratio.value = 2.5
+    values: list[float | None] = []
+    ratio.text_edited.connect(lambda _text: values.append(ratio.value))
+
+    async with driver.open(view):
+        await driver.type(ratio, typed)
+        await driver.leave(ratio)
+
+    # the value from before, or one typed on the way, such as the 1 of "1e999"
+    assert all(value is not None and math.isfinite(value) for value in [*values, ratio.value])
+
+
+@pytest.mark.asyncio
+async def test_a_decimal_field_left_on_a_number_out_of_range_reports_it(driver: Driver) -> None:
+    view = _FieldsMainView()
+    ratio = view.ratio
+    ratio.maximum = 10
+    finished: list[float | None] = []
+    ratio.editing_finished.connect(lambda: finished.append(ratio.value))
+
+    async with driver.open(view):
+        await driver.type(ratio, "10,5")
+        await driver.leave(ratio)
+        # so that the app's check of the row runs, and refuses it
+        assert (driver.shown_text(ratio), finished) == ("10.5", [10.5])
+
+
+@pytest.mark.asyncio
+async def test_a_decimal_field_shows_and_keeps_the_value_that_a_callback_sets_while_typing(
+    driver: Driver,
+) -> None:
+    view = _FieldsMainView()
+    ratio = view.ratio
+
+    def limit(_text: str) -> None:
+        if ratio.value is not None and ratio.value > 3:
+            ratio.value = 3.0
+
+    ratio.text_edited.connect(limit)
+
+    async with driver.open(view):
+        await driver.type(ratio, "7")
+        assert (driver.shown_text(ratio), ratio.value) == ("3.0", 3.0)
 
 
 @pytest.mark.asyncio

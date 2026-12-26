@@ -13,6 +13,7 @@ from typing import TYPE_CHECKING, Any, Optional
 import attrs
 from attrs import Factory
 from rich.text import Text
+from textual.events import AppBlur, AppFocus, Key
 from textual.geometry import Region
 from textual.widgets import (
     Input,
@@ -389,6 +390,166 @@ async def test_a_float_input_shows_its_value_with_at_most_its_decimals() -> None
         await pilot.press("end", "backspace", *"1.5")
         await pilot.pause()
         assert size.value == 1.5  # what the user types is the value
+
+
+@pytest.mark.asyncio
+async def test_a_float_input_marks_a_text_that_is_no_number_or_out_of_range() -> None:
+    view = TextualDemoMainView()
+    size = view.form.size
+    size.minimum, size.maximum = 0, 10
+    view.render(RendererType.TEXTUAL)
+    assert isinstance(view.renderer, TextualMainRenderer)
+    app = view.renderer.app
+    assert app is not None
+
+    async with app.run_test() as pilot:
+        widget = _field_widget(size.renderer)
+        assert isinstance(widget, Input)
+        await _focus(pilot, widget)
+        for typed, is_valid in [("1,5", True), ("10,5", False), ("1_0", False), ("1,2,", False)]:
+            await pilot.press("ctrl+shift+a", *typed)
+            await pilot.pause()
+            assert (widget.value, widget.is_valid) == (typed, is_valid)
+        await pilot.press("enter")  # the text stays, for the user to fix
+        await pilot.pause()
+        assert (widget.value, widget.is_valid, size.value) == ("1,2,", False, 1.2)
+
+        size.minimum = 2
+        for typed, is_valid in [("1,5", False), ("2,5", True)]:
+            await pilot.press("ctrl+shift+a", *typed)
+            await pilot.pause()
+            assert (widget.value, widget.is_valid) == (typed, is_valid)
+
+
+@pytest.mark.asyncio
+async def test_a_float_input_left_just_after_a_key_keeps_it_and_the_decimals_typed() -> None:
+    view = TextualDemoMainView()
+    size = view.form.size
+    size.decimals = 2
+    view.render(RendererType.TEXTUAL)
+    assert isinstance(view.renderer, TextualMainRenderer)
+    app = view.renderer.app
+    assert app is not None
+    seen: list[tuple[str, float | None]] = []
+    size.text_edited.connect(lambda text: seen.append((text, size.value)))
+    size.editing_finished.connect(lambda: seen.append(("finished", size.value)))
+
+    async with app.run_test() as pilot:
+        widget = _field_widget(size.renderer)
+        assert isinstance(widget, ComposeInput)
+        await _focus(pilot, widget)
+        await pilot.press("ctrl+shift+a", *"1,23")
+        await pilot.pause()
+        seen.clear()
+        other = next(field for field in app.screen.query(Input) if field is not widget)
+        # a click elsewhere just after a key: the blur comes before the message of the change
+        widget.post_message(Key("4", "4"))
+        app.screen.set_focus(other)
+        await _wait_until(pilot, lambda: len(seen) == 2)
+        assert (widget.value, size.value) == ("1.234", 1.234)  # more than `decimals`, as typed
+        assert seen == [("1,234", 1.234), ("finished", 1.234)]
+
+        seen.clear()  # the same after a point
+        await _focus(pilot, widget)
+        await pilot.press("end")
+        widget.post_message(Key("5", "5"))
+        app.screen.set_focus(other)
+        await _wait_until(pilot, lambda: len(seen) == 2)
+        await pilot.pause()  # the message of the change, which reports nothing more
+        assert seen == [("1.2345", 1.2345), ("finished", 1.2345)]
+
+        for name, by_code in [("value", 3.0), ("decimals", 0)]:
+            await _focus(pilot, widget)
+            seen.clear()
+            setattr(size, name, by_code)  # not the user's
+            app.screen.set_focus(other)
+            await _wait_until(pilot, lambda: seen != [])
+            assert seen == [("finished", 3.0)]
+        assert widget.value == "3"
+
+        await _focus(pilot, widget)
+        await pilot.press("ctrl+shift+a", *"1.50", "enter")
+        await pilot.pause()
+        assert widget.value == "1.50"  # typed with a point: left as the user wrote it
+
+
+@pytest.mark.asyncio
+async def test_a_float_input_keeps_its_text_while_the_user_is_in_another_window() -> None:
+    view = TextualDemoMainView()
+    size = view.form.size
+    view.render(RendererType.TEXTUAL)
+    assert isinstance(view.renderer, TextualMainRenderer)
+    app = view.renderer.app
+    assert app is not None
+    finished: list[float | None] = []
+    size.editing_finished.connect(lambda: finished.append(size.value))
+
+    async with app.run_test() as pilot:
+        widget = _field_widget(size.renderer)
+        assert isinstance(widget, ComposeInput)
+        other = next(field for field in app.screen.query(Input) if field is not widget)
+        await _focus(pilot, widget)
+        await pilot.press("ctrl+shift+a", *"1,")
+        for _ in range(2):
+            app.post_message(AppBlur())  # as the terminal tells it
+            await _wait_until(pilot, lambda: not widget.has_focus)
+            assert (widget.value, finished) == ("1,", [])
+            app.post_message(AppFocus())
+            await _wait_until(pilot, lambda: widget.has_focus)
+        await pilot.press("5")
+        app.screen.set_focus(other)
+        await _wait_until(pilot, lambda: finished != [])
+        assert (widget.value, finished) == ("1.5", [1.5])
+
+        # the focus goes to another field meanwhile, as a job's callback can do
+        await _focus(pilot, widget)
+        await pilot.press("ctrl+shift+a", *"2,")
+        app.post_message(AppBlur())
+        await _wait_until(pilot, lambda: not widget.has_focus)
+        app.screen.set_focus(other)
+        await _wait_until(pilot, lambda: other.has_focus)
+        assert finished == [1.5]
+        app.post_message(AppFocus())
+        await _wait_until(pilot, lambda: len(finished) == 2)
+        assert (widget.value, finished) == ("2.", [1.5, 2.0])
+
+        # gone and back before Textual handled the loss of the focus
+        await _focus(pilot, widget)
+        await pilot.press("ctrl+shift+a", *"3,")
+        app.post_message(AppBlur())
+        app.post_message(AppFocus())
+        await _wait_until(pilot, lambda: app.screen.focused is widget)
+        await pilot.press("5")
+        await _wait_until(pilot, lambda: size.value == 3.5)
+        assert (widget.value, finished) == ("3,5", [1.5, 2.0])
+
+        app.post_message(AppBlur())
+        await _wait_until(pilot, lambda: not widget.has_focus)
+        size.is_visible = False  # by the app, meanwhile
+        await _wait_until(pilot, lambda: not widget.is_on_screen)
+        app.post_message(AppFocus())
+        await _wait_until(pilot, lambda: len(finished) == 3)
+        assert (widget.value, widget.has_focus, finished[-1]) == ("3.5", False, 3.5)
+
+
+@pytest.mark.asyncio
+async def test_a_date_input_keeps_its_text_while_the_user_is_in_another_window() -> None:
+    view, app, _ = await _booking_app()
+    finished: list[None] = []
+    view.form.arrival.editing_finished.connect(lambda: finished.append(None))
+
+    async with app.run_test() as pilot:
+        date_input = _field_widget(view.form.arrival.renderer)
+        assert isinstance(date_input, ComposeDateInput)
+        widget = date_input.input
+        await _focus(pilot, widget)
+        await pilot.press("ctrl+shift+a", *"2026-11-0")
+        app.post_message(AppBlur())
+        await _wait_until(pilot, lambda: not widget.has_focus)
+        assert (widget.value, finished) == ("2026-11-0", [])
+        app.post_message(AppFocus())
+        await _wait_until(pilot, lambda: widget.has_focus)
+        assert (widget.value, finished) == ("2026-11-0", [])
 
 
 @pytest.mark.asyncio

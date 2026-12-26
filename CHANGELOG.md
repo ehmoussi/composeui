@@ -110,6 +110,10 @@ backends' modules included, can change in any release without an entry here.
 - A `ListSource` filters a column of numbers, dates, durations or booleans about twice as fast.
   `Filter.matches` can now take a cell's value without its text: the filter then writes the text
   itself, only when its operator reads it.
+- **Breaking:** a `FloatInputView` or a `FormFloatInputView` no longer takes "nan", "inf" or a
+  number too large, such as "1e999", from the user. Before, Textual and the web gave them to the
+  app, and Qt gave the last one. The app's code can still set them. An app whose users typed "inf"
+  for no limit takes an empty field, whose `value` is `None`, instead.
 - **Breaking:** a list or a dict in a view's field with `on_setattr=attrs.setters.NO_OP` can no
   longer change in place, as in any other field: `view.items.append(1)` raises `TypeError`. Set a
   new one, for example with `view.items += [1]`. Before, only the first `+=` of a list ran the
@@ -200,6 +204,26 @@ backends' modules included, can change in any release without an entry here.
   them. Such a field emitted `editing_finished` as the answer came, then never again: it now emits
   it when the user presses Enter or leaves the field. A number or a date half typed, such as `-`,
   also stays when a view around its field changes.
+- A `FloatInputView` or a `FormFloatInputView` now reads a number in the same way on every backend
+  and in every language of the system. A comma counts as a point: "1,5" and "1.5" both give 1.5, and
+  the field shows "1.5" once the user presses Enter or leaves it. Before, on Qt on a system in
+  French, "1.5" gave 15 and "1,5" gave 1. A comma never separates thousands: "1,500" gives 1.5.
+- On Qt, a `FloatInputView` or a `FormFloatInputView` raises no error while the user types a number
+  such as "-3" or "1e5". Left on a text that isn't a number, it shows its value again, as on the
+  web. Left empty or on a number out of its range, or disabled while the user types, it now emits
+  `editing_finished`: a check of the row that runs on this signal didn't run. A value that a
+  `text_edited` callback sets stays: the number typed replaced it in the view, not in the field.
+- On the web, a number field left on a text that isn't a number, such as "4a", now emits
+  `editing_finished` when the typing changed its value, here to 4. A check of the row that runs on
+  this signal didn't run on the new value. On Qt, a decimal field does the same.
+- A decimal number field keeps a text half typed, such as "7e", while the user is in another window.
+  On the web, a number or date field had put its value back, and lost the text, as a date field did
+  on Textual. The edit now ends, with `editing_finished`, once the user leaves the field.
+- On Textual, a decimal number field left just after a key emitted `editing_finished` before its
+  `value` had that key: 1.23 for "1.234". It now emits it with the number typed.
+- On the web, when the network failed as the user left a text field, the app could miss the end of
+  the edit (`editing_finished`), and a number field kept a text that isn't a number. The page now
+  sends the end of the edit again with the user's next action.
 - On the web, the app ignored a large file when the user made more than 64 edits or clicks while
   the browser sent it. It now takes the file.
 - On Qt, the Export of a `HeatmapView`'s context menu writes the cells and their values to an SVG

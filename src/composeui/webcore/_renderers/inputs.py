@@ -12,7 +12,12 @@ from markupsafe import Markup
 from typing_extensions import Protocol, override
 
 from composeui.core._views.controls import RANGE_DASH
-from composeui.core._views.inputs import MAX_HIGHLIGHT_SIZE, date_hint, highlight_lines
+from composeui.core._views.inputs import (
+    MAX_HIGHLIGHT_SIZE,
+    date_hint,
+    highlight_lines,
+    parse_decimal,
+)
 from composeui.core.renderer import ViewLike
 from composeui.core.view import DateRangeInputMixin, parse_date
 from composeui.webcore.changes import _DIRTY
@@ -49,8 +54,9 @@ class _WebTextFieldRenderer(WebRenderer[TTextField]):
         """Get the `<input>` the user types in, with `attributes` and `classes`."""
         # `hx-swap="none"`: the answer to a post doesn't replace the field typed in, which
         # would reset the caret. What the app changed arrives out of band, the field too when
-        # the app set its text or changed a view around it. The page's script says when the
-        # field posts its text (`data-typed-text`, see `page.js`).
+        # the app set its text or changed a view around it, or when a number field is left on
+        # a text that isn't a number. The page's script says when the field posts its text
+        # (`data-typed-text`), and when it is left (`data-finished-text`, see `page.js`).
         disabled = "" if self.is_enabled else " disabled"
         return Html(
             "<input {attributes}"
@@ -384,6 +390,8 @@ class _WebNumberFieldRenderer(_WebTextFieldRenderer[TNumberField]):
     def __init__(self, view: TNumberField) -> None:
         super().__init__(view)
         self._last_posted_text: str | None = None
+        #: whether the user has changed the value since the field was last left
+        self._has_new_value = False
         self._refresh_dispatcher.update(
             {
                 "value": self._refresh_value,
@@ -453,12 +461,16 @@ class _WebNumberFieldRenderer(_WebTextFieldRenderer[TNumberField]):
     @override
     def dispatch(self, event: str, form: Mapping[str, str]) -> None:
         if event == "change" and not self._is_acceptable(form.get("value", "")):
-            # no `editing_finished`, as Qt doesn't emit it for unacceptable text; the
-            # field itself is swapped back, which is safe now that it has been left
-            self._last_posted_text = None
-            self._mark_dirty(self._view, self.widget_id, self._view.value)
+            # the field itself is swapped back, which is safe now that it has been left.
+            # `editing_finished` only for a value changed on the way, such as by the 1 of "1e"
+            self._refresh_value(self._view, self.widget_id, self._view.value)
+            if self._has_new_value:
+                self._has_new_value = False
+                self._view.editing_finished.emit()
             return
         super().dispatch(event, form)
+        if event == "change":
+            self._has_new_value = False
 
     @override
     def page_loads(self) -> None:
@@ -479,9 +491,11 @@ class _WebNumberFieldRenderer(_WebTextFieldRenderer[TNumberField]):
     @override
     def _apply_text(self, text: str) -> None:
         self._last_posted_text = text
+        before = self._view.value
         # transient invalid text while typing (e.g. "-", "1e"); ignore it
         with self.stop_refresh(), contextlib.suppress(ValueError):
             self._view.value = self._parse(text) if text != "" else None
+        self._has_new_value |= self._view.value != before
 
 
 class FloatInputViewLike(_NumberFieldViewLike, Protocol):
@@ -493,8 +507,8 @@ class FloatInputViewLike(_NumberFieldViewLike, Protocol):
     def shown_text(self, value: float | None, decimals: int | None) -> str: ...
 
 
-#: an optionally signed decimal number, partial input ("-", "1.") included
-_DECIMAL_PATTERN = r"[+\-]?[0-9]*([.][0-9]*)?([eE][+\-]?[0-9]*)?"
+#: an optionally signed decimal number, partial input ("-", "1,") included
+_DECIMAL_PATTERN = r"[+\-]?[0-9]*([.,][0-9]*)?([eE][+\-]?[0-9]*)?"
 
 
 class WebFloatInputRenderer(_WebNumberFieldRenderer[FloatInputViewLike]):
@@ -507,9 +521,18 @@ class WebFloatInputRenderer(_WebNumberFieldRenderer[FloatInputViewLike]):
         self._refresh_dispatcher["decimals"] = self._mark_dirty
 
     @override
+    def dispatch(self, event: str, form: Mapping[str, str]) -> None:
+        text = form.get("value", "")
+        posted = self._last_posted_text
+        if event == "change" and posted is not None and text == posted.replace(",", "."):
+            # the page writes the comma typed as a point once the field is left: no new edit
+            self._last_posted_text = text
+        super().dispatch(event, form)
+
+    @override
     @staticmethod
     def _parse(text: str) -> float:
-        return float(text)
+        return parse_decimal(text)
 
     @override
     def _text(self) -> str:
@@ -517,7 +540,9 @@ class WebFloatInputRenderer(_WebNumberFieldRenderer[FloatInputViewLike]):
 
     @override
     def _extra_attributes(self) -> Markup:
-        return Html(' inputmode="decimal" pattern="{}"').format(_DECIMAL_PATTERN)
+        return Html(' inputmode="decimal" pattern="{}" data-finished-text="decimal"').format(
+            _DECIMAL_PATTERN
+        )
 
 
 class IntInputViewLike(_NumberFieldViewLike, Protocol):
@@ -542,7 +567,7 @@ class WebIntInputRenderer(_WebNumberFieldRenderer[IntInputViewLike]):
 
     @override
     def _extra_attributes(self) -> Markup:
-        return Html(' inputmode="numeric" pattern="{}"').format(_INTEGER_PATTERN)
+        return Html(' inputmode="numeric" pattern="{}" data-finished-text').format(_INTEGER_PATTERN)
 
 
 class DateInputViewLike(TextFieldViewLike, Protocol):
@@ -615,7 +640,7 @@ def _date_field_html(
             ' value="{text}"'
             ' placeholder="{date_hint}"'
             ' hx-post="/_composeui/widget/{widget_id}"'
-            ' data-typed-text hx-trigger="typed"'
+            ' data-typed-text data-finished-text hx-trigger="typed"'
             '{field_vals} data-post-event hx-swap="none"'
             ' autocomplete="off"{disabled}>'
             '<button id="{field_id}-pick" type="button"'

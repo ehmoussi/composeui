@@ -440,6 +440,7 @@
     if ("postEvent" in element.dataset) {
       parameters.event = triggering.type === "typed" ? "input" : triggering.type;
     }
+    if ("lostPost" in element.dataset) parameters.lost = element.dataset.lostPost;
     if ("postPicked" in element.dataset) {
       parameters.picked = /** @type {HTMLInputElement} */ (triggering.target).value;
     }
@@ -580,10 +581,11 @@
      the app work, and the page freeze, at each of them. */
   var SLOW_ANSWER_MS = 100;
   /** @typedef {{sent: string, posts: XMLHttpRequest[], hasFailed: boolean,
+   *   finishPost: XMLHttpRequest | null,
    *   isSlow: boolean, isEdited: boolean, typedAt: number, isComposing: boolean,
    *   timer: number | undefined}} TypedText `sent`: the last text posted, or that the server
    *   showed; `posts`: those whose answer doesn't show yet; `hasFailed`: the last one got
-   *   no answer;
+   *   no answer; `finishPost`: the first post that told the end of the edit, if the last one did;
    *   `isSlow`: the last answer to a new text took more than `SLOW_ANSWER_MS`;
    *   `isEdited`: typed in since the last `change` posted;
    *   `isComposing`: the last key didn't end a character, such as an accented or a Chinese
@@ -599,7 +601,7 @@
     if (!("typedText" in field.dataset)) return;
     var text = typedTexts.get(field.id);
     if (text === undefined) {
-      text = {sent: field.defaultValue, posts: [], hasFailed: false,
+      text = {sent: field.defaultValue, posts: [], hasFailed: false, finishPost: null,
         isSlow: false, isEdited: false, typedAt: 0, isComposing: false, timer: undefined};
       typedTexts.set(field.id, text);
     }
@@ -650,9 +652,33 @@
   /** @param {Event} event */
   function finishEdit(event) {
     var field = /** @type {HTMLInputElement} */ (event.target);
+    /* the user goes to another window, with the field still the page's focused one. A number
+       or a date half typed would show as the value: its edit goes on once they are back. */
+    var isAway = !document.hasFocus() && document.activeElement === field;
+    if (!isAway || !("finishedText" in field.dataset)) finishFieldEdit(field);
+  }
+  /* back in the window: a field that lost the focus meanwhile, to a dialog that a job opened
+     for example, had no event for it */
+  window.addEventListener("focus", function () {
+    typedTexts.forEach(function (_text, id) {
+      var field = typedField(id);
+      /* one hidden meanwhile takes no more posts */
+      var isShown = field !== null && field.getClientRects().length > 0;
+      if (field !== null && isShown && field !== document.activeElement) finishFieldEdit(field);
+    });
+  });
+  /** @param {HTMLInputElement} field */
+  function finishFieldEdit(field) {
     var text = typedTexts.get(field.id);
     if (text === undefined || !text.isEdited || isSwapping) return;
     text.isEdited = false;
+    if (field.dataset.finishedText === "decimal" && field.value.includes(",")) {
+      /* a comma counts as a point, which the field shows: here, as an answer can be lost */
+      var start = field.selectionStart;
+      var end = field.selectionEnd;
+      field.value = field.value.replace(/,/g, ".");
+      if (document.activeElement === field) field.setSelectionRange(start, end); /* Enter */
+    }
     if ("movedPause" in field.dataset) {
       /* released, or moved by a key, which can repeat: no pause, but still a post at a time */
       text.typedAt = -Infinity;
@@ -671,11 +697,16 @@
     typedTexts.forEach(function (text, id) {
       var field = typedField(id);
       if (field === null) typedTexts.delete(id); /* its page or its dialog was left */
-      else if (field.value !== text.sent || text.hasFailed) postTypedCopy(field, "typed");
+      else if (field.value !== text.sent) postTypedCopy(field, "typed");
+      /* the server may have finished the edit, only its answer lost: it finishes it once */
+      else if (text.hasFailed && text.finishPost !== null) {
+        postTypedCopy(field, "change", text.finishPost.composeuiPost);
+      } else if (text.hasFailed) postTypedCopy(field, "typed");
     });
   }
-  /** @param {HTMLInputElement} field @param {string} type */
-  function postTypedCopy(field, type) {
+  /** @param {HTMLInputElement} field @param {string} type
+      @param {number} [lost] the number of the post without an answer that this one repeats */
+  function postTypedCopy(field, type, lost) {
     var copy = document.createElement("input");
     copy.type = "hidden";
     copy.name = field.name;
@@ -694,6 +725,7 @@
     }
     copy.setAttribute("hx-trigger", type);
     copy.dataset.typedCopy = field.id;
+    if (lost !== undefined) copy.dataset.lostPost = String(lost);
     document.body.append(copy);
     htmx.process(copy);
     htmx.trigger(copy, type);
@@ -710,6 +742,8 @@
     clearTimeout(text.timer);
     text.sent = sent;
     text.hasFailed = false;
+    if (element.getAttribute("hx-trigger") !== "change") text.finishPost = null;
+    else if (!("lostPost" in element.dataset)) text.finishPost = post;
     text.posts.push(post);
     /* the request's own event, after the swap of its answer: htmx's don't reach the document
        once a swap took the element away */
