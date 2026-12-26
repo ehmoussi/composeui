@@ -114,7 +114,9 @@ The check fails:
 - on text that a catalog misses, because the text would show as written;
 - on a translation whose `{placeholders}` differ from those of the text, because formatting
   it would fail, or leave out a value. The check reads the placeholders as `str.format`
-  does: `{}` by its position, and `{name.real}` as `name`.
+  does: `{}` by its position, and `{name.real}` as `name`. In the app, a text whose
+  translation can't be formatted shows as written in the code, and the log names the translation.
+  For a text formatted twice, the log names only the first of the translations with the same error.
 
 It also lists the entries that no code uses any more. With `--strict`, it fails on them too,
 for example in the app's CI, so that old entries don't pile up:
