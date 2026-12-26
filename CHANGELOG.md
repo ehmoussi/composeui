@@ -263,6 +263,9 @@ backends' modules included, can change in any release without an entry here.
   on Textual. The edit now ends, with `editing_finished`, once the user leaves the field.
 - On Textual, a decimal number field left just after a key emitted `editing_finished` before its
   `value` had that key: 1.23 for "1.234". It now emits it with the number typed.
+- On Textual, a `TextAreaView` or a `TextEditorView` whose text has mixed line ends, such as those
+  of Windows and Linux, reported an edit when the app's code set this text, and gave `text` line
+  ends all alike. It now keeps the text that the code set, and reports only what the user types.
 - On the web, when the network failed as the user left a text field, the app could miss the end of
   the edit (`editing_finished`), and a number field kept a text that isn't a number. The page now
   sends the end of the edit again with the user's next action.
