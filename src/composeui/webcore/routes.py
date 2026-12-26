@@ -413,8 +413,7 @@ def homepage(request: Request) -> Response:
     path = _tab_path(request, session_id, "/") if home is None else session.url(home)
     if path is not None:
         return RedirectResponse(path, status_code=303, headers=_NO_STORE)
-    html = session.page_html(_reload_instance(request), _style_links(request))
-    return _page_response(request, session, html)
+    return _page_response(request, session, *_loaded_page(request, session))
 
 
 @_loaded_again
@@ -437,15 +436,20 @@ def page(request: Request) -> Response:
     if found is None:
         return _too_many_sessions()
     session_id, session, is_new = found
-    if not session.open_route(route, _page_query(request)):
+    path = _tab_path(request, session_id, request.url.path)
+    loaded = None
+    # one hold: another tab's answer can't take the log out that the page asks for as it opens
+    with session.lock:
+        is_found = session.open_route(route, _page_query(request))
+        if is_found and path is None:
+            loaded = _loaded_page(request, session)
+    if not is_found:
         if is_new and _store(request).per_tab:
             _store(request).drop(session_id)
         return PlainTextResponse("Not Found", status_code=404, headers=_NO_STORE)
-    path = _tab_path(request, session_id, request.url.path)
-    if path is not None:
-        return RedirectResponse(path, status_code=303, headers=_NO_STORE)
-    html = session.page_html(_reload_instance(request), _style_links(request))
-    return _page_response(request, session, html)
+    if loaded is None:
+        return RedirectResponse(str(path), status_code=303, headers=_NO_STORE)
+    return _page_response(request, session, *loaded)
 
 
 def reload_poll(request: Request) -> Response:
@@ -557,12 +561,20 @@ def _leave(request: Request, session: WebSession, url: str, *, is_page: bool = F
     return Response(headers={**_NO_STORE, "HX-Redirect": url})
 
 
-def _page_response(request: Request, session: WebSession, html: str) -> Response:
+def _loaded_page(request: Request, session: WebSession) -> tuple[str, str | None]:
+    """Get the page, and where it goes instead if the app logged the user out, else None."""
+    with session.lock:
+        html = session.page_html(_reload_instance(request), _style_links(request))
+        return html, session.take_log_out()
+
+
+def _page_response(
+    request: Request, session: WebSession, html: str, logout_url: str | None
+) -> Response:
     """Answer a page's load with `html`, or with the logout address the app asked for.
 
     E.g. a job's callback logged the user out while the page reloaded.
     """
-    logout_url = session.take_log_out()
     if logout_url is not None:
         return _leave(request, session, logout_url, is_page=True)
     return HTMLResponse(html, headers=_NO_STORE)
@@ -570,9 +582,8 @@ def _page_response(request: Request, session: WebSession, html: str) -> Response
 
 def _widget_response(request: Request, session: WebSession, answer: Answer) -> Response:
     """Answer a widget request with the fragments it changed, and its page."""
-    logout_url = session.take_log_out()
-    if session.closed or logout_url is not None:
-        return _leave(request, session, logout_url or "/")
+    if session.closed or answer.logout_url is not None:
+        return _leave(request, session, answer.logout_url or "/")
     return _answered(session, answer)
 
 
@@ -677,9 +688,8 @@ def widget_fragment(request: Request) -> Response:
     if answer is None:
         return PlainTextResponse("Unknown widget", status_code=404)
     # what changed outside any request came along, e.g. a job's callback that logged out
-    logout_url = session.take_log_out()
-    if logout_url is not None:
-        return _leave(request, session, logout_url)
+    if answer.logout_url is not None:
+        return _leave(request, session, answer.logout_url)
     return _answered(session, answer)
 
 
@@ -905,9 +915,8 @@ def _polled(request: Request, session: WebSession, answer: Answer) -> Response:
     the history too (`Answer.moved`).
     """
     # e.g. a job's callback logged the user out: the page doesn't wait for a click
-    logout_url = session.take_log_out()
-    if logout_url is not None:
-        return _leave(request, session, logout_url)
+    if answer.logout_url is not None:
+        return _leave(request, session, answer.logout_url)
     return _answered(session, answer)
 
 

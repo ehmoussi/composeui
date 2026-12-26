@@ -404,6 +404,8 @@ class Answer(NamedTuple):
     #: its place among the answers to its page, in the order that the session made them (see
     #: `ANSWER_HEADER`); None for a request that names no page
     number: int | None
+    #: where the page goes to log the user out (`WebSession.take_log_out`), else None
+    logout_url: str | None
 
 
 class SessionEndedError(Exception):
@@ -1443,7 +1445,8 @@ class WebSession(RenderTarget):
         """Make the next answer to its page of `body`, under the lock that rendered it."""
         page = _ANSWERED_PAGE.get()
         number = None if page is None else self._answer_order.number(page)
-        return Answer(body, self._moved_to(), number)
+        # under the same lock as the event: another tab's answer would else take it
+        return Answer(body, self._moved_to(), number, self.take_log_out())
 
     def _parts(self) -> tuple[str, str, Markup]:
         """Get the language, title and jobs' poller as the page shows them once sent."""

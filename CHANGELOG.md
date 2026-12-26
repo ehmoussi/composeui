@@ -133,6 +133,8 @@ backends' modules included, can change in any release without an entry here.
   why. The page of Open or of an upload reloads and says that its session ended. Save says that the
   study wasn't saved. Log out goes to the logout address. A page that loads at that moment starts a
   new session.
+- On the web, a click on Log out could leave its page as it was, when another tab asked the server
+  for something at that moment: the other tab went to the logout address instead.
 - On the web, quick clicks could act on another row than the one chosen, or be lost. After a click
   on a table's row, a click on a button, then the same on the next row, the button could act on a
   later row. On a slow network, it did even with 0.3 s between the clicks. Of three quick clicks on
