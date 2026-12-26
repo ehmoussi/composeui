@@ -252,9 +252,11 @@ A long computation can write its rows as it goes.
   `report_progress` or `call_on_main_thread`. In a transaction, such as in the loop over
   `insert_batches` or `fill`, it holds the database meanwhile. A callback that then uses
   `connection()` would wait for the job, and the job for the callback, for ever. Its query raises a
-  `RuntimeError` that says so: the callback stops there, and the job goes on. A `progress`
-  callback of another job runs in that job's function: the error then fails that other job. If the
-  user saves the study at that moment, the callbacks of Save run, but the study isn't saved, and a
+  `RuntimeError` that says so: the callback stops there, and the job goes on. A `progress` callback
+  of another job runs in that job's function: the error then fails that other job. The same error
+  stops a callback when two pages with `shared` databases wait for each other: each one's callback
+  uses the database that the other one's job holds. The rest of both pages goes on. If the user
+  saves the study at that moment, the callbacks of Save run, but the study isn't saved, and a
   notification asks the user to try again.
 - **Exits during a write.** When the app exits while a job writes to the database, the exit waits up
   to 5 s for the write, then interrupts it. The job's write then fails, and its transaction rolls

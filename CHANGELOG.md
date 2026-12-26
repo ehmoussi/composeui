@@ -152,7 +152,8 @@ backends' modules included, can change in any release without an entry here.
 - On the web, a page stopped answering for good, and its job never ended, when a callback used the
   database while the job reported its progress in a transaction. The callback now fails with an
   error that tells what to change, and the job goes on. Save tells the user to try again, and New
-  and Open wait for the transaction to end.
+  and Open wait for the transaction to end. The callback also fails when two pages wait for the
+  `shared` databases of each other's jobs, which froze the pages of the other users too.
 - A task refuses an `every` that is infinite or not a number. On the web, the app's pages failed
   while such a task waited for its next run. On Windows, an `every` of more than 49 days stopped
   each repeating task of the app after its current run.

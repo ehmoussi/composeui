@@ -11,7 +11,7 @@ from typing import Callable
 import pytest
 
 from composeui.core import _turns
-from composeui.core._turns import Turns, waiting_for_page
+from composeui.core._turns import EndlessWaitError, Turns, waiting_for_page
 
 #: the seconds after which a wait has failed: a test never waits so long otherwise
 _LONG = 20
@@ -160,7 +160,7 @@ def test_a_holder_that_no_longer_waits_for_the_page_s_job_does_not_fail_the_page
         check(turns)
 
     def run_job() -> None:  # holds the second database, and waits for the page
-        with second.taken(), waiting_for_page(lambda: threading.get_ident() == page, lambda: False):
+        with second.taken(), waiting_for_page(lambda: page, lambda: False):
             job_waits.set()
             may_end.wait(_LONG)
 
@@ -171,18 +171,21 @@ def test_a_holder_that_no_longer_waits_for_the_page_s_job_does_not_fail_the_page
             holder_stopped.set()
             may_end.wait(_LONG)
 
-    waits_for_this_page = _turns._waits_for_this_page  # noqa: SLF001 (called at each look)
+    wait_of = _turns._wait_of  # noqa: SLF001 (called at each look)
+    looks: list[int] = []
 
-    def waits(thread: int) -> bool:
-        if holder_stopped.is_set():  # a second look: the page did go on waiting
-            may_end.set()
-        elif thread == job.ident:  # the page has read that the holder waits for the job
+    def look_at(thread: int) -> object:
+        looks.append(thread)
+        if looks.count(thread) == 1 and thread == job.ident:
+            # the page has read that the holder waits for the job
             may_stop.set()
             assert holder_stopped.wait(_LONG)
-        return waits_for_this_page(thread)
+        elif looks.count(thread) == 3 and thread == holder.ident:
+            may_end.set()  # another look: the page did go on waiting
+        return wait_of(thread)
 
     monkeypatch.setattr(Turns, "_check_can_come", look)
-    monkeypatch.setattr(_turns, "_waits_for_this_page", waits)
+    monkeypatch.setattr(_turns, "_wait_of", look_at)
     job = threading.Thread(target=run_job, daemon=True)
     job.start()
     assert job_waits.wait(_LONG)
@@ -192,3 +195,118 @@ def test_a_holder_that_no_longer_waits_for_the_page_s_job_does_not_fail_the_page
 
     with first.taken():  # no error
         assert may_end.is_set()
+
+
+def test_a_page_that_another_thread_took_does_not_fail_the_wait_for_it(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    turns, other = Turns(), Turns()
+    this_thread = threading.get_ident()
+    job_waits, holder_waits, may_end = threading.Event(), threading.Event(), threading.Event()
+    checks: list[None] = []
+
+    def page_holder() -> int:
+        """Give a thread that waits for this one's page as it is first read, then left the page."""
+        if threading.get_ident() != this_thread or len(checks) > 1:
+            return 0
+        checks.append(None)
+        return second.ident or 0 if len(checks) == 1 else 0
+
+    def run_first() -> None:
+        with turns.taken(), waiting_for_page(page_holder, lambda: False):
+            job_waits.set()
+            may_end.wait(_LONG)
+
+    def run_second() -> None:
+        with other.taken(), waiting_for_page(lambda: this_thread, lambda: False):
+            holder_waits.set()
+            may_end.wait(_LONG)
+
+    check = Turns._check_can_come  # noqa: SLF001 (called at each look)
+
+    def look(waited: Turns) -> None:
+        check(waited)
+        may_end.set()  # a look ended without an error
+
+    monkeypatch.setattr(Turns, "_check_can_come", look)
+    second = threading.Thread(target=run_second, daemon=True)
+    first = threading.Thread(target=run_first, daemon=True)
+    for thread, waits in ((second, holder_waits), (first, job_waits)):
+        thread.start()
+        assert waits.wait(_LONG)
+
+    with turns.taken():  # no error
+        assert len(checks) == 2  # read, then read again
+
+
+def _failures_of_a_round() -> int:
+    """Have two pages wait for the database of each other's job; get how many of them failed."""
+    databases = (Turns(), Turns())
+    ready, may_click = threading.Barrier(3), threading.Event()
+    failed: list[int] = []
+
+    def run_job(number: int) -> None:
+        page = pages[number]
+        with databases[number].taken(), waiting_for_page(lambda: page.ident or 0, lambda: False):
+            ready.wait(_LONG)
+            page.join(_LONG)
+
+    def run_page(number: int) -> None:
+        may_click.wait(_LONG)
+        try:
+            with databases[1 - number].taken():
+                pass
+        except EndlessWaitError:
+            failed.append(number)
+
+    pages = [threading.Thread(target=run_page, args=(each,), daemon=True) for each in range(2)]
+    jobs = [threading.Thread(target=run_job, args=(each,), daemon=True) for each in range(2)]
+    for thread in (*pages, *jobs):
+        thread.start()
+    ready.wait(_LONG)
+    may_click.set()
+    for thread in (*pages, *jobs):
+        thread.join(_LONG)
+        assert not thread.is_alive()
+    return len(failed)
+
+
+def test_one_page_of_a_round_fails_when_both_look_at_once(monkeypatch: pytest.MonkeyPatch) -> None:
+    is_endless = Turns._is_endless  # noqa: SLF001 (called at each look)
+    both_found = threading.Barrier(2)
+
+    def find(turns: Turns) -> bool:
+        is_found = is_endless(turns)
+        if is_found:  # give the other page the time to find the round too
+            with contextlib.suppress(threading.BrokenBarrierError):
+                both_found.wait(0.5)
+        return is_found
+
+    monkeypatch.setattr(Turns, "_is_endless", find)
+
+    assert _failures_of_a_round() == 1
+
+
+def test_one_page_of_a_round_fails_when_the_other_looks_before_it_has_left(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    check = Turns._check_can_come  # noqa: SLF001 (called at each look)
+    failing: list[int] = []
+    looked: list[int] = []  # the threads whose look ended, in order
+
+    def look(turns: Turns) -> None:
+        thread = threading.get_ident()
+        try:
+            check(turns)
+        except EndlessWaitError:
+            failing.append(thread)
+            if failing[0] == thread:
+                count = len(looked)
+                _wait_until(lambda: any(each != thread for each in looked[count:]))
+            raise
+        finally:
+            looked.append(thread)
+
+    monkeypatch.setattr(Turns, "_check_can_come", look)
+
+    assert _failures_of_a_round() == 1

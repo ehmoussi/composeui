@@ -41,6 +41,7 @@ from composeui.core.view import (
     define_view,
 )
 from composeui.webcore import rendertarget
+from composeui.webcore.rendertarget import PageLock
 from composeui.webcore.session import WebSession
 from composeui.webcore.webapplication import WebModelApplication
 from tests.webcore.support import LOCAL_SERVER, _action_id, _session_of, _widget_id
@@ -94,7 +95,7 @@ def _wait_until(is_reached: Callable[[], bool]) -> None:
 def _wait_for_the_page_wait() -> None:
     """Wait for a job to wait for the page that this thread holds, its transaction open."""
     waits = _turns._PAGE_WAITS  # noqa: SLF001 (no other sign of it)
-    _wait_until(lambda: any(wait.is_held_here() for wait in list(waits.values())))
+    _wait_until(lambda: any(wait.holder == threading.get_ident() for wait in list(waits.values())))
 
 
 @pytest.fixture(autouse=True)
@@ -219,22 +220,22 @@ def _click_add(importing: _Import, act: Callable[[], object]) -> None:
 
 
 def _watch_looks(monkeypatch: pytest.MonkeyPatch, on_look: Callable[[int], None]) -> None:
-    """Call `on_look` with the number of each look of this thread at who waits for the page.
+    """Call `on_look` with the number of each look of this thread at what another waits for.
 
     A thread that waits for the database looks at its holder, then at those that it waits for.
     """
     looks = 0
     test = threading.get_ident()
-    waits_for_this_page = _turns._waits_for_this_page  # noqa: SLF001 (called at each look)
+    wait_of = _turns._wait_of  # noqa: SLF001 (called at each look)
 
-    def look(thread: int) -> bool:
+    def look(thread: int) -> object:
         nonlocal looks
         if threading.get_ident() == test:
             looks += 1
             on_look(looks)
-        return waits_for_this_page(thread)
+        return wait_of(thread)
 
-    monkeypatch.setattr(_turns, "_waits_for_this_page", look)
+    monkeypatch.setattr(_turns, "_wait_of", look)
 
 
 def test_a_job_reports_in_a_transaction_while_the_page_is_free(importing: _Import) -> None:
@@ -505,10 +506,161 @@ def test_another_session_waits_for_the_shared_database_of_a_job_that_waits_for_i
 
     threading.Thread(target=hold_page, daemon=True).start()
     assert job_waits.wait(_LONG)
-    _watch_looks(monkeypatch, lambda looks: may_free_page.set() if looks == 2 else None)
+    # each look finds the import, then the thread that has its page, which waits for nothing
+    _watch_looks(monkeypatch, lambda looks: may_free_page.set() if looks == 3 else None)
 
     with second.lock:
         assert second_model.study.pipes.names() == ["imported"]
+
+
+class _TwoShared(DatabaseModel):
+    """Two databases that every session shares."""
+
+    stock: _PipeDatabase
+    orders: _PipeDatabase
+
+
+def _two_shared() -> type[_TwoShared]:
+    # of their own: the process keeps one per class, with its rows, past the test
+    class Stock(_PipeDatabase):
+        pass
+
+    class Orders(_PipeDatabase):
+        pass
+
+    class Model(_TwoShared):
+        stock = shared(Stock)
+        orders = shared(Orders)
+
+    return Model
+
+
+class _Click(threading.Thread):
+    """A click of a session's user, whose callback adds a pipe to `pipes`."""
+
+    def __init__(self, session: WebSession, pipes: _Pipes) -> None:
+        super().__init__(daemon=True)
+        self._session = session
+        self._pipes = pipes
+        self.has_page = threading.Event()
+        self.may_add = threading.Event()
+        self.error: Exception | None = None
+
+    @override
+    def run(self) -> None:
+        with self._session.lock:
+            self.has_page.set()
+            assert self.may_add.wait(_LONG)
+            try:
+                self._pipes.add("clicked")
+            except EndlessWaitError as error:
+                self.error = error
+
+
+def test_two_pages_that_wait_for_the_database_of_each_other_s_import_do_not_block_the_users(
+    bench: _Bench,
+) -> None:
+    model_type = _two_shared()
+    alice, bob, carl = model_type(), model_type(), model_type()
+    session, other_session = bench.session(alice), bench.session(bob)
+    imports = [
+        bench.start_import(session, alice.stock.pipes),
+        bench.start_import(other_session, bob.orders.pipes),
+    ]
+    clicks = [_Click(session, alice.orders.pipes), _Click(other_session, bob.stock.pipes)]
+    for click, importing in zip(clicks, imports):
+        click.start()
+        assert click.has_page.wait(_LONG)
+        importing.may_report.set()
+    # each import waits for its own page
+    waits = _turns._PAGE_WAITS  # noqa: SLF001 (no other sign of it)
+    _wait_until(lambda: {wait.holder for wait in list(waits.values())} >= {c.ident for c in clicks})
+
+    for click in clicks:
+        click.may_add.set()
+    with bench.session(carl).lock:
+        carl.stock.pipes.add("carl's")  # the page of a user who has no part in it
+
+    for click in clicks:
+        click.join(_LONG)
+        assert not click.is_alive()
+    for importing in imports:
+        importing.wait()
+        assert importing.view.progress.text == "1 written"
+    assert len([click for click in clicks if click.error is not None]) == 1
+    names = [*carl.stock.pipes.names(), *carl.orders.pipes.names()]
+    assert sorted(names) == ["carl's", "clicked", "imported", "imported"]
+
+
+def test_a_click_waits_for_the_import_of_a_page_that_waits_for_a_transaction_that_ends(
+    bench: _Bench, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    model_type = _two_shared()
+    alice, bob, carl = model_type(), model_type(), model_type()
+    session, other_session, last_session = (bench.session(each) for each in (alice, bob, carl))
+    importing = bench.start_import(other_session, bob.orders.pipes)
+    is_writing, may_end = threading.Event(), bench.event()
+
+    def write(_job: Job[None, None]) -> None:
+        with carl.stock.pipes.connection():
+            is_writing.set()
+            assert may_end.wait(_LONG)
+
+    with last_session.lock:
+        last_session.main_view.jobs.start(write)
+    assert is_writing.wait(_LONG)
+    click = _Click(other_session, bob.stock.pipes)
+    click.start()
+    assert click.has_page.wait(_LONG)
+    importing.may_report.set()
+    click.may_add.set()
+    _wait_until(lambda: click.ident in _turns._TURN_WAITS)  # noqa: SLF001 (no other sign of it)
+    waits = _turns._PAGE_WAITS  # noqa: SLF001 (no other sign of it)
+    _wait_until(lambda: any(wait.holder == click.ident for wait in list(waits.values())))
+    # each look finds the import, the click that has its page, then the job that writes
+    _watch_looks(monkeypatch, lambda looks: may_end.set() if looks == 4 else None)
+
+    with session.lock:
+        assert alice.orders.pipes.names() == ["imported"]
+
+    click.join(_LONG)
+    assert click.error is None
+
+
+def test_a_callback_fails_while_a_thread_of_the_app_waits_for_the_page_in_a_transaction(
+    bench: _Bench,
+) -> None:
+    model = _PipeModel()
+    session = bench.session(model)
+    renderer = session.main_view.renderer
+    assert renderer is not None
+    called: list[str] = []
+
+    def write() -> None:
+        with model.study.pipes.connection():
+            model.study.pipes.add("written")
+            renderer.call_on_main_thread(lambda: called.append("told"))
+
+    thread = threading.Thread(target=write, daemon=True)
+    with session.lock:
+        thread.start()
+        _wait_for_the_page_wait()
+        with pytest.raises(EndlessWaitError):
+            model.study.pipes.names()
+
+    thread.join(_LONG)
+    assert called == ["told"]
+    assert model.study.pipes.names() == ["written"]
+
+
+def test_the_page_s_lock_tells_which_thread_has_it() -> None:
+    lock = PageLock()
+
+    with lock:
+        with lock:
+            assert lock.holder == threading.get_ident()
+        assert lock.holder == threading.get_ident()  # taken twice, given back once
+    assert lock.holder == 0
 
 
 class _ServedModel(_PipeModel):
@@ -631,11 +783,9 @@ def test_new_and_open_wait_for_the_transaction_of_a_job_that_waits_for_the_page(
     waiting_for_page = _turns.waiting_for_page
 
     @contextlib.contextmanager
-    def waiting(
-        is_held_here: Callable[[], bool], is_ignored: Callable[[], bool]
-    ) -> Generator[None]:
+    def waiting(get_holder: Callable[[], int], is_ignored: Callable[[], bool]) -> Generator[None]:
         # the job still says that it waits as New first looks for the database
-        with waiting_for_page(is_held_here, is_ignored):
+        with waiting_for_page(get_holder, is_ignored):
             yield
             assert has_looked.wait(_LONG)
 
