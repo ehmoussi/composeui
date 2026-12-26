@@ -266,6 +266,23 @@ async def test_a_field_reports_the_user_s_text_not_the_code_s_and_finishes_editi
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("name", ["notes", "deck"])
+async def test_a_text_with_mixed_line_ends_set_by_code_is_no_edit_of_the_user(
+    driver: Driver, name: str
+) -> None:
+    view = _FieldsMainView()
+    field = getattr(view, name)
+    seen: list[str] = []
+    field.text_changed.connect(seen.append)
+    field.text_edited.connect(seen.append)
+
+    async with driver.open(view):
+        async with driver.by_code():
+            field.text = "One\r\nline\neach"
+        assert (seen, field.text) == ([], "One\r\nline\neach")
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize(
     ("typed", "value"),
     [

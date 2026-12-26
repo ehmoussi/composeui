@@ -97,8 +97,7 @@ class TextualTextAreaRenderer(TextualWidgetRenderer[InputViewLike, ComposeTextAr
 
     @staticmethod
     def _refresh_text(_view: InputViewLike, rendered_object: ComposeTextArea, value: str) -> None:
-        if value != rendered_object.text:  # the same text keeps the cursor
-            rendered_object.text = value
+        rendered_object.set_text(value)
 
     @staticmethod
     def _refresh_placeholder(
@@ -107,8 +106,6 @@ class TextualTextAreaRenderer(TextualWidgetRenderer[InputViewLike, ComposeTextAr
         rendered_object.placeholder = value
 
     def _update_text(self, text: str) -> None:
-        if text == self._view.text:  # the text the view set, not an edit
-            return
         self._is_edited = True
         with self.stop_refresh():
             self._view.text = text
@@ -187,8 +184,7 @@ class TextualTextEditorRenderer(TextualWidgetRenderer[TextEditorViewLike, Compos
     def _refresh_text(
         _view: TextEditorViewLike, rendered_object: ComposeTextEditorBox, value: str
     ) -> None:
-        if value != rendered_object.editor.text:  # the same text keeps the cursor
-            rendered_object.editor.text = value
+        rendered_object.editor.set_text(value)
 
     @staticmethod
     def _refresh_placeholder(
@@ -225,8 +221,6 @@ class TextualTextEditorRenderer(TextualWidgetRenderer[TextEditorViewLike, Compos
         rendered_object.editor.set_read_only(is_read_only=value)
 
     def _update_text(self, text: str) -> None:
-        if text == self._view.text:  # the text the view set, not an edit
-            return
         self._is_edited = True
         with self.stop_refresh():
             self._view.text = text
