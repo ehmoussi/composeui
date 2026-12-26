@@ -50,6 +50,7 @@ not in the package: run them from a clone of the repository (see
 - [Forms](user-guide/forms.md)
   - [Forms and their fields](user-guide/forms.md#forms-and-their-fields)
     - [Help on a form row](user-guide/forms.md#help-on-a-form-row)
+    - [Decimal numbers](user-guide/forms.md#decimal-numbers)
     - [A number's unit](user-guide/forms.md#a-numbers-unit)
     - [Choices in a row or a column](user-guide/forms.md#choices-in-a-row-or-a-column)
   - [Check a form](user-guide/forms.md#check-a-form)

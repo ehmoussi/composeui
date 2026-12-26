@@ -31,7 +31,7 @@ from composeui.webcore.order import (
     PostOrder,
 )
 from tests.growth import growth
-from tests.webcore.support import _action_id, _field_id
+from tests.webcore.support import _action_id, _element, _field_id
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -316,6 +316,46 @@ def test_a_duplicate_post_gets_an_empty_answer_and_changes_nothing(
 
     assert (response.status_code, response.text) == (204, "")
     assert main_view.form.age.value == 9.0
+
+
+def test_an_edit_whose_post_got_no_answer_ends_once(
+    main_view: HelloMainView, client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr("composeui.webcore.order.ORDER_TIMEOUT", 0.05)
+    age = main_view.form.age
+    age_id = _field_id(age)
+    finished: list[float | None] = []
+    age.editing_finished.connect(lambda: finished.append(age.value))
+
+    def leave(number: int, text: str, lost: str | None = None) -> tuple[int, str]:
+        response = client.post(
+            f"/_composeui/widget/{age_id}",
+            data={"value": text, "event": "change", **({} if lost is None else {"lost": lost})},
+            headers={PAGE_HEADER: _PAGE, POST_HEADER: str(number)},
+        )
+        return response.status_code, response.text
+
+    leave(1, "5")
+    age.value = 9.0  # by the app, after the post
+    status, fragments = leave(2, "5", lost="1")  # it came: only its answer was lost
+    assert (status, age.value, finished) == (200, 9.0, [5.0])
+    assert _element(fragments, age_id).attributes["value"] == "9"
+
+    # the same text typed again, whose post 3 never came
+    status, _ = leave(4, "5", lost="3")
+    assert (status, age.value, finished) == (200, 5.0, [5.0, 5.0])
+    leave(5, "5", lost="3")  # the repeat's own answer was lost too
+    assert finished == [5.0, 5.0]
+    assert leave(3, "5")[0] == 204  # it comes at last
+    assert finished == [5.0, 5.0]
+
+    # no number of an earlier post, which the page never sends: an edit as any other
+    for number, lost in [(6, "6"), (7, "99"), (8, "x")]:
+        finished.clear()
+        leave(number, "5", lost=lost)
+        assert finished == [5.0]
+    main_view.form.age.is_enabled = False
+    assert leave(9, "5", lost="8")[0] == 400
 
 
 def test_a_post_waits_for_a_missing_one_only_so_long(monkeypatch: pytest.MonkeyPatch) -> None:

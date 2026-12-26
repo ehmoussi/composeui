@@ -6,11 +6,11 @@ import contextlib
 from typing import TYPE_CHECKING, cast
 
 from textual.content import Content
-from textual.validation import Integer, Number
+from textual.validation import Integer, Number, ValidationResult
 from typing_extensions import Protocol, override
 
 from composeui.core._views.content import matches_text
-from composeui.core._views.inputs import date_hint
+from composeui.core._views.inputs import date_hint, is_decimal, parse_decimal
 from composeui.core.renderer import ViewLike
 from composeui.core.view import DateRangeInputMixin
 from composeui.textualcore.textualrenderer import PIXELS_PER_ROW, TextualWidgetRenderer
@@ -264,11 +264,24 @@ def _refresh_unit(_view: ViewLike, rendered_object: ComposeInput, value: str) ->
     rendered_object.set_unit(value)
 
 
+class _Decimal(Number):
+    """Textual's check of a number and its range, for the texts that `parse_decimal` reads."""
+
+    @override
+    def validate(self, value: str) -> ValidationResult:
+        try:
+            number = parse_decimal(value)
+        except ValueError:
+            return ValidationResult.failure([Number.NotANumber(self, value)])
+        return super().validate(str(number))
+
+
 class TextualFloatInputRenderer(TextualWidgetRenderer[FloatInputViewLike, ComposeInput]):
     _marks_invalid = True
 
     def __init__(self, view: FloatInputViewLike) -> None:
         super().__init__(view)
+        self._known_text = ""  # the last one typed that the view heard of, or that code set
         self._refresh_dispatcher.update(
             {
                 "value": self._refresh_value,
@@ -286,20 +299,23 @@ class TextualFloatInputRenderer(TextualWidgetRenderer[FloatInputViewLike, Compos
     def render(self) -> None:
         if self._rendered_object is None:
             self._rendered_object = ComposeInput()
+            self._rendered_object.waits_for_return = True
             self._rendered_object.value_changed.connect(self._update_text)
             self._rendered_object.value_submitted.connect(self._editing_finished)
 
-    @staticmethod
     def _refresh_value(
-        view: FloatInputViewLike, rendered_object: ComposeInput, value: float | None
+        self, view: FloatInputViewLike, rendered_object: ComposeInput, value: float | None
     ) -> None:
-        rendered_object.set_value(view.shown_text(value, view.decimals))
+        self._show(rendered_object, view.shown_text(value, view.decimals))
 
-    @staticmethod
     def _refresh_decimals(
-        view: FloatInputViewLike, rendered_object: ComposeInput, value: int | None
+        self, view: FloatInputViewLike, rendered_object: ComposeInput, value: int | None
     ) -> None:
-        rendered_object.set_value(view.shown_text(view.value, value))
+        self._show(rendered_object, view.shown_text(view.value, value))
+
+    def _show(self, field: ComposeInput, text: str) -> None:
+        self._known_text = text
+        field.set_value(text)
 
     @staticmethod
     def _refresh_placeholder(
@@ -314,7 +330,7 @@ class TextualFloatInputRenderer(TextualWidgetRenderer[FloatInputViewLike, Compos
         rendered_object.validators = [
             v for v in rendered_object.validators if not isinstance(v, Number)
         ]
-        rendered_object.validators.append(Number(minimum=value, maximum=_view.maximum))
+        rendered_object.validators.append(_Decimal(minimum=value, maximum=_view.maximum))
 
     @staticmethod
     def _refresh_maximum(
@@ -323,16 +339,25 @@ class TextualFloatInputRenderer(TextualWidgetRenderer[FloatInputViewLike, Compos
         rendered_object.validators = [
             v for v in rendered_object.validators if not isinstance(v, Number)
         ]
-        rendered_object.validators.append(Number(minimum=_view.minimum, maximum=value))
+        rendered_object.validators.append(_Decimal(minimum=_view.minimum, maximum=value))
 
     def _update_text(self, text: str) -> None:
+        if text == self._known_text:
+            return  # reported as the field was left, before this message
+        self._known_text = text
         # transient invalid text while typing (e.g. "-") is ignored
         with self.stop_refresh(), contextlib.suppress(ValueError):
-            self._view.value = float(text) if text != "" else None
+            self._view.value = parse_decimal(text) if text != "" else None
         self._view.text_changed.emit(text)
         self._view.text_edited.emit(text)
 
     def _editing_finished(self) -> None:
+        field = self._rendered_object
+        assert field is not None
+        # the last key's message can come after the blur: the view has its number first
+        self._update_text(field.value)
+        if "," in field.value and is_decimal(field.value):  # another text stays, marked invalid
+            self._show(field, field.value.replace(",", "."))
         self._view.editing_finished.emit()
 
 

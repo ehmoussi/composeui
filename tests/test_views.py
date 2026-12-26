@@ -33,6 +33,7 @@ from composeui.core._views.inputs import (
     MAX_HIGHLIGHT_SIZE,
     MAX_READ_ONLY_HIGHLIGHT_SIZE,
     highlight_lines,
+    parse_decimal,
 )
 from composeui.core._views.main import load_session_data, session_data
 from composeui.core.application import Application
@@ -1606,3 +1607,23 @@ def test_a_download_view_without_a_job_lets_a_bug_in_its_content_escape_as_a_job
 def test_a_view_refuses_a_height_that_is_not_positive(make: Callable[[], View], name: str) -> None:
     with pytest.raises(ValueError, match=rf"{re.escape(name)} to 0: it must be positive"):
         make()
+
+
+@pytest.mark.parametrize(
+    ("text", "number"),
+    [("1.5", 1.5), (" 1,5 ", 1.5), ("+1,", 1.0), (",5", 0.5), ("-.5", -0.5), ("1E3", 1000.0)],
+)
+def test_a_decimal_number_is_read_with_a_point_or_a_comma(text: str, number: float) -> None:
+    assert parse_decimal(text) == number
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        *("nan", "-inf", "1e999", "1_000", "\u0661"),  # `float` reads these, an Arabic digit too
+        *("", ",", "-", "1e", "e5", "1,2,3", "1 000", "1,000.5", "abc"),
+    ],
+)
+def test_a_text_that_is_no_decimal_number_is_refused(text: str) -> None:
+    with pytest.raises(ValueError, match="number"):
+        parse_decimal(text)

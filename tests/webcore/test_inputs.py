@@ -105,7 +105,7 @@ def test_leaving_the_age_field_with_unparsable_text_shows_the_age_again(
     # the field, otherwise never swapped back, now shows the age its messages describe
     assert main_view.form.age.value == 4.0
     assert _swapped(body, age_id).attributes["value"] == "4"  # its 0 decimals
-    assert finished == []
+    assert finished == [None]  # the 4 is new: a check of the row must run
 
 
 def test_change_event_applies_the_text_and_finishes_editing_once(
@@ -139,6 +139,45 @@ def test_float_input_ignores_transient_text(rows: _RowsMainView) -> None:
 
     handle_event(field, "input", {"value": ""})
     assert rows.length.value is None
+
+
+def test_a_number_typed_with_a_comma_then_left_is_one_edit(rows: _RowsMainView) -> None:
+    field = _part(rows.length, "field")
+    seen: list[str] = []
+    rows.length.text_edited.connect(seen.append)
+    rows.length.editing_finished.connect(lambda: seen.append("finished"))
+
+    handle_event(field, "input", {"value": "1,234"})
+    assert 'value="1,234"' in field.to_html()  # a view around it swapped: as typed
+    rows.length.decimals = 2
+    # the page's script writes the point once the field is left
+    assert field.widget_id not in handle_event(field, "change", {"value": "1.234"})
+
+    assert seen == ["1,234", "finished"]
+    assert 'value="1.234"' in field.to_html()  # every decimal typed
+    handle_event(field, "input", {"value": "1,234"})
+    assert seen == ["1,234", "finished", "1,234"]  # typed again: a new edit
+
+
+def test_a_number_field_left_on_no_number_reports_a_value_changed_on_the_way(
+    rows: _RowsMainView,
+) -> None:
+    field = _part(rows.length, "field")
+    finished: list[float | None] = []
+    rows.length.editing_finished.connect(lambda: finished.append(rows.length.value))
+
+    handle_event(field, "input", {"value": "1"})
+    handle_event(field, "input", {"value": "1e"})
+    handle_event(field, "change", {"value": "1e"})
+    assert finished == [1.0]  # so that the app's check of the row runs
+
+    handle_event(field, "input", {"value": "-"})
+    handle_event(field, "change", {"value": "-"})
+    assert finished == [1.0]  # no value changed
+
+    handle_event(field, "change", {"value": "3"})
+    handle_event(field, "change", {"value": "-"})
+    assert finished == [1.0, 3.0]  # the 3 is already reported
 
 
 def test_change_after_input_finishes_editing_without_re_emitting(rows: _RowsMainView) -> None:
@@ -186,7 +225,11 @@ def test_float_input_renders_a_decimal_text_field(rows: _RowsMainView) -> None:
     # text, not `type="number"`: transient "-" must reach the server as typed
     assert attributes["type"] == "text"
     assert attributes["inputmode"] == "decimal"
-    assert attributes["pattern"]
+    # the page marks a text that doesn't match as invalid: not one half typed
+    pattern = attributes["pattern"]
+    assert pattern is not None
+    assert all(re.fullmatch(pattern, text) for text in ("1.5", "1,5", "1,", "-", "2e-"))
+    assert re.fullmatch(pattern, "nan") is None
     assert attributes["value"] == "20.0"
 
     rows.length.decimals = 0
@@ -243,6 +286,7 @@ def test_a_date_input_is_typed_in_the_language_s_format_or_picked_in_the_browser
         "18/10/2026",
         "dd/mm/yyyy",
     )
+    assert "data-finished-text" in text  # half typed, it stays in another window
     assert text["aria-labelledby"] == label.text_id
     (button,) = (attributes for tag, attributes in date_input.descendants if tag == "button")
     assert button["aria-label"] == "Choisir une date"
@@ -298,6 +342,7 @@ def test_int_input_takes_whole_numbers_and_puts_the_value_back_on_anything_else(
     field = _part(rows.hour, "field")
     attributes = _element(field.to_html(), field.widget_id).attributes
     assert (attributes["type"], attributes["inputmode"]) == ("text", "numeric")
+    assert "data-finished-text" in attributes  # half typed, it stays in another window
     assert attributes["value"] == "8"
 
     handle_event(field, "input", {"value": "-"})

@@ -7,7 +7,7 @@ import re
 from contextlib import asynccontextmanager
 from typing import TYPE_CHECKING, Literal, Optional, TypeVar
 
-from qtpy.QtCore import QCoreApplication, QLocale, QPoint, Qt
+from qtpy.QtCore import QCoreApplication, QPoint, Qt
 from qtpy.QtGui import QBrush, QContextMenuEvent
 from qtpy.QtWidgets import (
     QAbstractButton,
@@ -63,22 +63,15 @@ class QtDriver:
 
     @asynccontextmanager
     async def open(self, main_view: MainView) -> AsyncGenerator[None, None]:
-        # the same keys on every machine: a decimal field's validator follows the default
-        # locale, and rejects the `.` typed in `7.5` under `fr_FR`
-        machine = QLocale()
-        QLocale.setDefault(QLocale.c())
-        try:
-            _add_reference_to_signals(main_view, None)  # as an app does
-            main_view.render(RendererType.QT)
-            window = _widget(main_view)
-            self._qtbot.addWidget(window)
-            window.show()
-            # active, for a field to take the focus and lose it
-            with self._qtbot.waitActive(window):
-                window.activateWindow()
-            yield
-        finally:
-            QLocale.setDefault(machine)
+        _add_reference_to_signals(main_view, None)  # as an app does
+        main_view.render(RendererType.QT)
+        window = _widget(main_view)
+        self._qtbot.addWidget(window)
+        window.show()
+        # active, for a field to take the focus and lose it
+        with self._qtbot.waitActive(window):
+            window.activateWindow()
+        yield
 
     @asynccontextmanager
     async def by_code(self) -> AsyncGenerator[None, None]:

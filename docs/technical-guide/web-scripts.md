@@ -280,12 +280,22 @@ swaps that the scripts handle.
   when another answer replaces the field meanwhile. The browser's own `change` is not enough: a
   field swapped in as the user types has none, and a swap that takes away the field typed in sends
   one. So `page.js` also listens to `focusout` and Enter, and posts one `change` per edit.
+- **A number or a date left.** The field's `data-finished-text` says that its text changes once it
+  is left. In a decimal field, `page.js` writes a comma as a point before it posts the text, so the
+  point shows even when the network loses the answer. The browser also sends `change` and `focusout`
+  when the user goes to another window. `page.js` then posts no `change` for such a field, whose
+  text the answer would replace: the edit ends once the user is back and leaves the field.
+- **An end of edit without an answer.** When the network fails, the page can't tell whether the
+  server got the `change`. Before its next post, it sends the `change` again, with the number of the
+  first one (`lost`). The server knows the numbers that came (`PostOrder.take_over`). It ends the
+  edit only if that number never came. Otherwise, it only sends the field again.
 - **A text field swapped in.** An answer can bring the field that the user types in, when the app
-  sets its text or changes a view around it. Such an answer knows only the posts up to its own
-  number (`X-ComposeUI-Post`). When the user typed or posted another text since, `page.js` puts it
-  in the new field, and the server gets it next. The server renders the text that the user typed,
-  also one half typed, such as `-`: the value's own text would erase it. A page that loads shows
-  the value (`WebRenderer.page_loads`).
+  sets its text or changes a view around it. The user can also press Enter in a number field on a
+  text that isn't a number, which the value replaces. Such an answer knows only the posts up to its
+  own number (`X-ComposeUI-Post`). When the user typed or posted another text since, `page.js` puts
+  it in the new field, and the server gets it next. The server renders the text that the user typed,
+  also one half typed, such as `-`: the value's own text would erase it. A page that loads shows the
+  value (`WebRenderer.page_loads`).
 - **A slider's moves.** A slider's handle posts as a text field does, its value as its text, and
   has the same rules for a click and for a swap. `data-moved-pause` gives its pause, 150 ms
   (`DRAG_REPORT_DELAY_MS`) after the last move. As the user releases the handle, or moves it with

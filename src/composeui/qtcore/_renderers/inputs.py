@@ -2,18 +2,22 @@
 
 from __future__ import annotations
 
+import contextlib
 from pathlib import Path
-from typing import TYPE_CHECKING, cast
+from typing import TYPE_CHECKING, Any, cast
 
+from qtpy.QtCore import QSignalBlocker
 from qtpy.QtGui import QDoubleValidator
 from qtpy.QtWidgets import QAbstractSpinBox, QApplication, QFileDialog, QLineEdit, QSpinBox
 from typing_extensions import Protocol, override
 
-from composeui.core._views.inputs import date_hint
+from composeui.core._views.inputs import date_hint, parse_decimal
 from composeui.core.renderer import ViewLike
 from composeui.core.view import DateRangeInputMixin
 from composeui.qtcore.qtrenderer import QtWidgetRenderer
 from composeui.qtcore.widgets.qdatefield import QDateField, QDateRangeField
+from composeui.qtcore.widgets.qdecimaledit import QDecimalEdit
+from composeui.qtcore.widgets.qdecimalvalidator import QDecimalValidator
 from composeui.qtcore.widgets.qplaintext import plain_tool_tip
 from composeui.qtcore.widgets.qtextarea import QTextArea
 from composeui.qtcore.widgets.qtexteditor import QTextEditorBox
@@ -260,11 +264,13 @@ class FloatInputViewLike(_InputViewLike, Protocol):
     def shown_text(self, value: float | None, decimals: int | None) -> str: ...
 
 
-class QtFloatInputRenderer(QtWidgetRenderer[FloatInputViewLike, QLineEdit]):
+class QtFloatInputRenderer(QtWidgetRenderer[FloatInputViewLike, QDecimalEdit]):
     _invalid_style = "QLineEdit {{ border: 1px solid {error}; }}"
 
     def __init__(self, view: FloatInputViewLike) -> None:
         super().__init__(view)
+        self._is_edited = False  # by the user, since the last end of an edit
+        self._value_before: float | None = None  # that edit
         self._refresh_dispatcher.update(
             {
                 "value": self._refresh_value,
@@ -279,8 +285,9 @@ class QtFloatInputRenderer(QtWidgetRenderer[FloatInputViewLike, QLineEdit]):
     @override
     def render(self) -> None:
         if self._rendered_object is None:
-            self._rendered_object = QLineEdit()
-            validator = QDoubleValidator()
+            self._rendered_object = QDecimalEdit()
+            validator = QDecimalValidator(self._rendered_object)
+            self._connect(validator.rejected, self._finish_editing)
             self._rendered_object.setValidator(validator)
             self._connect(
                 self._rendered_object.textChanged,
@@ -293,7 +300,8 @@ class QtFloatInputRenderer(QtWidgetRenderer[FloatInputViewLike, QLineEdit]):
                 self._update_text,
                 self._view.text_edited.call_callbacks,
             )
-            self._relay(self._view.editing_finished, self._rendered_object.editingFinished)
+            self._connect(self._rendered_object.editingFinished, self._finish_editing)
+            self._connect(self._rendered_object.left, self._leave)
             self.refresh()
 
     @staticmethod
@@ -338,12 +346,61 @@ class QtFloatInputRenderer(QtWidgetRenderer[FloatInputViewLike, QLineEdit]):
         _show_unit(rendered_object, value)
         rendered_object.setAccessibleDescription(value)  # the unit isn't in the text read out
 
+    @override
+    def refresh_attribute(self, attr_name: str, value: Any) -> None:
+        super().refresh_attribute(attr_name, value)
+        # a field that code disables or hides loses the focus while its signals are blocked
+        if attr_name in ("is_enabled", "is_visible"):
+            self._finish_editing()
+
     def _update_text(self, text: str) -> None:
-        with self.stop_refresh():
-            if text != "":
-                self._view.value = float(text)
-            else:
-                self._view.value = None
+        assert self._rendered_object is not None
+        if text != self._rendered_object.text():
+            return  # a callback of `text_edited` set the value, which the field shows
+        if not self._is_edited:
+            self._is_edited = True
+            self._value_before = self._view.value
+        # transient text while typing (e.g. "-", "1e") is ignored
+        with self.stop_refresh(), contextlib.suppress(ValueError):
+            self._view.value = parse_decimal(text) if text != "" else None
+
+    def _leave(self) -> None:
+        if self._is_edited:
+            self._finish_editing()
+
+    def _finish_editing(self) -> None:
+        """Report the end of an edit, a number typed with a comma then shown with a point.
+
+        Not as the user goes to another window: they come back to the text as they left it.
+        """
+        field = self._rendered_object
+        assert field is not None
+        # Qt also takes the texts set below for an edit, which it reports as the field is left;
+        # Enter, in the field, it always reports
+        if field.is_away or not (self._is_edited or field.hasFocus()):
+            return
+        if not field.hasAcceptableInput():
+            if not field.is_menu_opening:  # else the user comes back to it
+                self._put_value_back()
+            return
+        self._is_edited = False
+        if "," in field.text():
+            caret = field.cursorPosition()
+            with QSignalBlocker(field):  # not the user's text
+                field.setText(field.text().replace(",", "."))
+                field.setCursorPosition(caret)
+        self._view.editing_finished.call_callbacks()
+
+    def _put_value_back(self) -> None:
+        """Show the value again in a field left on a text that isn't a number, e.g. "1e".
+
+        The edit is reported only if it changed the value on its way, such as to 1.
+        """
+        is_changed = self._is_edited and self._view.value != self._value_before
+        self._is_edited = False
+        self.refresh_attribute("value", self._view.value)
+        if is_changed:
+            self._view.editing_finished.call_callbacks()
 
 
 def _show_unit(field: QLineEdit, unit: str) -> None:

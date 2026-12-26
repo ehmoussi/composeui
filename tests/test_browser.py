@@ -83,6 +83,7 @@ from composeui.core.view import (
     HorizontalView,
     ImageView,
     InputView,
+    IntInputView,
     LabelView,
     LineStyle,
     ListView,
@@ -245,6 +246,7 @@ if TYPE_CHECKING:
     from playwright.sync_api import (
         APIResponse,
         BrowserContext,
+        CDPSession,
         ConsoleMessage,
         FileChooser,
         FilePayload,
@@ -10140,6 +10142,254 @@ def test_an_action_sees_the_text_whose_own_post_failed(browser: Browser) -> None
             page.keyboard.press("Alt+Shift+R")
 
         assert main_view.used == ["a"]
+
+
+@define_view
+class _NumbersMainView(MainView):
+    ratio: FloatInputView = child(FloatInputView, placeholder="Ratio")
+    count: IntInputView = child(IntInputView, placeholder="Count")
+    day: DateInputView = child(DateInputView, placeholder="Day")
+    name: InputView = child(InputView, placeholder="Name")
+    use: ButtonView = child(ButtonView, text="Use")
+
+    @override
+    def __attrs_post_init__(self) -> None:
+        super().__attrs_post_init__()
+        self.finished: list[float | None] = []
+        self.ratio.editing_finished.connect(lambda: self.finished.append(self.ratio.value))
+
+
+def _answers_text(text: str, response: PageResponse) -> bool:
+    return parse_qs(response.request.post_data or "").get("value") == [text]
+
+
+@pytest.mark.parametrize("arrives", [True, False])
+def test_a_number_left_as_the_network_fails_shows_as_read_and_finishes_once(
+    browser: Browser, *, arrives: bool
+) -> None:
+    main_view = _NumbersMainView()
+    app = WebApplication(build_main_view=lambda: main_view).create_starlette_app()
+
+    def lose(route: Route) -> None:
+        if arrives:
+            route.fetch()
+        route.abort()
+
+    with _serve(app) as url, browser.new_context(base_url=url) as context:
+        page = context.new_page()
+        page.goto("/")
+        field = page.get_by_placeholder("Ratio")
+        for typed, left, shown, value in [("1,5", "1.5", "1.5", 1.5), ("7e", "7e", "7.0", 7.0)]:
+            main_view.finished.clear()
+            field.press("ControlOrMeta+a")
+            for count in range(1, len(typed) + 1):  # each key reaches the server
+                with page.expect_response(functools.partial(_answers_text, typed[:count])):
+                    field.press(typed[count - 1])
+            page.route(re.compile("/_composeui/widget/"), lose)
+            with page.expect_event("requestfailed"):
+                field.press("Tab")
+            expect(field).to_have_value(left)  # the point, without the server's answer
+            page.unroute(re.compile("/_composeui/widget/"))
+            with page.expect_response(
+                lambda response: "lost=" in (response.request.post_data or "")
+            ):
+                page.get_by_role("button", name="Use").click()
+            expect(field).to_have_value(shown)
+            assert main_view.finished == [value]
+
+
+def test_enter_shows_a_comma_as_a_point_and_keeps_the_caret(browser: Browser) -> None:
+    main_view = _NumbersMainView()
+    app = WebApplication(build_main_view=lambda: main_view).create_starlette_app()
+    with _serve(app) as url, browser.new_context(base_url=url) as context:
+        page = context.new_page()
+        page.goto("/")
+        field = page.get_by_placeholder("Ratio")
+        field.press_sequentially("1,25")
+        field.press("ArrowLeft")
+        with page.expect_response(lambda response: "=change" in (response.request.post_data or "")):
+            field.press("Enter")
+        expect(field).to_have_value("1.25")
+        field.press("9")  # where the caret was
+        expect(field).to_have_value("1.295")
+        assert main_view.finished == [1.25]
+
+
+class _WindowPage:
+    """A page in a window that loses the focus as another one takes it.
+
+    Playwright's own pages always have it: this one is opened through the browser's protocol.
+    """
+
+    def __init__(self, session: CDPSession, clock: Page, context: str, url: str) -> None:
+        self._session = session
+        self._clock = clock
+        self._answers: dict[int, dict[str, Any]] = {}
+        self._sent = 0
+        #: its script errors and policy violations, which `_no_browser_error` doesn't hear
+        self.errors: list[object] = []
+        session.on("Target.receivedMessageFromTarget", self._keep)
+        target = session.send("Target.createTarget", {"url": url, "browserContextId": context})
+        attached = session.send(
+            "Target.attachToTarget", {"targetId": target["targetId"], "flatten": False}
+        )
+        self._id = attached["sessionId"]
+        self._send("Runtime.enable")
+        self._send("Log.enable")
+
+    def _keep(self, event: dict[str, Any]) -> None:
+        if event["sessionId"] == self._id:
+            message = json.loads(event["message"])
+            method = message.get("method")
+            is_violation = method == "Log.entryAdded" and "Content Security" in event["message"]
+            if "id" in message:
+                self._answers[message["id"]] = message
+            elif method == "Runtime.exceptionThrown" or is_violation:
+                self.errors.append(message)
+
+    def _send(self, method: str, **parameters: object) -> dict[str, Any]:
+        self._sent = number = self._sent + 1
+        message = json.dumps({"id": number, "method": method, "params": parameters})
+        self._session.send(
+            "Target.sendMessageToTarget", {"sessionId": self._id, "message": message}
+        )
+        for _ in range(600):  # frames: Playwright calls `_keep` between two calls of the test
+            if number in self._answers:
+                break
+            self._clock.evaluate("new Promise(requestAnimationFrame)")
+        result: dict[str, Any] = self._answers[number]["result"]
+        return result
+
+    def read(self, expression: str) -> object:
+        return self._send("Runtime.evaluate", expression=expression)["result"].get("value")
+
+    def wait_for(self, expression: str) -> None:
+        for _ in range(600):
+            if self.read(expression) is True:
+                return
+        raise AssertionError(expression)
+
+    def take_focus(self) -> None:
+        self._send("Page.bringToFront")
+        self.wait_for("document.hasFocus()")
+
+    def type(self, text: str) -> None:
+        for key in text:
+            self._send("Input.dispatchKeyEvent", type="keyDown", text=key, key=key)
+
+    def press_tab(self) -> None:
+        self._send("Input.dispatchKeyEvent", type="rawKeyDown", key="Tab", windowsVirtualKeyCode=9)
+
+
+@pytest.fixture
+def windows(browser: Browser) -> Iterator[Callable[[str], _WindowPage]]:
+    """Open pages in windows of which one alone has the focus, as a user's have."""
+    try:
+        # the whole browser: its light version for tests gives the focus to every window
+        whole = browser.browser_type.launch(channel="chromium")
+    except Error as error:
+        reason = f"no whole Chromium for Playwright: {error.message.splitlines()[0]}"
+        raise pytest.skip.Exception(reason) from error
+    clock = whole.new_page()
+    session = whole.new_browser_cdp_session()
+    context = session.send("Target.createBrowserContext")["browserContextId"]
+    pages: list[_WindowPage] = []
+
+    def open_page(url: str) -> _WindowPage:
+        pages.append(_WindowPage(session, clock, context, url))
+        return pages[-1]
+
+    yield open_page
+    errors = [error for page in pages for error in page.errors]
+    whole.close()
+    assert errors == []
+
+
+def _by_placeholder(text: str) -> str:
+    return f"document.querySelector('[placeholder^={text}]')"
+
+
+#: no text of a field waits for its answer
+_ALL_ANSWERED = "document.querySelectorAll('[data-typed-copy]').length === 0"
+
+
+def test_a_number_half_typed_stays_while_the_user_is_in_another_window(
+    windows: Callable[[str], _WindowPage],
+) -> None:
+    main_view = _NumbersMainView()
+    main_view.count.value = 4
+    main_view.day.value = FIRST_DAY
+    named: list[str] = []
+    main_view.name.editing_finished.connect(lambda: named.append(main_view.name.text))
+    app = WebApplication(build_main_view=lambda: main_view).create_starlette_app()
+    ratio, name = _by_placeholder("Ratio"), _by_placeholder("Name")
+    with _serve(app) as url:
+        page = windows(url)
+        page.wait_for(f"document.readyState === 'complete' && {ratio} !== null")
+        other = windows("about:blank")
+
+        def go_away() -> None:
+            other.take_focus()
+            page.wait_for("!document.hasFocus()")
+            page.wait_for(_ALL_ANSWERED)
+
+        page.take_focus()
+        page.read(f"{ratio}.focus()")
+        page.type("7e")
+        for _ in range(2):
+            go_away()
+            assert (page.read(f"{ratio}.value"), main_view.finished) == ("7e", [])
+            page.take_focus()
+        page.type("1")
+        page.press_tab()
+        page.wait_for(_ALL_ANSWERED)
+        assert (page.read(f"{ratio}.value"), main_view.finished) == ("7e1", [70.0])
+
+        for field, typed in [(_by_placeholder("Count"), "-"), (_by_placeholder("Day"), "2026-1")]:
+            page.read(f"{field}.select()")
+            page.type(typed)
+            go_away()
+            assert page.read(f"{field}.value") == typed
+            page.take_focus()
+        page.read(f"{name}.focus()")
+        page.type("Ada")
+        go_away()  # a text shows as it is: its edit ends
+        assert named == ["Ada"]
+        page.take_focus()
+
+        # the focus goes to another field meanwhile, as in a dialog that a job opens
+        page.read(f"{ratio}.focus()")
+        page.type("e")
+        go_away()
+        page.read(f"{name}.focus()")
+        assert page.read(f"{ratio}.value") == "7e1e"
+        page.take_focus()
+        page.wait_for(f"{ratio}.value === '70.0'")
+
+
+def test_a_number_field_hidden_as_the_user_types_posts_nothing_once_they_are_back(
+    windows: Callable[[str], _WindowPage],
+) -> None:
+    main_view = _NumbersMainView()
+    main_view.ratio.text_edited.connect(lambda _text: setattr(main_view.ratio, "is_visible", False))
+    app = WebApplication(build_main_view=lambda: main_view).create_starlette_app()
+    ratio = _by_placeholder("Ratio")
+    with _serve(app) as url:
+        page = windows(url)
+        page.wait_for(f"document.readyState === 'complete' && {ratio} !== null")
+        other = windows("about:blank")
+        page.take_focus()
+        page.read(
+            "window.posts = 0; document.addEventListener('htmx:beforeSend', () => { posts += 1; })"
+        )
+        page.read(f"{ratio}.focus()")
+        page.type("7")
+        page.wait_for(f"{ratio}.hidden")
+        posts = page.read("posts")
+        other.take_focus()
+        page.wait_for("!document.hasFocus()")
+        page.take_focus()
+        assert page.read("posts") == posts  # which the server would refuse
 
 
 @define_view

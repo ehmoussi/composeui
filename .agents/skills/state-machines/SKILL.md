@@ -128,7 +128,8 @@ These are common answers, grouped by kind. Your table can need another one.
 - **An answer can arrive twice, late, or out of order.** Number what can be reordered.
 - **A failed load needs a way back, if it is safe to repeat.** Clear its pending mark and retry a
   bounded number of times, as `loadLibrary` does. Never retry a post that changes state: `PostOrder`
-  refuses a number that it has seen.
+  refuses a number that it has seen. A repeat of the end of an edit has a new number, and names the
+  first one's as `lost`: `PostOrder.take_over` tells whether that one came.
 
 ### Files and other resources
 

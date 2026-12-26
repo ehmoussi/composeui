@@ -34,7 +34,9 @@ an hour of the day. Its [`unit`](../user-guide/forms.md#a-numbers-unit) shows at
 
 - **Qt** shows a spin box, which keeps the number in range.
 - **The other backends** show a text field for digits. They do not refuse a number out of
-  range (Textual marks it), so validate the number.
+  range (Textual marks it), so validate the number. On the web, the field keeps a number half typed
+  while the user is in another window, as a
+  [decimal field](../user-guide/forms.md#decimal-numbers) does.
 
 ## Text read by the app
 
@@ -123,7 +125,8 @@ The user can also pick the date from a calendar beside the field:
 
 The calendar offers only the dates from `minimum` to `maximum`. But not every backend
 refuses a typed date out of range, so validate the date. `value_changed` reports the dates
-that the user enters.
+that the user enters. On Textual and the web, the field keeps a date half typed while the user is
+in another window, as a [decimal field](../user-guide/forms.md#decimal-numbers) does.
 
 ### Date range
 

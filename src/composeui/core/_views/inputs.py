@@ -256,6 +256,37 @@ class TextEditorView(EnlargeMixin, TextAreaMixin, View):
         write_view_text(self, path, self.text, self.tr("Saved {name}."))
 
 
+#: a decimal number as the user types it, with a point or a comma
+_DECIMAL = re.compile(r"[+-]?([0-9]+([.,][0-9]*)?|[.,][0-9]+)([eE][+-]?[0-9]+)?")
+
+
+def parse_decimal(text: str) -> float:
+    """Read a decimal number typed with a point or a comma, such as "1.5", "1,5" or "2e-3".
+
+    The result is the same on every backend and in every language of the system. Raises
+    `ValueError` for any other text, also one that `float` reads: "nan", "inf", "1_000", or a
+    number too large, such as "1e999". A comma never separates thousands: "1,500" is 1.5.
+    """
+    text = text.strip()
+    if _DECIMAL.fullmatch(text) is None:
+        msg = f"not a decimal number: {text!r}"
+        raise ValueError(msg)
+    number = float(text.replace(",", "."))
+    if not math.isfinite(number):
+        msg = f"a number too large: {text!r}"
+        raise ValueError(msg)
+    return number
+
+
+def is_decimal(text: str) -> bool:
+    """Tell whether `parse_decimal` reads `text`."""
+    try:
+        parse_decimal(text)
+    except ValueError:
+        return False
+    return True
+
+
 @define_view
 class FloatInputMixin(_InputView):
     """The fields of a field for a decimal number: its `value`, range, decimals and unit."""
@@ -294,8 +325,9 @@ class FloatInputMixin(_InputView):
 class FloatInputView(FloatInputMixin, View):
     """A field where the user types a decimal number, for example a length.
 
-    `value` is None while the field is empty. Its `unit`, such as "mm", shows in the field, at
-    its right.
+    The decimals follow a point or a comma, whatever the system's language: "1.5" and "1,5" are
+    both 1.5. `value` is None while the field is empty. Its `unit`, such as "mm", shows in the
+    field, at its right.
     """
 
     _renderer_key = "float_input"

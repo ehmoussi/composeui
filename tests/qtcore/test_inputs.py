@@ -6,16 +6,20 @@ import datetime
 from typing import TYPE_CHECKING, Any, cast
 
 import pytest
-from qtpy.QtCore import QDate, Qt
+from qtpy.QtCore import QDate, QLocale, Qt
 from qtpy.QtGui import QColor, QPalette
 from qtpy.QtWidgets import (
     QApplication,
     QFileDialog,
     QLineEdit,
+    QMainWindow,
+    QMenu,
     QPlainTextEdit,
     QSpinBox,
     QTableView,
     QToolButton,
+    QVBoxLayout,
+    QWidget,
 )
 
 from composeui.core._views.inputs import HIGHLIGHT_COLORS, MAX_HIGHLIGHT_SIZE
@@ -32,17 +36,17 @@ from composeui.qtcore.widgets.qtexteditor import QTextEditorBox
 from composeui.qtcore.widgets.qunitlabel import QUnitLabel
 from tests.bookings import BookingMainView
 from tests.deck import DECK_HEIGHT, EXPORT, DeckMainView, EnlargeDeckMainView, SizedDeckMainView
+from tests.formdialog import PipeMainView as DialogPipeMainView
 from tests.hours import HoursMainView
 from tests.memory import MemoryMainView
 from tests.pipeform import PipeMainView
 from tests.ranges import FIRST_DAY, RangesMainView
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import Callable, Iterator
     from pathlib import Path
 
     from pytestqt.qtbot import QtBot
-    from qtpy.QtWidgets import QWidget
 
     from composeui.qtcore.theme import AppTheme
 
@@ -375,6 +379,307 @@ def test_float_input_renderer_round_trips_typed_value_and_rejects_bad_input(qtbo
     radius_widget.selectAll()
     qtbot.keyClick(radius_widget, Qt.Key.Key_Backspace)
     assert view.pages.inputs.pipe_form.main_pipe.radius.value is None
+
+
+@pytest.fixture(params=["en_US", "fr_FR"])
+def _system_locale(request: pytest.FixtureRequest) -> Iterator[None]:
+    """Run the test as on a system in English, then in French, whose decimals have a comma."""
+    before = QLocale()
+    QLocale.setDefault(QLocale(request.param))
+    yield
+    QLocale.setDefault(before)
+
+
+@pytest.mark.usefixtures("_system_locale")
+@pytest.mark.parametrize("typed", ["1.5", "1,5"])
+def test_a_float_input_reads_the_same_number_in_every_language_of_the_system(
+    qtbot: QtBot, typed: str
+) -> None:
+    view = FloatInputView(minimum=0, decimals=2)
+    view.render(RendererType.QT)
+    field = _widget(view)
+    assert isinstance(field, QLineEdit)
+    qtbot.addWidget(field)
+
+    qtbot.keyClicks(field, typed)
+    assert (field.text(), view.value) == (typed, 1.5)
+    qtbot.keyClicks(field, "25")  # a third decimal: refused after a comma too
+    assert (field.text(), view.value) == (f"{typed}2", 1.52)
+    qtbot.keyClick(field, Qt.Key.Key_Return)
+    assert (field.text(), view.value) == ("1.52", 1.52)
+
+    field.selectAll()
+    qtbot.keyClicks(field, typed + "e-3")  # more decimals than shown: not "0"
+    qtbot.keyClick(field, Qt.Key.Key_Return)
+    assert (field.text(), view.value) == ("1.5e-3", 0.0015)
+
+
+def test_a_float_input_finishes_once_each_edit_that_leaves_a_number(qtbot: QtBot) -> None:
+    view = FloatInputView(value=2.5)
+    view.render(RendererType.QT)
+    field = _widget(view)
+    assert isinstance(field, QLineEdit)
+    window = QWidget()
+    qtbot.addWidget(window)
+    layout = QVBoxLayout(window)
+    section = QWidget()
+    QVBoxLayout(section).addWidget(field)
+    layout.addWidget(section)
+    layout.addWidget(QLineEdit())  # takes the focus on Tab
+    window.show()
+    with qtbot.waitActive(window):
+        window.activateWindow()
+    finished: list[float | None] = []
+    view.editing_finished.connect(lambda: finished.append(view.value))
+
+    for typed, shown, value, expected in [
+        ("-", "2.5", 2.5, []),
+        ("1e", "1.0", 1.0, [1.0]),  # its 1 changed the value: a check of the row must run
+        ("1,5", "1.5", 1.5, [1.5]),
+        ("1.50", "1.50", 1.5, [1.5]),  # typed with a point: left as the user wrote it
+        ("\b", "", None, [None]),
+    ]:
+        finished.clear()
+        field.setFocus()
+        field.selectAll()
+        qtbot.keyClicks(field, typed)
+        qtbot.keyClick(field, Qt.Key.Key_Return)
+        qtbot.keyClick(field, Qt.Key.Key_Tab)  # not a second end of the same edit
+        assert not field.hasFocus()
+        assert (field.text(), view.value, finished) == (shown, value, expected)
+
+    finished.clear()
+    field.setFocus()
+    qtbot.keyClicks(field, "1,5")
+    view.is_enabled = False  # as a task that disables the form: the field loses the focus
+    assert (field.text(), view.value, finished) == ("1.5", 1.5, [1.5])
+    view.is_enabled = True
+    view.is_enabled = False
+    assert finished == [1.5]  # nothing typed since
+
+    view.is_enabled = True
+    view.is_visible = False
+    view.is_visible = True
+    field.setFocus()
+    qtbot.keyClicks(field, "2")
+    view.is_visible = view.is_enabled = True  # as they are: nothing that ends the edit
+    assert (view.value, finished) == (1.52, [1.5])
+    view.is_visible = False
+    assert (view.value, finished) == (1.52, [1.5, 1.52])
+
+    view.is_visible = True
+    field.setFocus()
+    finished.clear()
+    section.hide()  # as one folded: nothing typed since
+    assert finished == []
+
+
+@pytest.mark.parametrize(
+    ("typed", "more", "value"),
+    [("7e", "1", 70.0), ("7e", "", 7.0), ("1,", "5", 1.5), ("1,5", "", 1.5), ("1.2", "5", 1.25)],
+)
+def test_a_float_input_keeps_its_text_while_the_user_is_in_another_window(
+    qtbot: QtBot, typed: str, more: str, value: float
+) -> None:
+    view = FloatInputView()
+    view.render(RendererType.QT)
+    field = _widget(view)
+    assert isinstance(field, QLineEdit)
+    window = QWidget()
+    other_window = QLineEdit()  # of the app too, with the focus
+    other = QLineEdit()
+    layout = QVBoxLayout(window)
+    layout.addWidget(field)
+    layout.addWidget(other)
+    for shown in (window, other_window):
+        qtbot.addWidget(shown)
+        shown.show()
+
+    def go_to(shown: QWidget) -> None:
+        with qtbot.waitActive(shown):
+            shown.activateWindow()
+
+    finished: list[float | None] = []
+    view.editing_finished.connect(lambda: finished.append(view.value))
+    go_to(window)
+    field.setFocus()
+    qtbot.keyClicks(field, typed)
+    for _ in range(2):
+        go_to(other_window)
+        other_window.setFocus()
+        assert other_window.hasFocus()
+        assert (field.text(), finished) == (typed, [])
+        go_to(window)
+        assert (field.hasFocus(), field.text(), finished) == (True, typed, [])
+
+    qtbot.keyClicks(field, more)
+    qtbot.keyClick(field, Qt.Key.Key_Tab)
+    assert (float(field.text()), view.value, finished) == (value, value, [value])
+
+    # the focus goes to another field of the window meanwhile, as a job's callback can do
+    finished.clear()
+    field.setFocus()
+    qtbot.keyClicks(field, "1")
+    left_at = view.value
+    go_to(other_window)
+    other.setFocus()
+    assert finished == []
+    go_to(window)
+    assert (other.hasFocus(), finished) == (True, [left_at])
+
+    # disabled meanwhile, as by a task: it doesn't get the focus back
+    field.setFocus()
+    qtbot.keyClicks(field, "1")
+    go_to(other_window)
+    finished.clear()
+    view.is_enabled = False
+    assert finished == [view.value]
+
+
+def test_a_float_input_keeps_its_text_in_a_window_minimized(qtbot: QtBot) -> None:
+    view = FloatInputView()
+    view.render(RendererType.QT)
+    field = _widget(view)
+    assert isinstance(field, QLineEdit)
+    qtbot.addWidget(field)
+    field.show()
+    with qtbot.waitActive(field):
+        field.activateWindow()
+    field.setFocus()
+    finished: list[float | None] = []
+    view.editing_finished.connect(lambda: finished.append(view.value))
+    qtbot.keyClicks(field, "7e")
+
+    field.showMinimized()
+    assert (field.isMinimized(), field.text(), finished) == (True, "7e", [])
+    field.showNormal()
+    qtbot.keyClicks(field, "1")
+    qtbot.keyClick(field, Qt.Key.Key_Return)
+    assert finished == [70.0]
+
+
+def test_a_float_input_finishes_its_edit_at_enter(qtbot: QtBot) -> None:
+    view = FloatInputView(value=2.5)
+    view.render(RendererType.QT)
+    field = _widget(view)
+    assert isinstance(field, QLineEdit)
+    qtbot.addWidget(field)
+    field.show()
+    with qtbot.waitActive(field):
+        field.activateWindow()
+    field.setFocus()
+    finished: list[float | None] = []
+    view.editing_finished.connect(lambda: finished.append(view.value))
+
+    def enter(typed: str) -> None:
+        finished.clear()
+        field.selectAll()
+        qtbot.keyClicks(field, typed)
+        qtbot.keyClick(field, Qt.Key.Key_Return)
+
+    field.selectAll()
+    qtbot.keyClicks(field, "12,55")
+    field.setCursorPosition(1)
+    qtbot.keyClick(field, Qt.Key.Key_Return)
+    assert (field.text(), field.cursorPosition(), finished) == ("12.55", 1, [12.55])
+    enter("1e")  # no number: the value again
+    assert (field.hasFocus(), field.text(), finished) == (True, "1.0", [1.0])
+    view.maximum = 10
+    view.value = 12.0
+    enter("12")  # out of the range, and the value already
+    assert finished == [12.0]
+    view.value = None
+    enter("1\b")
+    assert (field.text(), finished) == ("", [None])
+
+    finished.clear()
+    view.value = float("inf")  # by code, which can set it: no edit of the user's
+    qtbot.keyClick(field, Qt.Key.Key_Return)
+    assert (field.text(), finished) == ("inf", [])
+
+
+@pytest.mark.parametrize("closes", ["escape", "window", "code"])
+def test_a_float_input_finishes_its_edit_as_its_dialog_closes(qtbot: QtBot, closes: str) -> None:
+    main_view = DialogPipeMainView()
+    main_view.render(RendererType.QT)
+    window = _widget(main_view)
+    qtbot.addWidget(window)
+    window.show()
+    dialog_view = main_view.edit_dialog
+    length = dialog_view.form.length
+    finished: list[float | None] = []
+    length.editing_finished.connect(lambda: finished.append(length.value))
+
+    for typed, value in [("3,5", 3.5), ("4,5", 4.5)]:
+        dialog_view.is_visible = True
+        field = _field_widget(length)
+        assert isinstance(field, QLineEdit)
+        dialog = field.window()
+        with qtbot.waitActive(dialog):
+            dialog.activateWindow()
+        field.setFocus()
+        field.selectAll()
+        qtbot.keyClicks(field, typed)
+        finished.clear()
+        if closes == "escape":
+            qtbot.keyClick(field, Qt.Key.Key_Escape)
+        elif closes == "window":
+            handle = dialog.windowHandle()
+            assert handle is not None
+            handle.close()
+        else:
+            dialog_view.is_visible = False
+        assert (dialog.isVisible(), finished) == (False, [value])
+
+
+def test_a_float_input_half_typed_stays_as_a_menu_of_the_window_opens(qtbot: QtBot) -> None:
+    view = FloatInputView(value=2.5)
+    view.render(RendererType.QT)
+    field = _widget(view)
+    assert isinstance(field, QLineEdit)
+    window = QMainWindow()
+    window.setCentralWidget(field)
+    menu = QMenu("File", window)
+    menu.addAction("Save")
+    qtbot.addWidget(window)
+    window.show()
+    with qtbot.waitActive(window):
+        window.activateWindow()
+    field.setFocus()
+    finished: list[float | None] = []
+    view.editing_finished.connect(lambda: finished.append(view.value))
+
+    def open_menu() -> None:
+        menu.popup(window.mapToGlobal(window.rect().center()))
+        qtbot.waitUntil(menu.isVisible)
+        menu.close()
+
+    field.selectAll()
+    qtbot.keyClicks(field, "7e")
+    open_menu()
+    assert (field.hasFocus(), field.text(), finished) == (True, "7e", [])
+    qtbot.keyClicks(field, "1")
+    open_menu()  # a number: the menu's action finds it
+    assert (field.text(), finished) == ("7e1", [70.0])
+
+
+def test_a_float_input_keeps_its_text_under_its_menu(qtbot: QtBot) -> None:
+    view = FloatInputView()
+    view.render(RendererType.QT)
+    field = _widget(view)
+    assert isinstance(field, QLineEdit)
+    qtbot.addWidget(field)
+    field.show()
+    with qtbot.waitActive(field):
+        field.activateWindow()
+    field.setFocus()
+    qtbot.keyClicks(field, "1,")
+    menu = field.createStandardContextMenu()
+    assert menu is not None
+    menu.popup(field.mapToGlobal(field.rect().center()))
+    qtbot.waitUntil(menu.isVisible)
+    assert field.text() == "1,"
+    menu.close()
 
 
 def test_a_float_input_shows_its_value_with_at_most_its_decimals(qtbot: QtBot) -> None:

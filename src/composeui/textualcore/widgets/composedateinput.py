@@ -290,6 +290,7 @@ class ComposeDateInput(Horizontal):
         self.text_picked: Signal[str] = Signal()
         self.input.value_changed.connect(self._read_text)
         self.input.value_submitted.connect(self._show_date)
+        self.input.waits_for_return = True
 
     def set_date(self, value: datetime.date | None) -> None:
         self._date = value
