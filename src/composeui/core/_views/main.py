@@ -713,6 +713,10 @@ class MainView(View):
     #: `loaded`, with the `SESSION` fields, such as the tab shown, set again. On a reload
     #: and as a web session wakes from disk; never after New or Open
     session_restored: SignalNoArgs = attrs.Factory(SignalNoArgs)
+    #: emitted once the user saved the study, with Save or Save As: its file is written, or on
+    #: the web ready to download. Never when the study isn't saved, unlike `triggered` of these
+    #: actions, nor when code saves it (`save_state`, `save_study`) or the autosave does
+    saved: SignalNoArgs = attrs.Factory(SignalNoArgs)
     #: the study file last opened or saved, and its modification time then (``st_mtime_ns``):
     #: Save asks before it writes over a file changed on disk since. None: not known
     _study_file: Optional[tuple[str, int]] = attrs.field(

@@ -3367,6 +3367,71 @@ def test_save_writes_the_study_s_own_file_and_save_as_asks_for_one(tmp_path: Pat
     assert json.loads(picked.read_text())["views"]["note"]["text"] == "saved again"
 
 
+def _count_saves(view: MainView) -> list[bool]:
+    """Count what `saved` emits: whether the study had unsaved changes then."""
+    saves: list[bool] = []
+    view.saved.connect(lambda: saves.append(view.has_unsaved_changes()))
+    return saves
+
+
+@pytest.mark.parametrize("action", ["save", "save_as"])
+def test_saved_tells_of_a_study_that_the_user_saved_only(tmp_path: Path, action: str) -> None:
+    view = _StudyMainView()
+    _add_reference_to_signals(view, None)  # what an application does: injects `main_view`
+    saves = _count_saves(view)
+    menu_action = getattr(view.file_menu, action)
+
+    menu_action.triggered.emit()  # the user cancels the file dialog
+    save_study(view, None, tmp_path / "by_code.study")  # the app's own
+    view.state_filepath = None
+    view.file_view.filepath = tmp_path / "gone" / "mine.study"  # a folder that isn't there
+    menu_action.triggered.emit()
+    assert saves == []
+
+    view.file_view.filepath = tmp_path / "mine.study"
+    menu_action.triggered.emit()
+    assert saves == [False]
+    menu_action.triggered.emit()  # Save now writes into the study's own file, without asking
+    assert saves == [False, False]
+
+
+def test_saved_waits_for_the_user_to_agree_to_replace_the_file(tmp_path: Path) -> None:
+    view = _StudyMainView()
+    _add_reference_to_signals(view, None)  # what an application does: injects `main_view`
+    view.file_view.filepath = tmp_path / "mine.study"  # the answer a file dialog would give
+    view.file_menu.save.triggered.emit()
+    saves = _count_saves(view)
+    _changed_on_disk(tmp_path / "mine.study")
+
+    view.file_menu.save.triggered.emit()
+    view.replace_file.reject()
+    assert saves == []
+    view.file_menu.save.triggered.emit()
+    view.replace_file.accept()
+
+    assert saves == [False]
+
+
+def test_an_error_of_a_callback_of_saved_is_not_told_as_a_file_that_can_t_be_saved(
+    tmp_path: Path,
+) -> None:
+    view = _StudyMainView()
+    _add_reference_to_signals(view, None)  # what an application does: injects `main_view`
+    view.file_view.filepath = tmp_path / "mine.study"  # the answer a file dialog would give
+
+    def fail() -> None:
+        msg = "the log's folder is gone"
+        raise OSError(msg)
+
+    view.saved.connect(fail)
+
+    with pytest.raises(OSError, match="the log's folder is gone"):
+        view.file_menu.save.triggered.emit()
+
+    assert view.notification.message == ""
+    assert not view.has_unsaved_changes()
+
+
 def _changed_on_disk(path: Path) -> None:
     """Change the file `path` as another app would: its modification time moves."""
     stat = path.stat()

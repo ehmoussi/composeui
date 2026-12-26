@@ -97,21 +97,22 @@ request order and session lifetime, see [Sessions on the web](web-sessions.md).
   action as it now is. Open's answer carries what the action and the study changed, such as
   the page shown and its address, as any event's answer does: the page doesn't reload when the
   study opens.
-- **Save and download a study.** The Save form sends `POST /_composeui/state/download` without
-  htmx. `WebSession.save` fires the action, then writes the study. The response contains the study
-  file, and the session marks the study as saved. `GET /_composeui/state` downloads the study
-  without marking it as saved. A link can request the file without an explicit Save action, and
-  the user may never get the file.
+- **Save and download a study.** The Save form sends `POST /_composeui/state/download` without htmx.
+  `WebSession.save` fires the action, writes the study and marks it as saved, then emits the main
+  view's `saved`. The response contains the study file, also when a callback of `saved` raises: the
+  session logs the error. `GET /_composeui/state` downloads the study without marking it as saved,
+  and without `saved`. A link can request the file without an explicit Save action, and the user may
+  never get the file.
 - **A job that holds the database.** While a job waits for the page in a transaction
   ([`EndlessWaitError`](web-backend.md)), the study can't be copied. Save answers 204 without the
   file, and a notification asks the user to try again. The link's GET answers 409 with a page that
   says the same.
-- **What Save's action changed.** The file can't carry it. `WebSession.trigger_save` keeps the
-  changed views in `pending`, as a job's callback does. The next answer sends them, the new
-  address, and the language, the title and the jobs' poller if they changed. See "What the
-  page shows" in [Requests and updates](web-backend.md#requests-and-updates). `page.js` asks
-  for them (`GET /_composeui/jobs`) once Save's answer came, which the `cui-saved-` cookie
-  tells. When this request fails, such as to a server that stopped, the changes come with the
+- **What Save's action and `saved` changed.** The file can't carry it. `WebSession.trigger_save` and
+  `WebSession._emit_saved` keep the changed views in `pending`, as a job's callback does. The next
+  answer sends them, the new address, and the language, the title and the jobs' poller if they
+  changed. See "What the page shows" in [Requests and updates](web-backend.md#requests-and-updates).
+  `page.js` asks for them (`GET /_composeui/jobs`) once Save's answer came, which the `cui-saved-`
+  cookie tells. When this request fails, such as to a server that stopped, the changes come with the
   next answer.
 
 ## Downloads on the web

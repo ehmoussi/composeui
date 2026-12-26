@@ -101,7 +101,8 @@ address names.
     that ended its own session" below).
 
   A table's CSV link makes the same test itself, and finds no table. `WebSession.save` runs Save's
-  action and writes the study under one hold of the lock, so the session can't end between them.
+  action, writes the study and emits `saved` under one hold of the lock, so another request can't
+  end the session between them.
 - **A session that a job closes.** A job's callback can call `MainView.close` between two requests.
   The next answer, such as the jobs poll's, sends the page to a new session and drops the closed one
   (`Answer.leaves_to`). A page that loads first starts a new session too

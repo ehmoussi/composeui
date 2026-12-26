@@ -310,7 +310,8 @@ See https://ehmoussi.github.io/composeui/user-guide/building-views.html#structur
   and Open, to give again what a study does not hold, such as a large table's source. A reload and a
   woken web session set what the app showed (`SESSION` with `UI_TEXT`) before `loaded`, and where
   the user is (`SESSION` with `OMIT`) after it, then emit `MainView.session_restored`: give there
-  what depends on the user's place. See
+  what depends on the user's place. To act after the user saved the study, connect
+  `MainView.saved`, not `file_menu.save.triggered`, which also comes when nothing is saved. See
   https://ehmoussi.github.io/composeui/user-guide/saving-and-loading-state.html
 - **Override `MainView.build_initial_view` if the constructor needs arguments.** Return a
   new view of the same class with its starting values, without reusing live child views.

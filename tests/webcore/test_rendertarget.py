@@ -720,6 +720,8 @@ def test_save_while_a_job_waits_for_the_page_asks_to_try_again_and_the_job_goes_
     is_in_callback: bool,
 ) -> None:
     importing, view = served.importing, served.importing.view
+    saved: list[None] = []
+    view.saved.connect(lambda: saved.append(None))
     view.note.text = "changed"  # saved with the study, unlike the text of a button
     assert view.has_unsaved_changes()
     served.wait_for_page_as_it_saves()
@@ -741,12 +743,14 @@ def test_save_while_a_job_waits_for_the_page_asks_to_try_again_and_the_job_goes_
     assert "the app is still writing its data" in polled
     assert ("set by the callback" in polled) == is_in_callback  # what the callback changed before
     assert view.has_unsaved_changes()
+    assert saved == []
     importing.wait()
     assert importing.pipes.names() == ["imported"]
     # the user tries again
     response = served.client.post("/_composeui/state/download", data=save)
     assert response.status_code == 200
     assert not view.has_unsaved_changes()
+    assert len(saved) == 1
 
 
 def test_a_download_of_the_study_while_a_job_waits_for_the_page_says_to_try_again(

@@ -270,7 +270,8 @@ A long computation can write its rows as it goes.
   of another job runs in that job's function: the error then fails that other job. The same error
   stops a callback when two pages with `shared` databases wait for each other: each one's callback
   uses the database that the other one's job holds. The rest of both pages goes on. If the user
-  saves the study at that moment, the callbacks of Save run, but the study isn't saved, and a
+  saves the study at that moment, the callbacks of Save's `triggered` run, but the study isn't
+  saved: the main view doesn't emit [`saved`](saving-and-loading-state.md#react-to-a-save), and a
   notification asks the user to try again.
 - **Exits during a write.** When the app exits while a job writes to the database, the exit waits up
   to 5 s for the write, then interrupts it. The job's write then fails, and its transaction rolls
