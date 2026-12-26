@@ -30,6 +30,7 @@ from composeui.webcore.order import form_order, page_of, post_of, report_of
 from composeui.webcore.page import (
     ANSWER_HEADER,
     FOLLOW_QUERY,
+    LEFT_HEADER,
     SAVED_COOKIE,
     SESSION_TAG_FIELD,
     SESSION_TAG_HEADER,
@@ -250,13 +251,14 @@ def _gone_reload(request: Request) -> Response:
     Its session ended, or lives on in another page's (`ReloadReason`). `_session` woke it if
     it was on the disk: if it is still not in memory, it couldn't be.
 
-    Not the page that ended it itself, such as by Exit, which waits for the next page: a reload
-    would stop it on its way, even to the logout address, and tell the user of an end that they
-    asked for.
+    Not the page that ended it itself, such as by Exit: it goes where that sent it (`_leave_again`).
+    A reload would stop it on its way, even to the logout address, and tell the user of an end that
+    they asked for.
     """
-    if _store(request).left_for(page_of(request.headers)) is not None:
-        return _nothing()
     _, user_id, browser = _owner(request)
+    left_for = _store(request).left_for(page_of(request.headers), user_id)
+    if left_for is not None:
+        return _leave_again(left_for)
     is_kept = _store(request).peek(_session_id(request), user_id, browser) is not None
     return reload_response(ReloadReason.OUTDATED if is_kept else ReloadReason.ENDED)
 
@@ -483,7 +485,7 @@ def reload_poll(request: Request) -> Response:
 
 
 def _nothing() -> Response:
-    """Answer a page's request with nothing: the page stays as it is, or goes on its way."""
+    """Answer a page's request with nothing: the page stays as it is."""
     return Response(status_code=204, headers=_NO_STORE)
 
 
@@ -497,16 +499,16 @@ async def freed_widget(_request: Request, _error: Exception) -> Response:
     return reload_response(ReloadReason.OUTDATED)
 
 
-async def ended_session(request: Request, error: Exception) -> Response:
-    """Reload a page whose session ended while its request waited, such as by another tab's Exit."""
-    assert isinstance(error, SessionEndedError)
-    return await run_in_threadpool(_ended_reload, request, error)
+async def ended_session(request: Request, _error: Exception) -> Response:
+    """Reload a page whose session ended while its request waited, such as by another tab's Exit.
+
+    Or send the page whose own Exit it was where that sent it (`_gone_reload`).
+    """
+    return await run_in_threadpool(_ended_reload, request)
 
 
-def _ended_reload(request: Request, error: SessionEndedError) -> Response:
+def _ended_reload(request: Request) -> Response:
     _drop_leaving(request)
-    if _is_going(request, error):
-        return _nothing()
     # one saved to the disk while the request waited lives on: it wakes, as for any request
     _session(request)
     return _gone_reload(request)
@@ -532,20 +534,21 @@ def _tell_outdated(request: Request) -> Response:
     try:
         with _answering(request):
             answer = session.tell_outdated()
-    except SessionEndedError as error:  # as the request was refused, such as by another tab
-        return _ended_reload(request, error)
+    except SessionEndedError:  # as the request was refused, such as by another tab
+        return _ended_reload(request)
     response = _polled(request, session, answer)
     response.headers["HX-Reswap"] = "none"
     return response
 
 
-def _is_going(request: Request, error: SessionEndedError) -> bool:
-    """Tell whether the request's own page ended the session, e.g. its Exit: it goes away.
+def _leave_again(url: str) -> Response:
+    """Send the page that ended its session to `url`, where the answer that ended it did.
 
-    Such as its jobs poll, which waited behind Exit: a reload would stop the page on its way,
-    and tell the user of an end that they asked for.
+    The network can have lost that answer: the page would stay, without a session. A page that got
+    it can still be there, on its way to a slow one: it ignores this answer (`LEFT_HEADER`), which
+    would else ask for the next page again.
     """
-    return error.page is not None and error.page == page_of(request.headers)
+    return Response(headers={**_NO_STORE, "HX-Redirect": url, LEFT_HEADER: "true"})
 
 
 def _answering(request: Request) -> AbstractContextManager[None]:
@@ -989,13 +992,12 @@ def _follow_poll(request: Request) -> Response:
         try:
             with _answering(request):
                 followed = session.follow()
-        except SessionEndedError as error:  # or saved to the disk, as the fetch came
+        except SessionEndedError:  # or saved to the disk, as the fetch came
             _drop_leaving(request)
-            if _is_going(request, error):
-                return _nothing()
     if session is None or followed is None:
-        if store.left_for(page_of(request.headers)) is not None:
-            return _nothing()  # it goes to the next page: nothing to say in this one
+        left_for = store.left_for(page_of(request.headers), user_id)
+        if left_for is not None:
+            return _leave_again(left_for)
         return follow_stopped_response(request)
     answer, keeps_live = followed
     if keeps_live:
@@ -1052,7 +1054,8 @@ async def state_save(request: Request) -> Response:
     tab = form.get(TAB_QUERY)
     session = await _session_off_loop(request, form.get(SESSION_TAG_FIELD), tab)
     if session is None:
-        left_for = _store(request).left_for(page_of(form_order(form)))
+        user_id = _user_id(_user(request))
+        left_for = _store(request).left_for(page_of(form_order(form)), user_id)
         if left_for is not None:
             return _goes_on(left_for)
         if await _session_off_loop(request, tab=tab) is None:
@@ -1066,7 +1069,8 @@ async def state_save(request: Request) -> Response:
                 study = await run_in_threadpool(session.save, form.get("trigger"))
         except SessionEndedError:  # while it waited, such as by Exit in another tab
             await run_in_threadpool(_drop_leaving, request, tab)
-            left_for = _store(request).left_for(page_of(order))
+            user_id = _user_id(_user(request))
+            left_for = _store(request).left_for(page_of(order), user_id)
             if left_for is not None:
                 return _goes_on(left_for)
             return notice_response(request, ENDED_HEADING, ENDED_MESSAGE)

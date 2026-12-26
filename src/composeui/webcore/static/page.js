@@ -910,16 +910,64 @@
   document.addEventListener("keydown", function () {
     if (saving === "submitted") saving = null;  // Alt+Shift+S submits again, after it
   }, true);
-  document.addEventListener("htmx:beforeOnLoad", function (event) {
-    var xhr = event.detail.xhr;
+  /* The answer that ends the session, such as Exit's, sends the page to the next one. The
+     network can lose it, so the server sends the page there again at each later request, and
+     marks these answers (`LEFT_HEADER`). A page already on its way ignores them: each one would
+     ask for the next page again. So would the first answer, when it comes after a marked one:
+     its request left before the page did. No event says that the user stopped the next page, or
+     that it was a download: after a while, the user's next action asks for it again, but not
+     the page's own requests, such as a poll. Unless the network lost the answer to a request
+     sent since: the page then leaves as after the first one. */
+  var LEAVING_MS = 10000;
+  /** @type {{address: string, at: number} | null} where the page goes, and since when */
+  var leaving = null;
+  /** @type {WeakMap<XMLHttpRequest, number>} */
+  var requestsSentAt = new WeakMap();
+  /** @param {XMLHttpRequest} request @param {boolean} isPost
+      @returns {boolean} whether the page goes where the answer to `request` sends it */
+  function leaves(request, isPost) {
+    var address = request.getResponseHeader("HX-Redirect") || "";
+    var isAgain = request.getResponseHeader("X-ComposeUI-Left") === "true";
+    var now = performance.now();
+    if (leaving !== null) {
+      var isOnItsWay = now - leaving.at < LEAVING_MS;
+      var isSame = address === leaving.address
+        && (requestsSentAt.get(request) || 0) < leaving.at;
+      if (isAgain && !isPost || isOnItsWay && (isAgain || isSame)) return false;
+    }
+    leaving = {address: address, at: now};
+    return true;
+  }
+  /** Follow the next marked answer, if the page still shows as it sends a `request` that fails.
+      @param {XMLHttpRequest} request */
+  function leavesAfterFailure(request) {
+    var sentAt = requestsSentAt.get(request) || 0;
+    if (leaving !== null && sentAt - leaving.at >= LEAVING_MS) leaving = null;
+  }
+  /** @param {Event} event */
+  function takeAnswer(event) {
+    if (event.target !== event.currentTarget) return; /* a view's within it */
+    var detail = /** @type {DocumentEventMap["htmx:beforeOnLoad"]} */ (event).detail;
+    var xhr = detail.xhr;
+    var isPost = detail.requestConfig.verb === "post";
     checkSaveAnswered();
+    if (xhr.getResponseHeader("HX-Redirect") !== null) {
+      /* no swap replaces it, and it asks no more: `askLater` shows another one */
+      if (detail.elt.id === "cui-jobs") detail.elt.removeAttribute("hx-get");
+      if (!leaves(xhr, isPost)) event.preventDefault();
+      return;
+    }
     if (xhr.getResponseHeader("HX-Refresh") !== "true") return;
     if (saving !== null && xhr.getResponseHeader("X-ComposeUI-Stale") === "true") {
       event.preventDefault();
       return;
     }
-    keepReloadReason(xhr.getResponseHeader("X-ComposeUI-Reloaded"),
-      event.detail.requestConfig.verb === "post");
+    keepReloadReason(xhr.getResponseHeader("X-ComposeUI-Reloaded"), isPost);
+  }
+  document.addEventListener("htmx:beforeSend", function (event) {
+    requestsSentAt.set(event.detail.xhr, performance.now());
+    /* on the element: htmx's events don't reach the document once a swap took it away */
+    event.detail.elt.addEventListener("htmx:beforeOnLoad", takeAnswer);
   });
   /* A reload that says why (`X-ComposeUI-Reloaded`, `webcore/stale.py`) is kept for the
      page that comes back in this tab, which says so: `sessionStorage` is the tab's. The
@@ -1243,6 +1291,7 @@
       /* the network or a proxy failed: the server may have handled the request, which the number
          of the next answer tells. The poller asks again by itself */
       var hasFailed = request.status === 0 || request.status >= 500;
+      if (hasFailed) leavesAfterFailure(request);
       if (hasFailed && element.id !== "cui-jobs") askLater();
       showAnswers();
     });

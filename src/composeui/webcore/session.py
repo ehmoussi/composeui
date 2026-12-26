@@ -23,6 +23,7 @@ import threading
 import time
 import unicodedata
 import weakref
+from collections import OrderedDict
 from contextvars import ContextVar
 from pathlib import Path, PurePosixPath
 from typing import TYPE_CHECKING, Any, Callable, Final, NamedTuple, Protocol
@@ -434,11 +435,6 @@ class SessionEndedError(Exception):
     session's model is closed, or about to be. Its route answers as without a session.
     """
 
-    def __init__(self, page: str | None = None) -> None:
-        super().__init__()
-        #: the page that the session's end takes away, such as the one whose Exit it was
-        self.page = page
-
 
 class FreedWidgetError(Exception):
     """A request names a widget of a page that the session freed (`WebSettings.kept_pages`).
@@ -761,7 +757,7 @@ class WebSession(RenderTarget):
         lock proves nothing: the session can end after it.
         """
         if self.is_over:
-            raise SessionEndedError(None if self.departure is None else self.departure.page)
+            raise SessionEndedError
 
     def _check_not_closed(self) -> None:
         """Raise `SessionEndedError` as a page loads, also once the app closed the session.
@@ -1955,8 +1951,12 @@ _SESSION_ID = re.compile(r"[A-Za-z0-9_-]{43}")
 #: shortest time in seconds between two checks of every session's expiry, or `ttl` if shorter:
 #: the next check comes with the first request after it
 _MAX_EXPIRY_INTERVAL = 1.0
-#: seconds a page that ended its session has to go to the next one (`SessionStore.left_for`)
+#: shortest time in seconds that `SessionStore.left_for` knows where a page went: a page on its
+#: way to a slow one must not reload
 _LEAVING_TIME = 60.0
+#: how many pages `SessionStore.left_for` knows at most, but for those that left within
+#: `_LEAVING_TIME`: the oldest are forgotten first
+_MAX_LEFT_PAGES = 10_000
 
 
 def _release_after_workers(lock: FolderLock, sessions: list[WebSession]) -> None:
@@ -2146,8 +2146,11 @@ class SessionStore:
         self._ending: dict[tuple[str, str | None, str | None], threading.Event] = {}
         #: the closed sessions whose jobs' threads still run (`_note_working`)
         self._working: set[WebSession] = set()
-        #: where each page that ended its session went, and when (`left_for`)
-        self._left: dict[str, tuple[str, float]] = {}
+        #: seconds that `left_for` knows where a page went
+        self._left_ttl = max(ttl, _LEAVING_TIME)
+        #: the user of each page that ended its session, where it went and when (`left_for`), the
+        #: oldest first
+        self._left: OrderedDict[str, tuple[str | None, str, float]] = OrderedDict()
         self._lock = threading.Lock()
         # absolute: the paths of its uploads, which the fields hold, are then too, on every
         # Python (`mkdtemp` gives a relative one in a relative folder before 3.12)
@@ -2650,26 +2653,33 @@ class SessionStore:
             departure = entry.session.departure
             if departure is not None:
                 # at once: the page's next request may come before the session is closed
-                now = time.monotonic()
-                self._left = {
-                    page: (url, since)
-                    for page, (url, since) in self._left.items()
-                    if now - since < _LEAVING_TIME
-                }
-                self._left[departure.page] = departure.url, now
+                self._note_left(departure, entry.user, time.monotonic())
         self._end(session_id, entry)
 
-    def left_for(self, page: str | None) -> str | None:
-        """Get where `page` goes if it ended its own session just now, else None.
+    def _note_left(self, departure: Departure, user: str | None, now: float) -> None:
+        """Keep where a page of `user` went, and forget the oldest ones past the limit."""
+        self._left[departure.page] = user, departure.url, now
+        self._left.move_to_end(departure.page)
+        while len(self._left) > _MAX_LEFT_PAGES:
+            _, _, since = next(iter(self._left.values()))
+            if now - since < _LEAVING_TIME:
+                return
+            self._left.popitem(last=False)
 
-        For `_LEAVING_TIME` only: a page still there later never got its answer.
+    def left_for(self, page: str | None, user: str | None) -> str | None:
+        """Get where `page` went if it ended its own session, which was `user`'s, else None.
+
+        The page can still be there: the next one is slow to come, or the network lost the answer
+        that sent it there, such as while a laptop is closed. The store knows it for as long as
+        its `ttl`, a minute at least. Only for `user`: another one can have logged in with the
+        browser since, and the logout address would log that one out.
         """
         with self._lock:
             left = None if page is None else self._left.get(page)
         if left is None:
             return None
-        url, since = left
-        return url if time.monotonic() - since < _LEAVING_TIME else None
+        owner, url, since = left
+        return url if owner == user and time.monotonic() - since < self._left_ttl else None
 
     def keep_all(self) -> None:
         """Save every live session into the folder as the server stops, then let it go.

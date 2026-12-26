@@ -142,6 +142,10 @@ VERSION_HEADER = "X-ComposeUI-Version"
 #: the header of a reload (``HX-Refresh``) that says the page is out of date: its next
 #: request gets one again, so the page can put it off while Save is pressed
 STALE_HEADER = "X-ComposeUI-Stale"
+#: the header of an answer that sends a page again where it went as it ended its session, such as
+#: by Exit: a page that followed one follows another only after a while, for an action of the user
+#: or once a request failed (`page.js`)
+LEFT_HEADER = "X-ComposeUI-Left"
 #: the header of a reload (``HX-Refresh``) that says why, a `ReloadReason`: the reloaded page
 #: says so (`page.js`). A reload that loses nothing, such as a ``--reload`` server's, has none.
 RELOADED_HEADER = "X-ComposeUI-Reloaded"

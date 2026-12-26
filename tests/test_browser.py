@@ -5206,16 +5206,25 @@ def test_log_out_in_the_user_menu_goes_to_the_login_proxy_s_address(browser: Bro
 
 @define_view
 class _LeavingMainView(MainView):
-    leave: ButtonView = child(ButtonView)
-    name: InputView = child(InputView)
+    leave: ButtonView = child(ButtonView, text="Leave")
+    quit: ButtonView = child(ButtonView, text="Quit")
+    rename: ButtonView = child(ButtonView, text="Rename")
+    name: InputView = child(InputView, placeholder="Name")
     sign_out: ButtonView = child(ButtonView, text="Sign out")
+    places: TableView = child(TableView, headers=["Place"], rows=[["Lake"]], filterable_columns=[0])
 
     @override
     def __attrs_post_init__(self) -> None:
         super().__attrs_post_init__()
-        self.leave.text = "Leave"
         self.leave.clicked.connect(self._leave)
         self.sign_out.clicked.connect(self.log_out)
+        self.quit.clicked.connect(self.close)
+        self.rename.clicked.connect(self._rename)
+
+    def _rename(self) -> None:
+        self.leave.text = "Go away"
+        self.status_bar.timeout = 11
+        self.status_bar.show_message("Renamed")
 
     def _leave(self) -> None:
         self.log_out()
@@ -5316,15 +5325,187 @@ def test_a_field_changed_while_the_page_leaves_stops_no_log_out(browser: Browser
         with page.expect_request("**/signed-out"):
             page.get_by_role("button", name="Leave").click()
 
-        with page.expect_response(_answers_a_widget_post) as posted:
-            # by the keyboard: a locator would wait for the next page
-            page.keyboard.press("Tab")
-            page.keyboard.type("A")
-        assert posted.value.status == 204
+        _type_as_the_page_leaves(page, tabs=3)
+        assert len(waiting) == 1  # asked for once
         waiting[0].fulfill(body="Signed out")
 
         expect(page).to_have_url(f"{url}/signed-out")
         expect(page.get_by_text("Signed out")).to_be_visible()
+
+
+def _type_as_the_page_leaves(page: Page, tabs: int = 0) -> None:
+    """Type in the field that many tabs after the focus, by the keyboard.
+
+    A locator would wait for the next page. Each key leaves once the page took the answer to the
+    one before, so it took all those that came before the last key's.
+    """
+    for _ in range(tabs):
+        page.keyboard.press("Tab")
+    for key in "Ada":
+        with page.expect_response(_answers_a_widget_post):
+            page.keyboard.type(key)
+
+
+def test_a_page_whose_exit_s_answer_is_lost_goes_to_a_new_session_by_itself(
+    browser: Browser,
+) -> None:
+    with _leaving_page(browser) as page:
+        name = page.get_by_placeholder("Name")
+        with _posted(page):
+            name.fill("Ada")
+        with _posted(page):  # the end of the edit, whose answer isn't the one to lose
+            name.press("Tab")
+        _pause_clock(page)
+        _lose_the_next_answer(page)
+        with page.expect_event("requestfailed"):
+            page.get_by_role("button", name="Quit").click()
+        page.clock.run_for(2000)  # the page asks by itself
+
+        expect(name).to_have_value("")
+        expect(page.locator('[data-cui="reloaded"]')).to_have_count(0)  # the user asked for it
+
+
+def test_a_page_whose_exit_s_answer_is_lost_leaves_by_a_field_inside_a_form(
+    browser: Browser,
+) -> None:
+    """Both ask the server: the form doesn't take the answer to its field for another one."""
+    with _leaving_page(browser) as page:
+        with _received(page):
+            page.get_by_role("button", name="+ Filter", exact=True).click()
+        field = page.get_by_role("search").get_by_role("textbox").last
+        field.fill("/(/")
+        with _received(page):  # refused: the form stays
+            page.get_by_role("button", name="Add", exact=True).click()
+        _pause_clock(page)
+        _lose_the_next_answer(page)
+        with page.expect_event("requestfailed"):
+            page.get_by_role("button", name="Quit").click()
+
+        field.press("Escape")
+
+        expect(field).to_have_count(0)
+        expect(page.get_by_role("button", name="+ Filter", exact=True)).to_be_visible()
+
+
+@pytest.mark.parametrize("is_replaced", [True, False], ids=["replaced", "late"])
+def test_a_log_out_answered_out_of_order_asks_for_the_next_page_once(
+    browser: Browser, *, is_replaced: bool
+) -> None:
+    """Its answer comes to a button that another answer replaced, or after a later request's."""
+    with _leaving_page(browser) as page:
+        asked: list[Route] = []
+        held: list[tuple[Route, APIResponse]] = []
+
+        def hold(route: Route) -> None:
+            asked.append(route)
+
+        def hold_answer(route: Route) -> None:
+            held.append((route, route.fetch()))
+
+        page.route("**/signed-out", hold)
+        page.route("**/_composeui/widget/**", hold_answer, times=2 if is_replaced else 1)
+        name = page.get_by_placeholder("Name")
+        if is_replaced:
+            page.get_by_role("button", name="Rename").click()
+            _wait_for_held(page, held, 1)
+        page.get_by_role("button", name="Leave").click()
+        _wait_for_held(page, held, 2 if is_replaced else 1)
+        name.focus()
+        if is_replaced:
+            held[0][0].fulfill(response=held[0][1])
+            expect(page.get_by_role("button", name="Go away")).to_be_visible()
+        with page.expect_request("**/signed-out"):
+            if is_replaced:
+                held[1][0].fulfill(response=held[1][1])
+            else:  # the answer to this key sends the page away first
+                page.keyboard.type("A")
+        if not is_replaced:
+            held[0][0].fulfill(response=held[0][1])
+
+        _type_as_the_page_leaves(page)
+        assert len(asked) == 1
+        asked[0].fulfill(body="Signed out")
+
+        expect(page.get_by_text("Signed out")).to_be_visible()
+
+
+def test_a_log_out_answered_after_the_page_left_for_another_one_still_logs_out(
+    browser: Browser,
+) -> None:
+    with _leaving_page(browser) as page:
+        held = _hold_the_first(page)
+        page.get_by_role("button", name="Sign out").click()
+        _wait_for_held(page, held, 1)
+        asked: list[Route] = []
+
+        def hold(route: Route) -> None:  # slow to come
+            asked.append(route)
+
+        page.route("/", hold)
+        page.route("**/signed-out", lambda route: route.fulfill(body="Signed out"))
+        with page.expect_request("/"):
+            page.get_by_role("button", name="Quit").click()
+
+        ((late, answer),) = held
+        late.fulfill(response=answer)
+
+        expect(page.get_by_text("Signed out")).to_be_visible()
+
+
+@pytest.mark.parametrize("way", ["closed", "closed-lost", "lost-lost", "open"])
+def test_the_user_can_leave_again_when_the_next_page_never_came(browser: Browser, way: str) -> None:
+    """After a while when the session ended, at once when it goes on."""
+    with _leaving_page(browser) as page:
+        asked: list[Route] = []
+
+        def stay(route: Route) -> None:
+            asked.append(route)
+            route.fulfill(status=204)
+
+        page.route("**/signed-out", stay)
+        _pause_clock(page)
+        with _posted(page):  # its message goes by a request, after 11 s
+            page.get_by_role("button", name="Rename").click()
+        expect(page.get_by_text("Renamed")).to_be_visible()
+        button = page.get_by_role("button", name="Sign out" if way == "open" else "Go away")
+        if way == "lost-lost":  # the page leaves by its second ask
+            _lose_the_next_answer(page)
+            with page.expect_event("requestfailed"):
+                button.click()
+            _lose_the_next_answer(page)
+            with page.expect_event("requestfailed"):
+                page.clock.run_for(2000)
+            with page.expect_event("requestfailed"):  # the navigation without a page
+                page.clock.run_for(2000)
+        else:
+            with page.expect_event("requestfailed"):
+                button.click()
+        if way in ("closed", "closed-lost"):
+            with _received(page):  # the next page could still come
+                button.click()
+            _lose_the_next_answer(page)
+            with page.expect_event("requestfailed"):
+                button.click()
+            with _received(page):  # the page asks again
+                page.clock.run_for(2000)
+            with _received(page):  # and once more, as the server could have been late
+                page.clock.run_for(2000)
+        if way != "open":
+            with _received(page):  # the message's request: only the user leaves again
+                page.clock.run_for(10000)
+            assert len(asked) == 1
+
+        page.route("**/signed-out", lambda route: route.fulfill(body="Signed out"))
+        if way in ("closed-lost", "lost-lost"):
+            _lose_the_next_answer(page)
+            with page.expect_event("requestfailed"):
+                button.click()
+            page.clock.run_for(2000)
+        else:
+            button.click()
+
+        expect(page.get_by_text("Signed out")).to_be_visible()
+        expect(page).to_have_url("/signed-out")
 
 
 def test_save_while_the_page_leaves_stops_no_log_out_at_another_site(browser: Browser) -> None:

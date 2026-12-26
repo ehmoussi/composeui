@@ -30,6 +30,8 @@
 (* a poll, checks the flag. An answer that the network loses is left out   *)
 (* too: if the session goes on, the page's next request names it, and the  *)
 (* session sends the page where that answer did (`SentChanges.leaves_to`). *)
+(* If that answer dropped the session, the server does, for as long as it  *)
+(* knows the page (`SessionStore.left_for`).                               *)
 (*                                                                         *)
 (* The app's `on_log_out` (`mode`, the same for the whole behavior) does   *)
 (* one of six things: log out now, close then log out, ask first (then log *)

@@ -62,7 +62,7 @@ from composeui.webcore.order import (
     POST_HEADER,
     SHOWN_HEADER,
 )
-from composeui.webcore.page import ANSWER_HEADER, SESSION_TAG_HEADER
+from composeui.webcore.page import ANSWER_HEADER, LEFT_HEADER, SESSION_TAG_HEADER
 from composeui.webcore.rendertarget import call_in_session
 from composeui.webcore.session import answering
 from composeui.webcore.webapplication import WebApplication, WebModelApplication, _GZipMiddleware
@@ -76,6 +76,7 @@ from tests.webcore.support import (
     _element,
     _field_id,
     _find,
+    _HelloApp,
     _page_tag,
     _session_of,
     _widget_id,
@@ -785,7 +786,10 @@ def test_a_late_answer_doesn_t_put_back_the_cookie_that_another_tab_replaced() -
 def test_the_page_that_exits_goes_on_its_way_whatever_it_asks_meanwhile(
     request_of: Callable[[_ActingMainView], dict[str, Any]],
 ) -> None:
-    """A reload would stop it, even on its way to the logout address, and blame the session."""
+    """A reload would stop it, even on its way to the logout address, and blame the session.
+
+    Nor can it stay: the network can have lost the answer that sent it there.
+    """
     clock = _Clock()
     with (
         mock.patch("composeui.webcore.session.time", clock),
@@ -804,14 +808,19 @@ def test_the_page_that_exits_goes_on_its_way_whatever_it_asks_meanwhile(
         page.client.headers[PAGE_HEADER] = "1" * 32
         other: httpx.Response = page.client.request(**request)
         page.client.headers[PAGE_HEADER] = "0" * 32
-        clock.now += 60.0  # the next page never came
-        stuck: httpx.Response = page.client.request(**request)
+        clock.now += WebSettings().session_ttl - 1.0  # such as while a laptop is closed
+        later: httpx.Response = page.client.request(**request)
+        clock.now += 1.0
+        too_late: httpx.Response = page.client.request(**request)
 
     assert gone.headers["hx-redirect"] == next_gone.headers["hx-redirect"] == "/"
-    assert own.status_code == 204
-    assert "hx-refresh" not in own.headers
-    assert followed.status_code == 204  # nor does the page say that it follows no more
-    for answer in (other, stuck):
+    assert LEFT_HEADER not in gone.headers  # the page always follows this one
+    for answer in (own, followed, later):
+        assert answer.headers["hx-redirect"] == "/"
+        assert answer.headers[LEFT_HEADER] == "true"
+        assert "hx-refresh" not in answer.headers
+    for answer in (other, too_late):
+        assert "hx-redirect" not in answer.headers
         assert answer.headers["hx-refresh"] == "true"
         assert answer.headers["x-composeui-reloaded"] == "ended"
 
@@ -832,10 +841,88 @@ def test_the_poll_that_waited_behind_its_own_page_s_exit_lets_the_page_go(addres
 
         answer: httpx.Response = page.client.get(address)
 
-    assert answer.status_code == 204
+    assert answer.headers["hx-redirect"] == "/"
+    assert answer.headers[LEFT_HEADER] == "true"
     assert "hx-refresh" not in answer.headers
     assert "set-cookie" not in answer.headers
     assert session.has_ended
+
+
+def _exit_as(client: _Browser, app: _ActingApp, page: str) -> None:
+    client.headers[PAGE_HEADER] = page
+    client.get("/")
+    exit_id = _action_id(app.session_views[-1].file_menu.exit_app)
+    client.post(f"/_composeui/widget/{exit_id}", data={"event": "triggered"})
+
+
+def test_a_page_that_logged_out_and_closed_goes_to_the_logout_address_for_its_user_alone() -> None:
+    """Else the next user of the browser would be logged out by the page left open."""
+    with _acting_page() as (page, main_view):
+        main_view.file_menu.exit_app.triggered.connect(main_view.log_out)
+        exit_id = _action_id(main_view.file_menu.exit_app)
+        page.client.post(f"/_composeui/widget/{exit_id}", data={"event": "triggered"})
+
+        own: httpx.Response = page.client.get("/_composeui/jobs")
+        save = _save_request(main_view)
+        save["data"][PAGE_FIELD] = page.client.headers[PAGE_HEADER]
+        page.client.headers["Remote-User"] = "bob"
+        others: list[httpx.Response] = [
+            page.client.get("/_composeui/jobs"),
+            page.client.get("/_composeui/jobs?follow"),
+            page.client.request(**save),
+        ]
+
+    assert own.headers["hx-redirect"] == "/bye"
+    assert own.headers[LEFT_HEADER] == "true"
+    for answer in others:
+        assert "hx-redirect" not in answer.headers
+        assert "refresh" not in answer.headers
+
+
+def test_the_pages_that_left_first_are_forgotten_past_the_limit_but_not_within_a_minute(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A client that ends sessions without end takes no more memory of the server."""
+    monkeypatch.setattr("composeui.webcore.session._MAX_LEFT_PAGES", 1)
+    clock = _Clock()
+    app = _ActingApp()
+    first, second, third, fourth = ("0" * 32, "1" * 32, "2" * 32, "3" * 32)
+    with (
+        mock.patch("composeui.webcore.session.time", clock),
+        _Browser(app.create_starlette_app(), headers=_USER) as client,
+    ):
+        ends = [(first, 0.0), (second, 1.0), (third, 2.0), (first, 59.0), (fourth, 62.0)]
+        for page, now in ends:
+            clock.now = now
+            _exit_as(client, app, page)
+
+        addresses: list[str | None] = []
+        for page in (first, second, third, fourth):
+            client.headers[PAGE_HEADER] = page
+            addresses.append(client.get("/_composeui/jobs").headers.get("hx-redirect"))
+
+    assert addresses == ["/", None, None, "/"]
+
+
+def test_a_page_that_left_is_known_for_a_minute_even_with_a_shorter_session_ttl() -> None:
+    clock = _Clock()
+    app = _HelloApp(WebSettings(session_ttl=10.0))
+    with (
+        mock.patch("composeui.webcore.session.time", clock),
+        _Browser(app.create_starlette_app()) as client,
+    ):
+        client.headers[PAGE_HEADER] = "0" * 32
+        client.get("/")
+        exit_id = _action_id(app.session_views[0].file_menu.exit_app)
+        client.post(f"/_composeui/widget/{exit_id}", data={"event": "triggered"})
+
+        clock.now += 59.0  # the next page is slow
+        slow: httpx.Response = client.get("/_composeui/jobs")
+        clock.now += 1.0
+        too_late: httpx.Response = client.get("/_composeui/jobs")
+
+    assert slow.headers["hx-redirect"] == "/"
+    assert too_late.headers["hx-refresh"] == "true"
 
 
 @_EXITS
