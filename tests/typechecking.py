@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+import sys
 from typing import TYPE_CHECKING
 
 import pytest
@@ -14,12 +15,26 @@ if TYPE_CHECKING:
 REJECTED = "# rejected"
 
 
+def run_mypy(arguments: list[str]) -> tuple[str, str, int]:
+    """Run mypy in this process, and give its output, its errors and its exit status.
+
+    mypy raises Python's recursion limit to 16384 and leaves it there. In a test that runs next, a
+    recursion that must stop with a `RecursionError` would then overflow the stack of Windows.
+    """
+    mypy = pytest.importorskip("mypy.api")
+    limit = sys.getrecursionlimit()
+    try:
+        stdout, stderr, status = mypy.run(arguments)
+    finally:
+        sys.setrecursionlimit(limit)
+    return stdout, stderr, status
+
+
 def check_rejected_lines(tmp_path: Path, source: str) -> None:
     """Check that mypy rejects the lines of `source` marked `REJECTED`, and only them."""
-    mypy = pytest.importorskip("mypy.api")
     path = tmp_path / "app.py"
     path.write_text(source)
-    stdout, stderr, _status = mypy.run(
+    stdout, stderr, _status = run_mypy(
         [
             "--config-file",
             "pyproject.toml",

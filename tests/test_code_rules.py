@@ -254,6 +254,18 @@ def test_a_request_finds_its_widget_only_through_the_lookups_that_check_it() -> 
     assert wrong == []
 
 
+def test_mypy_runs_in_a_test_s_process_through_run_mypy_only() -> None:
+    # it leaves Python's recursion limit high: a later test overflowed the stack on Windows
+    wrong = [
+        path.relative_to(ROOT).as_posix()
+        for path in _python_files(ROOT / "tests")
+        if path.name != "typechecking.py"
+        and re.search(r"\bmypy(?:\.| import )api\b", path.read_text(encoding="utf-8"))
+        and path != Path(__file__)
+    ]
+    assert wrong == []
+
+
 def test_no_request_of_the_page_replaces_one_under_way() -> None:
     # the server handled the one dropped: what its answer holds would never show
     wrong = [
