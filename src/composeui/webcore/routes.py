@@ -519,7 +519,7 @@ async def widget_event(request: Request) -> Response:
         if result is None:
             return PlainTextResponse("Unknown widget", status_code=404)
         # held still: Exit drops it, which a session being saved would ignore
-        return _widget_response(request, session, result)
+        return await _widget_response(request, session, result)
 
 
 # Log out's flag, and the answers that check it, are modelled in specs/LogOut.tla, which
@@ -543,7 +543,7 @@ async def log_out(request: Request) -> Response:
         except SessionEndedError:  # while it waited, such as by Exit in another tab
             await run_in_threadpool(_drop_leaving, request)
             return Response(headers={**_NO_STORE, "HX-Redirect": logout_url})
-        return _widget_response(request, session, result)
+        return await _widget_response(request, session, result)
 
 
 def _leave(request: Request, session: WebSession, url: str, *, is_page: bool = False) -> Response:
@@ -580,10 +580,12 @@ def _page_response(
     return HTMLResponse(html, headers=_NO_STORE)
 
 
-def _widget_response(request: Request, session: WebSession, answer: Answer) -> Response:
+async def _widget_response(request: Request, session: WebSession, answer: Answer) -> Response:
     """Answer a widget request with the fragments it changed, and its page."""
     if session.closed or answer.logout_url is not None:
-        return _leave(request, session, answer.logout_url or "/")
+        # off the event loop: the session's end waits for its lock, which another thread, such
+        # as a job's as it ends, can hold, and every session shares the loop
+        return await run_in_threadpool(_leave, request, session, answer.logout_url or "/")
     return _answered(session, answer)
 
 
@@ -675,7 +677,7 @@ async def _receive_file(request: Request, session: WebSession) -> Response:
             return PlainTextResponse(str(e), status_code=400)
     if result is None:
         return PlainTextResponse("Unknown widget", status_code=404)
-    return _widget_response(request, session, result)
+    return await _widget_response(request, session, result)
 
 
 def widget_fragment(request: Request) -> Response:
@@ -1012,7 +1014,7 @@ async def state_upload(request: Request) -> Response:
                 )
         except UnsupportedEventError as e:  # e.g. Open disabled since the page showed it
             return PlainTextResponse(str(e), status_code=400)
-        return _widget_response(request, session, answer)
+        return await _widget_response(request, session, answer)
 
 
 def icon(request: Request) -> Response:
