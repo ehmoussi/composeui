@@ -1741,6 +1741,9 @@
   /* a triangle's width and height, by the diameter of the circle of the same area: as wide as
      the circle, it would look smaller */
   var TRIANGLE_SIDE = Math.sqrt(Math.PI / 2);
+  /* how many triangles are put in a path of their own first: closing one takes longer the more its
+     path holds */
+  var TRIANGLES_TOGETHER = 200;
   /* the triangles of a series: uPlot's own paths draw circles only. No chart of dots is
      horizontal */
   /** @type {uPlot.Series.Points.PathBuilder} */
@@ -1752,16 +1755,24 @@
     var ys = /** @type {uPlot.AlignedData[number]} */ (chart.data[seriesIndex]);
     var half = TRIANGLE_SIDE / 2 * (points.size - points.width) * uPlot.pxRatio;
     var path = new Path2D();
+    var some = new Path2D();
+    var count = 0;
     for (var index = first; index <= last; index++) {
       var value = ys[index];
       if (value === null || value === undefined) continue;
       var x = Math.round(chart.valToPos(/** @type {number} */ (xs[index]), "x", true));
       var y = Math.round(chart.valToPos(value, scale, true));
-      path.moveTo(x - half, y - half);
-      path.lineTo(x + half, y - half);
-      path.lineTo(x, y + half);
-      path.closePath();
+      some.moveTo(x - half, y - half);
+      some.lineTo(x + half, y - half);
+      some.lineTo(x, y + half);
+      some.closePath();
+      count++;
+      if (count % TRIANGLES_TOGETHER === 0) {
+        path.addPath(some);
+        some = new Path2D();
+      }
     }
+    path.addPath(some);
     // a point at the plot's edge shows whole
     var box = chart.bbox;
     var size = 2 * half;
