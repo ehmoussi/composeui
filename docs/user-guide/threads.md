@@ -441,8 +441,9 @@ These rules hold for every job, and for the jobs of a task.
   same time. Callbacks queued before rendering run as part of rendering.
 - **Don't wait for a job in a callback.** A callback that waits for a job, such as with
   `threading.Event.wait` or a lock that the job holds, freezes the window or the page. On the web, a
-  job that reports its progress waits for the page: neither ever ends. Connect a callback to
-  `finished` instead. For a database, see [Write from a job](sqlite-model.md#write-from-a-job).
+  job that reports its progress or writes to a table waits for the page: neither ever ends. Connect
+  a callback to `finished` instead. For a database, see
+  [Write from a job](sqlite-model.md#write-from-a-job).
 - **Work and callbacks.** Call `jobs.start`, `jobs.cancel`, and `jobs.drop` from app setup
   or a callback. They raise `CalledInJobError` from the function of a job. To start another
   job, return what it needs, and start it from the callback that gets it. `job.cancel()`

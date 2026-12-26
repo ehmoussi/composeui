@@ -173,6 +173,20 @@ A long computation can write its rows as it goes.
       return len(radii)
   ```
 
+- **A lock of the app.** On the web, a job that writes to a table waits for the page after the
+  commit, to emit `changed` there. Don't let a job write while it holds a lock of your own, such as
+  a `threading.Lock`, that a callback takes too. The callback holds the page and waits for the lock,
+  and the job holds the lock and waits for the page: neither ever ends. ComposeUI can't detect it,
+  because Python doesn't say which thread will release a lock. Release the lock before the write,
+  and before `report_progress`:
+
+  ```python
+  def solve(job: cui.Job[None], model: PipeModel) -> None:  # in its thread
+      with solver_lock:  # the callback of a Stop button takes it too
+          radius = run_solver()
+      model.study.runs.add(radius)  # emits `changed`: not in the block above
+  ```
+
 - **Two imports read in turn.** A job can read two `insert_batches` in turn, for example to show one
   progress for two files. The two write on the same connection, so they share one transaction. Put
   them in one `connection()` block of the database, which commits both once they are over. Without

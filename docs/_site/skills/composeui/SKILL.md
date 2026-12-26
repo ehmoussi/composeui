@@ -406,8 +406,9 @@ See https://ehmoussi.github.io/composeui/user-guide/building-views.html#structur
   A callback that uses `connection()`, `fetch`, `fetch_one` or `fetch_column` waits for a
   job's open transaction, and on the web raises `RuntimeError` if that job reports its
   progress in it. So write a job's rows in its function, disable the views that write while it
-  runs (`task.disables`), and read meanwhile with `with table.reading() as db:` (the rows
-  committed only).
+  runs (`task.disables`), and never write to a table in a job that holds a lock which a callback
+  takes: on the web, the write waits for the page to emit `changed`. Read meanwhile with
+  `with table.reading() as db:` (the rows committed only).
   See https://ehmoussi.github.io/composeui/user-guide/sqlite-model.html and
   https://ehmoussi.github.io/composeui/user-guide/csv-import.html
 - **Show more than about 1,000 rows in a `SourceTableView`,** on a `ListSource`, a `SqliteSource`
