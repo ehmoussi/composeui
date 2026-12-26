@@ -624,11 +624,13 @@ def _icon_url(element: _Element) -> str:
     raise AssertionError(msg)
 
 
-def _session_of(starlette_app: Starlette, client: TestClient) -> WebSession:
-    """Get the session that `client`'s cookie names, as the app's middleware signed it."""
+def _session_of(
+    starlette_app: Starlette, client: TestClient, user: str | None = None
+) -> WebSession:
+    """Get `user`'s session that `client`'s cookie names, as the app's middleware signed it."""
     signed = client.cookies["session"]
     session_id = json.loads(base64.b64decode(signed.split(".")[0]))[SESSION_KEY]
-    session = starlette_app.state.sessions.get(session_id)
+    session = starlette_app.state.sessions.get(session_id, user)
     assert isinstance(session, WebSession)
     return session
 

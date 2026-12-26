@@ -2069,6 +2069,21 @@ def test_a_large_table_s_link_downloads_its_rows_shown_as_csv(
     assert rooms_data_client.get(untagged, follow_redirects=False).status_code == 404
 
 
+@pytest.mark.parametrize("answered", [True, False], ids=["dropped", "leaving"])
+def test_an_ended_session_s_table_gives_no_csv(*, answered: bool) -> None:
+    """Its source may read a database that the session's end closed."""
+    main_view = RoomsDataMainView()
+    session = WebSession(main_view)
+    table_id = _widget_id(main_view.rooms.renderer)
+    # another tab's Exit, while the link's request waited for the lock
+    main_view.close()
+    session.log_out_clicked()  # any answer: the session leaves with it
+    if answered:
+        session.close()
+
+    assert session.table_csv(table_id) is None
+
+
 def test_a_large_table_without_an_export_filename_has_no_link_and_refuses_its_csv(
     rooms_data_views: list[RoomsDataMainView], rooms_data_client: TestClient
 ) -> None:

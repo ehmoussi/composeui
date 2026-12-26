@@ -406,6 +406,19 @@ class Answer(NamedTuple):
     number: int | None
 
 
+class SessionEndedError(Exception):
+    """A request got its session's lock once the session had ended, such as by another tab's Exit.
+
+    Or once Exit's answer was made, which drops the session. The request does nothing: the
+    session's model is closed, or about to be. Its route answers as without a session.
+    """
+
+    def __init__(self, page: str | None = None) -> None:
+        super().__init__()
+        #: the page that the session's end takes away, such as the one whose Exit it was
+        self.page = page
+
+
 class FreedWidgetError(Exception):
     """A request names a widget of a page that the session freed (`WebSettings.kept_pages`).
 
@@ -473,6 +486,10 @@ class WebSession(RenderTarget):
         #: the jobs that the last Log out's `on_log_out` started: while one runs, Log out is
         #: under way, and another click on it does nothing
         self._log_out_jobs: set[Job[Any, Any]] = set()
+        #: an answer made since the app closed the session (`closed`) drops it as it goes out
+        self.is_leaving = False
+        #: the page that this answer takes away (`page_of`); None for one that names none
+        self._leaving_page: str | None = None
         #: the order of each page's posts, which the routes handle in it
         self.post_order = PostOrder()
         #: the requests that take a while outside the session's lock (an upload's body, a
@@ -670,6 +687,7 @@ class WebSession(RenderTarget):
         job would log out again once the user is back from the proxy.
         """
         with self.lock:
+            self._check_not_ended()
             # a job leaves it as its thread ends: its callback runs then, on that thread
             running = self.main_view.jobs._running  # noqa: SLF001 (the session's own Log out)
             self._log_out_jobs &= running
@@ -697,6 +715,21 @@ class WebSession(RenderTarget):
                 return None
             renderer.is_logging_out = False
             return renderer.logout_url
+
+    def _check_not_ended(self) -> None:
+        """Raise `SessionEndedError` once the session ended, with its lock held.
+
+        A request finds its session, then waits for the lock: Exit in another tab, whose
+        answer closes the session, can hold it first. A check made before the request holds the
+        lock proves nothing: the session can end after it.
+        """
+        if self._is_over:
+            raise SessionEndedError(self._leaving_page)
+
+    @property
+    def _is_over(self) -> bool:
+        """Whether the session ended, or ends with an answer on its way (`is_leaving`)."""
+        return self.has_ended or self.is_leaving
 
     def _widget(self, widget_id: str) -> WebRenderer[Any] | None:
         """Get one of this session's widgets, to read it; None if it isn't one.
@@ -753,6 +786,7 @@ class WebSession(RenderTarget):
         action is drawn again.
         """
         with self.lock:
+            self._check_not_ended()
             main_view = self.main_view
             with collect_dirty() as dirty:
                 try:
@@ -768,6 +802,14 @@ class WebSession(RenderTarget):
                 self._apply(functools.partial(action.dispatch, "triggered", {}))
                 self.pending.update(dirty)
                 return True
+
+    def save(self, widget_id: str | None) -> tuple[str, bytes, str] | None:
+        """Fire Save's own `triggered`, then return `save_state`'s study; None if it is refused.
+
+        Under one hold of the lock: Exit in another tab can't close the model between them.
+        """
+        with self.lock:
+            return self.save_state(is_save=True) if self.trigger_save(widget_id) else None
 
     @property
     def _router(self) -> Router | None:
@@ -793,6 +835,7 @@ class WebSession(RenderTarget):
     def open_route(self, route: str, query: Mapping[str, str] | None = None) -> bool:
         """Show the page on `route` with `query`, as its address asks; False if no page has it."""
         with self.lock, self._sending_the_page():
+            self._check_not_ended()
             router = self._router
             if router is None or router.page(route) is None:
                 return False
@@ -833,6 +876,7 @@ class WebSession(RenderTarget):
         It loads the app's stylesheets of `style_links`.
         """
         with self.lock:
+            self._check_not_ended()
             assert isinstance(self.main_view.renderer, WebMainRenderer)  # rendered when built
             self._catch_up()
             for renderer in self.take_pending().values():
@@ -941,8 +985,9 @@ class WebSession(RenderTarget):
         (`_own_name`), and are refused together. Returns what `handle_event` does.
         """
         with self.lock:
+            self._check_not_ended()
             # read only: `pick_file` checks that the page lets one file's widget act
-            renderer = None if self.has_ended else self._known(widget_id)
+            renderer = self._known(widget_id)
             takes_several = isinstance(renderer, WebFileUploadRenderer) and renderer.takes_several
             if not takes_several:
                 if len(files) == 1:
@@ -1020,10 +1065,10 @@ class WebSession(RenderTarget):
         suffix = _sent_suffix(filename)
         name = _upload_name(filename)
         with self.lock:
+            # its body took a while, and nothing would remove what is kept after the session
+            self._check_not_ended()
             try:
-                # after its session: its body took a while, and nothing would remove what
-                # is kept
-                renderer = None if self.has_ended else self._acting(widget_id, "file")
+                renderer = self._acting(widget_id, "file")
             except UnsupportedEventError as refused:
                 table = refused.renderer
                 if not isinstance(table, WebTableRenderer):
@@ -1162,6 +1207,7 @@ class WebSession(RenderTarget):
         if the widget takes no file.
         """
         with self.lock:
+            self._check_not_ended()
             renderer = self._acting(widget_id, "file")
             if not isinstance(
                 renderer,
@@ -1385,6 +1431,11 @@ class WebSession(RenderTarget):
         body = render_dirty({**self.take_pending(), **dirty})
         body += self._changed_parts()
         body += self._downloads_marker()
+        # e.g. Exit: this answer drops the session, once the lock is free. A request that waits
+        # for the lock now comes too late
+        if self.closed and not self.is_leaving:
+            self.is_leaving = True
+            self._leaving_page = _ANSWERED_PAGE.get()
         # a new page goes in the browser's history
         return self._numbered(body)
 
@@ -1432,6 +1483,7 @@ class WebSession(RenderTarget):
             self.lock,
             tempfile.TemporaryDirectory(prefix="composeui-", dir=scratch_directory()) as directory,
         ):
+            self._check_not_ended()
             main_view = self.main_view
             if main_view.state_filepath is not None:
                 name = main_view.state_filepath.name
@@ -1462,6 +1514,7 @@ class WebSession(RenderTarget):
         sends it at once; one of another type, or too large, is refused before the question.
         """
         with self.lock:
+            self._check_not_ended()
             # first: a refusal changes nothing
             action = self._study_action(trigger, saves=False)
 
@@ -1523,6 +1576,7 @@ class WebSession(RenderTarget):
         address of the page that it navigated to.
         """
         with self.lock:
+            self._check_not_ended()
             renderer = self._known(widget_id)
             if renderer is None:
                 return None
@@ -1613,7 +1667,8 @@ class WebSession(RenderTarget):
         """
         with self.lock:
             renderer = self._widget(widget_id)
-            if not isinstance(renderer, WebSourceTableRenderer):
+            # an ended session's source may read a closed database
+            if self._is_over or not isinstance(renderer, WebSourceTableRenderer):
                 return None
             csv_file = renderer.csv_file()
             if csv_file is None:
@@ -1641,6 +1696,7 @@ class WebSession(RenderTarget):
         (e.g. a job's `finished` callback).
         """
         with self.lock:
+            self._check_not_ended()
             with collect_dirty() as dirty:
                 self._catch_up()
             self._settle_pages()
@@ -1660,15 +1716,12 @@ class WebSession(RenderTarget):
         """
         self.main_view.jobs._catch_up()  # noqa: SLF001 (the session takes them at its requests)
 
-    def follow(self) -> tuple[Answer, bool] | None:
+    def follow(self) -> tuple[Answer, bool]:
         """Render what `poll_jobs` does, for a poller that only follows other sessions.
 
-        Along with whether the fetch counts as the user's (`MainView.keeps_live`). None once
-        the session ended, e.g. saved to disk as the fetch came: the page stops asking.
+        Along with whether the fetch counts as the user's (`MainView.keeps_live`).
         """
         with self.lock:
-            if self.has_ended:
-                return None
             return self.poll_jobs(), self.main_view.keeps_live()
 
     @property

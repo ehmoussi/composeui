@@ -79,6 +79,7 @@ from composeui.webcore.routes import (
     console_text,
     download,
     duplicate_post,
+    ended_session,
     freed_widget,
     homepage,
     icon,
@@ -102,6 +103,7 @@ from composeui.webcore.routes import (
 from composeui.webcore.session import (
     FreedWidgetError,
     Hibernation,
+    SessionEndedError,
     SessionFolder,
     SessionStore,
 )
@@ -294,7 +296,11 @@ def create_starlette_app(  # noqa: PLR0913 (each sets a part of the server)
             # cost only their own session
             Middleware(_GZipMiddleware, minimum_size=1024, compresslevel=1),
         ],
-        exception_handlers={DuplicatePostError: duplicate_post, FreedWidgetError: freed_widget},
+        exception_handlers={
+            DuplicatePostError: duplicate_post,
+            FreedWidgetError: freed_widget,
+            SessionEndedError: ended_session,
+        },
         lifespan=_lifespan(
             sessions, RunningServices(()) if services is None else services, reloading=reloading
         ),

@@ -128,6 +128,11 @@ backends' modules included, can change in any release without an entry here.
   with an older text of the field: a shortcut pressed less than 300 ms after the last key, or a
   click while the server or the network was slow. The text typed now always reaches the app first,
   also when the network lost the field's first request.
+- On the web, when Exit in another tab ended the session, Save, Open and Log out could still run on
+  a model already closed, and fail. Now they do nothing, nor does an upload, whose error didn't say
+  why. The page of Open or of an upload reloads and says that its session ended. Save says that the
+  study wasn't saved. Log out goes to the logout address. A page that loads at that moment starts a
+  new session.
 - On the web, quick clicks could act on another row than the one chosen, or be lost. After a click
   on a table's row, a click on a button, then the same on the next row, the button could act on a
   later row. On a slow network, it did even with 0.3 s between the clicks. Of three quick clicks on

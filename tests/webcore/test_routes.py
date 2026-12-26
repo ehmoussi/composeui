@@ -13,12 +13,14 @@ pytest.importorskip("starlette")
 # Starlette's test client: httpx2, which needs Python 3.11, or httpx before it
 pytest.importorskip("httpx2" if sys.version_info >= (3, 11) else "httpx")
 
+import contextlib
 import re
 import threading
 import time
 import zlib
 from concurrent.futures import ThreadPoolExecutor
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
+from unittest import mock
 from urllib.parse import urlsplit
 
 import anyio
@@ -29,6 +31,7 @@ from starlette.routing import Mount, Route
 from typing_extensions import override
 
 from composeui.core.application import WebSettings
+from composeui.core.study import save_study
 from composeui.core.view import (
     ActionView,
     ImageView,
@@ -39,25 +42,39 @@ from composeui.core.view import (
     define_view,
 )
 from composeui.webcore.order import PAGE_HEADER
-from composeui.webcore.page import ANSWER_HEADER
+from composeui.webcore.page import ANSWER_HEADER, SESSION_TAG_HEADER
+from composeui.webcore.session import answering
 from composeui.webcore.webapplication import WebApplication, _GZipMiddleware
+from tests.hello import HelloMainView
 from tests.pages import PagesMainView
-from tests.webcore.support import _Browser, _Element, _element, _field_id, _find, _widget_id
+from tests.webcore.support import (
+    _action_id,
+    _Browser,
+    _Clock,
+    _Element,
+    _element,
+    _field_id,
+    _find,
+    _page_tag,
+    _session_of,
+    _widget_id,
+)
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Iterator, Sequence
+    from collections.abc import Callable, Generator, Iterator, Sequence
 
     if sys.version_info >= (3, 11):
         import httpx2 as httpx
     else:
         import httpx
+    from starlette.applications import Starlette
     from starlette.routing import BaseRoute
     from starlette.testclient import TestClient
     from starlette.types import Receive, Scope, Send
 
     from composeui.core.jobs import Job
     from composeui.core.view import View
-    from tests.hello import HelloMainView
+    from composeui.webcore.session import WebSession
 
 
 def test_unknown_widget_or_event_is_rejected(main_view: HelloMainView, client: TestClient) -> None:
@@ -496,3 +513,304 @@ def test_a_page_shows_what_its_request_changed_whatever_the_route(
         total = _widget_id(main_view.router.results.total.renderer)
         assert (page.address, page.shown(total).text) == ("/results", "Acted")
         assert page.shown("cui-page").attributes["data-language"] == "fr"
+
+
+class _OtherTab:
+    """A session's lock, which another tab's request takes just before a request, or just after.
+
+    Before: as if the request waited for the lock while the other ran. After: as the request
+    lets the lock go for the first time, whatever it still has to do.
+    """
+
+    def __init__(self, session: WebSession, ask: Callable[[], None], *, after: bool) -> None:
+        self._lock = session.lock
+        self._ask = ask
+        self._after = after
+        self._depth = 0
+        self._has_asked = False
+        session.lock = cast("Any", self)
+
+    def _ask_once(self) -> None:
+        if not self._has_asked:
+            self._has_asked = True  # first: the other request takes this lock too
+            self._ask()
+
+    def __enter__(self) -> None:
+        if not self._after:
+            self._ask_once()
+        self._lock.acquire()
+        self._depth += 1
+
+    def __exit__(self, *exc_info: object) -> None:
+        self._depth -= 1
+        is_free = self._depth == 0
+        self._lock.release()
+        if self._after and is_free:
+            self._ask_once()
+
+
+def _exit_in_another_tab(
+    page: _Page,
+    main_view: _ActingMainView,
+    *,
+    after: bool = False,
+    answered: bool = True,
+    tab: str | None = None,
+) -> WebSession:
+    """Have another tab's Exit end the session as the page's next request takes its lock.
+
+    Without `answered`, Exit's event let the lock go, but its answer, which drops the
+    session, didn't leave yet: what a request that waits for the lock finds first. `tab` is
+    the id of the page whose Exit it is, if it names one.
+    """
+    session = _session_of(cast("Starlette", page.client.app), page.client, "ada")
+    page.client.headers[SESSION_TAG_HEADER] = _page_tag(page.answers[0])
+    # not as a context: its end would stop the app, and every session with it
+    other = _Browser(page.client.app, headers=_USER)
+    other.cookies.update(page.client.cookies)
+    exit_id = _action_id(main_view.file_menu.exit_app)
+
+    def leave() -> None:
+        if answered:
+            answer = other.post(f"/_composeui/widget/{exit_id}", data={"event": "triggered"})
+            assert answer.headers["hx-redirect"] == "/"
+        else:
+            with answering(tab):
+                session.handle_event(exit_id, "triggered", {})
+            assert session.closed
+        assert session.has_ended is answered
+
+    _OtherTab(session, leave, after=after)
+    return session
+
+
+@contextlib.contextmanager
+def _acting_page() -> Generator[tuple[_Page, _ActingMainView], None, None]:
+    app = _ActingApp()
+    with _Browser(app.create_starlette_app(), headers=_USER) as client:
+        yield _Page(client, app), app.session_views[0]
+
+
+def _has_acted(main_view: _ActingMainView) -> bool:
+    return main_view.router.results.total.text == "Acted"
+
+
+def _pick_request(main_view: _ActingMainView) -> dict[str, Any]:
+    url = f"/_composeui/widget/{_action_id(main_view.acts_menu.pick)}/file"
+    return {"method": "POST", "url": url, "files": {"file": ("notes.txt", b"notes")}}
+
+
+def _refused_request(main_view: _ActingMainView) -> dict[str, Any]:
+    url = f"/_composeui/widget/{_action_id(main_view.acts_menu.pick)}/file"
+    # a form with a file part, as the page sends it: the name of a file that it kept
+    return {"method": "POST", "url": url, "files": {"too_large": (None, "notes.txt")}}
+
+
+def _open_request(main_view: _ActingMainView) -> dict[str, Any]:
+    return {
+        "method": "POST",
+        "url": "/_composeui/state",
+        "files": {"file": ("study.acting", b"{}")},
+        "data": {"trigger": _action_id(main_view.file_menu.open_file)},
+    }
+
+
+def _save_request(main_view: _ActingMainView) -> dict[str, Any]:
+    return {
+        "method": "POST",
+        "url": "/_composeui/state/download",
+        "data": {"trigger": _action_id(main_view.file_menu.save)},
+    }
+
+
+#: when the request gets the lock: once Exit's answer dropped the session, or before
+_EXITS = pytest.mark.parametrize("answered", [True, False], ids=["dropped", "leaving"])
+
+
+@_EXITS
+@pytest.mark.parametrize(
+    "request_of",
+    [
+        pytest.param(_pick_request, id="file"),
+        pytest.param(_refused_request, id="file-refused"),
+        pytest.param(_open_request, id="open"),
+        pytest.param(lambda _view: {"method": "GET", "url": "/_composeui/jobs"}, id="jobs-poll"),
+        pytest.param(
+            lambda view: {
+                "method": "GET",
+                "url": f"/_composeui/widget/{_widget_id(view.status_bar.renderer)}",
+            },
+            id="fragment",
+        ),
+    ],
+)
+def test_a_request_that_waited_while_another_tab_exited_reloads_its_page(
+    request_of: Callable[[_ActingMainView], dict[str, Any]], *, answered: bool
+) -> None:
+    with _acting_page() as (page, main_view):
+        request = request_of(main_view)
+        session = _exit_in_another_tab(page, main_view, answered=answered)
+
+        answer: httpx.Response = page.client.request(**request)
+
+        assert answer.headers["hx-refresh"] == "true"
+        assert answer.headers["x-composeui-reloaded"] == "ended"  # the reloaded page says so
+        assert answer.text == ""
+        assert session.has_ended
+        assert not _has_acted(main_view)
+        assert main_view.notification.message == ""
+
+
+def test_a_session_saved_to_the_disk_while_a_request_waited_wakes_for_its_page() -> None:
+    """Its page reloads, but doesn't say that the session ended: it lives on."""
+    clock = _Clock()
+    app = WebApplication(build_main_view=HelloMainView, settings=WebSettings(session_idle=5.0))
+    with (
+        mock.patch("composeui.webcore.session.time", clock),
+        _Browser(app.create_starlette_app()) as client,
+    ):
+        client.get("/")
+        session = _session_of(cast("Starlette", client.app), client)
+        store = cast("Starlette", client.app).state.sessions
+
+        def save() -> None:
+            clock.now += 6.0  # behind a callback longer than `session_idle`
+            store.hibernate_idle()
+            assert session.has_ended
+
+        _OtherTab(session, save, after=False)
+
+        answer: httpx.Response = client.get("/_composeui/jobs")
+
+        assert answer.headers["hx-refresh"] == "true"
+        assert answer.headers["x-composeui-reloaded"] == "outdated"
+        assert _session_of(cast("Starlette", client.app), client) is not session
+
+
+@pytest.mark.parametrize("address", ["/_composeui/jobs", "/_composeui/jobs?follow"])
+def test_the_poll_that_waited_behind_its_own_page_s_exit_lets_the_page_go(address: str) -> None:
+    """A reload would stop the page on its way, and say that the session ended."""
+    with _acting_page() as (page, main_view):
+        own_page = page.client.headers[PAGE_HEADER]
+        session = _exit_in_another_tab(page, main_view, answered=False, tab=own_page)
+
+        answer: httpx.Response = page.client.get(address)
+
+    assert answer.status_code == 204
+    assert "hx-refresh" not in answer.headers
+    assert session.has_ended
+
+
+@_EXITS
+def test_a_page_that_only_follows_other_sessions_stops_once_another_tab_exited(
+    *, answered: bool
+) -> None:
+    with _acting_page() as (page, main_view):
+        session = _exit_in_another_tab(page, main_view, answered=answered)
+
+        answer: httpx.Response = page.client.get("/_composeui/jobs?follow")
+
+        assert answer.status_code == 200
+        assert "hx-get" not in answer.text  # asks no more
+        assert session.has_ended
+
+
+@_EXITS
+def test_save_says_that_the_study_was_not_saved_once_another_tab_exited(*, answered: bool) -> None:
+    with _acting_page() as (page, main_view):
+        _exit_in_another_tab(page, main_view, answered=answered)
+
+        answer: httpx.Response = page.client.request(**_save_request(main_view))
+
+    assert answer.status_code == 409
+    assert "content-disposition" not in answer.headers
+    assert "Your session ended" in answer.text
+    assert not _has_acted(main_view)
+
+
+def test_exit_in_another_tab_cannot_close_the_model_between_save_s_action_and_its_file(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    with _acting_page() as (page, main_view):
+        session = _exit_in_another_tab(page, main_view, after=True)
+        had_ended: list[bool] = []
+
+        def noted(*args: Any, **kwargs: Any) -> None:
+            had_ended.append(session.has_ended)
+            save_study(*args, **kwargs)
+
+        monkeypatch.setattr("composeui.webcore.session.save_study", noted)
+
+        answer: httpx.Response = page.client.request(**_save_request(main_view))
+
+    assert had_ended == [False]
+    assert "attachment" in answer.headers["content-disposition"]
+    assert _has_acted(main_view)
+    assert session.has_ended
+
+
+@_EXITS
+def test_log_out_leaves_without_the_app_s_code_once_another_tab_exited(*, answered: bool) -> None:
+    with _acting_page() as (page, main_view):
+        _exit_in_another_tab(page, main_view, answered=answered)
+
+        answer: httpx.Response = page.client.post("/_composeui/log-out")
+
+    assert answer.headers["hx-redirect"] == "/bye"
+    assert not _has_acted(main_view)
+
+
+@pytest.mark.parametrize(
+    ("after", "answered"),
+    [(False, True), (True, True), (False, False)],
+    ids=["before-the-route", "before-the-page", "leaving"],
+)
+def test_a_page_loaded_while_another_tab_exits_is_a_new_session_s(
+    *, after: bool, answered: bool
+) -> None:
+    with _acting_page() as (page, main_view):
+        ended_tag = _page_tag(page.answers[0])
+        _exit_in_another_tab(page, main_view, after=after, answered=answered)
+
+        page.load("/results?case=2")
+
+        # Exit fell where the case says: the ended session opened the route, or not
+        assert (main_view.router.current_query == {"case": "2"}) is after
+        assert page.address == "/results"
+        new_view = page.app.session_views[-1]
+        assert new_view is not main_view
+        assert new_view.router.current_query == {"case": "2"}
+        assert _page_tag(page.answers[0]) != ended_tag
+
+
+def test_an_app_without_pages_loaded_while_another_tab_exits_is_a_new_session_s(
+    main_view: HelloMainView, client: TestClient
+) -> None:
+    ended_tag = _page_tag(client.get("/").text)
+    session = _session_of(cast("Starlette", client.app), client)
+    exit_id = _action_id(main_view.file_menu.exit_app)
+
+    def leave() -> None:
+        client.post(f"/_composeui/widget/{exit_id}", data={"event": "triggered"})
+
+    _OtherTab(session, leave, after=False)
+
+    page = client.get("/")
+
+    assert page.status_code == 200
+    assert session.has_ended
+    assert _page_tag(page.text) != ended_tag
+
+
+@_EXITS
+def test_the_study_s_link_goes_to_the_page_once_another_tab_exited(*, answered: bool) -> None:
+    with _acting_page() as (page, main_view):
+        session = _exit_in_another_tab(page, main_view, answered=answered)
+
+        answer: httpx.Response = page.client.get("/_composeui/state")
+
+        assert session.has_ended
+        # to the link again, which finds no session, then to a new session's page
+        steps = [response.url.path for response in answer.history]
+        assert steps[:3] == ["/_composeui/state", "/_composeui/state", "/"]
+        assert _page_tag(answer.text) != session.page_tag

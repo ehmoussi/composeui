@@ -15,6 +15,11 @@
 (* flag waits for the session's next request. So does the page's poller,   *)
 (* which polls until an answer that follows the jobs' end.                 *)
 (*                                                                         *)
+(* A request finds its session before it takes the lock: the session can   *)
+(* end between the two, such as by Exit in another tab. A click on Log out *)
+(* then runs none of the app's code (`SessionEndedError`). Its answer is   *)
+(* that of Log out without the session: `LogOutWithoutSession`.            *)
+(*                                                                         *)
 (* The kinds of request that check the flag can be the widget posts        *)
 (* ("click": a control or a dialog's answer), the route of Log out         *)
 (* ("logout"), the jobs poll ("poll"), the page's load ("page"), a         *)
@@ -128,7 +133,7 @@ JobEnd ==
     /\ jobs' = jobs - 1 /\ flag' = TRUE
     /\ UNCHANGED <<browser, session, closed, asking, leftover>>
 
-\* the session ends (`session_ttl`), the page open or not
+\* the session ends (`session_ttl`, or Exit in another tab), the page open or not
 Expire ==
     /\ session = "live"
     /\ session' = "dropped"

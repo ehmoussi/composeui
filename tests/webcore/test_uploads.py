@@ -39,7 +39,7 @@ from composeui.core.view import (
     define_view,
 )
 from composeui.webcore.limits import MAX_BODY_SIZE, MAX_FORM_FIELDS
-from composeui.webcore.session import SessionStore, WebSession
+from composeui.webcore.session import SessionEndedError, SessionStore, WebSession
 from composeui.webcore.uploads import (
     MAX_FIELD_SIZE,
     MAX_FIELDS,
@@ -463,7 +463,8 @@ def test_an_upload_that_arrives_after_its_session_ended_stays_nowhere(
     field = _part(measurements, "field")
     session.close()
 
-    assert _pick_file(session, field.widget_id, "late.csv", b"1,2") is None
+    with pytest.raises(SessionEndedError):
+        _pick_file(session, field.widget_id, "late.csv", b"1,2")
 
     assert measurements.path is None
     assert _files_in(tmp_path) == []
@@ -713,10 +714,11 @@ class _SessionUploadsMachine(RuleBasedStateMachine):
 
     @rule()
     def upload(self) -> None:
-        answer = _pick_file(self.session, self.field_id, "data.csv", b"data")
         if self.is_closed:
-            assert answer is None
+            with pytest.raises(SessionEndedError):
+                _pick_file(self.session, self.field_id, "data.csv", b"data")
             return
+        _pick_file(self.session, self.field_id, "data.csv", b"data")
         assert self.dataset.file is not None
         if self.current is not None:
             self.stale.append(self.current)
