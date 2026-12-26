@@ -151,9 +151,21 @@ The cookies hold what must be known before the session's main view is built.
   so that showing it gives no session. `routes.py` gives it to the main views that a request
   builds or wakes (`building_for_browser`). It makes the id as it builds one, or just before,
   with the page that asks for the time zone (`_before_session`). A request that does neither,
-  such as a poll, sets no cookie. New and the check of a study build their initial view for the
-  same id (`MainView._initial_view`): an app that reads it as its view is built would read the
-  server's account instead.
+  such as a poll, changes nothing in the cookie: its answer can only renew it (see below). New and
+  the check of a study build their initial view for the same id (`MainView._initial_view`): an app
+  that reads it as its view is built would read the server's account instead.
+- **When an answer sets the session cookie** (`_SessionMiddleware`). The tabs of a browser share the
+  cookie, and an answer can come late, such as that of a long upload. If each answer gave the cookie
+  back as its request sent it, a late one would name the session that Exit in another tab ended. The
+  browser would then lose the session that it started since. So an answer sets the cookie only when
+  its request changed what the cookie holds, or to renew it. It renews a cookie older than a minute,
+  or than a hundredth of its life if that is shorter, so that a page used for long without a reload
+  keeps its session. It doesn't renew the cookie of a session that ended, nor one that another
+  answer replaced, such as for another user: the server remembers what the last 10,000 replaced
+  cookies held. An answer that a cache may keep, such as a static file, never renews it either. One
+  order remains: an answer sent before Exit that reaches the browser after the next page's.
+  ComposeUI does this itself: Starlette before 1.0 sets the cookie with each answer, and later
+  versions only once it changed.
 - **The browser's time zone** (`MainView.time_zone`, `webcore/timezone.py`). No header of a
   request gives it, and the page's first load builds the session's main view, before any script
   runs. So `page.js` keeps it in a cookie (`TIME_ZONE_COOKIE`) at each load. A browser that

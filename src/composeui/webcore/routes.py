@@ -91,6 +91,9 @@ _ICON_HEADERS = {
 _PICTURE_HEADERS = {**_ICON_HEADERS, "Cache-Control": "private, max-age=31536000, immutable"}
 #: key of the session id in Starlette's signed session cookie
 SESSION_KEY = "composeui_session"
+#: key of the `WebSession` that a request found, in its scope: while it goes on, the answer can
+#: renew the cookie (`_SessionMiddleware`)
+SESSION_SCOPE = "composeui.session"
 #: key of the browser's id (`MainView.browser_id`) in the same cookie: it stays as the
 #: session id changes, and it is no session's, so that an app can keep and show it
 BROWSER_KEY = "composeui_browser"
@@ -213,6 +216,7 @@ def _session(request: Request, tag: object = None, tab: object = None) -> WebSes
         tag = request.headers.get(SESSION_TAG_HEADER)
     if session is not None and tag is not None and tag != session.page_tag:
         return None
+    request.scope[SESSION_SCOPE] = session
     return session
 
 
@@ -273,6 +277,7 @@ def _session_or_new(request: Request) -> tuple[str, WebSession, bool] | None:
     if found is None:
         return None
     session_id, session = found
+    request.scope[SESSION_SCOPE] = session
     if not _store(request).per_tab:
         request.session[SESSION_KEY] = session_id  # the same, but for a new session
     return session_id, session, session_id != asked
@@ -908,6 +913,7 @@ def _follow_poll(request: Request) -> Response:
     answer, keeps_live = followed
     if keeps_live:
         store.visit(session_id, user_id, browser)
+        request.scope[SESSION_SCOPE] = session
     return _polled(request, session, answer)
 
 

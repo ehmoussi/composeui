@@ -42,7 +42,9 @@ This is the click of [A button click](architecture.md#a-button-click) on the web
    (`stale.py`) reloads a page of an older version whose address is gone (see
    [Reloaded pages](web-sessions.md#reloaded-pages)). With `user_header`, `UserHeaderMiddleware`
    (`users.py`) refuses a request that doesn't name exactly one user (403). `_SessionMiddleware`,
-   Starlette's `SessionMiddleware` with a signer of its own, reads the signed session cookie.
+   Starlette's `SessionMiddleware` with a signer of its own, reads the signed session cookie,
+   and decides when an answer sets it (see
+   [Cookies and the browser](web-sessions.md#cookies-and-the-browser)).
    `_GZipMiddleware` compresses the answers, except the files of a download, which go as they are,
    and the static files, which come compressed once (`CompressedStaticFiles`).
 3. **The route finds the session.** `widget_event` (`routes.py`) gets the session from the

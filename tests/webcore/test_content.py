@@ -10,6 +10,7 @@ import threading
 import time
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
+from unittest import mock
 
 import pytest
 from typing_extensions import override
@@ -31,6 +32,7 @@ from composeui.core.view import (
     child,
     define_view,
 )
+from composeui.webcore import webapplication
 from composeui.webcore._renderers.content import (
     WebImageRenderer,
     WebLogRenderer,
@@ -723,6 +725,21 @@ class _PictureApp(WebApplication[_PictureMainView]):
 
 _PNG = b"\x89PNG\r\n\x1a\n image"
 _SVG = b"<svg xmlns='http://www.w3.org/2000/svg'><script>alert(1)</script></svg>"
+
+
+def test_a_picture_that_the_browser_keeps_never_renews_the_cookie() -> None:
+    """The browser would set it again each time it shows the picture from its cache."""
+    with (
+        mock.patch.object(webapplication, "_COOKIE_RENEWAL", 0.0),  # each answer renews it
+        _Browser(_PictureApp(_PNG).create_starlette_app()) as browser,
+    ):
+        page = browser.get("/")
+        poll = browser.get("/_composeui/jobs")
+        picture = browser.get(_picture_address(page.text))
+
+    assert "set-cookie" in poll.headers
+    assert picture.status_code == 200
+    assert "set-cookie" not in picture.headers
 
 
 def _picture_address(html: str) -> str:

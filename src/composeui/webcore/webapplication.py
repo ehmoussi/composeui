@@ -4,10 +4,12 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import base64
 import contextlib
 import functools
 import importlib.abc
 import importlib.util
+import json
 import logging
 import math
 import os
@@ -17,7 +19,7 @@ import tempfile
 import threading
 import time
 import types
-from collections import deque
+from collections import OrderedDict, deque
 from contextvars import ContextVar
 from http import HTTPStatus
 from pathlib import Path
@@ -40,14 +42,16 @@ import itsdangerous
 import uvicorn
 from starlette.applications import Starlette
 from starlette.concurrency import run_in_threadpool
-from starlette.datastructures import Headers
+from starlette.datastructures import Headers, MutableHeaders
 from starlette.middleware import Middleware
 from starlette.middleware.gzip import GZipMiddleware, GZipResponder
 from starlette.middleware.sessions import SessionMiddleware
+from starlette.requests import HTTPConnection
 from starlette.routing import Mount, Route
 from typing_extensions import override
 
 from composeui.core._files import hold_scratch, scratch_directory
+from composeui.core._json import read_json
 from composeui.core._views.base import made_signals, view_fields
 from composeui.core._views.tables import FILTER_PATTERNS_VARIABLE
 from composeui.core.application import (
@@ -75,6 +79,7 @@ from composeui.webcore.origin import SameOriginMiddleware
 from composeui.webcore.page import FOLLOW_QUERY
 from composeui.webcore.rendertarget import FieldIds
 from composeui.webcore.routes import (
+    SESSION_SCOPE,
     chart_image,
     console_text,
     download,
@@ -106,6 +111,7 @@ from composeui.webcore.session import (
     SessionEndedError,
     SessionFolder,
     SessionStore,
+    WebSession,
 )
 from composeui.webcore.stale import NoticeLook, StalePageMiddleware
 from composeui.webcore.staticfiles import CompressedStaticFiles
@@ -214,7 +220,8 @@ def create_starlette_app(  # noqa: PLR0913 (each sets a part of the server)
     signs the session cookie, a new one by default. A ``--reload`` server's process
     (`reloading`) saves the sessions as it stops (`SessionStore.save_all`), and its pages
     reload once another process serves (`reload_poll`). The cookie lasts `cookie_ttl`
-    seconds after the last answer, at most `MAX_COOKIE_AGE`: it holds the session's id and
+    seconds after the last answer that set it (`_SessionMiddleware`), at most
+    `MAX_COOKIE_AGE`: it holds the session's id and
     the browser's (`browser_id`). With `user_headers`, each request must name its user
     there, and each user gets sessions of their own (`MainView.user`). With `logout_url`,
     the route of Log out sends the page there (`MainView.log_out`). The server runs `services`,
@@ -381,12 +388,91 @@ class _SteadySigner(itsdangerous.TimestampSigner):
         return (value, signed) if return_timestamp else value
 
 
+#: seconds after which an answer renews the cookie, so that it lasts from the browser's last
+#: request: no later than a hundredth of its life
+_COOKIE_RENEWAL = 60.0
+#: how many replaced cookies the server remembers: the oldest are forgotten first
+_MAX_REPLACED_COOKIES = 10_000
+
+
 class _SessionMiddleware(SessionMiddleware):
-    """Starlette's session cookie, signed by `_SteadySigner`."""
+    """Starlette's session cookie, signed by `_SteadySigner`, set once changed or to renew it.
+
+    The tabs of a browser share the cookie. An answer gives it only when the request changed
+    what it holds, or to renew it while its session goes on. Never what another answer
+    replaced meanwhile, such as another user's. A long upload of one tab would else bring
+    back the session that Exit in another tab ended, and the browser would lose the new one.
+    Starlette gives it with each answer before 1.0, and later only once changed: the cookie
+    then ends under a page used for long without a reload.
+    """
 
     def __init__(self, app: ASGIApp, /, secret_key: str, **options: Any) -> None:
         super().__init__(app, secret_key, **options)
         self.signer = _SteadySigner(secret_key)
+        #: what each cookie that an answer replaced held. The event loop alone uses it
+        self._replaced: OrderedDict[str, None] = OrderedDict()
+
+    @override
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+        cookie = HTTPConnection(scope).cookies.get(self.session_cookie)
+        held, age = ("{}", 0.0) if cookie is None else self._read(cookie)
+        scope["session"] = read_json(held)
+
+        async def send_with_cookie(message: Message) -> None:
+            if message["type"] == "http.response.start":
+                headers = MutableHeaders(scope=message)
+                # as `_read` gives it, to compare them
+                holds = json.dumps(scope["session"], sort_keys=True)
+                if holds != held:
+                    self._replace(held)
+                    headers.append("Set-Cookie", self._cookie(holds))
+                elif self._renews(held, age, headers, scope.get(SESSION_SCOPE)):
+                    headers.append("Set-Cookie", self._cookie(holds))
+            await send(message)
+
+        await self.app(scope, receive, send_with_cookie)
+
+    def _read(self, cookie: str) -> tuple[str, float]:
+        """Get what `cookie` holds, as JSON, and its age in seconds; nothing if refused."""
+        try:
+            data, signed = self.signer.unsign(cookie, max_age=self.max_age, return_timestamp=True)
+        except itsdangerous.BadSignature:
+            return "{}", 0.0
+        age = self.signer.get_timestamp() - signed.timestamp()
+        # signed: the server wrote it
+        return json.dumps(read_json(base64.b64decode(data)), sort_keys=True), age
+
+    def _replace(self, held: str) -> None:
+        """Remember that the browser's cookie doesn't hold `held` any more."""
+        self._replaced[held] = None
+        if len(self._replaced) > _MAX_REPLACED_COOKIES:
+            self._replaced.popitem(last=False)
+
+    def _renews(
+        self, held: str, age: float, headers: MutableHeaders, session: WebSession | None
+    ) -> bool:
+        """Tell whether an answer that changed nothing gives the cookie again, to last longer.
+
+        Not one that a cache may keep, such as a static file, for other browsers too.
+        """
+        assert self.max_age is not None  # `create_starlette_app` gives one
+        return (
+            session is not None
+            and not session.is_over
+            and age >= min(_COOKIE_RENEWAL, self.max_age / 100)
+            and held not in self._replaced
+            and "no-store" in headers.get("cache-control", "")
+        )
+
+    def _cookie(self, holds: str) -> str:
+        value = self.signer.sign(base64.b64encode(holds.encode("utf-8"))).decode("utf-8")
+        return (
+            f"{self.session_cookie}={value}; path={self.path}; Max-Age={self.max_age}; "
+            f"{self.security_flags}"
+        )
 
 
 if sys.version_info < (3, 10):  # pragma: no cover (only Python 3.9 runs it)

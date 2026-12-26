@@ -728,7 +728,7 @@ class WebSession(RenderTarget):
         answer closes the session, can hold it first. A check made before the request holds the
         lock proves nothing: the session can end after it.
         """
-        if self._is_over:
+        if self.is_over:
             raise SessionEndedError(self._leaving_page)
 
     def _check_not_closed(self) -> None:
@@ -745,7 +745,7 @@ class WebSession(RenderTarget):
         self._check_not_ended()
 
     @property
-    def _is_over(self) -> bool:
+    def is_over(self) -> bool:
         """Whether the session ended, or ends with an answer on its way (`is_leaving`)."""
         return self.has_ended or self.is_leaving
 
@@ -1689,7 +1689,7 @@ class WebSession(RenderTarget):
         with self.lock:
             renderer = self._widget(widget_id)
             # an ended session's source may read a closed database
-            if self._is_over or not isinstance(renderer, WebSourceTableRenderer):
+            if self.is_over or not isinstance(renderer, WebSourceTableRenderer):
                 return None
             csv_file = renderer.csv_file()
             if csv_file is None:
