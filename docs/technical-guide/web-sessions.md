@@ -92,10 +92,15 @@ address names.
     address.
   - A page's load goes to the same address again, which starts a new session. So does the study's
     link, which then goes to the app's page (`_loaded_again`).
-  - The poll that only follows other sessions stops.
+  - The poll of another page that only follows other sessions stops.
 
   A table's CSV link makes the same test itself, and finds no table. `WebSession.save` runs Save's
   action and writes the study under one hold of the lock, so the session can't end between them.
+- **A session that a job closes.** A job's callback can call `MainView.close` between two requests.
+  The next answer, such as the jobs poll's, sends the page to a new session and drops the closed one
+  (`Answer.leaves_to`). A page that loads first starts a new session too
+  (`WebSession._check_not_closed`), or goes to the logout address if the callback also logged the
+  user out.
 
 ## Reloaded pages
 
@@ -241,7 +246,7 @@ With a login proxy, each session belongs to a user, who can log out.
   own setting, never the request's, and `WebSettings` refuses one that isn't a path or an `http` or
   `https` URL in ASCII: it goes in a header. A path that starts with `/\` is refused too: a browser
   reads it as `//`, another site. The answer takes the flag under the lock that ran its request, so
-  another tab's answer can't take it first (`Answer.logout_url`). Without the session, the route
+  another tab's answer can't take it first (`Answer.leaves_to`). Without the session, the route
   sends the page to the address at once. While a job that `on_log_out` started runs, and while the
   flag is set, the route runs no `on_log_out` (`WebSession.log_out_clicked`). The flag outlives the
   job: the job leaves the running set as its callback sets the flag, before a request takes it. A
