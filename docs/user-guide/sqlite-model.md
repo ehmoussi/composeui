@@ -99,6 +99,8 @@ The methods of a table read and write its rows in SQL, on a connection of the da
     example a progress report.
   - Inside a `connection()` block, the batches join its transaction. The block commits
     them, and an exception out of it rolls them back.
+  - To read two generators in turn, put both in one `connection()` block: see
+    [two imports read in turn](#write-from-a-job).
   - `db=db` inserts on a connection that you give. The generator then never commits, rolls
     back, or closes it. Take it from the table's `connection()`, so that the table emits
     `changed`.
@@ -169,6 +171,64 @@ A long computation can write its rows as it goes.
                   return count
               model.study.runs.add(radius)  # joins the transaction
       return len(radii)
+  ```
+
+- **Two imports read in turn.** A job can read two `insert_batches` in turn, for example to show one
+  progress for two files. The two write on the same connection, so they share one transaction. Put
+  them in one `connection()` block of the database, which commits both once they are over. Without
+  the block, the import that starts first commits what both have written when it ends. If the
+  other goes on:
+  - Its last rows are committed only by the next query, and its table emits no `changed` until then.
+  - After an error, a part of the rows stays in the database.
+
+  The same rule applies to the `fill` methods of a [CSV table](csv-import.md).
+
+  ```python
+  from __future__ import annotations
+
+  from itertools import zip_longest
+
+  import composeui as cui
+
+
+  class Pipes(cui.SqliteTable):
+      create = "CREATE TABLE pipe(name TEXT NOT NULL);"
+
+
+  class Nodes(cui.SqliteTable):
+      create = "CREATE TABLE node(name TEXT NOT NULL);"
+
+
+  class Network(cui.SqliteDatabase):
+      pipes = cui.table(Pipes)
+      nodes = cui.table(Nodes)
+
+
+  class NetworkModel(cui.DatabaseModel):
+      study = cui.per_session(Network)
+
+
+  def import_network(
+      job: cui.Job[None, int], model: NetworkModel, pipes: list[str], nodes: list[str]
+  ) -> None:
+      with model.study.connection():  # commits both imports, or none
+          pipe_batches = model.study.pipes.insert_batches(
+              "INSERT INTO pipe VALUES (?)", ((name,) for name in pipes), batch_size=2
+          )
+          node_batches = model.study.nodes.insert_batches(
+              "INSERT INTO node VALUES (?)", ((name,) for name in nodes), batch_size=2
+          )
+          for step, _ in enumerate(zip_longest(pipe_batches, node_batches), start=1):
+              job.report_progress(step)
+
+
+  main_view, model = cui.MainView(), NetworkModel()
+  main_view.jobs.start(import_network, model, ["P1", "P2"], ["N1", "N2", "N3", "N4", "N5"])
+  main_view.jobs.wait()
+  with model.study.reading() as db:  # the rows committed
+      count = db.execute("SELECT count(*) FROM node").fetchone()[0]
+  print(count)  # 5
+  model.close()
   ```
 
 - **Callbacks during a long write.** While a job writes in a transaction, a callback that uses

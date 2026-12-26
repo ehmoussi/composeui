@@ -116,11 +116,14 @@ finally:
   rules of [`insert_batches`](sqlite-model.md#read-and-write-rows): it yields the rows sent so
   far, and commits all the batches together once the loop reads it to the end. `limit` sets the
   number of rows to import. `fill` does not close the input. In a job that reports its progress
-  between two batches, see [what a callback can read](sqlite-model.md#write-from-a-job).
+  between two batches, see [what a callback can read](sqlite-model.md#write-from-a-job). The same
+  section says how to read two imports in turn in one job.
 - **Invalid rows.** An error of conversion or of validation (`ValueError` or `TypeError`)
   becomes a `RefusedError`, caused by the original error. The whole import rolls back,
-  with the batches before it. In a callback, `self.refusing(...)` shows the refusal. In a
-  [job](threads.md), let it reach `job.failed`, and show it in the callback of that signal.
+  with the batches before it, unless it is
+  [read in turn with another](sqlite-model.md#write-from-a-job) without a `connection()` block.
+  In a callback, `self.refusing(...)` shows the refusal. In a [job](threads.md), let it reach
+  `job.failed`, and show it in the callback of that signal.
   An empty or wrong row class is an error of the code, not a refusal.
 - **Studies.** A CSV table is part of the study, like the other tables. After Open or a
   reload, build the sources again from the table's `changed` signal: the study does not

@@ -404,6 +404,8 @@ See https://ehmoussi.github.io/composeui/user-guide/building-views.html#structur
   window or page tells the user, unless the app catches it. Batch inserts
   and CSV imports (`insert_batches`, `CSVSqliteTable`, `fill`, `fill_from_file`,
   `fill_from_url`) commit once their generator is read to the end. Pass only trusted URLs.
+  To read two of these generators in turn in one job, put both in one
+  `with model.study.connection():`, else the one that starts first can commit a part of the other.
   A callback that uses `connection()`, `fetch`, `fetch_one` or `fetch_column` waits for a
   job's open transaction, and on the web raises `RuntimeError` if that job reports its
   progress in it. So write a job's rows in its function, disable the views that write while it
