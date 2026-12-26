@@ -59,6 +59,7 @@ from composeui.core.view import (
     define_view,
 )
 from composeui.webcore import session as session_module
+from composeui.webcore import webapplication
 from composeui.webcore.page import (
     FOLLOW_POLL_MS,
     RELOADED_HEADER,
@@ -986,6 +987,90 @@ def test_the_cookie_lasts_a_session_ttl_longer_than_the_browser_ttl(
         page = browser.get("/")
 
     assert f"Max-Age={cookie_age};" in page.headers["set-cookie"]
+
+
+def test_an_answer_that_changes_nothing_renews_the_cookie_once_it_is_a_minute_old() -> None:
+    """A page used without a reload keeps its session, however long; no cache keeps a cookie."""
+    clock = _Clock()
+    app = _HelloApp(WebSettings(session_ttl=math.inf))
+    with (
+        mock.patch.object(webapplication, "time", clock),
+        _Browser(app.create_starlette_app()) as browser,
+    ):
+        browser.get("/")
+        clock.now = 59.0
+        early = browser.get("/_composeui/jobs")
+        clock.now = 60.0
+        static = browser.get("/_composeui/static/page.js")
+        poll = browser.get("/_composeui/jobs")
+        after = browser.get("/_composeui/jobs")
+        clock.now = 120.0
+        follow = browser.get("/_composeui/jobs?follow")  # no use of the session
+        with mock.patch.object(HelloMainView, "keeps_live", return_value=True):
+            live = browser.get("/_composeui/jobs?follow")
+        clock.now = MAX_COOKIE_AGE + 30.0  # past the first cookie's life, not the renewed one's
+        browser.get("/")
+
+    assert "set-cookie" not in early.headers
+    assert "set-cookie" not in static.headers
+    assert f"Max-Age={MAX_COOKIE_AGE};" in poll.headers["set-cookie"]
+    assert "set-cookie" not in after.headers
+    assert "set-cookie" not in follow.headers
+    assert "set-cookie" in live.headers
+    assert len(app.session_views) == 1
+
+
+def test_a_cookie_that_lasts_a_few_minutes_is_renewed_sooner() -> None:
+    """One of less than a minute would else end before its first renewal."""
+    clock = _Clock()
+    app = _HelloApp(WebSettings(session_ttl=600.0, browser_ttl=600.0))
+    with (
+        mock.patch.object(webapplication, "time", clock),
+        _Browser(app.create_starlette_app()) as browser,
+    ):
+        browser.get("/")
+        clock.now = 5.0
+        early = browser.get("/_composeui/jobs")
+        clock.now = 6.0
+        late = browser.get("/_composeui/jobs")
+
+    assert "set-cookie" not in early.headers
+    assert "set-cookie" in late.headers
+
+
+def test_a_late_answer_doesn_t_put_back_another_user_s_cookie() -> None:
+    """Else the browser loses the session of its new user; the first one's goes on.
+
+    The server remembers the cookies replaced last only: past them, one is renewed as any.
+    """
+    clock = _Clock()
+    app = _HelloApp(WebSettings(user_header="Remote-User"))
+    server = app.create_starlette_app()
+    with (
+        mock.patch.object(webapplication, "time", clock),
+        mock.patch.object(webapplication, "_MAX_REPLACED_COOKIES", 1),
+        _Browser(server) as browser,
+    ):
+        late = _Browser(server, headers={"Remote-User": "ada"})  # its request left before
+
+        def change_user() -> None:
+            browser.get("/", headers={"Remote-User": "ada"})
+            late.cookies.update(browser.cookies)
+            browser.get("/", headers={"Remote-User": "bob"})
+
+        change_user()
+        clock.now = 60.0
+        remembered = late.get("/_composeui/jobs")
+        browser.cookies.clear()
+        first = dict(late.cookies)
+        change_user()
+        late.cookies.clear()
+        late.cookies.update(first)
+        forgotten = late.get("/_composeui/jobs")
+
+    assert "hx-refresh" not in remembered.headers  # ada's session goes on
+    assert "set-cookie" not in remembered.headers
+    assert "set-cookie" in forgotten.headers
 
 
 @define_view

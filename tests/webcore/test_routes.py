@@ -41,6 +41,7 @@ from composeui.core.view import (
     child,
     define_view,
 )
+from composeui.webcore import webapplication
 from composeui.webcore.order import PAGE_HEADER
 from composeui.webcore.page import ANSWER_HEADER, SESSION_TAG_HEADER
 from composeui.webcore.session import answering
@@ -687,10 +688,44 @@ def test_a_session_saved_to_the_disk_while_a_request_waited_wakes_for_its_page()
         assert _session_of(cast("Starlette", client.app), client) is not session
 
 
+def test_a_late_answer_doesn_t_put_back_the_cookie_that_another_tab_replaced() -> None:
+    """Else the browser loses the session that it started after Exit, and the work in it."""
+    with (
+        mock.patch.object(webapplication, "_COOKIE_RENEWAL", 0.0),  # each answer renews it
+        _acting_page() as (page, main_view),
+    ):
+        renewed = page.client.get("/_composeui/jobs")
+        starlette = cast("Starlette", page.client.app)
+        session = _session_of(starlette, page.client, "ada")
+        other = _Browser(page.client.app, headers=_USER)
+        other.cookies.update(page.client.cookies)
+
+        def leave_and_start_again() -> None:
+            exit_id = _action_id(main_view.file_menu.exit_app)
+            other.post(f"/_composeui/widget/{exit_id}", data={"event": "triggered"})
+            other.get("/")
+
+        # while the upload of this tab waits
+        _OtherTab(session, leave_and_start_again, after=False)
+        late: httpx.Response = page.client.request(**_pick_request(main_view))
+
+        assert "set-cookie" in renewed.headers
+        assert late.headers["hx-refresh"] == "true"
+        assert "set-cookie" not in late.headers
+        assert len(page.app.session_views) == 2
+
+
 @pytest.mark.parametrize("address", ["/_composeui/jobs", "/_composeui/jobs?follow"])
 def test_the_poll_that_waited_behind_its_own_page_s_exit_lets_the_page_go(address: str) -> None:
-    """A reload would stop the page on its way, and say that the session ended."""
-    with _acting_page() as (page, main_view):
+    """A reload would stop the page on its way, and say that the session ended.
+
+    Nor does its answer renew the cookie: it can come after the next page's, whose session
+    the browser would lose.
+    """
+    with (
+        mock.patch.object(webapplication, "_COOKIE_RENEWAL", 0.0),  # each answer renews it
+        _acting_page() as (page, main_view),
+    ):
         own_page = page.client.headers[PAGE_HEADER]
         session = _exit_in_another_tab(page, main_view, answered=False, tab=own_page)
 
@@ -698,6 +733,7 @@ def test_the_poll_that_waited_behind_its_own_page_s_exit_lets_the_page_go(addres
 
     assert answer.status_code == 204
     assert "hx-refresh" not in answer.headers
+    assert "set-cookie" not in answer.headers
     assert session.has_ended
 
 
