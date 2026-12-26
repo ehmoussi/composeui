@@ -6,7 +6,7 @@ import re
 import runpy
 from typing import TYPE_CHECKING
 
-import pytest
+from tests.typechecking import run_mypy
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -108,7 +108,6 @@ class ExpressionConverter:
 def test_csv_schema_constructor_types_preserve_defaults_converters_and_reject_invalid_calls(
     tmp_path: Path,
 ) -> None:
-    mypy = pytest.importorskip("mypy.api")
     source = tmp_path / "csv_schema.py"
     arguments = [
         "--config-file",
@@ -119,12 +118,12 @@ def test_csv_schema_constructor_types_preserve_defaults_converters_and_reject_in
         str(source),
     ]
     source.write_text(_SCHEMA)
-    stdout, stderr, status = mypy.run(arguments)
+    stdout, stderr, status = run_mypy(arguments)
     assert (status, stderr) == (0, ""), stdout
     runpy.run_path(str(source))
 
     source.write_text(_SCHEMA + _INVALID)
-    stdout, stderr, status = mypy.run(arguments)
+    stdout, stderr, status = run_mypy(arguments)
     assert (status, stderr) == (1, ""), stdout
     # Every deliberate error must be caught, with no errors on the valid schema.
     expected = {

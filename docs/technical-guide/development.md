@@ -138,6 +138,9 @@ The `make` targets set what each kind of test needs.
   CI stops the Windows and macOS jobs after 30 minutes: their log shows the stack.
 - `tests/conftest.py` turns off automatic garbage collection, and collects on the main thread
   after each test. PySide can crash when a job's thread collects a main view that a test dropped.
+- A test that runs mypy inside the tests' process calls `run_mypy` (`tests/typechecking.py`), never
+  `mypy.api` (`tests/test_code_rules.py`): mypy leaves Python's recursion limit at 16384 for the
+  tests that run after it.
 
 ### Tests of threads and timers
 

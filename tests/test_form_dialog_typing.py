@@ -6,7 +6,7 @@ import re
 import runpy
 from typing import TYPE_CHECKING
 
-import pytest
+from tests.typechecking import run_mypy
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -56,7 +56,6 @@ concrete: TypedFormDialogView[FormView] = specialized
 def test_typed_form_dialogs_require_their_form_and_prevent_incompatible_writes(
     tmp_path: Path,
 ) -> None:
-    mypy = pytest.importorskip("mypy.api")
     source = tmp_path / "form_dialog.py"
     arguments = [
         "--config-file",
@@ -67,12 +66,12 @@ def test_typed_form_dialogs_require_their_form_and_prevent_incompatible_writes(
         str(source),
     ]
     source.write_text(_SCHEMA)
-    stdout, stderr, status = mypy.run(arguments)
+    stdout, stderr, status = run_mypy(arguments)
     assert (status, stderr) == (0, ""), stdout
     runpy.run_path(str(source))
 
     source.write_text(_SCHEMA + _INVALID)
-    stdout, stderr, status = mypy.run(arguments)
+    stdout, stderr, status = run_mypy(arguments)
     assert (status, stderr) == (1, ""), stdout
     first_invalid_line = len(_SCHEMA.splitlines()) + 1
     expected = set(range(first_invalid_line, first_invalid_line + len(_INVALID.splitlines())))
