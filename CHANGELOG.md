@@ -157,6 +157,9 @@ backends' modules included, can change in any release without an entry here.
   left a file that no version of the app could open. Two apps that opened an older file at once both
   ran its migrations, and one failed. The file now upgrades whole or stays as it was, and only one
   of the apps upgrades it.
+- Two apps that started at once, without the file of a `shared` database yet, could each make it.
+  The file of the second one replaced the first one's, with what its user had written. The second
+  one now opens the first one's file.
 - On the web, a page stopped answering for good, and its job never ended, when a callback used the
   database while the job reported its progress in a transaction. The callback now fails with an
   error that tells what to change, and the job goes on. Save tells the user to try again, and New

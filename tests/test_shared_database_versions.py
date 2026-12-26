@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import errno
+import os
 import sqlite3
 import subprocess
 import sys
@@ -44,6 +46,18 @@ class _Crm(SqliteDatabase):
 
 class _CrmModel(DatabaseModel):
     crm: _Crm
+
+
+def _old_app(path: Path, *, read_only: bool = False) -> type[_CrmModel]:
+    """Get the model of the app's version 1: a class of its own, as another process's is."""
+
+    class Crm(_Crm):
+        pass
+
+    class CrmModel(_CrmModel):
+        crm = shared(Crm, location=path, read_only=read_only)
+
+    return CrmModel
 
 
 def _new_app(
@@ -339,3 +353,37 @@ def test_a_migration_that_leaves_rows_without_the_row_they_refer_to_is_undone(
 
     assert _content(path)[1] == ([(1, "Ada")] if enforced else [])
     assert _purchases(path) == ["a pen"]
+
+
+@pytest.mark.parametrize("has_links", [True, False])
+def test_two_apps_that_make_the_file_at_once_keep_what_the_first_one_wrote(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, *, has_links: bool
+) -> None:
+    """The other one, a connection of the test, makes it just before this one names its own."""
+    path = tmp_path / "crm.sqlite"
+    link = os.link
+
+    def link_after_the_other(source: Path, target: Path) -> None:
+        _make(path)
+        if not has_links:  # e.g. a USB disk
+            raise OSError(errno.EPERM, "Operation not permitted")
+        link(source, target)
+
+    monkeypatch.setattr(os, "link", link_after_the_other)
+    with closing(_old_app(path)()) as model:
+        assert model.crm.customers.names() == ["Ada"]
+
+
+def test_a_file_is_made_on_a_disk_without_hard_links(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def refuse(_source: Path, _target: Path) -> None:
+        raise OSError(errno.EPERM, "Operation not permitted")
+
+    monkeypatch.setattr(os, "link", refuse)
+    path = tmp_path / "crm.sqlite"
+    with closing(_old_app(path)()) as model:
+        model.crm.customers.add("Ada")
+
+    assert _content(path)[1] == [("Ada",)]
+    assert [file.name for file in tmp_path.iterdir()] == ["crm.sqlite"]
