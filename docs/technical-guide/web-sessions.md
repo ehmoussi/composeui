@@ -67,12 +67,40 @@ address names.
   never got it, `page.js` adds it (`htmx:oobErrorNoTarget`).
 - **When the page asks.** Once it goes on without an answer, the page polls the jobs' route at once.
   After a request that got no answer, or an error of the server or of a proxy (5xx), it can't tell
-  whether the server handled the request: only the number of a later answer tells. So it polls
-  `POLL_RETRY_MS` (2 s) later, unless its poller asks sooner, and again until an answer comes. A
-  post waits up to 2 s for the one before it (`ORDER_TIMEOUT`), so the server can take it after that
-  poll. The page then polls once more (`SERVED_LATE_MS`). The change of a click then appears without
-  another click. A poller that only follows other sessions keeps its address, so that its asks don't
-  keep the session alive.
+  whether the server handled the request: only the number of a later answer tells, or the poll that
+  names a failed post (see below). So it polls `POLL_RETRY_MS` (2 s) later, unless its poller asks
+  sooner, and again until an answer comes. A post waits up to 2 s for the one before it
+  (`ORDER_TIMEOUT`), so the server can take it after that poll. The page then polls once more
+  (`SERVED_LATE_MS`). The change of a click then appears without another click. A poller that only
+  follows other sessions keeps its address, so that its asks don't keep the session alive.
+- **A post that never came.** The browser can change what it shows before the answer: a dialog's
+  button closes it, a click checks a box. If the post never reaches the server, the page and the
+  server differ. For the server, the dialog is still open. So the app's code that opens it again
+  changes nothing, and nothing goes to the page. `page.js` keeps the number of each post that got no
+  answer, or an error of a proxy (above 500), in `unsurePosts`. It keeps the id of the post's widget
+  too, unless the widget is a dialog still open, or holds one, such as a list of files: to swap it
+  would take the focus, and a name typed there. The next poll names them (`FAILED_HEADER`), 64 at
+  most. `PostOrder.refuse_missed` finds those that never came. The answer names these
+  (`MISSED_HEADER`) and brings their widgets as they are: the dialog opens again. From then on, the
+  server refuses these posts, and the later ones don't wait for them. The server gives the same
+  answer if the page asks again, as that answer can be lost too. The changes of a post that came
+  show as for any lost answer (see above). For a page that the order forgot (`MAX_PAGES`), a post
+  that came can be named as one that never came: the message asks the user to check first.
+- **A choice made during the poll.** The user can change a widget, such as a drop-down list, just
+  before a poll that names failed posts, or while it is under way. The poll's answer can hold the
+  widget from before that change. So the page drops from that answer each part that holds the widget
+  (`askingPolls`), and names the answer as lost: the next one brings the part as it now is.
+- **No click goes again by itself.** After a long cut, a deletion would run without the user, on
+  data that may have changed. So the user answers the dialog again. A typed text does go again,
+  before the next post, under its own rule (`PostOrder.take_over`, see "An end of edit without an
+  answer" in [Listeners, tables, and types](web-scripts.md#listeners-tables-and-types)):
+  `unsurePosts` leaves it out. A dialog that opens again keeps the text typed in its form, which the
+  server doesn't have yet.
+- **What the page says without an answer.** One second after a post fails, a toast says that the
+  server doesn't answer (`connection_notice`). It goes at the next answer. If the server says that a
+  post never came, the toast says so. It stays until the server answers a post sent later, or the
+  user closes it. The toast is in the dialog on top, if any: the rest of the page is inert. The
+  delay hides the requests that fail as the user leaves the page.
 - **A small change shows at once.** A click must not wait for the thousands of rows of the click
   before it. So the page also shows an answer of at most `EARLY_LENGTH` (20,000 characters) as it
   comes, then again in its turn, over the earlier ones. It does so only when each part replaces a

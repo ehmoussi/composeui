@@ -6,6 +6,7 @@ import secrets
 from typing import TYPE_CHECKING
 from urllib.parse import quote, urlencode
 
+import anyio.from_thread
 from starlette.concurrency import run_in_threadpool
 from starlette.responses import (
     FileResponse,
@@ -26,7 +27,15 @@ from composeui.webcore._renderers.graphics import OutdatedMeshError, UnknownPlac
 from composeui.webcore.cookies import cookies_needed_page, cookies_needed_text
 from composeui.webcore.icons import icon_path
 from composeui.webcore.limits import read_fields
-from composeui.webcore.order import form_order, page_of, post_of, report_of
+from composeui.webcore.order import (
+    MISSED_HEADER,
+    failed_of,
+    form_order,
+    page_of,
+    post_of,
+    report_of,
+)
+from composeui.webcore.origin import is_same_origin
 from composeui.webcore.page import (
     ANSWER_HEADER,
     FOLLOW_QUERY,
@@ -970,8 +979,23 @@ def jobs_poll(request: Request) -> Response:
     if session is None:
         return _gone_reload(request)
     with _answering(request):
-        answer = session.poll_jobs()
-    return _polled(request, session, answer)
+        missed = _missed_posts(request, session)
+        answer = session.poll_jobs((missed or {}).values())
+    return _polled(request, session, answer, missed)
+
+
+def _missed_posts(request: Request, session: WebSession) -> dict[int, str] | None:
+    """Get the posts that never came, if the request's page names some that got no answer.
+
+    By number, each with the id of the widget that the page may show otherwise than the session,
+    or "". They are refused from now on. So this GET acts: only for a page of this origin.
+    """
+    page, failed = page_of(request.headers), failed_of(request.headers)
+    if page is None or not failed or not is_same_origin(request.scope):
+        return None
+    # the loop's: no lock protects the order of the posts
+    missed = anyio.from_thread.run_sync(session.post_order.refuse_missed, page, failed)
+    return {number: failed[number] for number in missed}
 
 
 def _follow_poll(request: Request) -> Response:
@@ -988,10 +1012,12 @@ def _follow_poll(request: Request) -> Response:
     session = store.peek(session_id, user_id, browser)
     tag = request.headers.get(SESSION_TAG_HEADER)
     followed = None
+    missed: dict[int, str] | None = None
     if session is not None and (tag is None or tag == session.page_tag):
         try:
             with _answering(request):
-                followed = session.follow()
+                missed = _missed_posts(request, session)
+                followed = session.follow((missed or {}).values())
         except SessionEndedError:  # or saved to the disk, as the fetch came
             _drop_leaving(request)
     if session is None or followed is None:
@@ -1003,20 +1029,26 @@ def _follow_poll(request: Request) -> Response:
     if keeps_live:
         store.visit(session_id, user_id, browser)
         request.scope[SESSION_SCOPE] = session
-    return _polled(request, session, answer)
+    return _polled(request, session, answer, missed)
 
 
-def _polled(request: Request, session: WebSession, answer: Answer) -> Response:
+def _polled(
+    request: Request, session: WebSession, answer: Answer, missed: dict[int, str] | None = None
+) -> Response:
     """Send the `answer` of a poll, or leave if the polled changes ended the session or its login.
 
     A polled change that navigated, such as a job's callback, puts the page's address in
-    the history too (`Answer.moved`).
+    the history too (`Answer.moved`). With `missed`, the response names the posts of the page
+    that never came (`_missed_posts`).
     """
     # e.g. a job's callback logged the user out, or closed the session: the page doesn't wait
     # for a click
     if answer.leaves_to is not None:
         return _leave(request, session, answer.leaves_to, answer.number)
-    return _answered(session, answer)
+    response = _answered(session, answer)
+    if missed is not None:
+        response.headers[MISSED_HEADER] = ",".join(map(str, missed))
+    return response
 
 
 @_loaded_again

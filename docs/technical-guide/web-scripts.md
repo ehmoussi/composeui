@@ -288,7 +288,10 @@ swaps that the scripts handle.
 - **An end of edit without an answer.** When the network fails, the page can't tell whether the
   server got the `change`. Before its next post, it sends the `change` again, with the number of the
   first one (`lost`). The server knows the numbers that came (`PostOrder.take_over`). It ends the
-  edit only if that number never came. Otherwise, it only sends the field again.
+  edit only if that number never came. Otherwise, it only sends the field again. An answer can bring
+  the field before that, such as with a dialog that opens again. While the server still has the text
+  from before the failed post, the field keeps the text typed. An error of a proxy (above 500)
+  counts as no answer.
 - **A text field swapped in.** An answer can bring the field that the user types in, when the app
   sets its text or changes a view around it. The user can also press Enter in a number field on a
   text that isn't a number, which the value replaces. Such an answer knows only the posts up to its

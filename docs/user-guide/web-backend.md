@@ -31,6 +31,11 @@ for a server that you start yourself, such as `uvicorn examples.velib:create_app
   says why, such as "Your session ended". When the reload answered the user's action, such as
   a click or a typed value, a dialog says that the action wasn't done. Otherwise, a notice in a
   corner says why.
+- **The network can lose a click.** When an action gets no answer, a notice says after one second
+  that the server doesn't answer. Once the network is back, the page shows what the app has: a
+  dialog that the lost click closed opens again, and a check box goes back. If the click never
+  reached the app, the notice says so. The page doesn't send the click again: the user does it
+  again, or not. A typed text stays in its field, and the page sends it again.
 - **Each session wires its own views.** Connect the signals in the views'
   `__attrs_post_init__`, as the quickstart does: each session builds its views, so each gets
   its connections. Two other places also run once per session:

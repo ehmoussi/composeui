@@ -93,7 +93,7 @@ from composeui.webcore.sessionfolder import (
     write_seen,
     write_user,
 )
-from composeui.webcore.stale import BUSY_MESSAGE
+from composeui.webcore.stale import BUSY_MESSAGE, connection_notice
 from composeui.webcore.uploads import MAX_UPLOAD_FILES, UploadRefusal
 from composeui.webcore.webrenderer import (
     UnsupportedEventError,
@@ -103,7 +103,7 @@ from composeui.webcore.webrenderer import (
 )
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable, Iterator, Mapping, Sequence
+    from collections.abc import Collection, Iterable, Iterator, Mapping, Sequence
 
     from composeui.core.jobs import Job
     from composeui.core.model import Model
@@ -1643,6 +1643,7 @@ class WebSession(RenderTarget):
         if main_view.language != language:
             body += renderer.user_menu_html(oob=True)  # its Log out's text
             body += theme_menu_html(main_view.tr, oob=True)
+            body += connection_notice(main_view.tr, oob=True)
         if poller and self._page_parts[2] != shown_poller:
             body += jobs_poller(main_view.jobs, oob=True)
         return body
@@ -1879,8 +1880,11 @@ class WebSession(RenderTarget):
 
         return filename, locked()
 
-    def poll_jobs(self) -> Answer:
+    def poll_jobs(self, missed: Collection[str] = ()) -> Answer:
         """Render the jobs' poller, what changed outside any request, and what the page lost.
+
+        Render also the widgets with the ids `missed`, as they are: the browser changed them, such
+        as a dialog that it closed, for a post that never came.
 
         The poller fetches this while the main view's jobs run (see `jobs_poller`). Along
         with the address of the page that a change navigated to, as `handle_event` does
@@ -1890,6 +1894,10 @@ class WebSession(RenderTarget):
             self._check_not_ended()
             with collect_dirty() as dirty:
                 self._catch_up()
+                for widget_id in missed:
+                    renderer = self._widget(widget_id)
+                    if renderer is not None:
+                        renderer.show_again()
             self._settle_pages()
             pending, sent = self._render_changes(dirty)
             self._remove_replaced_uploads()
@@ -1913,13 +1921,13 @@ class WebSession(RenderTarget):
             self._check_not_ended()
             return self._respond(self.main_view._tell_outdated)  # noqa: SLF001 (its backend)
 
-    def follow(self) -> tuple[Answer, bool]:
+    def follow(self, missed: Collection[str] = ()) -> tuple[Answer, bool]:
         """Render what `poll_jobs` does, for a poller that only follows other sessions.
 
         Along with whether the fetch counts as the user's (`MainView.keeps_live`).
         """
         with self.lock:
-            return self.poll_jobs(), self.main_view.keeps_live()
+            return self.poll_jobs(missed), self.main_view.keeps_live()
 
     @property
     def _downloads(self) -> Downloads:

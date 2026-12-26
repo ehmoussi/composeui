@@ -55,7 +55,9 @@ from composeui.core.view import (
 )
 from composeui.webcore import order as order_module
 from composeui.webcore.order import (
+    FAILED_HEADER,
     LOST_HEADER,
+    MISSED_HEADER,
     PAGE_FIELD,
     PAGE_HEADER,
     POST_FIELD,
@@ -66,6 +68,7 @@ from composeui.webcore.order import (
     DuplicatePostError,
     PostOrder,
     SentChanges,
+    failed_of,
     report_of,
 )
 from composeui.webcore.webapplication import WebApplication
@@ -644,6 +647,84 @@ def test_a_page_s_report_of_its_answers_is_read_from_its_headers(
     assert report_of(headers) == report
 
 
+@pytest.mark.parametrize(
+    ("header", "failed"),
+    [
+        (None, None),
+        ("2=cui-1-dialog,3", {2: "cui-1-dialog", 3: ""}),
+        ("0,x,2=,3=<b>,4=" + "a" * 101 + "," + "9" * 5000, {2: ""}),
+        (",".join(map(str, range(1, 100))), dict.fromkeys(range(1, 65), "")),
+    ],
+)
+def test_the_posts_that_a_page_got_no_answer_to_are_read_from_its_header(
+    header: str | None, failed: dict[int, str] | None
+) -> None:
+    assert failed_of({} if header is None else {FAILED_HEADER: header}) == failed
+
+
+def _headers(number: int, page: str = _PAGE) -> dict[str, str]:
+    return {PAGE_HEADER: page, POST_HEADER: str(number)}
+
+
+def test_no_later_post_waits_for_one_that_never_came_once_it_is_refused(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr("composeui.webcore.order.ORDER_TIMEOUT", 60)
+
+    async def handle() -> list[int]:
+        order = PostOrder()
+        handled = []
+        is_held = asyncio.Event()
+        is_released = asyncio.Event()
+
+        async def post(number: int) -> None:
+            async with order.turn(_headers(number)):
+                if number == 1:
+                    is_held.set()
+                    await is_released.wait()
+                handled.append(number)
+
+        slow = asyncio.create_task(post(1))
+        await is_held.wait()
+        waiting = asyncio.create_task(post(5))
+        await asyncio.sleep(0)  # it arrives, and waits for 2, 3 and 4
+        # 2 comes later, such as a large file
+        assert order.refuse_missed(_PAGE, [1, 3, 4, 5]) == [3, 4]
+        assert handled == []
+        is_released.set()
+        await slow
+        await post(2)
+        await asyncio.wait_for(waiting, 5)
+        with pytest.raises(DuplicatePostError):
+            await post(3)
+        # told again of the others, as the page may have lost the answer
+        assert order.refuse_missed(_PAGE, [1, 3, 4, 5]) == [3, 4]
+
+        waiting = asyncio.create_task(post(7))
+        await asyncio.sleep(0)
+        assert order.refuse_missed(_PAGE, [6]) == [6]
+        await asyncio.wait_for(waiting, 5)  # its turn came with the refusal
+        return handled
+
+    assert asyncio.run(handle()) == [1, 2, 5, 7]
+
+
+def test_the_posts_refused_longest_ago_are_forgotten_but_still_refused(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr("composeui.webcore.order._MAX_HOLES", 2)
+
+    async def handle() -> None:
+        order = PostOrder()
+        assert order.refuse_missed(_PAGE, [1, 2, 3]) == [1, 2, 3]
+        assert order.refuse_missed(_PAGE, [1, 2, 3]) == [2, 3]
+        with pytest.raises(DuplicatePostError):
+            async with order.turn(_headers(1)):
+                pass
+
+    asyncio.run(handle())
+
+
 @define_view
 class _BeamView(VerticalView):
     name: LabelView = child(LabelView)
@@ -751,6 +832,72 @@ class _Study:
 
 def _set(view: View, name: str, value: Any) -> Callable[[], None]:
     return lambda: setattr(view, name, value)
+
+
+@pytest.mark.parametrize("path", ["/_composeui/jobs", "/_composeui/jobs?follow"])
+def test_a_dialog_whose_answer_never_came_is_sent_again_and_its_late_answer_refused(
+    path: str,
+) -> None:
+    study = _Study()
+    settings = study.view.settings
+    rejected: list[str] = []
+    settings.rejected.connect(lambda: rejected.append("rejected"))
+    dialog = _widget_id(settings.renderer)
+    client = study._client  # noqa: SLF001 (the test's own helper)
+
+    def post(widget_id: str, event: str, number: int) -> httpx.Response:
+        response: httpx.Response = client.post(
+            f"/_composeui/widget/{widget_id}",
+            data={"event": event},
+            headers={POST_HEADER: str(number)},
+        )
+        return response
+
+    def ask(failed: str) -> httpx.Response:
+        response: httpx.Response = client.get(path, headers={FAILED_HEADER: failed})
+        return response
+
+    act = _widget_id(study.view.act.renderer)
+    study._action = settings.open  # noqa: SLF001 (the test's own helper)
+    assert post(act, "click", 1).status_code == 200
+
+    no_page = client.get(path, headers={FAILED_HEADER: f"2={dialog}", PAGE_HEADER: ""})
+    assert MISSED_HEADER not in no_page.headers
+    assert _find(no_page.text, dialog) is None
+
+    # 1 came; the widget of 3 is gone from the app
+    answer = ask(f"1={act},2={dialog},3=cui-999-gone")
+    assert answer.headers[MISSED_HEADER] == "2,3"
+    assert _find(answer.text, act) is None
+    assert "hidden" not in _swapped(answer.text, dialog).attributes
+
+    assert post(dialog, "reject", 2).status_code == 204
+    assert settings.is_visible
+    assert rejected == []
+    assert post(dialog, "reject", 4).status_code == 200
+    assert rejected == ["rejected"]
+    assert ask("4").headers[MISSED_HEADER] == ""
+
+
+def test_a_poll_of_another_origin_makes_the_server_refuse_no_post() -> None:
+    study = _Study()
+    client = study._client  # noqa: SLF001 (the test's own helper)
+    client.headers["Sec-Fetch-Site"] = "cross-site"
+    dialog = _widget_id(study.view.settings.renderer)
+
+    answer = client.get("/_composeui/jobs", headers={FAILED_HEADER: f"1={dialog}"})
+
+    assert MISSED_HEADER not in answer.headers
+    assert _find(answer.text, dialog) is None
+    client.headers["Sec-Fetch-Site"] = "same-origin"
+    done: list[str] = []
+    study._action = lambda: done.append("done")  # noqa: SLF001 (the test's own helper)
+    client.post(
+        f"/_composeui/widget/{_widget_id(study.view.act.renderer)}",
+        data={"event": "click"},
+        headers={POST_HEADER: "1"},
+    )
+    assert done == ["done"]
 
 
 def test_the_answer_after_a_lost_one_brings_its_widgets_as_they_now_are_once() -> None:
@@ -1045,7 +1192,9 @@ def test_a_lost_change_of_language_shows_with_the_next_answer() -> None:
     study.click(lambda: study.view.set_language("fr"))
 
     # the page's language, which no widget holds
-    assert 'data-language="fr"' in study.ask(shown=1, lost="1").text
+    answer = study.ask(shown=1, lost="1").text
+    assert 'data-language="fr"' in answer
+    assert "Le serveur ne répond pas" in _swapped(answer, "cui-connection").text
     assert 'data-language="fr"' not in study.ask(shown=2, lost="").text
 
 

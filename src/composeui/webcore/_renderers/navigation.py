@@ -47,7 +47,7 @@ from composeui.webcore.rendertarget import (
     call_in_session,
     process_number,
 )
-from composeui.webcore.stale import reloaded_notice
+from composeui.webcore.stale import connection_notice, reloaded_notice
 from composeui.webcore.uploads import upload_limit
 
 if TYPE_CHECKING:
@@ -782,7 +782,7 @@ class WebMainRenderer(MainRenderer[MainView, str]):
                 self.downloads.tickets(), url=str if target is None else target.url
             ),
             style_links=style_links,
-            reloaded_notice=reloaded_notice(self._view.tr),
+            notices=reloaded_notice(self._view.tr) + connection_notice(self._view.tr),
         )
 
     def _app_icon_url(self) -> str | None:
