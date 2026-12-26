@@ -45,7 +45,9 @@ class ComposeInput(Input):
     def __init__(self, *args: Any, **kwargs: Any) -> None:
         super().__init__(*args, **kwargs)
         self.value_changed: Signal[str] = Signal()
+        #: Enter, or the field left: after `value_changed` has reported the last text typed
         self.value_submitted: SignalNoArgs = SignalNoArgs()
+        self._known_value = self.value  # the last one reported, or that code set
         #: whether going to another window leaves the edit as it is, until the user is back
         self.waits_for_return = False
         self._is_away = False  # so, the edit not finished yet
@@ -54,8 +56,11 @@ class ComposeInput(Input):
 
     def set_value(self, value: str) -> None:
         """Show `value` without reporting it: `value_changed` reports the user's changes."""
+        if value == self.value:
+            return  # typed just before, maybe: still to report
         with self.prevent(Input.Changed):
             self.value = value
+        self._known_value = self.value
 
     def set_unit(self, unit: str) -> None:
         """Show `unit` at the field's right, in the placeholder's color, or nothing for "".
@@ -116,16 +121,26 @@ class ComposeInput(Input):
     def on_input_changed(self, event: Input.Changed) -> None:
         # handled later than the change: text set since, e.g. by `set_value`, replaced it
         if event.value == self.value:
-            self.value_changed.emit(event.value)
+            self._report_value()
 
     def on_input_submitted(self, event: Input.Submitted) -> None:
+        self._finish()
+
+    def _report_value(self) -> None:
+        if self.value != self._known_value:  # else already reported, or set by code
+            self._known_value = self.value
+            self.value_changed.emit(self.value)
+
+    def _finish(self) -> None:
+        # when the app was busy, Textual can handle the blur before the message of the last keys
+        self._report_value()
         self.value_submitted.emit()
 
     def _come_back(self, has_focus: bool) -> None:
         if has_focus and self._is_away:
             self._is_away = False
             if self.screen.focused is not self:  # another took the focus meanwhile
-                self.value_submitted.emit()
+                self._finish()
             elif not all(node.display for node in self.ancestors_with_self):
                 # hidden meanwhile: Textual gives it the focus back, and its keys
                 self.screen.set_focus(None)
@@ -142,4 +157,4 @@ class ComposeInput(Input):
             self._is_away = True  # Textual takes the focus away with the terminal's
             self.watch(self.app, "app_focus", self._come_back, init=False)  # once
             return
-        self.value_submitted.emit()
+        self._finish()

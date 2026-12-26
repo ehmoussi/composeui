@@ -261,8 +261,12 @@ backends' modules included, can change in any release without an entry here.
 - A decimal number field keeps a text half typed, such as "7e", while the user is in another window.
   On the web, a number or date field had put its value back, and lost the text, as a date field did
   on Textual. The edit now ends, with `editing_finished`, once the user leaves the field.
-- On Textual, a decimal number field left just after a key emitted `editing_finished` before its
-  `value` had that key: 1.23 for "1.234". It now emits it with the number typed.
+- On Textual, a date typed while the app was busy disappeared when the user then clicked elsewhere:
+  the field showed its last date again, or none, and the app never had the date typed. A
+  `ParsedInputView` could lose the last keys: "4gb" became "4 MB". The other fields of one line kept
+  their text, but emitted `editing_finished` before the app had the last keys: 1.23 for "1.234". A
+  text area or a text editor could emit no `editing_finished`. Each field now gives the app the
+  whole text typed, then emits `editing_finished`.
 - On Textual, a `TextAreaView` or a `TextEditorView` whose text has mixed line ends, such as those
   of Windows and Linux, reported an edit when the app's code set this text, and gave `text` line
   ends all alike. It now keeps the text that the code set, and reports only what the user types.
