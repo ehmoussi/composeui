@@ -119,6 +119,9 @@ backends' modules included, can change in any release without an entry here.
 
 ### Fixed
 
+- A translation that can't be formatted, such as one with another `{placeholder}` than the text's,
+  raised an error, which stopped a change of language halfway. The text now shows as written in the
+  code, and the log names the translation.
 - A change of language raised `KeyError` once a view showed a translated text formatted twice, such
   as `T("{what}: {{n}}").format(what=name).format(n=3)`. The text now follows the language.
 - `tr` didn't translate a formatted or joined text, such as `self.tr(T("{n} rooms").format(n=3))`,

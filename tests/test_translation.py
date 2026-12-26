@@ -14,6 +14,7 @@ from hypothesis import given
 from hypothesis import strategies as st
 from typing_extensions import override
 
+from composeui.core import translation as translation_module
 from composeui.core._views.meshes import MeshHoverText, MeshSpot
 from composeui.core.application import _add_reference_to_signals
 from composeui.core.translation import (
@@ -544,6 +545,52 @@ def test_a_row_s_label_and_its_help_follow_the_language(
     assert main_view.size.label == FormLabel("Mesh size", help="")
 
 
+@define_view
+class CountMainView(MainView):
+    extension = ".count"
+
+    count: LabelView = child(LabelView, text=T("{count} rooms").format(count=1_200_000))
+    note: LabelView = child(LabelView, text=T("Click on a room"))
+
+
+@pytest.mark.parametrize(
+    "translation",
+    [
+        "{nombre} pièces",
+        "{count pièces",
+        "{} pièces",
+        "{count:c} pièces",
+        "{count.x} pièces",
+        "{count[0]} pièces",
+    ],
+)
+def test_a_translation_that_cannot_be_formatted_shows_the_text_of_the_code(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    translation: str,
+) -> None:
+    monkeypatch.setattr(translation_module, "_LOGGED", set())  # whatever other tests logged
+    french = {"{count} rooms": translation, "Click on a room": "Cliquez sur une pièce"}
+    german = {"{count} rooms": "{count} Zimmer"}
+    for language, catalog in {"fr": french, "de": german}.items():
+        (tmp_path / f"{language}.json").write_text(json.dumps(catalog), encoding="utf-8")
+    monkeypatch.setattr(CountMainView, "translations_dir", tmp_path)
+    main_view = CountMainView()
+    main_view.set_language("fr")
+    assert main_view.count.text == "1200000 rooms"  # as in the code
+    assert main_view.note.text == "Cliquez sur une pièce"
+    assert len(caplog.records) == 1
+    assert translation in caplog.text
+    # a text that the app writes in this language, too
+    assert main_view.tr("{count} rooms").format(count=1_200_000) == "1200000 rooms"
+    assert len(caplog.records) == 1  # once, also for a table that shows it in each row
+    # in the app's log file on Textual, not over the app (`logs_in_file`)
+    assert {record.name for record in caplog.records} == {"COMPOSEUI"}
+    main_view.set_language("de")
+    assert main_view.count.text == "1200000 Zimmer"
+
+
 def test_a_text_formatted_twice_follows_the_language() -> None:
     def french(text: str) -> str:
         return {"{what}: {{number}}": "{what} : n° {{number}}", "Pipe": "Tuyau"}.get(text, text)
@@ -553,9 +600,30 @@ def test_a_text_formatted_twice_follows_the_language() -> None:
     translated = text.translated(french)
     assert translated == "Tuyau : n° 3"
     assert translated.translated(no_translation) == "Pipe: 3"
-    # a mistake of the code
+    # a mistake of the code, which no translation made
     with pytest.raises(KeyError, match="b"):
         T("{a}").format(a="{b}").format(a=5)
+
+
+def test_a_mistake_in_a_translation_shows_the_code_s_text_alone_and_is_logged_once(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    monkeypatch.setattr(translation_module, "_LOGGED", set())
+    french = {"{what} of {name}: {{n}}": "{what} de {name} : {{numéro}}", "Size": "Taille"}
+    texts = [
+        T("{what} of {name}: {{n}}").format(what=T("Size"), name=name).format(n=3)
+        for name in ("a", "b", "c")
+    ]
+    shown = [text.translated(lambda text: french.get(text, text)) for text in texts]
+    assert shown == ["Size of a: 3", "Size of b: 3", "Size of c: 3"]  # nothing in French
+    assert len(caplog.records) == 1
+    assert "'{what} of {name}: {{n}}'" in caplog.text
+    # a second value that the app gives once the text is in the language
+    text = T("{what} of {name}: {{n}}").format(what=T("Size"), name="a")
+    assert text.translated(lambda text: french.get(text, text)).format(n=3) == "Size of a: 3"
+    text = T("{n} in {what}").format(n=3, what=T("Size"))
+    french["{n} in {what}"] = "{n} dans {quoi}"
+    assert text.translated(lambda text: french.get(text, text)) == "3 in Size"
 
 
 @define_view

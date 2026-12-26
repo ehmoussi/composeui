@@ -8,6 +8,7 @@ like text translated as "": a translation still to fill.
 from __future__ import annotations
 
 import json
+import logging
 from pathlib import Path
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Any, Callable, Protocol, runtime_checkable
@@ -20,6 +21,8 @@ if TYPE_CHECKING:
     from typing_extensions import Self
 
 __all__ = ["T", "TranslatedText", "join_text", "translator"]
+
+LOGGER = logging.getLogger("COMPOSEUI")
 
 #: translates a text as written in the code into a language
 Translate = Callable[[str], str]
@@ -178,7 +181,7 @@ class TranslatedText(str):  # noqa: SLOT000
     def format(self, *args: Any, **kwargs: Any) -> TranslatedText:
         """Format it, remembering the arguments: translated text among them follows too."""
         source = self.source if self.arguments is None else self.translated(no_translation)
-        return TranslatedText(str.format(self, *args, **kwargs), source, (args, kwargs))
+        return TranslatedText(_formatted(str(self), source, args, kwargs), source, (args, kwargs))
 
     def translated(self, translate: Translate) -> TranslatedText:
         """Translate it again, with `translate`."""
@@ -192,7 +195,39 @@ class TranslatedText(str):  # noqa: SLOT000
         args, kwargs = self.arguments
         args = tuple(translate_again(arg, translate) for arg in args)
         kwargs = {key: translate_again(value, translate) for key, value in kwargs.items()}
-        return TranslatedText(str.format(text, *args, **kwargs), source, (args, kwargs))
+        return TranslatedText(_formatted(text, source, args, kwargs), source, (args, kwargs))
+
+
+def _formatted(text: str, source: str, args: tuple[Any, ...], kwargs: dict[str, Any]) -> str:
+    """Format `text`, the translation of `source`: as in the code for one that can't be formatted.
+
+    A catalog's mistake must not stop the app, nor a change of language halfway.
+    """
+    try:
+        return str.format(text, *args, **kwargs)
+    except Exception as error:  # noqa: BLE001 (also one of an argument's `__format__`)
+        # translated arguments as in the code too; raises for a mistake of the code
+        code_args = translate_again(args, no_translation)
+        shown = str.format(source, *code_args, **translate_again(kwargs, no_translation))
+        _log_unformatted(text, source, error)
+        return shown
+
+
+#: the mistakes of the catalogs that the log has: by the text of the code, and its translation, or
+#: the error for a text formatted twice
+_LOGGED: set[tuple[str, str]] = set()
+
+
+def _log_unformatted(text: str, source: str, error: Exception) -> None:
+    """Log a translation that can't be formatted, once: a table can show it in each row."""
+    mistake = str(text)
+    while isinstance(source, TranslatedText):  # formatted before: `text` has the row's values
+        source = source.source
+        mistake = repr(error) if isinstance(error, KeyError) else type(error).__name__
+    if (source, mistake) not in _LOGGED:
+        _LOGGED.add((source, mistake))
+        msg = "Cannot format %r, the translation of %r (%r): it shows as written in the code."
+        LOGGER.warning(msg, text, source, error)
 
 
 class _JoinedText(TranslatedText):
