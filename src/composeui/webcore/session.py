@@ -404,8 +404,9 @@ class Answer(NamedTuple):
     #: its place among the answers to its page, in the order that the session made them (see
     #: `ANSWER_HEADER`); None for a request that names no page
     number: int | None
-    #: where the page goes to log the user out (`WebSession.take_log_out`), else None
-    logout_url: str | None
+    #: where the page goes instead of showing it: the logout address (`WebSession.take_log_out`),
+    #: or a new session's page once the app closed this one; else None
+    leaves_to: str | None
 
 
 class SessionEndedError(Exception):
@@ -490,6 +491,8 @@ class WebSession(RenderTarget):
         self._log_out_jobs: set[Job[Any, Any]] = set()
         #: an answer made since the app closed the session (`closed`) drops it as it goes out
         self.is_leaving = False
+        #: a page of it loaded
+        self._has_loaded = False
         #: the page that this answer takes away (`page_of`); None for one that names none
         self._leaving_page: str | None = None
         #: the order of each page's posts, which the routes handle in it
@@ -728,6 +731,19 @@ class WebSession(RenderTarget):
         if self._is_over:
             raise SessionEndedError(self._leaving_page)
 
+    def _check_not_closed(self) -> None:
+        """Raise `SessionEndedError` as a page loads, also once the app closed the session.
+
+        Such as a job's callback, after its page left: no answer drops the session. Not
+        before its first page: an app that closes each session as it's built would have none.
+        Nor once the app logged the user out too: this load goes to the logout address.
+        """
+        renderer = self.main_view.renderer
+        leaving = isinstance(renderer, WebMainRenderer) and renderer.is_logging_out
+        if self.closed and self._has_loaded and not leaving:
+            self.is_leaving = True
+        self._check_not_ended()
+
     @property
     def _is_over(self) -> bool:
         """Whether the session ended, or ends with an answer on its way (`is_leaving`)."""
@@ -837,7 +853,7 @@ class WebSession(RenderTarget):
     def open_route(self, route: str, query: Mapping[str, str] | None = None) -> bool:
         """Show the page on `route` with `query`, as its address asks; False if no page has it."""
         with self.lock, self._sending_the_page():
-            self._check_not_ended()
+            self._check_not_closed()
             router = self._router
             if router is None or router.page(route) is None:
                 return False
@@ -878,7 +894,8 @@ class WebSession(RenderTarget):
         It loads the app's stylesheets of `style_links`.
         """
         with self.lock:
-            self._check_not_ended()
+            self._check_not_closed()
+            self._has_loaded = True
             assert isinstance(self.main_view.renderer, WebMainRenderer)  # rendered when built
             self._catch_up()
             for renderer in self.take_pending().values():
@@ -1433,11 +1450,6 @@ class WebSession(RenderTarget):
         body = render_dirty({**self.take_pending(), **dirty})
         body += self._changed_parts()
         body += self._downloads_marker()
-        # e.g. Exit: this answer drops the session, once the lock is free. A request that waits
-        # for the lock now comes too late
-        if self.closed and not self.is_leaving:
-            self.is_leaving = True
-            self._leaving_page = _ANSWERED_PAGE.get()
         # a new page goes in the browser's history
         return self._numbered(body)
 
@@ -1445,8 +1457,14 @@ class WebSession(RenderTarget):
         """Make the next answer to its page of `body`, under the lock that rendered it."""
         page = _ANSWERED_PAGE.get()
         number = None if page is None else self._answer_order.number(page)
+        # e.g. Exit, or a job's callback: this answer drops the session, once the lock is free. A
+        # request that waits for the lock now comes too late
+        if self.closed and not self.is_leaving:
+            self.is_leaving = True
+            self._leaving_page = page
         # under the same lock as the event: another tab's answer would else take it
-        return Answer(body, self._moved_to(), number, self.take_log_out())
+        leaves_to = self.take_log_out() or ("/" if self.closed else None)
+        return Answer(body, self._moved_to(), number, leaves_to)
 
     def _parts(self) -> tuple[str, str, Markup]:
         """Get the language, title and jobs' poller as the page shows them once sent."""

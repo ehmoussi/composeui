@@ -582,10 +582,10 @@ def _page_response(
 
 async def _widget_response(request: Request, session: WebSession, answer: Answer) -> Response:
     """Answer a widget request with the fragments it changed, and its page."""
-    if session.closed or answer.logout_url is not None:
+    if answer.leaves_to is not None:
         # off the event loop: the session's end waits for its lock, which another thread, such
         # as a job's as it ends, can hold, and every session shares the loop
-        return await run_in_threadpool(_leave, request, session, answer.logout_url or "/")
+        return await run_in_threadpool(_leave, request, session, answer.leaves_to)
     return _answered(session, answer)
 
 
@@ -689,9 +689,10 @@ def widget_fragment(request: Request) -> Response:
         answer = session.fragment(request.path_params["widget_id"])
     if answer is None:
         return PlainTextResponse("Unknown widget", status_code=404)
-    # what changed outside any request came along, e.g. a job's callback that logged out
-    if answer.logout_url is not None:
-        return _leave(request, session, answer.logout_url)
+    # what changed outside any request came along, e.g. a job's callback that logged out, or
+    # closed the session
+    if answer.leaves_to is not None:
+        return _leave(request, session, answer.leaves_to)
     return _answered(session, answer)
 
 
@@ -911,14 +912,15 @@ def _follow_poll(request: Request) -> Response:
 
 
 def _polled(request: Request, session: WebSession, answer: Answer) -> Response:
-    """Send the `answer` of a poll, or leave if the polled changes logged the user out.
+    """Send the `answer` of a poll, or leave if the polled changes ended the session or its login.
 
     A polled change that navigated, such as a job's callback, puts the page's address in
     the history too (`Answer.moved`).
     """
-    # e.g. a job's callback logged the user out: the page doesn't wait for a click
-    if answer.logout_url is not None:
-        return _leave(request, session, answer.logout_url)
+    # e.g. a job's callback logged the user out, or closed the session: the page doesn't wait
+    # for a click
+    if answer.leaves_to is not None:
+        return _leave(request, session, answer.leaves_to)
     return _answered(session, answer)
 
 

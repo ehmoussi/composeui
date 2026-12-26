@@ -873,3 +873,80 @@ def test_the_server_answers_the_other_requests_while_exit_waits_to_end_its_sessi
             release.set()
 
         assert leaving.result(10).headers["hx-redirect"] == "/"
+
+
+def _close_in_a_job(
+    page: _Page,
+    main_view: _ActingMainView,
+    monkeypatch: pytest.MonkeyPatch,
+    *,
+    logs_out: bool = False,
+) -> None:
+    """Have a job's callback close the app, between two requests; with `logs_out`, log out too."""
+
+    def leave(view: _ActingMainView) -> None:
+        view.close()
+        if logs_out:
+            view.log_out()
+
+    monkeypatch.setattr(_ActingMainView, "act", leave)
+    _RELEASE.clear()
+    _post(page, main_view.acts_menu.run, data={"event": "triggered"})
+    _RELEASE.set()
+    assert main_view.job_acted.wait(10)
+
+
+@pytest.mark.parametrize("path", ["/_composeui/jobs", "/_composeui/jobs?follow", None])
+def test_a_page_leaves_a_session_that_a_job_s_callback_closed(
+    path: str | None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    with _acting_page() as (page, main_view):
+        session = _session_of(cast("Starlette", page.client.app), page.client, "ada")
+        _close_in_a_job(page, main_view, monkeypatch)
+
+        answer: httpx.Response = page.client.get(
+            path or f"/_composeui/widget/{_widget_id(main_view.status_bar.renderer)}"
+        )
+
+        assert answer.headers["hx-redirect"] == "/"
+        assert session.has_ended
+
+
+@pytest.mark.parametrize("address", ["/results", "/"])
+def test_a_page_loaded_once_a_job_s_callback_closed_the_app_is_a_new_session_s(
+    address: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    with _acting_page() as (page, main_view):
+        _close_in_a_job(page, main_view, monkeypatch)
+
+        page.load(address)
+
+        assert page.app.session_views[-1] is not main_view
+        assert len(page.app.session_views) == 2
+
+
+def test_a_page_loaded_once_a_job_s_callback_closed_and_logged_out_goes_to_the_logout_address(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    with _acting_page() as (page, main_view):
+        session = _session_of(cast("Starlette", page.client.app), page.client, "ada")
+        _close_in_a_job(page, main_view, monkeypatch, logs_out=True)
+
+        answer: httpx.Response = page.client.get("/results", follow_redirects=False)
+
+        assert answer.headers["location"] == "/bye"
+        assert session.has_ended
+
+
+def test_an_app_that_closes_each_session_as_it_starts_still_shows_its_page() -> None:
+    """A new session in its place would close too, and send the browser on without end."""
+
+    class _ClosingApp(WebApplication[HelloMainView]):
+        @override
+        def setup_session(self, main_view: HelloMainView) -> None:
+            main_view.close()
+
+    app = _ClosingApp(build_main_view=HelloMainView)
+    with _Browser(app.create_starlette_app()) as client:
+        assert client.get("/").status_code == 200
+        assert client.get("/").status_code == 200

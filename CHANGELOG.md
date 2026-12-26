@@ -135,6 +135,8 @@ backends' modules included, can change in any release without an entry here.
   new session.
 - On the web, a click on Log out could leave its page as it was, when another tab asked the server
   for something at that moment: the other tab went to the logout address instead.
+- On the web, when a job's callback closed the main view (`MainView.close`), the page stayed until
+  the next click. Now it leaves at once, as with Exit, and a page loaded later starts a new session.
 - On the web, while Exit or Log out ended a session, the server could answer no other user until
   that session's work, such as a job's callback, was over. Now it goes on answering them.
 - On the web, quick clicks could act on another row than the one chosen, or be lost. After a click
