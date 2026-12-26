@@ -183,5 +183,7 @@
   "the folder holds more than {count} files": "le dossier contient plus de {count} fichiers",
   "the folder holds more than {count} {types} files": "le dossier contient plus de {count} fichiers {types}",
   "the folder's files are larger than {size} MiB together": "les fichiers du dossier dépassent {size} Mio ensemble",
-  "the folder's {types} files are larger than {size} MiB together": "les fichiers {types} du dossier dépassent {size} Mio ensemble"
+  "the folder's {types} files are larger than {size} MiB together": "les fichiers {types} du dossier dépassent {size} Mio ensemble",
+  "Another version of the app updated the data. Restart the app, or ask the person who runs it to.": "Une autre version de l'application a mis à jour les données. Redémarrez l'application, ou demandez à la personne qui la gère de le faire.",
+  "The data was updated": "Les données ont été mises à jour"
 }

@@ -55,7 +55,13 @@ from composeui.core._files import partial_path, scratch_directory
 from composeui.core._turns import Turns
 from composeui.core._views.tables import ColumnKind, column_kind, has_range
 from composeui.core.jobs import TURNS, current_job
-from composeui.core.model import InvalidStateError, Model, RefusedError
+from composeui.core.model import (
+    DATABASE_VERSION_MESSAGE,
+    DatabaseVersionError,
+    InvalidStateError,
+    Model,
+    RefusedError,
+)
 from composeui.core.shared import SharedData
 from composeui.core.signal import Signal, SignalNoArgs
 from composeui.core.view import CONVERTER, Filter, FilterOperator, Sort, SourceColumn
@@ -93,6 +99,9 @@ __all__ = [
 ]
 
 LOGGER = logging.getLogger("COMPOSEUI")
+
+#: the kept files that another process upgraded, already told in the log
+_LOGGED_OUTDATED: set[Path] = set()
 
 _T = TypeVar("_T")
 SqliteTableT = TypeVar("SqliteTableT", bound="SqliteTable")
@@ -1340,6 +1349,9 @@ class SqliteDatabase:
         refreshes are. For a `shared` database, the other sessions emit it too, each at its
         next request (see `shared`).
 
+        Once another version of the app updated the file of a `shared` database, raises
+        `DatabaseVersionError`, and rolls the writes back.
+
         The threads take turns, those of every session for a `shared` database. On the web,
         raises `RuntimeError` in a callback rather than wait for ever for a job that waits for
         the page in its own transaction: a callback reads with `reading`. A `shared`
@@ -1364,6 +1376,9 @@ class SqliteDatabase:
         The connection is reused, e.g. for the next window of a large table: read each
         query's rows to the end in the block. A query left half read keeps the rows as
         they were when it started, for the next reader too.
+
+        Once another version of the app updated the file of a `shared` database, raises
+        `DatabaseVersionError`: before the block, or after it if the update came meanwhile.
         """
         with self._started().reading() as db:
             yield db
@@ -1434,6 +1449,8 @@ class _Engine:
         #: a shared file's engine: a job New drops still writes in it, and it emits no
         #: `changed`, which each session's handle emits instead (`_Handle`)
         self._shared = shared
+        #: a kept file, opened (one being made isn't): another process can upgrade it meanwhile
+        self._is_kept = shared and database is not None
         # one connection for the file, which threads (a worker, web requests) take in turn
         self._connection_turns = Turns()
         # which file the queries `reading` read, and how many: held for no query, so a
@@ -1515,7 +1532,8 @@ class _Engine:
             outermost = self._depth == 0
             self._depth += 1
             try:
-                yield db
+                with self._at_version(db) if outermost else contextlib.nullcontext():
+                    yield db
                 if (
                     changing is not None
                     and db.total_changes != before
@@ -1523,6 +1541,10 @@ class _Engine:
                 ):
                     self._changed.append(changing)
                 if outermost:
+                    # the write lock is held: no other process upgrades the file before the
+                    # commit. Not what the block committed itself, which can't be refused
+                    if db.in_transaction or db.total_changes == before:
+                        self._check_current(db)
                     db.commit()
                     changed, self._changed = self._changed, []
                     if db.total_changes != before:
@@ -1550,9 +1572,60 @@ class _Engine:
         try:
             if db is None:
                 db = database.open_reader()
-            yield db
+            with self._at_version(db):
+                yield db
+            # the rows read can be the new version's: an upgrade can come between two queries
+            self._check_current(db)
         finally:
             self._give_back_reader(database, db)
+
+    @contextlib.contextmanager
+    def _at_version(self, db: sqlite3.Connection) -> Generator[None]:
+        """Refuse the block if another process upgraded the kept file, or does during the block.
+
+        A query that fails on the new tables is refused too, rather than fail with SQLite's
+        message. The caller checks a block that succeeds (`_check_current`).
+        """
+        self._check_current(db)
+        try:
+            yield
+        except Exception as error:
+            if self._is_kept and not isinstance(error, DatabaseVersionError):
+                # the block's own error, if the version can't be read, e.g. a closed connection
+                with contextlib.suppress(sqlite3.Error):
+                    if db.in_transaction:  # it reads the version as it was when it began
+                        db.rollback()
+                    if self._is_outdated(db):
+                        raise self._outdated_error() from error
+            raise
+
+    def _check_current(self, db: sqlite3.Connection) -> None:
+        """Refuse a kept file that another process brought to another version since it opened.
+
+        Read at each block: SQLite tells no connection of another process's upgrade.
+        """
+        if self._is_kept and self._is_outdated(db):
+            raise self._outdated_error()
+
+    def check_not_newer(self) -> None:
+        """Refuse the kept file, opened again, if another process upgraded it meanwhile."""
+        if _version(self._database.connection) > self._owner.schema_version:
+            raise self._outdated_error()
+
+    def _outdated_error(self) -> DatabaseVersionError:
+        """Make the error of a file at another version, and log it once for the file.
+
+        For the person who runs a server: its users see the message, and each of their requests
+        is refused.
+        """
+        path = self._database.path
+        if path not in _LOGGED_OUTDATED:
+            _LOGGED_OUTDATED.add(path)
+            LOGGER.error("%s: %s", path, DATABASE_VERSION_MESSAGE)
+        return DatabaseVersionError(DATABASE_VERSION_MESSAGE)
+
+    def _is_outdated(self, db: sqlite3.Connection) -> bool:
+        return _version(db) != self._owner.schema_version
 
     def _take_reader(self) -> tuple[_Database, sqlite3.Connection | None]:
         """Count a reader of the file, and take an idle connection, if any."""
@@ -2112,6 +2185,8 @@ class _SharedStore:
         #: the commits that changed each table of a kept file, by its index: its files
         #: opened again are the same file (`versions`)
         self._kept_versions: dict[int, int] = {}
+        #: this process opened the kept file before: a newer version came meanwhile, if it has one
+        self._was_opened = False
 
     def attach(self, handle: _Handle) -> None:
         """Count a session's new handle, bound to the current file unless it needs a fill."""
@@ -2226,10 +2301,13 @@ class _SharedStore:
         engine = _Engine(core, self.pragmas, database, shared=True)
         core._engine = engine  # noqa: SLF001 (the engine it's built for)
         try:
+            if self._was_opened:
+                engine.check_not_newer()
             engine.open_kept(read_only=self.read_only)
         except BaseException:
             engine.close()
             raise
+        self._was_opened = True
         return _Generation(core, engine)
 
     def wrote(self, writer: _Handle, generation: _Generation, indices: set[int]) -> None:
@@ -2259,6 +2337,8 @@ def _emit_logged(table: SqliteTable) -> None:
     """Emit another session's change to `table`, logging what a callback raises."""
     try:
         table.changed.emit()
+    except DatabaseVersionError:
+        raise  # `Jobs._catch_up` tells the user
     except Exception:  # a callback's: the next tables' and changes are still emitted
         LOGGER.exception("Telling a session of a change failed")
 

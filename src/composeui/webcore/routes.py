@@ -20,6 +20,7 @@ from composeui.core import chartimage
 from composeui.core._turns import EndlessWaitError
 from composeui.core._views.containers import _ROUTE_PATTERN
 from composeui.core.client import building_for_browser
+from composeui.core.model import DATABASE_VERSION_MESSAGE
 from composeui.core.view import StreamContent
 from composeui.webcore._renderers.graphics import OutdatedMeshError, UnknownPlaceError
 from composeui.webcore.cookies import cookies_needed_page, cookies_needed_text
@@ -44,6 +45,7 @@ from composeui.webcore.stale import (
     ENDED_HEADING,
     ENDED_MESSAGE,
     NOT_SAVED_MESSAGE,
+    OUTDATED_DATABASE_HEADING,
     OUTDATED_HEADING,
     follow_stopped_response,
     notice_response,
@@ -508,6 +510,33 @@ def _ended_reload(request: Request, error: SessionEndedError) -> Response:
     # one saved to the disk while the request waited lives on: it wakes, as for any request
     _session(request)
     return _gone_reload(request)
+
+
+async def outdated_database(request: Request, _error: Exception) -> Response:
+    """Tell the user of a `DatabaseVersionError` that the app didn't catch."""
+    return await run_in_threadpool(_tell_outdated, request)
+
+
+def _tell_outdated(request: Request) -> Response:
+    """Answer htmx with the message and what else changed, or a page's load with a page.
+
+    The element that asked stays as it is (`HX-Reswap`), such as a table whose rows can't be
+    read. A page can't load either: building it reads the database again.
+    """
+    if request.headers.get("hx-request") != "true":
+        return notice_response(request, OUTDATED_DATABASE_HEADING, DATABASE_VERSION_MESSAGE)
+    session = request.scope.get(SESSION_SCOPE)
+    if session is None:
+        # its session can't wake from the disk: the page loads again, and says so (above)
+        return reload_response(ReloadReason.OUTDATED)
+    try:
+        with answering(page_of(request.headers)):
+            answer = session.tell_outdated()
+    except SessionEndedError as error:  # as the request was refused, such as by another tab
+        return _ended_reload(request, error)
+    response = _polled(request, session, answer)
+    response.headers["HX-Reswap"] = "none"
+    return response
 
 
 def _is_going(request: Request, error: SessionEndedError) -> bool:

@@ -28,6 +28,7 @@ from markupsafe import Markup
 from typing_extensions import override
 
 from composeui.core._toolicons import TOOL_ICONS
+from composeui.core.model import DatabaseVersionError
 from composeui.core.renderer import (
     NoRenderedObjectError,
     Renderer,
@@ -52,7 +53,7 @@ from composeui.webcore.rendertarget import (
 )
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable, Mapping
+    from collections.abc import Callable, Iterable, Mapping
 
     from composeui.core._views.base import FilledView
     from composeui.webcore._renderers.forms import WebFormLabelRenderer
@@ -76,18 +77,35 @@ class UnsupportedEventError(Exception):
         self.renderer = renderer
 
 
-def render_dirty(dirty: Mapping[str, WebRenderer[Any]]) -> Markup:
+def render_dirty(
+    dirty: Mapping[str, WebRenderer[Any]], *, tell_outdated: Callable[[], None] | None = None
+) -> Markup:
     """Render every dirty fragment as an out-of-band swap.
 
     A fragment already contained in another dirty fragment (e.g. a row inside a group
     that also changed) is dropped, otherwise htmx would swap it twice. So is one not in
     the page (on a page not shown): its page brings it along once shown.
+
+    Drawing a table can read its rows. When an upgraded database refuses them, the page keeps
+    the table as it is, and gets the other fragments with what `tell_outdated` changes. Without
+    it, the `DatabaseVersionError` is raised.
     """
-    fragments = {
-        widget_id: renderer.to_html(oob=True)
-        for widget_id, renderer in dirty.items()
-        if renderer.is_in_page
-    }
+    fragments: dict[str, Markup] = {}
+    is_refused = False
+    left_out = () if tell_outdated is None else (DatabaseVersionError,)
+    for widget_id, renderer in dirty.items():
+        if renderer.is_in_page:
+            try:
+                # once each: a console's draw gives its new lines only
+                fragments[widget_id] = renderer.to_html(oob=True)
+            except left_out:
+                is_refused = True
+    if is_refused and tell_outdated is not None:
+        with collect_dirty() as told:
+            tell_outdated()
+        fragments.update(
+            {widget_id: renderer.to_html(oob=True) for widget_id, renderer in told.items()}
+        )
     nested: set[str] = set()
     for widget_id, fragment in fragments.items():
         # only a fragment with an `id="` besides its own can hold another: the search of the

@@ -47,6 +47,14 @@ backends' modules included, can change in any release without an entry here.
 - **Breaking:** A `TreeView` whose `nodes` have more than 400 levels raises a `ValueError`. Before,
   Save failed on a tree of about 500 levels. Open now refuses a study whose tree has more than 400
   levels. Give the view fewer levels, such as only those under the node that the user opens.
+- **Breaking:** A process that opened the file of a `shared` database (`location`) can't read or
+  write it once another process upgraded it. Each query raises the new `DatabaseVersionError`, a
+  `RefusedError`. Before, the previous version of the app went on writing in the new tables. This
+  is so after any change of `schema_version`: close the previous version, then start the new one.
+  When the app doesn't catch the error, Qt and the web show a notification that asks to restart the
+  app. Textual shows it for a job, and ends the app with this message for another callback. A
+  process that runs an earlier release of ComposeUI doesn't check the file. See
+  [A new version of the app](https://ehmoussi.github.io/composeui/user-guide/sqlite-model.html#a-new-version-of-the-app).
 - **Breaking:** The `migrations` of a `shared` database kept in a file run in one transaction,
   without foreign keys. In a migration, `ON DELETE CASCADE` deletes nothing: delete the rows that
   refer to a deleted row too, or the upgrade is refused. `rollback()` and `VACUUM` fail. A study's
@@ -156,6 +164,8 @@ backends' modules included, can change in any release without an entry here.
 - Two apps that started at once, without the file of a `shared` database yet, could each make it.
   The file of the second one replaced the first one's, with what its user had written. The second
   one now opens the first one's file.
+- On the web, when a callback raised an error, the page didn't show what the callback had changed
+  before the error, until the view changed again. The next answer now brings it.
 - On the web, a page stopped answering for good, and its job never ended, when a callback used the
   database while the job reported its progress in a transaction. The callback now fails with an
   error that tells what to change, and the job goes on. Save tells the user to try again, and New

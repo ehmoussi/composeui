@@ -3,9 +3,15 @@
 from __future__ import annotations
 
 import contextlib
+import os
+import sqlite3
+import subprocess
+import sys
+import textwrap
 import threading
 from typing import TYPE_CHECKING
 
+import pytest
 from qtpy.QtCore import QEvent, QEventLoop, QObject, Qt, QTimer
 from qtpy.QtGui import QColor, QKeySequence, QPixmap
 from qtpy.QtWidgets import (
@@ -18,6 +24,7 @@ from qtpy.QtWidgets import (
     QPushButton,
     QStackedWidget,
     QStatusBar,
+    QTableView,
     QToolBar,
     QToolButton,
     QWidget,
@@ -25,14 +32,24 @@ from qtpy.QtWidgets import (
 from typing_extensions import override
 
 from composeui.core.application import _add_reference_to_signals
+from composeui.core.model import DatabaseVersionError
 from composeui.core.reactivity import reactive, start_reactions
 from composeui.core.registry import RendererType
-from composeui.core.sqlitemodel import DatabaseModel, SqliteDatabase, SqliteTable, shared, table
+from composeui.core.sqlitemodel import (
+    DatabaseModel,
+    SqliteDatabase,
+    SqliteSource,
+    SqliteTable,
+    shared,
+    table,
+)
 from composeui.core.view import (
     ButtonView,
     InputView,
     MainView,
     Router,
+    SourceColumn,
+    SourceTableView,
     StreamContent,
     child,
     define_view,
@@ -40,6 +57,7 @@ from composeui.core.view import (
 from composeui.qtcore._renderers import navigation
 from composeui.qtcore._renderers.actions import QtActionRenderer
 from composeui.qtcore._renderers.navigation import QtMainRenderer, QtMainWindow
+from composeui.qtcore.qtapplication import _telling_outdated
 from composeui.qtcore.qtrenderer import QtWidgetRenderer
 from composeui.qtcore.widgets.qpageentry import QPageEntry
 from composeui.qtcore.widgets.qsidebar import QSidebar
@@ -56,7 +74,6 @@ from tests.toolbar import ToolBarMainView
 if TYPE_CHECKING:
     from pathlib import Path
 
-    import pytest
     from pytestqt.qtbot import QtBot
 
     from composeui.core.jobs import Job
@@ -614,3 +631,160 @@ def test_another_thread_s_write_during_a_callback_s_dialog_leaves_the_study_save
         qtbot.waitUntil(lambda: main_view.summary.text == "Runs: 1")
 
         assert not main_view.has_unsaved_changes()
+
+
+class _Crm(SqliteDatabase):
+    runs = table(_Runs)
+
+
+@define_view
+class _CrmMainView(MainView):
+    runs: SourceTableView = child(SourceTableView)
+
+
+def test_a_table_that_reads_an_upgraded_database_tells_the_user_to_restart(
+    qtbot: QtBot, tmp_path: Path
+) -> None:
+    """No code of the app catches the error: PySide reports it, here to pytest-qt."""
+    path = tmp_path / "crm.sqlite"
+
+    class Data(_Crm):  # its own: the process keeps one per class
+        pass
+
+    class Model(DatabaseModel):
+        data = shared(Data, location=path)
+
+    main_view = _CrmMainView()
+    with contextlib.closing(Model()) as model:
+        runs = model.data.runs
+        with runs.connection() as db:
+            db.executemany("INSERT INTO run VALUES (?)", [(f"run {n}",) for n in range(900)])
+
+        main_view.runs.source = SqliteSource(
+            runs,
+            "SELECT rowid AS id, name FROM run",
+            id_column="id",
+            columns=[SourceColumn("name", "Name")],
+        )
+        main_view.render(RendererType.QT)
+        window = _widget(main_view)
+        qtbot.addWidget(window)
+        with qtbot.waitExposed(window):
+            window.show()
+        with contextlib.closing(sqlite3.connect(path)) as newer:
+            newer.execute("PRAGMA user_version = 2")
+
+        with qtbot.capture_exceptions() as errors, _telling_outdated(lambda: main_view):
+            rows = window.findChild(QTableView)
+            assert rows is not None
+            rows.scrollToBottom()  # rows that it hasn't read yet
+            qtbot.waitUntil(lambda: main_view.notification.message != "")
+            window.close()  # else it paints again once the errors are no longer captured
+
+    assert "updated the data" in main_view.notification.message
+    assert {kind for kind, _, _ in errors} == {DatabaseVersionError}
+
+
+def test_another_error_of_a_callback_tells_the_user_nothing_of_a_database(qtbot: QtBot) -> None:
+    main_view = _RunsMainView()
+
+    def fail() -> None:
+        raise ValueError
+
+    main_view.export.clicked.connect(fail)
+    main_view.render(RendererType.QT)
+    qtbot.addWidget(_widget(main_view))
+    button = _qt_widget(main_view.export)
+    assert isinstance(button, QPushButton)
+    with qtbot.capture_exceptions() as errors:
+        report = sys.excepthook
+        with _telling_outdated(lambda: main_view):
+            button.click()
+            QApplication.processEvents()
+        assert sys.excepthook is report  # as it was, for what runs after the app
+
+    assert [kind for kind, _, _ in errors] == [ValueError]
+    assert main_view.notification.message == ""
+
+
+#: a Qt app whose button writes in a database that another process upgraded, then quits
+_OUTDATED_APP = textwrap.dedent(
+    """
+    import sqlite3
+    from pathlib import Path
+
+    from qtpy.QtCore import QTimer
+    from qtpy.QtWidgets import QApplication
+
+    import composeui as cui
+    from composeui.qtcore.qtapplication import QtModelApplication
+
+
+    class Runs(cui.SqliteTable):
+        create = "CREATE TABLE run(name TEXT);"
+
+
+    class Data(cui.SqliteDatabase):
+        runs = cui.table(Runs)
+
+
+    class Model(cui.DatabaseModel):
+        data = cui.shared(Data, location=Path("runs.sqlite"))
+
+
+    @cui.define_view
+    class AppMainView(cui.MainView):
+        add: cui.ButtonView = cui.child(cui.ButtonView, text="Add")
+
+
+    def report(message):
+        print(message)
+        QApplication.quit()
+
+
+    class App(QtModelApplication):
+        def render(self, backend):
+            super().render(backend)
+            db = sqlite3.connect("runs.sqlite")
+            db.execute("PRAGMA user_version = 2")
+            db.close()
+            main_view, runs = self.main_view, self.model.data.runs
+            main_view.add.clicked.connect(lambda: runs.fetch_column("SELECT name FROM run"))
+            shown = QTimer(QApplication.instance())
+            shown.timeout.connect(
+                lambda: main_view.notification.message and report(main_view.notification.message)
+            )
+            shown.start(10)
+            # a test that times out would leave the process that `--reload` starts
+            QTimer.singleShot(50_000, QApplication.quit)
+            QTimer.singleShot(0, main_view.add.renderer.qt_object.click)
+
+
+    App(build_main_view=AppMainView, build_model=Model).run()
+    """
+)
+
+
+@pytest.mark.parametrize("args", [[], ["--reload"]])
+def test_an_app_whose_click_an_upgraded_database_refuses_goes_on_and_says_to_restart(
+    tmp_path: Path, args: list[str]
+) -> None:
+    script = tmp_path / "app.py"
+    script.write_text(_OUTDATED_APP)
+
+    done = subprocess.run(  # noqa: S603 (a command the test builds, no user input)
+        [sys.executable, str(script), *args],
+        cwd=tmp_path,
+        env={**os.environ, "QT_QPA_PLATFORM": "offscreen"},
+        capture_output=True,
+        text=True,
+        timeout=60,
+        check=True,
+    )
+
+    # with `--reload`, after the line that says what the app watches
+    assert done.stdout.splitlines()[-1] == (
+        "Another version of the app updated the data."
+        " Restart the app, or ask the person who runs it to."
+    )
+    assert "DatabaseVersionError" in done.stderr

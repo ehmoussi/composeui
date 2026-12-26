@@ -56,11 +56,15 @@ This is the click of [A button click](architecture.md#a-button-click) on the web
    session's own `renderers`, with `_acting`. An id of another session is not found. `_acting`
    refuses a widget that the page doesn't let act: disabled or hidden, such as by a job since the
    page showed it (`takes_events`). Every post that acts finds its widget with `_acting`: an event,
-   a file, Open and Save. A request that only reads, such as a table's CSV, uses `_widget`. A widget
-   of a page freed since raises `FreedWidgetError`: the tab reloads (see
-   [Pages freed and built again](web-pages-and-header.md#pages-freed-and-built-again)). `_respond`
-   takes the session's lock and opens `collect_dirty()`, a set of dirty renderers for this request.
-   Then it calls `WebButtonRenderer.dispatch`, which refuses the click when the button is disabled.
+   a file, Open and Save. A request that only reads, such as a table's CSV, uses `_widget`. A
+   widget of a page freed since raises `FreedWidgetError`: the tab reloads (see
+   [Pages freed and built again](web-pages-and-header.md#pages-freed-and-built-again)). When a
+   callback raises `DatabaseVersionError`, `outdated_database` answers with the notification and
+   what else changed. `HX-Reswap: none` leaves the element that asked as it is. A page that can't
+   load gets a notice page. An answer leaves out a table that can't read its rows (`_render`).
+   `_respond` takes the session's lock and opens `collect_dirty()`, a set of dirty renderers for
+   this request. Then it calls `WebButtonRenderer.dispatch`, which refuses the click when the
+   button is disabled.
 5. **The signal runs the callback.** `dispatch` emits `clicked`. The callback sets
    `label.text = "Done"`.
 6. **The label's renderer becomes dirty.** `notify_renderer`, the `on_setattr` hook of every

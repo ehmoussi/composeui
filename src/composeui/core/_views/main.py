@@ -88,7 +88,7 @@ from composeui.core.client import (
     launch,
 )
 from composeui.core.jobs import Job, Jobs, Task, _check_main_thread
-from composeui.core.model import InvalidStateError, Model
+from composeui.core.model import DATABASE_VERSION_MESSAGE, InvalidStateError, Model
 from composeui.core.reactivity import (
     batch,
     watch_writes,
@@ -1204,6 +1204,13 @@ class MainView(View):
         such as "Saved".
         """
         self.notification.show(message, kind)
+
+    def _tell_outdated(self) -> None:
+        """Tell the user of a `DatabaseVersionError` that the app didn't catch.
+
+        The backends call it on the main thread. An app that catches the error says it itself.
+        """
+        self.notify(self.tr(DATABASE_VERSION_MESSAGE), LogType.ERROR)
 
     def notify_system(self, message: str, kind: LogType = LogType.INFO, *, title: str = "") -> None:
         """Show `message` as `notify` does, and by the system if the app isn't in front.
