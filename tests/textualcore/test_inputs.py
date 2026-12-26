@@ -13,7 +13,7 @@ from typing import TYPE_CHECKING, Any, Optional
 import attrs
 from attrs import Factory
 from rich.text import Text
-from textual.events import AppBlur, AppFocus, Key
+from textual.events import AppBlur, AppFocus, Key, MouseDown, MouseUp
 from textual.geometry import Region
 from textual.widgets import (
     Input,
@@ -25,11 +25,17 @@ from composeui.core._views.inputs import HIGHLIGHT_COLORS, MAX_HIGHLIGHT_SIZE
 from composeui.core.registry import RendererType
 from composeui.core.view import (
     STRETCH,
+    DateInputView,
+    FilePathInputView,
     FloatInputView,
     HorizontalView,
     InputView,
     IntInputView,
     MainView,
+    ParsedInputView,
+    TextAreaView,
+    TextEditorView,
+    View,
     define_view,
 )
 from composeui.textualcore._renderers.navigation import TextualMainRenderer
@@ -49,7 +55,7 @@ from composeui.textualcore.widgets.composetexteditor import ComposeTextEditorBox
 from tests.bookings import BookingMainView
 from tests.deck import DECK_HEIGHT, EXPORT, DeckMainView, EnlargeDeckMainView, SizedDeckMainView
 from tests.hours import HoursMainView
-from tests.memory import MemoryMainView
+from tests.memory import MemoryMainView, memory_mb, memory_text
 from tests.pipeform import PipeMainView
 from tests.ranges import FIRST_DAY, RangesMainView
 from tests.textualform import TextualDemoMainView
@@ -471,6 +477,130 @@ async def test_a_float_input_left_just_after_a_key_keeps_it_and_the_decimals_typ
         await pilot.press("ctrl+shift+a", *"1.50", "enter")
         await pilot.pause()
         assert widget.value == "1.50"  # typed with a point: left as the user wrote it
+
+
+@define_view
+class _LeftFieldsMainView(MainView):
+    name: InputView = Factory(InputView)
+    count: IntInputView = Factory(IntInputView)
+    day: DateInputView = Factory(lambda: DateInputView(date_format="dd/MM/yyyy"))
+    path: FilePathInputView = Factory(FilePathInputView)
+    memory: ParsedInputView[int] = Factory(
+        lambda: ParsedInputView(parse=memory_mb, format=memory_text)
+    )
+    notes: TextAreaView = Factory(TextAreaView)
+    deck: TextEditorView = Factory(TextEditorView)
+    other: InputView = Factory(InputView)
+
+
+def _text_box(field: View) -> ComposeInput | TextArea:
+    """Get the part of `field`'s widget that takes the keys."""
+    parts = _widget(field).walk_children(with_self=True)
+    return next(part for part in parts if isinstance(part, (ComposeInput, TextArea)))
+
+
+def _click_at_once(app: App[Any], widget: Widget) -> None:
+    """Click `widget` as `_type_at_once` types: the app runs nothing before."""
+    x, y = widget.region.x + 3, widget.region.y + 1
+    for kind in (MouseDown, MouseUp):
+        app.post_message(
+            kind(None, x, y, 0, 0, 1, shift=False, meta=False, ctrl=False, screen_x=x, screen_y=y)
+        )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("name", "typed", "value", "shown"),
+    [
+        ("name", "Bo", "Bo", "Bo"),
+        ("count", "12", 12, "12"),
+        ("day", "01/03/2026", datetime.date(2026, 3, 1), "01/03/2026"),
+        ("path", "runs", "runs", "runs"),
+        ("memory", "4gb", 4000, "4 GB"),
+        ("notes", "ab", "ab", "ab"),
+        ("deck", "ab", "ab", "ab"),
+    ],
+)
+async def test_a_field_left_while_the_app_was_busy_keeps_the_text_and_then_ends_the_edit(
+    name: str, typed: str, value: object, shown: str
+) -> None:
+    view = _LeftFieldsMainView()
+    app = _app_of(view)
+    field = getattr(view, name)
+    seen: list[object] = []
+
+    def value_of() -> object:
+        return field.value if hasattr(field, "value") else field.text
+
+    field.text_edited.connect(lambda text: seen.append(("edited", text)))
+    field.editing_finished.connect(lambda: seen.append(("finished", value_of())))
+
+    async with app.run_test(size=(100, 80)) as pilot:
+        await pilot.pause()
+        box = _text_box(field)
+        other = _widget(view.other)
+        await _focus(pilot, box)
+
+        _type_at_once(app, *("slash" if key == "/" else key for key in typed))
+        _click_at_once(app, other)
+        await _wait_until(pilot, lambda: other.has_focus and ("finished", value) in seen)
+        await pilot.pause()  # the messages of the changes, which report nothing more
+
+        assert (box.text if isinstance(box, TextArea) else box.value) == shown
+        # the app hears the last text once, and before the end of the edit
+        assert seen[-2:] == [("edited", typed), ("finished", value)]
+
+
+@pytest.mark.asyncio
+async def test_a_field_reports_the_keys_that_other_events_overtake() -> None:
+    view = _LeftFieldsMainView()
+    app = _app_of(view)
+    field = view.name
+    seen: list[tuple[str, str]] = []
+    field.text_edited.connect(lambda text: seen.append(("edited", text)))
+    field.editing_finished.connect(lambda: seen.append(("finished", field.text)))
+
+    async with app.run_test(size=(100, 80)) as pilot:
+        await pilot.pause()
+        widget = _widget(field)
+        assert isinstance(widget, ComposeInput)
+        await _focus(pilot, widget)
+        # Enter between two keys: its message comes before the one of the last text
+        widget.post_message(Key("o", "o"))
+        widget.call_later(widget.action_submit)
+        widget.post_message(Key("k", "k"))
+        await _wait_until(pilot, lambda: len(seen) == 2)
+        await pilot.pause()  # the message of the last text, which reports nothing more
+        assert seen == [("edited", "ok"), ("finished", "ok")]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("name", ["name", "notes", "deck"])
+async def test_a_text_set_by_code_before_the_message_of_a_key_hides_only_a_text_it_replaces(
+    name: str,
+) -> None:
+    view = _LeftFieldsMainView()
+    app = _app_of(view)
+    field = getattr(view, name)
+    edited: list[str] = []
+    field.text_edited.connect(edited.append)
+
+    async with app.run_test(size=(100, 80)) as pilot:
+        await pilot.pause()
+        box = _text_box(field)
+        await _focus(pilot, box)
+        box.post_message(Key("a", "a"))
+        box.call_later(setattr, field, "text", "a")  # the text typed, still to report
+        await _wait_until(pilot, lambda: edited != [])
+        await pilot.pause()
+        assert edited == ["a"]
+
+        box.post_message(Key("b", "b"))
+        box.call_later(setattr, field, "text", "by code")
+        await _wait_until(pilot, lambda: field.text == "by code")
+        await pilot.pause()  # the messages of both changes, which report nothing
+        shown = box.text if isinstance(box, TextArea) else box.value
+        assert (shown, edited) == ("by code", ["a"])
 
 
 @pytest.mark.asyncio

@@ -47,6 +47,8 @@ class ComposeTextArea(TextArea):
         self._report_text()
 
     def on_blur(self, event: events.Blur) -> None:
+        # when the app was busy, Textual can handle the blur before the message of the last keys
+        self._report_text()
         self.value_submitted.emit()
 
     def _report_text(self) -> None:
