@@ -33,7 +33,7 @@ from composeui.core.sqlitemodel import (
     table,
     unique_name,
 )
-from composeui.core.study import new_study, open_study
+from composeui.core.study import new_study, open_study, save_study
 from composeui.core.view import ButtonView, MainView, TableView, define_view
 
 # its studies are the hello app's, a web app: the web extra
@@ -244,6 +244,117 @@ def test_a_dropped_worker_cannot_write_into_the_study_that_replaced_its_own() ->
 
     assert model.study.runs.radii() == []
     assert [type(error) for error in errors] == [RefusedError]
+    model.close()
+
+
+def test_a_replaced_run_cannot_write_into_the_study_that_replaced_its_own() -> None:
+    model = RunsModel()
+    main_view = MainView()
+    started, release = threading.Event(), threading.Event()
+    threads: list[threading.Thread] = []
+    errors: list[Exception] = []
+
+    def work(_job: Job[None, None], *, writes: bool) -> None:
+        if not writes:
+            return
+        threads.append(threading.current_thread())
+        started.set()
+        assert release.wait(30)
+        try:
+            model.study.runs.add(1.0)
+        except RefusedError as error:
+            errors.append(error)
+
+    task = main_view.jobs.task(work, debounce=0)
+    task.start_latest(writes=True)
+    assert started.wait(30)
+    task.start_latest(writes=False)
+    new_study(main_view, model)
+
+    release.set()
+    threads[0].join(30)
+
+    assert model.study.runs.radii() == []
+    assert [type(error) for error in errors] == [RefusedError]
+    model.close()
+
+
+@pytest.mark.parametrize("signal", ["running_changed", "changed"])
+@pytest.mark.parametrize("opens", [False, True], ids=["new", "open"])
+def test_a_job_that_the_end_of_another_starts_cannot_write_into_the_next_study(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, opens: bool, signal: str
+) -> None:
+    path = tmp_path / "study"
+    saved = RunsModel()
+    saved.study.runs.add(2.0)
+    save_study(MainView(), saved, path)
+    saved.close()
+    model, main_view = RunsModel(), MainView()
+    release = threading.Event()
+    errors: list[Exception] = []
+
+    def write(_job: Job[None, None]) -> None:
+        assert release.wait(30)
+        try:
+            model.study.runs.add(1.0)
+        except RefusedError as error:
+            errors.append(error)
+
+    is_running_once_loaded: list[bool] = []
+
+    def start_next(*_args: object) -> None:
+        if len(is_running_once_loaded) == 0 and not main_view.jobs.is_running:
+            main_view.jobs.start(write)
+
+    task = main_view.jobs.task(write)
+    task.start()
+    if signal == "changed":
+        task.changed.connect(start_next)
+    else:
+        main_view.jobs.running_changed.connect(start_next)
+    main_view.loaded.connect(lambda: is_running_once_loaded.append(main_view.jobs.is_running))
+    replace = model.open_data if opens else model.new
+
+    def replace_then_write(*args: Any) -> None:
+        replace(*args)
+        release.set()  # the jobs write as soon as the new data is in place
+        over = threading.Event()
+        main_view.jobs.after_workers(over.set)
+        assert over.wait(30)
+
+    monkeypatch.setattr(model, "open_data" if opens else "new", replace_then_write)
+    if opens:
+        open_study(main_view, model, path)
+    else:
+        new_study(main_view, model)
+
+    assert is_running_once_loaded == [False]
+    assert model.study.runs.radii() == ([2.0] if opens else [])
+    assert [type(error) for error in errors] == [RefusedError, RefusedError]
+    model.close()
+
+
+@pytest.mark.parametrize("opens", [False, True], ids=["new", "open"])
+def test_each_new_and_open_tells_once_that_it_stopped_the_jobs(tmp_path: Path, opens: bool) -> None:
+    path = tmp_path / "study"
+    model, main_view = RunsModel(), MainView()
+    save_study(main_view, model, path)
+    release = threading.Event()
+    task = main_view.jobs.task(lambda _job: release.wait(30))
+    told: list[object] = []
+    main_view.jobs.running_changed.connect(told.append)
+    task.changed.connect(lambda: told.append("changed"))
+
+    for _ in range(2):
+        task.start()
+        told.clear()
+        if opens:
+            open_study(main_view, model, path)
+        else:
+            new_study(main_view, model)
+        assert told == [False, "changed"]
+
+    release.set()
     model.close()
 
 

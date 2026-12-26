@@ -30,7 +30,7 @@ from composeui.core.autosave import (
     app_folder_name,
     data_directory,
 )
-from composeui.core.model import Model
+from composeui.core.model import Model, RefusedError
 from composeui.core.reload import RELOADED_VARIABLE
 from composeui.core.sqlitemodel import (
     DatabaseModel,
@@ -425,6 +425,53 @@ def test_the_app_s_start_jobs_leave_the_restored_work_unsaved_and_autosaved() ->
     third = _AutosavingViewsApplication(build_main_view=_build_titled_main_view)
     third.run()
     assert third.main_view.note.text == "draft"
+
+
+@pytest.mark.usefixtures("asking")
+def test_a_job_that_the_end_of_another_starts_cannot_write_into_the_restored_work(
+    apps: Callable[[], _AutosavingApplication], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    first = apps()
+    first.model.add("draft")
+    _tick(first.main_view)
+    _crash(first)
+    second = apps()
+    main_view, model = second.main_view, second.model
+    release = threading.Event()
+    refused: list[RefusedError] = []
+
+    def write(_job: Job[None]) -> None:
+        assert release.wait(_TIMEOUT)
+        try:
+            model.add("late")
+        except RefusedError as error:
+            refused.append(error)
+
+    open_data = model.open_data
+
+    def open_then_write(path: Path) -> None:
+        open_data(path)
+        release.set()  # the jobs write as soon as the work's data is in place
+        over = threading.Event()
+        main_view.jobs.after_workers(over.set)
+        assert over.wait(_TIMEOUT)
+
+    monkeypatch.setattr(model, "open_data", open_then_write)
+    unsaved: list[bool] = []
+
+    def start_next(is_running: bool) -> None:
+        if not is_running:
+            unsaved.append(main_view.has_unsaved_changes())
+            if len(unsaved) == 1:
+                main_view.jobs.start(write)
+
+    main_view.jobs.start(write)
+    main_view.jobs.running_changed.connect(start_next)
+    main_view.restore_work.accept()
+
+    assert model.texts() == ["draft"]
+    assert len(refused) == 2
+    assert unsaved == [False, True]  # the work restored is still the user's to save
 
 
 def test_a_snapshot_copies_what_a_job_started_with_the_study_wrote_since_the_last_one(
