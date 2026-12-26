@@ -544,11 +544,11 @@ def _fill_area(
 
     from composeui.core._chartarea import area_outlines, turns_back  # noqa: PLC0415 (NumPy)
 
-    if not turns_back(np.asarray(x, dtype=float)):
-        axes.fill_between(x, y, 0, color=color, linewidth=0, step="post" if series.step else None)
-        return
-    if series.step:
+    if series.step:  # matplotlib's own steps leave out the value held up to a gap
         x, y = ChartView.step_points(x, y)
+    if not turns_back(np.asarray(x, dtype=float)):
+        axes.fill_between(x, y, 0, color=color, linewidth=0)
+        return
     xs, ys = area_outlines(np.asarray(x, dtype=float), np.asarray(y, dtype=float), 0)
     is_gap = np.isnan(xs)
     codes = np.full(len(xs), Path.LINETO, dtype=Path.code_type)

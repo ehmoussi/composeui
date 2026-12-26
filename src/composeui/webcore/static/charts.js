@@ -113,14 +113,14 @@
         options.dash = lineDashes(lineStyle(series, index));
         options.spanGaps = false;
         options.gaps = function (chart, seriesIndex) {
-          return drawnGaps(chart, seriesIndex, series.step ? uPlot.pxRatio : 0);
+          return drawnGaps(chart, seriesIndex, series.step);
         };
         // its points that the line can't show alone, as dots without a ring
         options.points = {
           show: false, size: LONE_DOT, fill: color, width: 0,
           filter: function (chart, seriesIndex) {
             return orderOf(spec, seriesIndex) === undefined
-              ? lonePoints(chart, seriesIndex) : lonePartRows(drawn.parts);
+              ? lonePoints(chart, seriesIndex, series.step) : lonePartRows(drawn.parts);
           },
         };
         options.paths = linePaths(spec, series, drawn);
@@ -934,7 +934,11 @@
       : /** @type {uPlot.Series.LinearPathBuilderFactory} */ (uPlot.paths.linear)();
     return function (chart, seriesIndex, first, last) {
       var order = orderOf(spec, seriesIndex);
-      if (order === undefined) return sorted(chart, seriesIndex, first, last);
+      if (order === undefined) {
+        var paths = sorted(chart, seriesIndex, first, last);
+        if (series.step && paths !== null) holdToLastGap(chart, seriesIndex, paths);
+        return paths;
+      }
       var parts = lineParts(chart, seriesIndex, order, series.step);
       drawn.parts = parts;
       return {
@@ -943,6 +947,38 @@
         clip: undefined, flags: 0,
       };
     };
+  }
+  /* a step line that ends with a gap holds its last value up to it, as to the others: uPlot's path
+     ends at the last point */
+  /**
+   * @param {uPlot} chart @param {number} seriesIndex @param {uPlot.Series.Paths} paths
+   */
+  function holdToLastGap(chart, seriesIndex, paths) {
+    var ys = /** @type {(number | null | undefined)[]} */ (chart.data[seriesIndex]);
+    var gap = -1;
+    var row = ys.length - 1;
+    // undefined: an x of another series alone
+    for (; row >= 0 && (ys[row] === null || ys[row] === undefined); row--) {
+      if (ys[row] === null) gap = row;
+    }
+    if (gap < 0 || row < 0) return;
+    var start = pixelAt(chart, row);
+    var end = pixelAt(chart, gap);
+    var key = /** @type {string} */ (/** @type {uPlot.Series} */ (chart.series[seriesIndex]).scale);
+    var at = Math.round(chart.valToPos(/** @type {number} */ (ys[row]), key, true));
+    /** @type {Path2D} */ (paths.stroke).lineTo(end, at);
+    if (paths.fill) {
+      var base = areaBase(chart, key);
+      /** @type {Path2D} */ (paths.fill).rect(start, at, end - start, base - at);
+    }
+  }
+  /* where the area under a line ends, in the canvas' pixels: at 0, or the bottom of a log axis */
+  /** @param {uPlot} chart @param {string} key its scale's */
+  function areaBase(chart, key) {
+    var scale = /** @type {uPlot.Scale} */ (chart.scales[key]);
+    return chart.valToPos(
+      scale.distr === 3 ? /** @type {number} */ (scale.min) : 0, key, true
+    );
   }
   /** @typedef {{row: number, points: [number, number][]}} LinePart */
   /* the parts of a line between its gaps, in the canvas' pixels: the corners it goes through, and
@@ -1018,10 +1054,7 @@
   /** @param {uPlot} chart @param {number} seriesIndex @param {LinePart[]} parts */
   function areaPath(chart, seriesIndex, parts) {
     var key = /** @type {string} */ (/** @type {uPlot.Series} */ (chart.series[seriesIndex]).scale);
-    var scale = /** @type {uPlot.Scale} */ (chart.scales[key]);
-    var base = chart.valToPos(
-      scale.distr === 3 ? /** @type {number} */ (scale.min) : 0, key, true
-    );
+    var base = areaBase(chart, key);
     var path = new Path2D();
     /** @param {[number, number][]} run */
     function close(run) {
@@ -1086,6 +1119,22 @@
       var to = /** @type {number} */ (order[at]);
       if (ys[from] !== null && (toGaps || ys[to] !== null)) visit(from, to);
     }
+  }
+  /* each value that a step line whose x are ascending holds up to a gap, by the rows of its point
+     and of the gap */
+  /**
+   * @param {uPlot} chart @param {number} seriesIndex
+   * @param {(from: number, to: number) => void} visit
+   */
+  function forEachHold(chart, seriesIndex, visit) {
+    var last = -1;
+    /** @type {(number | null | undefined)[]} */ (chart.data[seriesIndex]).forEach(
+      function (y, row) {
+        if (y === undefined) return;  // an x of another series alone
+        if (y === null && last >= 0) visit(last, row);
+        last = y === null ? -1 : row;
+      }
+    );
   }
   /* the scale of a series' y: its axis' */
   /** @param {{on_y2?: boolean}} item @returns {"y" | "y2"} */
@@ -1185,10 +1234,10 @@
     });
     return lowest;
   }
-  /* the y ranges taking in what reaches into the x range from outside: a histogram's bins, and
-     the segments of a line whose x are not ascending. uPlot fits them to the points in it alone:
-     a zoom past a bin's start leaves its top out, and one between two points of a closed curve,
-     a side of it */
+  /* the y ranges taking in what reaches into the x range from outside: a histogram's bins, the
+     segments of a line whose x are not ascending, and a step line's values held to a gap. uPlot
+     fits them to the points in it alone: a zoom past a bin's start leaves its top out, and one
+     between two points of a closed curve, a side of it */
   /**
    * @param {ChartSpec} spec @param {Record<string, uPlot.Scale>} scales
    * @param {() => [number, number]} shownXs
@@ -1234,17 +1283,21 @@
         lines.forEach(function (index) {
           var order = orderOf(spec, index + 1);
           var series = /** @type {ChartSeriesSpec} */ (spec.series[index]);
-          if (order === undefined || series.hidden || yScale(series) !== key) return;
+          if (series.hidden || yScale(series) !== key) return;
           var ys = /** @type {(number | null)[]} */ (chart.data[index + 1]);
-          forEachSegment(chart, index + 1, order, false, function (from, to) {
+          /** @param {number} from @param {number} to */
+          function takeIn(from, to) {
             var start = /** @type {number} */ (xs(chart)[from]);
             var end = /** @type {number} */ (xs(chart)[to]);
             if (Math.min(start, end) > shown[1] || Math.max(start, end) < shown[0]) return;
             var first = /** @type {number} */ (ys[from]);
-            var last = /** @type {number} */ (ys[to]);
+            var after = ys[to];
+            var last = after === null || after === undefined ? first : after;  // held to a gap
             low = Math.min(first, last, low === null ? Infinity : low);
             high = Math.max(first, last, high === null ? -Infinity : high);
-          });
+          }
+          if (order !== undefined) forEachSegment(chart, index + 1, order, series.step, takeIn);
+          else if (series.step) forEachHold(chart, index + 1, takeIn);
         });
         return fit === undefined && low === null
           ? [null, null] : given(chart, low, high, scaleKey);
@@ -1395,20 +1448,34 @@
   /* the gaps of a line wider than a pixel, each from its last point before to its first after, in
      the canvas' pixels: one narrower than that would still cut a pixel out, and a long line with
      many of them would fall apart. An x where another series alone has a point (undefined)
-     ends no gap. A step line's gaps are moved by `shift` pixels, half the line's width, as uPlot's
-     are: each starts after the last value held and hides the rise to the next one */
-  /** @param {uPlot} chart @param {number} seriesIndex @param {number} shift */
-  function drawnGaps(chart, seriesIndex, shift) {
+     ends no gap. A step line holds its value up to the gap: its gaps start at their own first x. They
+     are moved by half the line's width, as uPlot's are, to hide the rise to the next value */
+  /** @param {uPlot} chart @param {number} seriesIndex @param {boolean} step */
+  function drawnGaps(chart, seriesIndex, step) {
+    var shift = step ? uPlot.pxRatio : 0;
+    // just out of the plot at most: the canvas clips wrongly by a gap that ends too far away
+    var margin = 10 * uPlot.pxRatio;
+    var left = chart.bbox.left - margin;
+    var right = chart.bbox.left + chart.bbox.width + margin;
+    /** @param {number} from @param {number} to */
+    function add(from, to) {
+      var start = Math.max(pixelAt(chart, from) + shift, left);
+      var end = Math.min(pixelAt(chart, to) + shift, right);
+      if (start < end) gaps.push([start, end]);  // else out of the plot
+    }
     var ys = /** @type {(number | null | undefined)[]} */ (chart.data[seriesIndex]);
     var last = -1;
     var isInGap = false;
     /** @type {uPlot.Series.Gaps} */
     var gaps = [];
     ys.forEach(function (y, index) {
-      if (y === null) isInGap = true;
+      if (y === null) {
+        if (step && !isInGap && last >= 0) last = index;
+        isInGap = true;
+      }
       if (y === null || y === undefined) return;
       if (isInGap && last >= 0 && areApart(chart, last, index)) {
-        gaps.push([pixelAt(chart, last) + shift, pixelAt(chart, index) + shift]);
+        add(last, index);
       }
       last = index;
       isInGap = false;
@@ -1417,26 +1484,34 @@
   }
   /* the points of a line that it can't show, as dots: the last one of each run of points narrower
      than a pixel between two gaps that show (see `drawnGaps`), such as a point alone. By the
-     pixels, not by the points: a small gap on each side of a point leaves the line whole */
-  /** @param {uPlot} chart @param {number} seriesIndex @returns {number[] | null} */
-  function lonePoints(chart, seriesIndex) {
+     pixels, not by the points: a small gap on each side of a point leaves the line whole. A step
+     line's run goes on to the gap after it */
+  /**
+   * @param {uPlot} chart @param {number} seriesIndex @param {boolean} step
+   * @returns {number[] | null}
+   */
+  function lonePoints(chart, seriesIndex, step) {
     var ys = /** @type {(number | null | undefined)[]} */ (chart.data[seriesIndex]);
     /** @type {number[]} */
     var lone = [];
     var first = -1;
     var last = -1;
+    var end = -1;
     var isInGap = false;
     function endRun() {
-      if (first >= 0 && !areApart(chart, first, last)) lone.push(last);
+      if (first >= 0 && !areApart(chart, first, end)) lone.push(last);
     }
     ys.forEach(function (y, index) {
-      if (y === null) isInGap = true;
+      if (y === null) {
+        if (step && !isInGap) end = index;
+        isInGap = true;
+      }
       if (y === null || y === undefined) return;
-      if (first < 0 || (isInGap && areApart(chart, last, index))) {
+      if (first < 0 || (isInGap && areApart(chart, end, index))) {
         endRun();
         first = index;
       }
-      last = index;
+      last = end = index;
       isInGap = false;
     });
     endRun();

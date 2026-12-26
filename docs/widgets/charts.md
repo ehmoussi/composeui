@@ -277,8 +277,10 @@ its own: a hairline around its title, plot and legend. These are the exceptions:
   eighth series, where `SOLID` keeps the fine dots. A report image draws a line without a style in
   the pattern of its place in the chart.
 - **Steps.** A line with `step=True` holds each value until its next point, for example the number
-  of jobs running over time. With `fill`, it draws a step area. When the user hovers over the
-  series, the chart shows the value held at the cursor.
+  of jobs running over time. When the y of the next point is NaN, the line holds the value up to
+  the x of that point, where the gap starts. So a point between two gaps shows as a segment, not
+  as a dot. With `fill`, the line draws a step area. When the user hovers over the series, the
+  chart shows the value held at the cursor.
   The chart of [`src/examples/gallery.py`](../../src/examples/gallery.py) draws its "Heating" line
   this way.
 

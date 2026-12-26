@@ -270,6 +270,9 @@ backends' modules included, can change in any release without an entry here.
 - On Qt and Textual, the area of a filled line of a `ChartView` on a log y axis goes down to the
   bottom of the plot, as on the web. It stopped at 1: under a line whose values are less than 1, it
   was painted above the line. On Qt, the axis also went as far as 1, however far the values were.
+- On the web, a line of a `ChartView` in steps (`step=True`) holds its value up to a gap, as on Qt
+  and Textual. It stopped at the last point before the gap. In report images, its area stopped there
+  too. A zoom in on such a value, without its point, showed an empty chart.
 - On Textual, a filled line of a `ChartView` with gaps had a dot in each gap, at the level that its
   area goes down to. A gap is now empty.
 - A line of a `ChartView` did not show a point without a point next to it, such as the only
