@@ -285,6 +285,36 @@ def test_mypy_runs_in_a_test_s_process_through_run_mypy_only() -> None:
     assert wrong == []
 
 
+def _imports_package(node: ast.AST, package: str) -> bool:
+    if isinstance(node, ast.Import):
+        return any(name.name.split(".")[0] == package for name in node.names)
+    return isinstance(node, ast.ImportFrom) and (node.module or "").split(".")[0] == package
+
+
+def test_a_test_imports_httpx_before_python_3_11_and_httpx2_from_there_on() -> None:
+    # each Python version has one of the two: mypy on 3.9 finds `httpx`, and on 3.11 it doesn't
+    wrong: list[str] = []
+    for path in _python_files(ROOT / "tests"):
+        tree = ast.parse(path.read_text(encoding="utf-8"))
+        choices = [
+            node
+            for node in ast.walk(tree)
+            if isinstance(node, ast.If) and ast.unparse(node.test) == "sys.version_info >= (3, 11)"
+        ]
+        allowed = {
+            "httpx2": [node for choice in choices for node in choice.body],
+            "httpx": [node for choice in choices for node in choice.orelse],
+        }
+        wrong += [
+            _where(path, node)
+            for node in ast.walk(tree)
+            if isinstance(node, (ast.Import, ast.ImportFrom))
+            for package, places in allowed.items()
+            if _imports_package(node, package) and node not in places
+        ]
+    assert wrong == []
+
+
 def test_no_request_of_the_page_replaces_one_under_way() -> None:
     # the server handled the one dropped: what its answer holds would never show
     wrong = [
