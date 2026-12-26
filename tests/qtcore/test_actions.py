@@ -208,6 +208,8 @@ def test_save_file_action_runs_the_native_dialog_and_saves_state(
 
     view.pages.inputs.pipe_form.name.text = "saved_name"
     target = tmp_path / "out"  # no extension - the renderer must add one
+    saved: list[bool] = []
+    view.saved.connect(lambda: saved.append(target.with_suffix(".pipe").exists()))
     monkeypatch.setattr(
         QFileDialog,
         "getSaveFileName",
@@ -225,6 +227,7 @@ def test_save_file_action_runs_the_native_dialog_and_saves_state(
     assert view.file_view.filepath == saved_path
     data = json.loads(saved_path.read_text())["views"]
     assert data["pages"]["inputs"]["pipe_form"]["name"]["text"] == "saved_name"
+    assert saved == [True]
 
 
 def test_a_toolbar_docks_its_actions_beside_the_pages(qtbot: QtBot) -> None:

@@ -39,11 +39,17 @@ backends' modules included, can change in any release without an entry here.
   copies the points, cells and groups each time. On a surface of 209,000 points and 208,000 quads,
   each new mesh takes 13 MB less. See
   [One step at a time](https://ehmoussi.github.io/composeui/widgets/meshes.html#one-step-at-a-time).
+- `MainView.saved` is emitted once the user saved the study, with Save or Save As. Connect it for
+  what the app does after a save. `file_menu.save.triggered` says that the user chose Save, also
+  when the study isn't saved, such as when the disk is full. See
+  [React to a save](https://ehmoussi.github.io/composeui/user-guide/saving-and-loading-state.html#react-to-a-save).
 
 ### Changed
 
 - **Breaking:** `Job.run_process` is now `Job.run_program`, as it runs a program. Its arguments and
   what it returns don't change: rename each call.
+- **Breaking:** a `MainView` can't have a field or a method `saved` of its own: the name is now a
+  signal. The field raises a `TypeError`, and the signal takes the place of the method. Rename it.
 - **Breaking:** A `TreeView` whose `nodes` have more than 400 levels raises a `ValueError`. Before,
   Save failed on a tree of about 500 levels. Open now refuses a study whose tree has more than 400
   levels. Give the view fewer levels, such as only those under the node that the user opens.

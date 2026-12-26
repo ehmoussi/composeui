@@ -24,6 +24,7 @@ from composeui.core._views.base import (
     LogType,
     View,
     define_view,
+    emit_if_made,
     notify_renderer,
 )
 from composeui.core._views.controls import ButtonVariant
@@ -381,6 +382,8 @@ class FileMenu(Menu):
         except OSError as error:  # e.g. its folder is gone, or the disk is full
             failed = main_view.tr("Can't save to {name}: {error}.")
             main_view.notify(failed.format(name=filepath.name, error=error), LogType.ERROR)
+        else:  # an error of a callback isn't one of the file
+            emit_if_made(main_view, "saved")
 
 
 @define_view

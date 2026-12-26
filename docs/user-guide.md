@@ -110,6 +110,7 @@ not in the package: run them from a clone of the repository (see
   - [What a study leaves out](user-guide/saving-and-loading-state.md#what-a-study-leaves-out)
   - [What a session keeps](user-guide/saving-and-loading-state.md#what-a-session-keeps)
   - [React to New, Open and a restore](user-guide/saving-and-loading-state.md#react-to-new-open-and-a-restore)
+  - [React to a save](user-guide/saving-and-loading-state.md#react-to-a-save)
   - [A main view with arguments](user-guide/saving-and-loading-state.md#a-main-view-with-arguments)
   - [Unsaved changes](user-guide/saving-and-loading-state.md#unsaved-changes)
   - [Autosave](user-guide/saving-and-loading-state.md#autosave)

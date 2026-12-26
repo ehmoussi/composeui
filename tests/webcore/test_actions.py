@@ -320,16 +320,19 @@ def test_an_upload_during_a_calculation_opens_once_the_user_stops_it(
 def test_save_s_post_saves_the_study_and_a_link_s_download_does_not(
     main_view: HelloMainView, client: TestClient
 ) -> None:
+    saved = _count(main_view.saved)
     _type_name(client, main_view, "Bob")
 
     client.get(
         "/_composeui/state"
     )  # e.g. a link from another site: the user may never get the file
     assert main_view.has_unsaved_changes()
+    assert saved == []
     client.post(
         "/_composeui/state/download", data={"trigger": _action_id(main_view.file_menu.save)}
     )
     assert not main_view.has_unsaved_changes()
+    assert len(saved) == 1
 
 
 def test_save_downloads_a_study_opened_from_a_file_and_writes_none_on_the_server(
@@ -404,8 +407,9 @@ def test_open_s_action_starts_the_poller_of_the_job_it_starts(
     assert _swapped(response.text, "cui-jobs").attributes["hx-get"] == "/_composeui/jobs"
 
 
+@pytest.mark.parametrize("signal", ["triggered", "saved"])
 def test_save_s_action_shows_what_it_changed_with_the_next_answer(
-    pages_views: list[PagesMainView], pages_client: TestClient
+    pages_views: list[PagesMainView], pages_client: TestClient, signal: str
 ) -> None:
     pages_client.get("/")
     (main_view,) = pages_views
@@ -415,7 +419,7 @@ def test_save_s_action_shows_what_it_changed_with_the_next_answer(
         main_view.router.navigate("results")
         main_view.set_language("fr")
 
-    save.triggered.connect(show_results)
+    (save.triggered if signal == "triggered" else main_view.saved).connect(show_results)
 
     response = pages_client.post("/_composeui/state/download", data={"trigger": _action_id(save)})
     assert "attachment" in response.headers["content-disposition"]  # the file, nothing else
@@ -425,6 +429,27 @@ def test_save_s_action_shows_what_it_changed_with_the_next_answer(
     assert polled.headers["hx-push-url"] == "/results"
     _swapped(polled.text, _widget_id(main_view.router.renderer))
     assert _swapped(polled.text, "cui-page").attributes["data-language"] == "fr"
+
+
+def test_a_callback_of_saved_that_fails_still_sends_the_study(
+    main_view: HelloMainView, client: TestClient, caplog: pytest.LogCaptureFixture
+) -> None:
+    _type_name(client, main_view, "Bob")
+
+    def fail() -> None:
+        main_view.form.name.text = "Set by the callback"
+        msg = "the log's folder is gone"
+        raise OSError(msg)
+
+    main_view.saved.connect(fail)
+    save = {"trigger": _action_id(main_view.file_menu.save)}
+
+    response = client.post("/_composeui/state/download", data=save)
+
+    assert json.loads(response.text)["views"]["form"]["name"]["text"] == "Bob"
+    assert "reacting to `saved` failed" in caplog.text
+    assert "Set by the callback" in client.get("/_composeui/jobs").text
+    assert main_view.has_unsaved_changes()  # what the callback set isn't in the file
 
 
 @pytest.mark.parametrize("asks", ["jobs", "fragment"])
@@ -778,7 +803,8 @@ def test_a_save_post_without_an_action_that_acts_saves_nothing_and_says_so(
 ) -> None:
     """A page that showed Save before code disabled or hid it must not save the study."""
     menu = main_view.file_menu
-    saves = [_count(menu.save.triggered), _count(menu.save_as.triggered)]
+    signals = menu.save.triggered, menu.save_as.triggered, main_view.saved
+    saves = [_count(signal) for signal in signals]
     _type_name(client, main_view, "Bob")
     data = {"trigger": _action_id(menu.save)}
     if refusal == "none":
@@ -793,7 +819,7 @@ def test_a_save_post_without_an_action_that_acts_saves_nothing_and_says_so(
     response = client.post("/_composeui/state/download", data=data)
 
     assert (response.status_code, response.text) == (204, "")
-    assert saves == [[], []]
+    assert saves == [[], [], []]
     assert main_view.has_unsaved_changes()
     polled = client.get("/_composeui/jobs").text
     assert "Save isn&#39;t available now" in polled

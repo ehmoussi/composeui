@@ -31,6 +31,7 @@ from markupsafe import Markup
 
 from composeui.core._files import partial_path, scratch_directory
 from composeui.core._turns import EndlessWaitError
+from composeui.core._views.base import emit_if_made
 from composeui.core._views.dialogs import dialogs_in
 from composeui.core._views.files import MAX_DROP_ENTRIES, PathInputMixin, _publish
 from composeui.core._views.main import session_views
@@ -844,18 +845,36 @@ class WebSession(RenderTarget):
     def save(self, widget_id: str | None) -> tuple[str, bytes, str] | None:
         """Fire Save's own `triggered`, then return `save_state`'s study; None if it is refused.
 
+        Once the study is ready, the main view emits `saved`.
+
         Under one hold of the lock: Exit in another tab can't close the model between them.
         Refused too while a job's transaction waits for the page (`EndlessWaitError`): a
         notification says so.
         """
         with self.lock:
             try:
-                return self.save_state(is_save=True) if self.trigger_save(widget_id) else None
+                study = self.save_state(is_save=True) if self.trigger_save(widget_id) else None
             except EndlessWaitError:  # in a callback of `triggered`, or as the data is copied
                 with collect_dirty() as dirty:
                     self.main_view.notify(self.main_view.tr(BUSY_MESSAGE), LogType.ERROR)
                 self.pending.update(dirty)
                 return None
+            if study is not None:
+                self._emit_saved()
+            return study
+
+    def _emit_saved(self) -> None:
+        """Emit the main view's `saved`; what it changes waits for the next answer.
+
+        An error, such as one of a callback, is logged: the study counts as saved, so its file
+        still goes out.
+        """
+        with collect_dirty() as dirty:
+            try:
+                self._apply(functools.partial(emit_if_made, self.main_view, "saved"))
+            except Exception:
+                LOGGER.exception("The study is saved, but reacting to `saved` failed")
+        self.pending.update(dirty)
 
     @property
     def _router(self) -> Router | None:

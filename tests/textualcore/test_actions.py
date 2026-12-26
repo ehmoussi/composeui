@@ -872,6 +872,8 @@ async def test_save_file_action_saves_under_the_extension_the_name_lacks(tmp_pat
     _add_reference_to_signals(view, None)
     app = _app_of(view)
     typed = tmp_path / "out"  # no extension: the renderer adds the study's
+    saved: list[bool] = []
+    view.saved.connect(lambda: saved.append(typed.with_suffix(".pipe").exists()))
 
     async with app.run_test() as pilot:
         await pilot.pause()
@@ -889,6 +891,7 @@ async def test_save_file_action_saves_under_the_extension_the_name_lacks(tmp_pat
         assert len(app.screen_stack) == 1  # modal closed
         assert view.file_view.filepath == typed.with_suffix(".pipe")
         assert "saved_name" in typed.with_suffix(".pipe").read_text()
+        assert saved == [True]
 
 
 @define_view

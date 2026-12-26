@@ -2337,6 +2337,7 @@ class _IdleNotesApp(WebModelApplication[_NotesMainView, _ReleasedModel]):
     [
         (_LoadedNotesMainView, "wake"),
         (_LoadedNotesMainView, "new"),
+        (_LoadedNotesMainView, "saved"),
         (_RestoredNotesMainView, "wake"),
     ],
 )
@@ -2354,6 +2355,10 @@ def test_a_session_whose_table_source_a_study_gives_again_goes_to_disk_again(
             clock.now += 1.0
             _wait_until_released(app.models[0])
             browser.get("/")  # opens the study: a new source
+        elif loads_by == "saved":  # the app starts a new study once this one is saved
+            menu = app.session_views[0].file_menu
+            app.session_views[0].saved.connect(menu.new.triggered.emit)
+            browser.post("/_composeui/state/download", data={"trigger": _action_id(menu.save)})
         else:
             new = app.session_views[0].file_menu.new
             browser.post(f"/_composeui/widget/{_action_id(new)}", data={"event": "triggered"})

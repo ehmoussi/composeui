@@ -177,6 +177,48 @@ again what depends on where the user was, such as a file that the user had opene
 `SESSION` field. The main view never emits it after New or Open, nor when the saved session no
 longer fits the app and is dropped.
 
+## React to a save
+
+The main view emits `saved` once the user saved the study, with Save or Save As. Connect it for
+what the app does after a save, such as a line in a log:
+
+```python
+import composeui as cui
+
+
+@cui.define_view
+class NotesMainView(cui.MainView):
+    extension = ".notes"
+
+    note: cui.FormInputView = cui.child(cui.FormInputView, label="Note")
+
+    def __attrs_post_init__(self) -> None:
+        super().__attrs_post_init__()
+        self.saved.connect(self._log_save)
+
+    def _log_save(self) -> None:
+        print(f"Saved the note: {self.note.text}")
+
+
+if __name__ == "__main__":
+    cui.run(NotesMainView)
+```
+
+- **`saved` or `triggered`.** `triggered` of the `file_menu.save` and `file_menu.save_as` actions
+  says what the user chose, not that the study is saved. The user can cancel the file dialog. The
+  disk can be full. On the web, a job can hold the database. The main view emits `saved` only when
+  the study is saved.
+- **On the web,** the study is saved once its file is ready to download. The server can't know
+  whether the browser kept the file.
+- **What saves without the signal.** The [autosave](#autosave), a
+  [reload](running-the-app.md#reloading-the-app-on-a-change), a web session that the server saves to
+  disk, and a call of `save_study` or `MainView.save_state` by the app's code don't emit `saved`.
+- **What a callback changes.** The study's file is already made. A change of the study in a callback
+  of `saved` is not in the file, so the study has unsaved changes again.
+- **A callback that raises.** The study is saved all the same. On the web, ComposeUI logs the error
+  and sends the file. On Qt, the error goes to `sys.excepthook`. On Textual, it ends the app, as an
+  error of a callback of the action does.
+
 ## A main view with arguments
 
 A main view can take its configuration from the code that starts the app.
