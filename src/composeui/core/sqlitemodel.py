@@ -51,6 +51,7 @@ import attrs
 from typing_extensions import dataclass_transform, override
 
 from composeui.core._files import partial_path, scratch_directory
+from composeui.core._turns import Turns
 from composeui.core._views.tables import ColumnKind, column_kind, has_range
 from composeui.core.jobs import TURNS, current_job
 from composeui.core.model import InvalidStateError, Model, RefusedError
@@ -1336,7 +1337,9 @@ class SqliteDatabase:
         refreshes are. For a `shared` database, the other sessions emit it too, each at its
         next request (see `shared`).
 
-        The threads take turns, those of every session for a `shared` database. A `shared`
+        The threads take turns, those of every session for a `shared` database. On the web,
+        raises `RuntimeError` in a callback rather than wait for ever for a job that waits for
+        the page in its own transaction: a callback reads with `reading`. A `shared`
         database opened `read_only` reads here as `reading` does, and refuses a write
         (`ReadOnlyDatabaseError`).
         """
@@ -1429,7 +1432,7 @@ class _Engine:
         #: `changed`, which each session's handle emits instead (`_Handle`)
         self._shared = shared
         # one connection for the file, which threads (a worker, web requests) take in turn
-        self._lock = threading.RLock()
+        self._connection_turns = Turns()
         # which file the queries `reading` read, and how many: held for no query, so a
         # read never waits for the turn a write holds
         self._readers_lock = threading.Lock()
@@ -1454,7 +1457,7 @@ class _Engine:
 
         Closing a connection during another thread's statement crashes the process.
         """
-        with self._lock:
+        with self._connection_turns.taken():
             job = current_job()
             if not self._shared and job is not None and job.is_dropped:  # study replaced
                 msg = "A job dropped by a new study can't use the database."
@@ -1468,12 +1471,13 @@ class _Engine:
                             msg = "Cannot operate on a closed database."
                             raise sqlite3.ProgrammingError(msg)
                         self._turns += 1
-                    held = getattr(TURNS, "held", 0)
-                    TURNS.held = held + 1
+                    # this thread's: another one closes an `insert_batches` left unread
+                    held = TURNS.held
+                    held.append(self)
                     try:
                         yield database.connection
                     finally:
-                        TURNS.held = held
+                        held.pop()
                         with self._readers_lock:
                             self._turns -= 1
                             self._close_if_unused(self._database)
@@ -1709,7 +1713,7 @@ class _Engine:
         return database
 
     def _replace_database(self, database: _Database) -> None:
-        with self._lock, self._readers_lock:
+        with self._connection_turns.taken(), self._readers_lock:
             previous, self._database = self._database, database
             if previous.readers > 0:
                 return  # closed once the queries `reading` it are over

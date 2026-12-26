@@ -171,6 +171,31 @@ A long computation can write its rows as it goes.
       return len(radii)
   ```
 
+- **Callbacks during a long write.** While a job writes in a transaction, a callback that uses
+  `connection()` waits for it, and the window or the page waits too. `fetch`, `fetch_one` and
+  `fetch_column` use `connection()`.
+  - Write a job's rows in its function, not in a callback of its `progress`.
+  - [Disable](tasks.md#disable-views-while-a-task-runs) the views that write to the database while
+    the job runs: `task.disables(...)`.
+  - Read in a callback with `reading()`, which waits for no transaction. It gives the rows
+    committed, not those that the job is writing:
+
+  ```python
+  def show_count(main_view: PipeMainView, model: PipeModel) -> None:
+      # connected to a button's `clicked`; `count` is a `LabelView`
+      with model.study.runs.reading() as db:
+          (count,) = db.execute("SELECT count(*) FROM run").fetchone()
+      main_view.count.text = f"{count} runs"
+  ```
+
+- **A wait that would never end.** On the web, a job waits for the page when it calls
+  `report_progress` or `call_on_main_thread`. In a transaction, such as in the loop over
+  `insert_batches` or `fill`, it holds the database meanwhile. A callback that then uses
+  `connection()` would wait for the job, and the job for the callback, for ever. Its query raises a
+  `RuntimeError` that says so: the callback stops there, and the job goes on. A `progress`
+  callback of another job runs in that job's function: the error then fails that other job. If the
+  user saves the study at that moment, the callbacks of Save run, but the study isn't saved, and a
+  notification asks the user to try again.
 - **Exits during a write.** When the app exits while a job writes to the database, the exit waits up
   to 5 s for the write, then interrupts it. The job's write then fails, and its transaction rolls
   back. A web server that stops waits in the same way for the jobs of the sessions that it closes. A

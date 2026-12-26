@@ -155,6 +155,8 @@
   "Your session ended": "Votre session a pris fin",
   "Your study wasn't saved, and its unsaved changes are lost.": "Votre étude n'a pas été enregistrée, et ses changements non enregistrés sont perdus.",
   "Your study wasn't saved: Save isn't available now.": "Votre étude n'a pas été enregistrée : Enregistrer n'est pas disponible pour le moment.",
+  "The app is busy": "L'application est occupée",
+  "Your study wasn't saved: the app is still writing its data. Try again in a moment.": "Votre étude n'a pas été enregistrée : l'application écrit encore ses données. Réessayez dans un instant.",
   "Back to the app": "Revenir à l'application",
   "This page no longer shows the other users' changes.": "Cette page n'affiche plus les changements des autres utilisateurs.",
   "This app needs cookies": "Cette application a besoin des cookies",

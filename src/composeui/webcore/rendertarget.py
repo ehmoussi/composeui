@@ -12,8 +12,10 @@ from collections import deque
 from contextvars import ContextVar
 from typing import TYPE_CHECKING, Any, Callable, NamedTuple
 
+from composeui.core._turns import waiting_for_page
 from composeui.core._views.base import View, view_fields
 from composeui.core._views.navigation import TAB_QUERY as _TAB_QUERY
+from composeui.core.jobs import TURNS, current_job
 from composeui.webcore.changes import collect_dirty
 
 if TYPE_CHECKING:
@@ -23,6 +25,9 @@ if TYPE_CHECKING:
     from composeui.webcore._renderers.navigation import WebRouterRenderer
     from composeui.webcore.webrenderer import WebRenderer
 
+#: seconds between two looks of a job in a transaction, waiting for the page, at whether it was
+#: dropped: each one loses its place among the requests that wait for the page
+_DROPPED_POLL = 0.5
 #: The query parameter of an address that names the tab's session (`RenderTarget.tab`).
 TAB_QUERY = _TAB_QUERY
 #: The query parameter of an address that names the session that served its page
@@ -149,6 +154,14 @@ class RenderTarget:
         #: the page that keeps them, and those whose number was taken back; None outside one
         self._claims: dict[int, WebPageRenderer] | None = None
         self._claimed: list[str] = []
+
+    def is_held_here(self) -> bool:
+        """Tell whether this thread holds the lock."""
+        try:
+            threading.Condition(self.lock).notify(0)  # it refuses a thread without the lock
+        except RuntimeError:
+            return False
+        return True
 
     @property
     def root_view(self) -> View:
@@ -334,11 +347,40 @@ def call_in_session(target: RenderTarget | None, callback: Callable[[], None]) -
     if target is None:
         callback()  # rendered outside any session: nothing else touches the tree
         return
-    with target.lock, collect_dirty() as dirty:
-        if target.has_ended:
+    with _locked(target) as is_locked, collect_dirty() as dirty:
+        if not is_locked or target.has_ended:
             return
         callback()
         target.pending.update(dirty)
+
+
+@contextlib.contextmanager
+def _locked(target: RenderTarget) -> Generator[bool]:
+    """Hold `target`'s lock; give False, without it, to a job that stops waiting.
+
+    A job in a transaction holds what the request with the lock can need. It says that it waits, so
+    that this request's query fails rather than wait for it for ever. It stops waiting once it is
+    dropped or replaced: New and Open, which drop it, wait for its transaction to end.
+    """
+    job = current_job()
+    if job is None or not TURNS.held:
+        with target.lock:
+            yield True
+        return
+
+    def is_ignored() -> bool:
+        return job._is_ignored  # noqa: SLF001 (the jobs' own bookkeeping)
+
+    is_locked = target.lock.acquire(blocking=False)
+    if not is_locked:
+        with waiting_for_page(target.is_held_here, is_ignored):
+            while not is_locked and not is_ignored():
+                is_locked = target.lock.acquire(timeout=_DROPPED_POLL)
+    try:
+        yield is_locked
+    finally:
+        if is_locked:
+            target.lock.release()
 
 
 def process_number() -> str:
