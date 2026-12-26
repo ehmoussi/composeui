@@ -113,10 +113,42 @@ The check fails:
 
 - on text that a catalog misses, because the text would show as written;
 - on a translation whose `{placeholders}` differ from those of the text, because formatting
-  it would fail, or leave out a value. The check reads the placeholders as `str.format`
-  does: `{}` by its position, and `{name.real}` as `name`. In the app, a text whose
-  translation can't be formatted shows as written in the code, and the log names the translation.
-  For a text formatted twice, the log names only the first of the translations with the same error.
+  it would fail, or leave out a value: the check reads the placeholders as `str.format`
+  does, `{}` by its position, and `{name.real}` as `name`;
+- on a translation with a format that can't write a value that the text's format can, or that
+  shows another part of it.
+
+For example, `{value:,1f}`, with a decimal comma, is not a format of Python: the check refuses it
+for `{value:.1f}`. The user of each language must see the same digits, the same letters of a word
+and the same parts of a date. So the check also refuses `{value:.1f}` for `{value:.3f}`, and
+`{day:%d/%m}` for `{day:%m/%d/%Y}`. It accepts what changes with the language:
+
+- the separators, such as `{value:.1f}` for `{value:,.1f}`;
+- the order of a date, such as `{day:%d/%m/%Y}` for `{day:%m/%d/%Y}`, and a month as a number or a
+  word. The parts can be in several placeholders: `{day:%d} de {day:%B} de {day:%Y}`;
+- the width: `{name}` for `{name:>9}`;
+- a time on 12 or 24 hours, such as `{time:%H:%M}` for `{time:%I:%M %p}`.
+
+The check does not know the type of a value: it can be a whole or decimal number, a word or a date.
+A translation must write each one that the text can write:
+
+- `{value}` can write all of them, and `{value:.1f}` only numbers: the check refuses it, as it
+  refuses `{day:%d/%m/%Y}` for `{day}`. Write the format in the text of the code too.
+- `{count:,}` can write a decimal number. `{count:,d}` can't, and `{count:n}` shows only six of its
+  digits: the check refuses both. For a whole number, write `{count:,d}` in the code.
+- `{point.x}` and `{point.y}` each have their own format.
+- A format that writes none of them, such as that of a class of the app, is not checked.
+
+The formats are those of the Python and the system that run the check. For example, Windows has no
+`%-d` for a date. Run the check on the systems and on the oldest Python that the app supports.
+
+For a text formatted twice, such as `{what}: {{n}}`, the check compares `{n}` and its format too. It
+can't tell such a text from one that shows braces: keep what is in double braces as it is in the
+text.
+
+In the app, a text whose translation can't be formatted shows as written in the code, and the log
+names the translation. For a text formatted twice, the log names only the first of the translations
+with the same error.
 
 It also lists the entries that no code uses any more. With `--strict`, it fails on them too,
 for example in the app's CI, so that old entries don't pile up:

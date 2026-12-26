@@ -1,7 +1,8 @@
 """Check an app's catalogs against the text its code translates.
 
-Run it on the app's main view. It fails on text a catalog misses or on a translation whose
-``{placeholders}`` differ from the text's, and lists the entries no code uses::
+Run it on the app's main view. It fails on text a catalog misses, on a translation whose
+``{placeholders}`` differ from the text's, and on one whose formats can't write a value that
+the text's can, or leave out a part of it. It lists the entries no code uses::
 
     python -m composeui.core.translationcheck myapp:AppMainView
 
@@ -23,6 +24,7 @@ from __future__ import annotations
 
 import argparse
 import ast
+import datetime
 import importlib
 import importlib.util
 import inspect
@@ -30,9 +32,12 @@ import json
 import re
 import string
 import sys
+from collections.abc import Set as AbstractSet
+from decimal import Decimal
 from importlib.machinery import PathFinder
 from pathlib import Path
-from typing import TYPE_CHECKING
+from types import MappingProxyType
+from typing import TYPE_CHECKING, Optional
 
 import attrs
 from typing_extensions import override
@@ -44,7 +49,7 @@ from composeui.core.translation import CATALOGS_DIR, load_catalog
 from composeui.core.view import MainView
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Iterable, Iterator, Sequence
+    from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 
     from composeui.core.view import View
 
@@ -58,14 +63,15 @@ class CatalogReport:
     path: Path
     #: text no catalog translates, or as "": it shows as written in the code
     missing: list[str] = attrs.Factory(list)
-    #: text and translation whose ``{placeholders}`` differ: formatting it fails or loses one
+    #: text and translation whose ``{placeholders}`` differ, or whose formats can't write the same
+    #: values as fully: formatting it fails or shows something else
     mismatched: list[tuple[str, str]] = attrs.Factory(list)
     #: entries for text the code doesn't translate, or no longer
     unused: list[str] = attrs.Factory(list)
 
     @property
     def is_ok(self) -> bool:
-        """Tell whether every text is translated with its placeholders."""
+        """Tell whether every text is translated, with its placeholders and formats that work."""
         return not self.missing and not self.mismatched
 
     @property
@@ -77,11 +83,11 @@ class CatalogReport:
     def __str__(self) -> str:
         lines = [
             f"{self.path}: {len(self.missing)} missing, {len(self.mismatched)} with other "
-            f"placeholders, {len(self.unused)} unused"
+            f"placeholders or formats, {len(self.unused)} unused"
         ]
         lines.extend(f"  missing: {text!r}" for text in self.missing)
         lines.extend(
-            f"  other placeholders: {text!r} -> {translation!r}"
+            f"  other placeholders or formats: {text!r} -> {translation!r}"
             for text, translation in self.mismatched
         )
         lines.extend(f"  unused: {text!r}" for text in self.unused)
@@ -236,29 +242,185 @@ def placeholders(text: str) -> set[str] | None:
     ``"{}{}"`` formats ``{"0", "1"}``, as ``"{0}{1}"`` does. ``{name.real}`` formats
     `name`, and so does a field in another's format, such as ``{count:{width}}``'s.
     """
-    names: set[str] = set()
+    fields = _read_fields(text)
+    return None if fields is None else _names(fields.formats)
+
+
+@attrs.frozen
+class _Fields:
+    """The fields of a text, as `str.format` reads them."""
+
+    #: the conversions and formats of each field: ``{"name": {("r", ">9")}}`` for ``{name!r:>9}``
+    formats: dict[str, set[tuple[str | None, str]]]
+    #: the text once formatted, with "1" for each value: ``{{n}}`` is ``{n}``, a field if the app
+    #: formats it again
+    formatted: str
+
+
+#: what follows the name of a field: `.real`, `[0]`
+_FIELD_PATH = re.compile(r"(\.[^.\[]+|\[[^\]]+\])*")
+
+
+def _names(fields: Iterable[str]) -> set[str]:
+    return {re.split(r"[.\[]", field, maxsplit=1)[0] for field in fields}
+
+
+def _read_fields(text: str) -> _Fields | None:
+    """Read the fields of `text`, or get `None` if it isn't a valid format."""
+    formats: dict[str, set[tuple[str | None, str]]] = {}
     automatic = 0  # the `{}` fields so far
     manual = False
 
-    def add(text: str) -> None:
+    def read(text: str, *, is_format: bool = False) -> str:
         nonlocal automatic, manual
-        for _, field, spec, _ in string.Formatter().parse(text):
+        formatted = ""
+        for literal, field, spec, conversion in string.Formatter().parse(text):
+            formatted += literal
             if field is None:
                 continue
-            name = re.split(r"[.\[]", field, maxsplit=1)[0]
+            (name,) = _names([field])
+            if (
+                (is_format and spec)  # `{a:{b:{c}}}`
+                or conversion not in (None, "r", "s", "a")
+                or not _FIELD_PATH.fullmatch(field[len(name) :])  # `{a..b}`
+            ):
+                raise ValueError(text)
             if name == "":
-                name, automatic = str(automatic), automatic + 1
+                field, automatic = f"{automatic}{field}", automatic + 1  # noqa: PLW2901 (numbered)
             elif name.isdigit():
                 manual = True
-            names.add(name)
-            add(spec or "")
+            shown_as = (conversion, read(spec or "", is_format=True))
+            formats.setdefault(field, set()).add(shown_as)
+            formatted += "1"
+        return formatted
 
     try:
-        add(text)
+        formatted = read(text)
     except ValueError:
         return None
     # both, `str.format` refuses: "cannot switch from automatic field numbering to manual"
-    return None if automatic > 0 and manual else names
+    return None if automatic > 0 and manual else _Fields(formats, formatted)
+
+
+def _is_formatted_alike(text: str, translation: str) -> bool:
+    """Tell whether `translation` formats the values of `text`, and any that `text` can write."""
+    fields, translated = _read_fields(text), _read_fields(translation)
+    if fields is None or translated is None:
+        return fields is translated
+    while _names(fields.formats) == _names(translated.formats) and all(
+        # a field that the text doesn't have, such as `{name.real}`: any value
+        _writes_alike(formats, fields.formats.get(field, {(None, "")}))
+        for field, formats in translated.formats.items()
+    ):
+        # `{{n}}`: a field of the text formatted again
+        fields = _read_fields(fields.formatted)
+        if fields is None or not fields.formats:
+            return True  # braces to show, or none
+        translated = _read_fields(translated.formatted)
+        if translated is None:
+            return False
+    return False
+
+
+#: values to try the formats with: what a format doesn't tell from another shows on one of them
+_EXAMPLES: tuple[int | float | Decimal | str, ...] = (
+    65,  # a character's number, for "c"
+    123_456_789_012_345,
+    1000 / 3,
+    Decimal("1234.56789"),
+    (string.ascii_letters + "é") * 200,  # longer than each format that is tried
+)
+
+_DAY = frozenset({"century", "year", "month", "day"})
+_TIME = frozenset({"half of the day", "hour", "minute", "second"})
+#: the parts of a date that each directive of `strftime` shows. Read from the format, not from a
+#: date that it writes: a locale can have no "%p", and a day of the week changes with each part
+_DATE_PARTS: Mapping[str, frozenset[str]] = MappingProxyType(
+    {
+        **dict.fromkeys("YG", frozenset({"century", "year"})),
+        **dict.fromkeys("yg", frozenset({"year"})),
+        **dict.fromkeys("mbBh", frozenset({"month"})),
+        **dict.fromkeys("de", frozenset({"day"})),
+        "j": frozenset({"month", "day"}),
+        **dict.fromkeys("aAuw", frozenset({"day of the week"})),
+        **dict.fromkeys("Hk", frozenset({"half of the day", "hour"})),
+        **dict.fromkeys("Il", frozenset({"hour"})),
+        **dict.fromkeys("pP", frozenset({"half of the day"})),
+        "M": frozenset({"minute"}),
+        "S": frozenset({"second"}),
+        "R": _TIME - {"second"},
+        **dict.fromkeys("XTr", _TIME),
+        "F": _DAY,
+        **dict.fromkeys("xD", _DAY - {"century"}),  # "%x" unless the app sets a locale
+        "C": frozenset({"century"}),
+        "c": _DAY | _TIME | {"day of the week"},
+        "s": _DAY | _TIME,
+        **dict.fromkeys("zZ", frozenset({"time zone"})),
+        **dict.fromkeys("nt%", frozenset()),
+    }
+)
+#: a directive of `strftime`, such as "%d", or "%-d" on Linux
+_DIRECTIVE = re.compile(r"%[-_0^#:\d]*[EO]?([a-zA-Z%])")
+
+_Formats = AbstractSet[tuple[Optional[str], str]]
+
+
+def _writes_alike(formats: _Formats, text_formats: _Formats) -> bool:
+    """Tell whether `formats` write each value that `text_formats` can, and as much of it.
+
+    The digits of a number, the letters of a word, the parts of a date: a language can have its
+    own separators, padding and order, but must not leave out a part of the value.
+    """
+    if formats == text_formats:
+        return True
+    if any(re.search(r"\d{5}", spec) for _, spec in formats | text_formats):
+        return False  # a width that takes all the memory
+    parts = _date_parts(text_formats)
+    return (parts is None or _date_parts(formats) == parts) and all(
+        in_text is None or _written(value, formats) == in_text
+        for value, in_text in ((value, _written(value, text_formats)) for value in _EXAMPLES)
+    )
+
+
+def _written(value: float | Decimal | str, formats: _Formats) -> set[str] | None:
+    """Get what each of `formats` shows of `value`, or `None` if one can't write it."""
+    shown: set[str] = set()
+    for conversion, spec in formats:
+        try:
+            text = _format(value, conversion, spec)
+        except (ValueError, OverflowError):  # no character has such a number: "c"
+            return None
+        if isinstance(value, str):
+            shown.add("".join(filter(str.isalpha, text)))
+        else:
+            digits = "".join(filter(str.isdigit, text)).lstrip("0")
+            # 0.25 and 25% have the same digits; "c" writes none
+            shown.add(f"{digits or text.strip()}{'%' * text.count('%')}")
+    return shown
+
+
+def _date_parts(formats: _Formats) -> set[str] | None:
+    """Get the parts of a date that `formats` show together, or `None` if one isn't a date's."""
+    date = datetime.datetime(2026, 1, 2, tzinfo=datetime.timezone.utc)
+    parts: set[str] = set()
+    for conversion, spec in formats:
+        if conversion or not spec:
+            parts |= _DAY | _TIME
+            continue
+        directives = _DIRECTIVE.findall(spec)
+        if not directives:  # a date shows ".1f" as it is
+            return None
+        try:
+            _format(date, conversion, spec)
+        except ValueError:  # windows only: it has no "%-d"
+            return None
+        for directive in directives:
+            parts |= _DATE_PARTS.get(directive, {f"%{directive}"})
+    return parts
+
+
+def _format(value: object, conversion: str | None, spec: str) -> str:
+    return format(string.Formatter().convert_field(value, conversion), spec)
 
 
 def check_catalog(
@@ -274,7 +436,7 @@ def check_catalog(
     report.mismatched = [
         (text, translation)
         for text, translation in catalog.items()
-        if translation != "" and placeholders(text) != placeholders(translation)
+        if translation != "" and not _is_formatted_alike(text, translation)
     ]
     return report
 

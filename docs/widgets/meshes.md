@@ -258,7 +258,9 @@ own for `value` needs one for `value_of_cell` too: without it, a 2D cell on a 3D
 with a width of 99 at most. `{field}` and `{value}` are texts: they take no format. Another key,
 placeholder or format, or a conversion such as `{number!r}`, raises `ValueError`. When a translation
 has such a mistake, or not the same placeholders as the text, the text shows as written in the code,
-and the log names the translation.
+and the log names the translation. Write a format in the text of the code too:
+[the check of the catalogs](../user-guide/translation.md#checking-the-catalogs) refuses one that
+only the translation has.
 
 This view names the cells its own way, and the next one shows no text:
 
