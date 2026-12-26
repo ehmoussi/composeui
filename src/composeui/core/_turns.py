@@ -17,42 +17,53 @@ _POLL = 0.05
 
 
 class EndlessWaitError(RuntimeError):
-    """A wait that would never end: for a job that waits for the page, which this thread holds."""
+    """A wait that would never end: for a job that waits for the page, which this thread holds.
+
+    The job can also wait through other databases and pages.
+    """
 
 
-@attrs.frozen
+@attrs.frozen(eq=False)
 class _PageWait:
-    """The page that a job's thread waits for while it holds a turn."""
+    """The wait of a job's thread, which holds a turn, for a page."""
 
-    #: tells whether the thread that calls it holds the page
-    is_held_here: Callable[[], bool]
+    #: gives the thread that has the page, 0 for none
+    get_holder: Callable[[], int]
     #: tells whether the job's callbacks aren't called any more: its thread then stops waiting
     is_ignored: Callable[[], bool]
+
+    @property
+    def holder(self) -> int:
+        return self.get_holder()
 
 
 #: by thread, the page that it waits for with a turn held, on the web
 _PAGE_WAITS: dict[int, _PageWait] = {}
 #: by thread, the turns that it waits for
 _TURN_WAITS: dict[int, Turns] = {}
+#: held to look for an endless wait and to leave it: one thread of a round fails, not each one
+_LOOK = threading.Lock()
 
 
 @contextlib.contextmanager
 def waiting_for_page(
-    is_held_here: Callable[[], bool], is_ignored: Callable[[], bool]
+    get_holder: Callable[[], int], is_ignored: Callable[[], bool]
 ) -> Generator[None]:
     """Tell the threads that wait for a turn that this one waits for a page in the block."""
     thread = threading.get_ident()
-    _PAGE_WAITS[thread] = _PageWait(is_held_here, is_ignored)
+    _PAGE_WAITS[thread] = _PageWait(get_holder, is_ignored)
     try:
         yield
     finally:
         del _PAGE_WAITS[thread]
 
 
-def _waits_for_this_page(thread: int) -> bool:
-    """Tell whether `thread` waits for the page that the calling thread holds."""
-    wait = _PAGE_WAITS.get(thread)
-    return wait is not None and wait.is_held_here() and not wait.is_ignored()
+def _wait_of(thread: int) -> Turns | _PageWait | None:
+    """Get what `thread` waits for, a turn or a page; None when it goes on, as far as known."""
+    page = _PAGE_WAITS.get(thread)
+    if page is None:
+        return _TURN_WAITS.get(thread)
+    return None if page.is_ignored() else page
 
 
 class Turns:
@@ -68,6 +79,11 @@ class Turns:
         self._count = 0
         #: the threads that wait, in order, each with the lock that its turn releases
         self._line: deque[tuple[int, threading.Lock]] = deque()
+
+    @property
+    def holder(self) -> int:
+        """The thread that has the turn, 0 for none."""
+        return self._holder
 
     @contextlib.contextmanager
     def taken(self) -> Generator[None]:
@@ -122,33 +138,42 @@ class Turns:
             turn.release()
 
     def _check_can_come(self) -> None:
-        if not self._is_endless():
-            return
+        with _LOOK:
+            if not self._is_endless():
+                return
+            del _TURN_WAITS[threading.get_ident()]
         msg = (
-            "The database is held by a job that waits for the page, and the page waits here for the"
-            " database. Disable the views that write to it while the job runs, write the job's rows"
-            " in its function, not in a callback, or report its progress out of its transaction."
-            " To only read the database, use reading()."
+            "The database is held by a job that waits for a page, and the page waits here for the"
+            " database, also through other jobs and pages. Disable the views that write to it while"
+            " the job runs, write the job's rows in its function, not in a callback, or report its"
+            " progress out of its transaction. To only read the database, use reading()."
         )
         raise EndlessWaitError(msg)
 
     def _is_endless(self) -> bool:
         """Tell whether the turn's holder waits for this thread's page, itself or through others.
 
-        A holder can wait for the turn of another database, whose own holder waits for the page.
+        A holder can wait for the turn of another database, or for another page. The thread that
+        has that page can wait for a turn in its turn, and so on.
         """
-        line = [(self, self._holder)]
-        while not _waits_for_this_page(line[-1][1]):
-            turns = _TURN_WAITS.get(line[-1][1])
-            if turns is None or any(turns is seen for seen, _ in line):
+        this_thread = threading.get_ident()
+        waited: Turns | _PageWait = self
+        line = [(waited, waited.holder)]
+        while line[-1][1] != this_thread:
+            following = _wait_of(line[-1][1])
+            if following is None or any(following is seen for seen, _ in line):
                 return False
-            line.append((turns, turns._holder))  # noqa: SLF001 (its own class)
-        # read again, the last first: a holder that waits for this page keeps its turn, so the
-        # thread that waits for this turn keeps its own, and so on
-        awaited: Turns | None = None
-        for turns, holder in reversed(line):
-            is_holding = turns._holder == holder  # noqa: SLF001 (its own class)
-            if not is_holding or _TURN_WAITS.get(holder) is not awaited:
+            waited = following
+            line.append((waited, waited.holder))
+        if not isinstance(waited, _PageWait):
+            return False  # a turn of this thread: for the one that has a page in the round, if any
+        # read again, the last first: a thread that waits for this page goes on waiting, so it
+        # keeps what it holds, so the thread that waits for that goes on waiting, and so on
+        awaited: Turns | _PageWait | None = None
+        for waited, holder in reversed(line):
+            if awaited is not None and _wait_of(holder) is not awaited:
                 return False
-            awaited = turns
+            if waited.holder != holder:
+                return False
+            awaited = waited
         return True

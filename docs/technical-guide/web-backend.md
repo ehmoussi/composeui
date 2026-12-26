@@ -242,14 +242,18 @@ a form. `jobs_poll` runs no event: its response sends the changes that the threa
   session's lock. The thread with that lock, a request's or another job's in its callback, can wait
   for the database. `call_in_session` notes the first wait (`waiting_for_page`). Every 50 ms, a
   thread that waits for the database (`Turns`, in `core/_turns.py`) looks at what the database's
-  holder waits for, also through another database. It raises `EndlessWaitError` when this is the
-  session's lock that it holds itself. So a wait that ends, however long, never raises. `Turns`
-  gives the database to the threads in the order they came: a `threading.RLock` puts a thread that
-  stops waiting to look behind the others. New and Open drop the jobs first: these stop waiting for
-  the page, and New and Open wait for their transactions to end. A callback of that drop can start
-  another job, which could take the database first: New and Open drop it too, and emit its end once
-  the study is new or open (`Jobs._replacing_study`). Only the database is checked: Python doesn't
-  say which thread sets an `Event`.
+  holder waits for, another database or the lock of a session, then at what the holder of that waits
+  for, and so on. `PageLock` tells which thread has a session's lock. The thread raises
+  `EndlessWaitError` when it finds the session's lock that it holds itself, for example when two
+  pages wait for the `shared` databases of each other's jobs. So a wait that ends, however long,
+  never raises. Threads that wait only for each other's databases still block, also when one has a
+  page: the app must take its databases in the same order. `Turns` gives the database to the threads
+  in the order they came: a `threading.RLock` puts a thread that stops waiting to look behind the
+  others. New and Open drop the jobs first: these stop waiting for the page, and New and Open wait
+  for their transactions to end. A callback of that drop can start another job, which could take the
+  database first: New and Open drop it too, and emit its end once the study is new or open
+  (`Jobs._replacing_study`). Only the database is checked: Python doesn't say which thread sets an
+  `Event`.
 - **When the page asks.** `jobs_poll_delay` gives the poller the shortest wait that a job or a task
   needs (`Jobs._display_waits`). A running job's wait is its task's `DisplayDelay`, from the start
   of its function: 50 ms, then half of the time since the start, up to 300 ms by default. So a

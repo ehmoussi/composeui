@@ -102,6 +102,35 @@ class FieldIds:
         return found
 
 
+class PageLock:
+    """A lock that a thread can take again, as `threading.RLock`, which tells who has it."""
+
+    def __init__(self) -> None:
+        self._lock = threading.RLock()
+        self._count = 0
+        #: the thread that has the lock, 0 for none
+        self.holder = 0
+
+    def acquire(self, blocking: bool = True, timeout: float = -1) -> bool:  # noqa: FBT002 (as `threading.RLock`)
+        is_taken = self._lock.acquire(blocking, timeout)
+        if is_taken:
+            self.holder = threading.get_ident()
+            self._count += 1
+        return is_taken
+
+    def release(self) -> None:
+        self._count -= 1
+        if self._count == 0:
+            self.holder = 0
+        self._lock.release()
+
+    def __enter__(self) -> None:
+        self.acquire()
+
+    def __exit__(self, *_error: object) -> None:
+        self.release()
+
+
 class RenderTarget:
     """One session's view tree: its renderers by fragment id, and the lock guarding it.
 
@@ -119,7 +148,7 @@ class RenderTarget:
         self.renderers: dict[str, WebRenderer[Any]] = {}
         #: serializes requests against the tree, and the `StatusBar` timer thread with
         #: them (see `WebRenderer.call_on_main_thread`)
-        self.lock = threading.RLock()
+        self.lock = PageLock()
         #: the renderers changed outside any request (`call_on_main_thread` from another
         #: thread), to send with the next response: no response was there to carry them
         self.pending: dict[str, WebRenderer[Any]] = {}
@@ -154,14 +183,6 @@ class RenderTarget:
         #: the page that keeps them, and those whose number was taken back; None outside one
         self._claims: dict[int, WebPageRenderer] | None = None
         self._claimed: list[str] = []
-
-    def is_held_here(self) -> bool:
-        """Tell whether this thread holds the lock."""
-        try:
-            threading.Condition(self.lock).notify(0)  # it refuses a thread without the lock
-        except RuntimeError:
-            return False
-        return True
 
     @property
     def root_view(self) -> View:
@@ -361,21 +382,22 @@ def _locked(target: RenderTarget) -> Generator[bool]:
     """Hold `target`'s lock; give False, without it, to a job that stops waiting.
 
     A job in a transaction holds what the request with the lock can need. It says that it waits, so
-    that this request's query fails rather than wait for it for ever. It stops waiting once it is
-    dropped or replaced: New and Open, which drop it, wait for its transaction to end.
+    that this request's query fails rather than wait for it for ever. So does a thread of the app in
+    a transaction. The job stops waiting once it is dropped or replaced: New and Open, which drop
+    it, wait for its transaction to end.
     """
-    job = current_job()
-    if job is None or not TURNS.held:
+    job = current_job()  # None in a thread of the app
+    if not TURNS.held:
         with target.lock:
             yield True
         return
 
     def is_ignored() -> bool:
-        return job._is_ignored  # noqa: SLF001 (the jobs' own bookkeeping)
+        return job is not None and job._is_ignored  # noqa: SLF001 (the jobs' own bookkeeping)
 
     is_locked = target.lock.acquire(blocking=False)
     if not is_locked:
-        with waiting_for_page(target.is_held_here, is_ignored):
+        with waiting_for_page(lambda: target.lock.holder, is_ignored):
             while not is_locked and not is_ignored():
                 is_locked = target.lock.acquire(timeout=_DROPPED_POLL)
     try:
