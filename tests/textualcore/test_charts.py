@@ -8,11 +8,15 @@ import pytest
 pytest.importorskip("textual")
 pytest.importorskip("textual_fspicker")
 
+import importlib
 import math
 import re
 from typing import TYPE_CHECKING, Any, Protocol, cast
 
+from hypothesis import example, given
+from hypothesis import strategies as st
 from rich.style import Style
+from rich.text import Text
 from textual.widget import Widget
 from textual.widgets import Input
 
@@ -36,22 +40,25 @@ from composeui.core.view import (
 from composeui.textualcore._renderers.charts import MIN_HEATMAP_ROWS
 from composeui.textualcore._renderers.navigation import TextualMainRenderer
 from composeui.textualcore.textualrenderer import PIXELS_PER_ROW, TextualWidgetRenderer
+from composeui.textualcore.widgets import composechartfill
 from composeui.textualcore.widgets.composechart import ComposeChart
+from composeui.textualcore.widgets.composechartfill import fill_data, plotext_fill
 from composeui.textualcore.widgets.composecolorlegend import ComposeColorLegend
 from composeui.textualcore.widgets.composeheatmap import ComposeHeatmap
 from composeui.textualcore.widgets.composepiechart import ComposePie, ComposePieChart
 from tests.batman import BatmanMainView
 from tests.charts import ChartPagesMainView
 from tests.colorscales import ColorsMainView
+from tests.growth import growth
 from tests.heatmaps import PICKUPS, HeatmapsMainView
 from tests.piecharts import PiesMainView
 from tests.pipechart import MEASUREMENTS, PipeChartMainView
 from tests.textualcore.support import _app_of, _names, _wait_until, _widget
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
     from pathlib import Path
 
-    from rich.text import Text
     from textual.pilot import Pilot
 
     from composeui.core.chartimage import ImageOptions
@@ -1016,6 +1023,70 @@ async def test_without_matplotlib_the_chart_has_no_key_saving_it(
         await pilot.press("s")
         await pilot.pause()
         assert len(app.screen_stack) == 1
+
+
+#: a dot's column, its row or a gap, and its look
+_FILLED_DOTS = st.tuples(
+    st.integers(-1, 4), st.integers(-3, 6) | st.just(math.nan), st.sampled_from("ab")
+)
+
+
+# a gap alone in its column, then on each side of the level
+@example([(0, math.nan, "a")], 2)
+@example([(0, math.nan, "a"), (0, -1, "a")], 2)
+@example([(0, 4, "a"), (0, math.nan, "a")], 2)
+# above and below the level in one column
+@example([(0, 4, "a"), (0, 0, "a")], 2)
+# up to the next dot, as an app's own plot can ask
+@example([(0, 4, "a"), (0, 0, "a"), (0, 2, "a")], "internal")
+@given(st.lists(_FILLED_DOTS), st.integers(-3, 6))
+def test_the_quick_fill_gives_the_dots_of_plotexts_own(
+    dots: list[tuple[int, float, str]], level: int | str
+) -> None:
+    xs, ys = [x for x, _y, _look in dots], [y for _x, y, _look in dots]
+
+    # dots of several looks, then of one
+    for looks in ([look for _x, _y, look in dots], ["a"] * len(dots)):
+        quick = fill_data(xs, ys, level, looks, ["braille"] * len(dots))
+        own = plotext_fill(xs, ys, level, looks, ["braille"] * len(dots))
+        assert set(zip(*quick)) == set(zip(*own))
+
+
+def test_plotexts_own_fill_is_kept_when_the_quick_one_is_loaded_again() -> None:
+    importlib.reload(composechartfill)
+    composechartfill.use_quick_fill()
+
+    # up to the next dot: plotext's own fill
+    filled = composechartfill.fill_data([0, 0], [4, 0], "internal", ["a", "a"])
+    assert set(zip(*filled)) == {(0, y, "a") for y in range(5)}
+
+
+@pytest.mark.asyncio
+async def test_the_area_of_a_noisy_line_takes_a_time_in_proportion_to_its_points() -> None:
+    view = PipeChartMainView()
+    view.render(RendererType.TEXTUAL)
+    assert isinstance(view.renderer, TextualMainRenderer)
+    app = view.renderer.app
+    assert app is not None
+    assert isinstance(view.chart.renderer, TextualWidgetRenderer)
+    chart = view.chart.renderer.widget
+    assert isinstance(chart, ComposeChart)
+
+    def draw(points: int) -> Callable[[], None]:
+        line = Series.line("Run", range(points), [x * 7919 % 997 for x in range(points)], fill=True)
+
+        def work() -> None:
+            view.chart.series = [line]
+            text = chart.render()
+            assert isinstance(text, Text)
+            assert text.plain.count("\N{BRAILLE PATTERN DOTS-12345678}") > 500  # full of dots
+
+        return work
+
+    async with app.run_test(size=(80, 60)) as pilot:
+        await pilot.pause()
+        # plotext's own fill looks for each dot among all those before it
+        assert growth(draw, 300) < 4
 
 
 @pytest.mark.asyncio

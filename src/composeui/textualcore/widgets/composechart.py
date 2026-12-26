@@ -21,6 +21,7 @@ from composeui.core.view import (
     LineStyle,
     ScatterSeries,
 )
+from composeui.textualcore.widgets.composechartfill import use_quick_fill
 from composeui.textualcore.widgets.composechartimage import ImageSaving
 from composeui.textualcore.widgets.composeenlarge import Enlargeable
 
@@ -57,6 +58,8 @@ if TYPE_CHECKING:
 
     from composeui.core.view import AnySeries, ReferenceLine, Series
 
+
+use_quick_fill()
 
 #: the columns that a time axis' label takes, with room around it
 _TIME_LABEL_WIDTH = 18
