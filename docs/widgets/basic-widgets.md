@@ -134,7 +134,8 @@ A path identifies a node: the `key`s from its top-level node down to it, for exa
 
 The user expands and collapses the nodes (`expanded`, `toggled`), and selects one node
 (`selected`, `selection_changed`). When code sets new `nodes`, the tree keeps the expanded
-and selected paths that are still in them.
+and selected paths that are still in them. A tree holds at most 400 levels of nodes: deeper
+`nodes` raise a `ValueError`.
 
 A node can also show the kind and the state of what it stands for, as a study tree does:
 

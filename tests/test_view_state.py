@@ -75,6 +75,7 @@ from composeui.core.view import (
     MenuButtonView,
     MetricView,
     MultiComboBoxView,
+    NodeMark,
     NotificationBar,
     PageView,
     ProgressBarView,
@@ -1359,6 +1360,64 @@ def test_a_tree_knows_its_nodes_by_path_and_keeps_those_new_nodes_still_hold() -
         ("Building A",),
         ("Building B",),
     ]
+
+
+def _chain(levels: int) -> TreeNode:
+    """Give a node with one child, which has one child, and so on: `levels` nodes."""
+    node = TreeNode("Room")
+    for _ in range(levels - 1):
+        node = TreeNode("Room", [node])
+    return node
+
+
+@define_view
+class DeepTreeMainView(MainView):
+    extension = ".deep"
+    site: TreeView = child(TreeView, nodes=[_chain(400)])
+
+
+def test_a_study_opens_with_the_deepest_tree_that_a_view_takes(tmp_path: Path) -> None:
+    view = SiteMainView()
+    with pytest.raises(ValueError, match="more than 400 levels"):
+        view.site.nodes = [_chain(401)]  # Save would write a file that Open refuses
+
+    deep = DeepTreeMainView()
+    deep.site.expanded = [("Room",)]
+    path = tmp_path / "study.deep"
+    deep.save_state(path)
+    deep.site.expanded = []
+    # each compares the tree with an equal one, down to its last node
+    deep.site.nodes = [_chain(400)]
+    deep.load_state(path)
+
+    assert deep.site.expanded == [("Room",)]
+    assert deep.site.node(("Room",) * 400).children == ()
+
+
+def test_two_nodes_are_equal_when_all_that_they_and_their_children_hold_is() -> None:
+    node = TreeNode("Floor", [TreeNode("Lobby"), TreeNode("Hall", mark=NodeMark.DONE)])
+
+    same = TreeNode("Floor", [TreeNode("Lobby"), TreeNode("Hall", mark=NodeMark.DONE)])
+    assert node == same
+    assert hash(node) == hash(same)
+    assert node != "Floor"
+
+    class OtherNode(TreeNode):
+        """A node of an app's own class."""
+
+    for other in (
+        OtherNode("Floor", node.children),
+        TreeNode("Floor", [TreeNode("Bar"), node.children[1]]),  # the last child is the same object
+        TreeNode("Floor", [TreeNode("Lobby"), TreeNode("Hall")]),
+        TreeNode("Floor", [TreeNode("Lobby")]),
+        TreeNode("Floor", node.children, key="1"),
+        TreeNode("Floor", node.children, icon="floor.svg"),
+        TreeNode("Floor", node.children, is_bold=True),
+        TreeNode("Floor", node.children, is_underlined=True),
+        TreeNode("Level", node.children, key="Floor"),
+    ):
+        assert node != other
+        assert hash(node) != hash(other)  # a set of many such nodes stays fast
 
 
 def test_a_study_saves_its_trees_nodes_expanded_and_selected(tmp_path: Path) -> None:

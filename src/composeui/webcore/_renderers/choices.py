@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING, Any, Callable, TypeVar, cast
 from markupsafe import Markup
 from typing_extensions import assert_never, override
 
+from composeui.core._json import read_json
 from composeui.core._views.base import emit_if_made
 from composeui.core._views.choices import walk_tree
 from composeui.core.renderer import ViewLike
@@ -952,7 +953,7 @@ class WebTreeRenderer(WebRenderer[TreeView]):
     def _posted_path(self, posted: str) -> TreePath | None:
         """Get the path a button posted, if a node of the tree is there."""
         try:
-            keys = json.loads(posted)
+            keys = read_json(posted)
         except ValueError:
             return None
         if not isinstance(keys, list) or not all(isinstance(key, str) for key in keys):

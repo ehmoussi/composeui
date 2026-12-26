@@ -388,6 +388,9 @@ files, and delete `js/vendor/`.
   which refuses one that the page doesn't let act (disabled or hidden), and a request that
   only reads with `_widget`. No other code looks up `renderers` by id
   (`tests/test_code_rules.py`).
+- Read JSON that the app didn't write itself, such as a study file or a page's post, with
+  `read_json` (`core/_json.py`), never `json.loads`: it refuses JSON nested too deep, which can
+  stop the whole process. No code of `webcore` calls `json.loads` (`tests/test_code_rules.py`).
 - The page's scripts in `webcore/static/` are classic scripts with JSDoc types, each one
   closure that shares only `window.ComposeUI`. Put a feature's
   code in the script of its domain (`page.js`, `tables.js`, `charts.js`, `maps.js`).

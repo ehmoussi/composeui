@@ -956,7 +956,8 @@ def test_a_click_in_the_legend_hides_and_shows_its_series() -> None:
         chart.renderer.dispatch("series", {"hidden": '{"Gone": true}'})
         assert _swapped(render_dirty(dirty), _widget_id(chart.renderer)).tag == "figure"
     assert chart.hidden_series == ["LHCP", "TE", "RHCP"]
-    for form in ({}, {"hidden": "TE"}, {"hidden": '["TE"]'}, {"hidden": '{"TE": "false"}'}):
+    crafted = ("TE", '["TE"]', '{"TE": "false"}', "[" * 100_000)
+    for form in ({}, *({"hidden": hidden} for hidden in crafted)):
         with pytest.raises(UnsupportedEventError):
             chart.renderer.dispatch("series", form)
     version = _chart_version(chart)

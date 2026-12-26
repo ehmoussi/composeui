@@ -876,6 +876,7 @@ def _misplaced(*, size: int = 0, offset: int = 0) -> Callable[[Path], None]:
         (lambda path: path.write_bytes(b"PK\x03\x04 damaged"), "it isn't a valid .hello file"),
         (_archive(b"{}", b"not a database"), "its data isn't a valid database"),
         (_archive(b"not json", b""), "it isn't a valid .hello file"),
+        (_archive(b"[" * 100_000, b""), "it isn't a valid .hello file"),
         (
             _archive(json.dumps({"form": {"age": {"value": "abc"}}}).encode(), b""),
             "it doesn't match this application",

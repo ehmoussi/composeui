@@ -36,6 +36,9 @@ backends' modules included, can change in any release without an entry here.
 
 - **Breaking:** `Job.run_process` is now `Job.run_program`, as it runs a program. Its arguments and
   what it returns don't change: rename each call.
+- **Breaking:** A `TreeView` whose `nodes` have more than 400 levels raises a `ValueError`. Before,
+  Save failed on a tree of about 500 levels. Open now refuses a study whose tree has more than 400
+  levels. Give the view fewer levels, such as only those under the node that the user opens.
 - On the web, a long `TableView` or `RecordTableView` answers sooner to a click on a row, a sort or
   a search. With 10,000 rows, a click took 6 s and now takes 2.3 s. With 2,000 rows, it took 0.6 s
   and now takes 0.5 s. A `SourceTableView` still suits a long table better: it sends only the rows
@@ -240,6 +243,11 @@ backends' modules included, can change in any release without an entry here.
 - Open refuses a study file that holds an integer too large for a decimal number (`float`), such as
   one of 400 digits, on every backend. Before, the error left Open's callback, and the web answered
   with an HTTP error 500.
+- Open refuses a study file whose JSON has more than 900 lists and objects inside one another, as a
+  file that isn't valid, on every backend. A web app refuses such JSON in a crafted request too.
+  Before, the error left Open's callback, and the web answered with an HTTP error 500. On Python
+  3.12 and 3.13, in a thread with a small stack, as in the Alpine images of Python, the whole app
+  could stop.
 - On Qt, a `SourceTableView` keeps the current row at its position when its rows change, or goes to
   the last row when fewer are left. It forgot it at each change, so the arrow keys started again
   from the first row.
