@@ -2215,9 +2215,9 @@ class _SharedStore:
                 engine.close()
                 raise
             with self._lock:
-                # else filled meanwhile by a canceled run: this one's file goes with `path`
-                if not location.exists():  # pragma: no branch
-                    path.replace(location)
+                # else made meanwhile, by another process or a canceled run: this one's file
+                # goes with `path`
+                _name_new_file(path, location)
         return self._opened(location)
 
     def _opened(self, location: Path) -> _Generation:
@@ -2610,6 +2610,20 @@ def _remove_file(path: Path) -> None:
     """Delete a database file, with the WAL journal's files a crash may leave beside it."""
     for name in (path.name, f"{path.name}-wal", f"{path.name}-shm", f"{path.name}-journal"):
         path.with_name(name).unlink(missing_ok=True)
+
+
+def _name_new_file(path: Path, location: Path) -> None:
+    """Give the new file at `path` the name `location`, unless another file has it.
+
+    Two processes can make the file at once: one that replaced the other's would lose what its
+    user wrote there. A hard link refuses a name taken, in one step.
+    """
+    try:
+        os.link(path, location)
+    except OSError:
+        # the name is taken, or the disk has no hard links: two steps then
+        if not location.exists():
+            path.replace(location)
 
 
 def _version(db: sqlite3.Connection) -> int:

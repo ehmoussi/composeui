@@ -339,6 +339,9 @@ class CrmModel(cui.DatabaseModel):
   (`database is locked`). Start it again.
 - **Disk space.** Until the commit, SQLite keeps each page that the migrations change in a file
   beside the database (`-wal`): changing every row of a 1 GB table takes about 1 GB more.
+- **The first start.** When two processes make the file at once, the first one's is kept, and the
+  other opens it. On a disk without hard links, such as some USB disks, one can still replace the
+  other's file if both name it at the same instant.
 - **What a migration can't do.** It doesn't end the transaction: `commit()` does nothing in it, and
   `rollback()` fails. `VACUUM`, which SQLite refuses in a transaction, fails too.
 - **Foreign keys.** SQLite doesn't enforce them during the migrations, so that a migration can make
@@ -392,9 +395,10 @@ class PickupsModel(cui.DatabaseModel):
   `fill` in a thread of its own, and the others wait for it. Each job gets the fill's progress.
   Until its `ready` returns, a session's queries raise `RuntimeError`. A database without
   `fill`, and a `per_session` one, are ready at once.
-- **Kept in a file.** With `location`, `fill` runs only when the file doesn't exist yet. It
-  fills a new file beside it, renamed to `location` once `fill` is over. The next runs of the
-  app open the file without `fill`. To fill it again, delete the file before the app starts.
+- **Kept in a file.** With `location`, `fill` runs only when the file doesn't exist yet. It fills a
+  new file beside it, renamed to `location` once `fill` is over. When two processes fill it at
+  once, the first to end gives the file, and the other opens it. The next runs of the app open the
+  file without `fill`. To fill it again, delete the file before the app starts.
 - **Canceled or failed.** A job canceled stops waiting and raises `JobCanceledError`. When no
   job waits any longer, the fill's job is canceled: read `job.is_canceled`, or call
   `job.raise_if_canceled()`, to stop early. A fill that fails fails each job that waits for it.
