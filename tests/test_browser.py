@@ -13731,6 +13731,53 @@ def test_dots_past_the_colors_are_triangles_in_the_plot_and_the_legends(
     assert ninth_top > 2 * ninth_bottom > 0
 
 
+#: how many dots the smaller series of triangles of `_ManyDotsMainView` has
+_TRIANGLES = 5000
+
+
+def _triangles(count: int) -> ChartView:
+    """Declare a chart whose ninth series draws `count` triangles, 200 at each place."""
+    return child(
+        ChartView,
+        title=f"Triangles {count}",
+        series=[
+            *(Series.scatter(f"S{index}", [0], [index]) for index in range(8)),
+            Series.scatter("Many", [1 + index // 200 for index in range(count)], [3.5] * count),
+        ],
+    )
+
+
+@define_view
+class _ManyDotsMainView(MainView):
+    """Charts of many triangles."""
+
+    few: ChartView = _triangles(_TRIANGLES)
+    many: ChartView = _triangles(4 * _TRIANGLES)
+
+
+def test_many_triangles_take_a_time_in_proportion(browser: Browser) -> None:
+    app = WebApplication(build_main_view=_ManyDotsMainView).create_starlette_app()
+    with _serve(app) as url, browser.new_context(base_url=url) as context:
+        page = context.new_page()
+        page.set_default_timeout(90_000)  # on a machine that other tests keep busy
+        page.goto("/")
+        expect(page.locator("figure canvas")).to_have_count(2)
+
+        def make_paths(count: int) -> Callable[[], object]:
+            plot = _figure(page, f"Triangles {count}").locator("[data-chart]")
+            return lambda: plot.evaluate(
+                "element => { const chart = ComposeUI.charts.drawn.get(element);"
+                " const last = chart.data[0].length - 1;"
+                " chart.series[9].points.paths(chart, 9, 0, last); }"
+            )
+
+        assert growth(make_paths, _TRIANGLES) < 8
+
+        # at each place
+        few = _figure(page, f"Triangles {_TRIANGLES}")
+        assert all(_drawn_at(few, [(1 + at, 3.5) for at in range(_TRIANGLES // 200)]))
+
+
 #: how many of a chart's canvas pixels near a row of a y axis' value have a CSS color, from
 #: one x to another of the x axis: [x_from, x_to, y, color, scale], the scale "y" or "y2".
 #: Opaque ones alone: a grid line is the text's color, faint
