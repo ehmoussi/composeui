@@ -296,7 +296,9 @@ docs/            # user guide, widget pages, deploying, examples guide, technica
   to delete, or a limitation that you would leave.
 - Fix a limitation or a defect that you find in what the change touches, even an old one, in the
   same pull request. If you can't, say what prevents it: "it is rare" or "it was there before" is
-  not a reason. Ask the user before you leave one that can be fixed: the final report is too late.
+  not a reason, nor is "another backend does the same". Ask the user before you leave one, also
+  one that you think can't be fixed, and before the full test run: a fix after it needs a new run.
+  The final report is too late.
   When another rule or a skill says to propose a fix first, propose it.
 - Before you report the work done, start subagents to review the branch's whole diff
   (`git diff origin/main...`), not only the last step. Give each subagent the diff and its
@@ -312,8 +314,10 @@ docs/            # user guide, widget pages, deploying, examples guide, technica
     that it reads.
 - Check each finding in the code before you act on it: a subagent can be wrong. Fix the true
   ones in the commit that they belong to. Run the subagents again when a fix changes behavior
-  or adds code that they did not review. Report which subagents ran, what you fixed, and which
-  findings you rejected, with the reason.
+  or adds code that they did not review. Reject a finding only when it is false. A true one that
+  you would leave, even a small one, goes to the user first, as above. Report which subagents ran,
+  what you fixed, which findings you rejected as false, with the reason, and which ones the user
+  decided to leave.
 
 ## Testing
 
