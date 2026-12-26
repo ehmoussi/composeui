@@ -1231,7 +1231,10 @@ def test_a_saved_session_naming_uploads_outside_its_folder_never_deletes_them(
         shutil.rmtree(other)
 
 
-def test_the_next_server_waits_for_the_jobs_of_the_sessions_that_ended(tmp_path: Path) -> None:
+@pytest.mark.parametrize("ends_before", [False, True], ids=["at-the-stop", "before"])
+def test_the_next_server_waits_for_the_jobs_of_the_sessions_that_ended(
+    tmp_path: Path, *, ends_before: bool
+) -> None:
     """A job may still read its session's uploads, which the next start would take for a crash's."""
     folder = tmp_path / "sessions"
     store = _store(folder, lambda: (DataFileMainView(), None))
@@ -1241,6 +1244,8 @@ def test_the_next_server_waits_for_the_jobs_of_the_sessions_that_ended(tmp_path:
     may_end = threading.Event()
     jobs = session.main_view.jobs
     jobs.start(lambda _job: may_end.wait(10))  # it can't be saved: it ends
+    if ends_before:  # such as by Exit
+        store.drop(session_id)
     store.keep_all()
     lock_released = threading.Event()
     jobs.after_workers(lock_released.set)  # called after the store's own callback
