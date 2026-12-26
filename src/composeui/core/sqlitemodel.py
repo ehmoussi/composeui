@@ -201,6 +201,8 @@ class SqliteTable:
         Exhaust the generator to commit, or use ``contextlib.closing`` to roll back when
         stopping early. All batches share one transaction. Inside ``connection()``, they
         join its transaction instead: the caller must raise to roll that transaction back.
+        Read two of these generators in turn only inside one ``connection()`` block, else the
+        one that starts first can commit a part of the other.
         If ``db`` is supplied, use it without committing, rolling back or closing it.
         Pass a connection from ``connection()`` to keep the table's change notifications.
         """
