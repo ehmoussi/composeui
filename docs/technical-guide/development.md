@@ -375,7 +375,9 @@ files, and delete `js/vendor/`.
 - A view's signals report the user's changes only, so a renderer shows a value set by code
   without the widget reporting it. Qt blocks the widget's signals in `refresh_attribute`, but
   not the signals of a child widget, such as the line edit of a date field. Textual sets the
-  value under `prevent(...)` through a method of the widget, such as `ComposeInput.set_value`.
+  value through a method of the widget: under `prevent(...)`, as `ComposeInput.set_value` does, or
+  by remembering the text set, as `ComposeTextArea.set_text` does, so that the widget reports only
+  another text.
 - Set a view's field without its hooks with `set_value` (`core/reactivity.py`) only, never with
   `object.__setattr__` or the view's `__dict__`: a write that `watch_writes` doesn't hear leaves a
   saved [study](../user-guide/core-concepts.md#studies) with unsaved changes after a callback that
