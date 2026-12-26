@@ -1520,6 +1520,10 @@ class Jobs:
         self.running_changed.set_main_view(main_view)
         # the jobs started and not over yet: only changed on the main thread
         self._running: set[Job[Any, Any]] = set()
+        #: the jobs whose outcome won't be emitted, while their threads go on
+        self._forgotten: weakref.WeakSet[Job[Any, Any]] = weakref.WeakSet()
+        #: where `drop` leaves its signals for later (`_replacing_study`); None to emit them
+        self._late_signals: list[Callable[[], None]] | None = None
         #: the jobs' threads not yet over, dropped jobs' included, and what waits for them
         self._workers = 0
         self._after_workers: list[Callable[[], None]] = []
@@ -1780,6 +1784,7 @@ class Jobs:
         Its debounced work (`Task.start_latest`) doesn't run.
         """
         job._superseded = True  # noqa: SLF001 (the jobs' own bookkeeping)
+        self._forgotten.add(job)
         job.cancel()
         self._running.discard(job)
         job._tell_over()  # noqa: SLF001 (the jobs' own bookkeeping)
@@ -1822,16 +1827,53 @@ class Jobs:
         _check_main_thread("Jobs.drop")
         was_running = self.is_running
         tasks = self._drop_runs()
-        if was_running:
+        if self._late_signals is None:
+            self._tell_dropped(tasks, was_running=was_running)
+        elif was_running:  # else told by the drop that `_replacing_study` starts with
+            self._late_signals.append(
+                functools.partial(self._tell_dropped, tasks, was_running=was_running)
+            )
+
+    def _tell_dropped(self, tasks: list[Task[Any, Any, Any]], *, was_running: bool) -> None:
+        if was_running and not self.is_running:  # told late, a callback before can start a job
             self.running_changed.emit(False)  # noqa: FBT003 (the signal's argument)
         for task in tasks:
             # unless a callback before removed its list's row: its widgets may be deleted
             if task._jobs is self:  # noqa: SLF001 (shared task lifecycle)
                 task.changed.emit()
 
+    @contextlib.contextmanager
+    def _replacing_study(self, mark: Callable[[], None]) -> Iterator[contextlib.ExitStack[Any]]:
+        """Drop the jobs before the block replaces the study's data and views.
+
+        A callback of their end can start another job, for the study replaced: it is dropped too,
+        without a signal, as its callback could start one again. What is given emits these
+        signals once it ends, for the caller to emit them with the study in place. It calls
+        `mark` first, so that their callbacks don't find the changes of the study replaced. They
+        emit at once when the block fails.
+        """
+        self.drop()
+        signals: contextlib.ExitStack[Any] = contextlib.ExitStack()
+        with contextlib.ExitStack() as failed:
+            failed.push(signals)
+            late: list[Callable[[], None]] = []
+            outer, self._late_signals = self._late_signals, late
+            try:
+                if self.is_running:
+                    self.drop()
+                yield signals
+            finally:
+                self._late_signals = outer
+                for tell in reversed(late):  # the last added is called first
+                    signals.callback(tell)
+            failed.pop_all()
+            if len(late) > 0:  # `mark` reads the whole study
+                signals.callback(mark)
+
     def _drop_runs(self) -> list[Task[Any, Any, Any]]:
         """Drop the jobs and reset the tasks, without a signal; return the tasks."""
-        for job in self._running:
+        # also a run replaced by a newer one: its thread can go on, and write into the next study
+        for job in (*self._running, *self._forgotten):
             job._dropped = True  # noqa: SLF001 (the jobs' own bookkeeping)
         self._cancel_runs()  # the tasks' reset below stops their repeats
         dropped = list(self._running)

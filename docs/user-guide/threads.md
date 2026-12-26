@@ -468,7 +468,8 @@ These rules hold for every job, and for the jobs of a task.
 - **New, Open, and closing the app** cancel the running jobs and drop their results,
   because the results belong to the study replaced. Open drops the jobs once the views' state
   in the file is checked, before the model's data changes. So an Open that fails still stops
-  the jobs.
+  the jobs. New and Open also drop a job that a callback starts as they stop the others, such as
+  one of `running_changed`. They report the end of that job after `loaded`.
 - **As the app ends,** Qt and Textual wait for the functions of the canceled jobs, 5 seconds
   at most, before the model closes: a function can still read it. Check `job.is_canceled` in a
   long function, or it delays the end of the process. After 5 seconds, the app logs a warning and
