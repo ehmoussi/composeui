@@ -7,7 +7,9 @@ import pytest
 pytest.importorskip("textual")
 pytest.importorskip("textual_fspicker")
 
-from typing import TYPE_CHECKING
+import contextlib
+import sqlite3
+from typing import TYPE_CHECKING, Any
 
 from attrs import Factory
 from textual.widgets import (
@@ -19,9 +21,14 @@ from textual_fspicker import FileSave
 from textual_fspicker.parts import DirectoryNavigation
 
 from composeui.core.application import _add_reference_to_signals
+from composeui.core.model import DatabaseVersionError
 from composeui.core.registry import RendererType
+from composeui.core.sqlitemodel import DatabaseModel, SqliteDatabase, SqliteTable, shared, table
 from composeui.core.view import (
+    ButtonView,
+    MainView,
     StreamContent,
+    child,
     define_view,
 )
 from composeui.textualcore._renderers.actions import TextualActionRenderer
@@ -35,10 +42,19 @@ from tests.downloading import ReportMainView
 from tests.opening import HELP_URL, OpeningMainView
 from tests.pages import PagesMainView
 from tests.sidebar import SidebarMainView, SideListMainView
-from tests.textualcore.support import _click_laid_out, _names, _wait_for_screen, _widget
+from tests.textualcore.support import (
+    _app_of,
+    _click_laid_out,
+    _names,
+    _wait_for_screen,
+    _wait_until,
+    _widget,
+)
 
 if TYPE_CHECKING:
     from pathlib import Path
+
+    from composeui.core.jobs import Job
 
 
 @pytest.mark.asyncio
@@ -296,3 +312,52 @@ async def test_a_url_opens_in_textual_serve_s_browser_else_on_the_desktop(
         await pilot.pause()
 
     assert (tabs, launched) == (([HELP_URL], []) if is_web else ([], [HELP_URL]))
+
+
+class _Runs(SqliteTable):
+    create = "CREATE TABLE run(name TEXT NOT NULL);"
+
+
+@define_view
+class _RunsMainView(MainView):
+    read: ButtonView = child(ButtonView, text="Read")
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("in_a_job", [True, False])
+async def test_a_read_refused_by_an_upgraded_database_is_told_for_a_job_else_ends_the_app(
+    tmp_path: Path, *, in_a_job: bool
+) -> None:
+    path = tmp_path / "runs.sqlite"
+
+    class Data(SqliteDatabase):  # its own: the process keeps one per class
+        runs = table(_Runs)
+
+    class Model(DatabaseModel):
+        data = shared(Data, location=path)
+
+    view = _RunsMainView()
+    app = _app_of(view)
+    with contextlib.closing(Model()) as model:
+
+        def read(_job: Job[Any, Any] | None = None) -> None:
+            model.data.runs.fetch_column("SELECT name FROM run")
+
+        def click() -> None:
+            if in_a_job:
+                view.jobs.start(read)
+            else:
+                read()
+
+        view.read.clicked.connect(click)
+        with contextlib.closing(sqlite3.connect(path)) as newer:
+            newer.execute("PRAGMA user_version = 2")
+
+        ends = contextlib.nullcontext() if in_a_job else pytest.raises(DatabaseVersionError)
+        with ends:
+            async with app.run_test() as pilot:
+                await _click_laid_out(pilot, _widget(view.read))
+                if in_a_job:
+                    await _wait_until(pilot, lambda: "Restart the app" in view.notification.message)
+                else:
+                    await _wait_until(pilot, lambda: not app.is_running)

@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any, ClassVar, Protocol
 
 from composeui.core.signal import Signal
+from composeui.core.translation import T
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -12,11 +13,20 @@ if TYPE_CHECKING:
 
     from typing_extensions import Unpack
 
-__all__ = ["InvalidStateError", "Model", "RefusedError"]
+__all__ = ["DatabaseVersionError", "InvalidStateError", "Model", "RefusedError"]
+
+#: what a `DatabaseVersionError` says, also to a server's users, who can't restart the app
+DATABASE_VERSION_MESSAGE = T(
+    "Another version of the app updated the data."
+    " Restart the app, or ask the person who runs it to."
+)
 
 
 class InvalidStateError(ValueError):
-    """A saved study that can't be opened; the views and the model are left unchanged."""
+    """A saved study, or a database's file, that can't be opened.
+
+    The views and the model are left unchanged.
+    """
 
 
 class RefusedError(Exception):
@@ -24,6 +34,16 @@ class RefusedError(Exception):
 
     Its message tells the user why, as written in the code (`View.refusing` translates it),
     or translated already by a view's `tr`.
+    """
+
+
+class DatabaseVersionError(RefusedError):
+    """A read or a write refused: another version of the app updated the database's file.
+
+    This process opened the file at another version, and its queries can misread the tables, or
+    write wrong rows. It has to restart, with the app's new version. A write is rolled back.
+    When the app doesn't catch the error, its window or page tells the user to restart the app.
+    Textual does for a job's, and ends the app with this message for another callback's.
     """
 
 

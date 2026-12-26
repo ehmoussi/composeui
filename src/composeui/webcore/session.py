@@ -71,7 +71,11 @@ from composeui.webcore.changes import collect_dirty
 from composeui.webcore.downloads import downloads_marker
 from composeui.webcore.order import AnswerOrder, PostOrder
 from composeui.webcore.page import NO_LINKS, jobs_poller, page_marker
-from composeui.webcore.rendertarget import FieldIds, RenderTarget, rendering_into
+from composeui.webcore.rendertarget import (
+    FieldIds,
+    RenderTarget,
+    rendering_into,
+)
 from composeui.webcore.sessionfolder import (
     BROWSER_NAME,
     SEEN_NAME,
@@ -1468,7 +1472,11 @@ class WebSession(RenderTarget):
     def _respond(self, apply: Callable[[], None]) -> Answer:
         """Run `apply` against the tree and return what changed, as `handle_event` does."""
         with self.lock, collect_dirty() as dirty:
-            self._apply(apply)
+            try:
+                self._apply(apply)
+            except Exception:  # the next answer brings what it changed before the error
+                self.pending.update(dirty)
+                raise
             return self._answer(dirty)
 
     def _settle_pages(self) -> None:
@@ -1487,11 +1495,15 @@ class WebSession(RenderTarget):
         """Render what changed since the page showed it, as `handle_event` returns it."""
         self._settle_pages()
         # after: the event may hand changes over with `call_on_main_thread` too
-        body = render_dirty({**self.take_pending(), **dirty})
+        body = self._render({**self.take_pending(), **dirty})
         body += self._changed_parts()
         body += self._downloads_marker()
         # a new page goes in the browser's history
         return self._numbered(body)
+
+    def _render(self, dirty: dict[str, WebRenderer[Any]]) -> Markup:
+        """Render the changed fragments, and tell the user if a database refuses one's rows."""
+        return render_dirty(dirty, tell_outdated=self.main_view._tell_outdated)  # noqa: SLF001 (its backend)
 
     def _numbered(self, body: str) -> Answer:
         """Make the next answer to its page of `body`, under the lock that rendered it."""
@@ -1642,9 +1654,10 @@ class WebSession(RenderTarget):
             renderer = self._known(widget_id)
             if renderer is None:
                 return None
+            html = renderer.to_html()  # first: if it can't read its rows, the others stay pending
             pending = self.take_pending()
             pending.pop(widget_id, None)  # swapped in already
-            body = renderer.to_html() + render_dirty(pending) + self._changed_parts()
+            body = html + self._render(pending) + self._changed_parts()
             self._settle_pages()  # only now: the widget's page may be one to free
             return self._numbered(body + self._downloads_marker())
 
@@ -1750,6 +1763,9 @@ class WebSession(RenderTarget):
             if csv_file is None:
                 return None
             filename, chunks = csv_file
+            # the headers and the first rows now: a source that refuses to be read, such as an
+            # upgraded database, still gets an answer that says so
+            chunks = itertools.chain(list(itertools.islice(chunks, 2)), chunks)
 
         def locked() -> Iterator[str]:
             # the source must stay open until the last row. Not `held`: each piece runs apart
@@ -1776,7 +1792,7 @@ class WebSession(RenderTarget):
             with collect_dirty() as dirty:
                 self._catch_up()
             self._settle_pages()
-            pending = render_dirty({**self.take_pending(), **dirty})
+            pending = self._render({**self.take_pending(), **dirty})
             self._remove_replaced_uploads()
             # e.g. the language that a job's callback or Save's action changed: the page asks
             # once Save's file came
@@ -1791,6 +1807,12 @@ class WebSession(RenderTarget):
         Here, on the session's request: a write in another session calls no code of this one.
         """
         self.main_view.jobs._catch_up()  # noqa: SLF001 (the session takes them at its requests)
+
+    def tell_outdated(self) -> Answer:
+        """Tell the user of a `DatabaseVersionError` that the app didn't catch."""
+        with self.lock:
+            self._check_not_ended()
+            return self._respond(self.main_view._tell_outdated)  # noqa: SLF001 (its backend)
 
     def follow(self) -> tuple[Answer, bool]:
         """Render what `poll_jobs` does, for a poller that only follows other sessions.

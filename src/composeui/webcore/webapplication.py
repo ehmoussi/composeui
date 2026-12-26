@@ -62,6 +62,7 @@ from composeui.core.application import (
 )
 from composeui.core.client import ClientCapabilities
 from composeui.core.jobs import owned_by, starting_study, stop_running_processes
+from composeui.core.model import DatabaseVersionError
 from composeui.core.reactivity import start_reactions
 from composeui.core.registry import RendererType
 from composeui.core.reload import has_change_events
@@ -95,6 +96,7 @@ from composeui.webcore.routes import (
     mesh_geometry,
     mesh_text,
     open_url,
+    outdated_database,
     page,
     picture,
     reload_poll,
@@ -309,6 +311,7 @@ def create_starlette_app(  # noqa: PLR0913 (each sets a part of the server)
             DuplicatePostError: duplicate_post,
             FreedWidgetError: freed_widget,
             SessionEndedError: ended_session,
+            DatabaseVersionError: outdated_database,
         },
         lifespan=_lifespan(
             sessions, RunningServices(()) if services is None else services, reloading=reloading

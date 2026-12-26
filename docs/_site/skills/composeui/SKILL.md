@@ -399,7 +399,9 @@ See https://ehmoussi.github.io/composeui/user-guide/building-views.html#structur
   outside the study; with `fill`, call `ready(job)` in a job before a query. A write to it
   emits its tables' `changed` in the other sessions within 2 seconds (at `Jobs.wait` in a
   test), not at once. With `location`, its `migrations` run in one transaction without foreign
-  keys: delete the rows that refer to a deleted row too. Batch inserts
+  keys: delete the rows that refer to a deleted row too. Once a new version of the app upgraded
+  the file, the queries of a process that opened it before raise `DatabaseVersionError`: its
+  window or page tells the user, unless the app catches it. Batch inserts
   and CSV imports (`insert_batches`, `CSVSqliteTable`, `fill`, `fill_from_file`,
   `fill_from_url`) commit once their generator is read to the end. Pass only trusted URLs.
   A callback that uses `connection()`, `fetch`, `fetch_one` or `fetch_column` waits for a

@@ -305,7 +305,8 @@ bob.close()
 ### A new version of the app
 
 A shared database kept in a file outlives a version of the app. When its `schema_version` is
-higher than the file's, the first model built runs the `migrations`. For example:
+higher than the file's, the first model built runs the `migrations`. Meanwhile, another process
+can still run the previous version of the app, such as a window that a user left open:
 
 ```python
 import sqlite3
@@ -349,6 +350,23 @@ class CrmModel(cui.DatabaseModel):
   either: a migration that deletes a row also deletes the rows that refer to it. If it leaves
   rows without the row they refer to, the upgrade is refused with `InvalidStateError`, and
   the file stays as it was. A database whose `pragmas` turn `foreign_keys` off isn't checked.
+- **The previous version stops reading and writing.** Once another process upgraded the file, each
+  read and each write of a process that opened it before raises `DatabaseVersionError`. A write in
+  progress is rolled back. The process must restart with the new version of the app. This is so
+  after any upgrade, also one that only adds a column, and when an older file replaces the
+  file, such as a backup. A process that runs an earlier release of ComposeUI doesn't check the
+  file: close it before the upgrade.
+- **Don't commit in a block.** `connection` commits at the end of its block, once it has checked the
+  version. A block that calls `db.commit()` or `db.executescript()` commits without this check. If
+  the upgrade comes during that block, its write goes in the upgraded file.
+- **The user is told.** When the app doesn't catch the error, Qt and the web show a notification
+  that asks to restart the app, or to ask the person who runs it. A table that can't read its rows
+  stays empty or incomplete. A web page that can't load says it in place of the page. Textual shows
+  the notification for a job or another session's change. For another callback, it ends the app,
+  with the message in the terminal. The log says it once for each file.
+- **Your own message.** `DatabaseVersionError` is a `RefusedError`: a block of
+  [`refusing`](../widgets/dialogs.md#buttons-and-checks-of-a-dialog) shows it as any other refusal.
+  For a job, call `notify` from a callback of `failed`: it replaces the message.
 - **An older app that starts** on the file of a newer version is refused, with `InvalidStateError`.
 
 ### Filled once, read-only

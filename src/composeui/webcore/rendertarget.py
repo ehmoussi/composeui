@@ -350,8 +350,10 @@ def call_in_session(target: RenderTarget | None, callback: Callable[[], None]) -
     with _locked(target) as is_locked, collect_dirty() as dirty:
         if not is_locked or target.has_ended:
             return
-        callback()
-        target.pending.update(dirty)
+        try:
+            callback()
+        finally:  # what it changed before an error too, such as the message that tells it
+            target.pending.update(dirty)
 
 
 @contextlib.contextmanager

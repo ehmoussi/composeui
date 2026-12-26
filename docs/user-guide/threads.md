@@ -452,6 +452,9 @@ These rules hold for every job, and for the jobs of a task.
   - A `RefusedError` (`composeui.core.model`) logs a warning with its message, without a
     traceback. Raise it for an expected refusal, for example of bad input or of a rule of
     the app.
+  - A `DatabaseVersionError`, a `RefusedError` too, also shows a notification that asks to restart
+    the app, before `failed` emits (see
+    [A new version of the app](sqlite-model.md#a-new-version-of-the-app)).
   - A `JobCanceledError` (`composeui.core.jobs`) logs its message as information, without a
     traceback. Raise it from a function that stops without a result because it was canceled.
   - Another exception logs an error with its traceback, even when a `failed` callback

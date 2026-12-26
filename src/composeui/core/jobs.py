@@ -34,7 +34,7 @@ from typing_extensions import (
 )
 
 from composeui.core._functionprocess import FunctionProcess
-from composeui.core.model import RefusedError
+from composeui.core.model import DatabaseVersionError, RefusedError
 from composeui.core.reactivity import Source, batch, check_change, follow
 from composeui.core.renderer import MainRenderer
 from composeui.core.signal import Signal, SignalNoArgs
@@ -174,13 +174,6 @@ def _runs_without_the_user() -> bool:
     """Tell whether this thread runs a block of `_without_the_user`."""
     without: bool = getattr(_CURRENT, "without_the_user", False)
     return without
-
-
-@batch()
-def _call_all(callbacks: Sequence[Callable[[], None]]) -> None:
-    """Call each of `callbacks`, the reactive methods running once after them all."""
-    for callback in callbacks:
-        callback()
 
 
 def _call_logged(callback: Callable[[], None]) -> None:
@@ -2023,7 +2016,28 @@ class Jobs:
         changes = [] if model is None else model._take_others_changes()  # noqa: SLF001 (its session's model)
         if len(changes) > 0:
             with _without_the_user():
-                self._keep_saved(functools.partial(_call_all, changes))
+                self._keep_saved(functools.partial(self._call_all, changes))
+
+    @batch()
+    def _call_all(self, callbacks: Sequence[Callable[[], None]]) -> None:
+        """Call each of `callbacks`, the reactive methods running once after them all."""
+        for callback in callbacks:
+            # a callback of `changed` reads an outdated database: the next ones still run
+            with contextlib.suppress(DatabaseVersionError):
+                self._call_telling(callback)
+
+    def _call_telling(self, callback: Callable[[], None]) -> None:
+        """Call `callback`, on the main thread, and tell the user of a `DatabaseVersionError`."""
+        try:
+            callback()
+        except DatabaseVersionError:
+            self._tell_outdated()
+            raise
+
+    def _tell_outdated(self) -> None:
+        main_view = self._main_view()
+        if main_view is not None:  # pragma: no branch (a callback runs while the app is shown)
+            main_view._tell_outdated()  # noqa: SLF001 (the main view's, for its backends and jobs)
 
     def _has_results_to_come(self) -> bool:
         """Get whether a job runs, or a result is on its way or queued, for `wait`."""
@@ -2061,6 +2075,7 @@ class Jobs:
 
     def _on_main_thread(self, job: Job[Any, Any], callback: Callable[[], None]) -> None:
         """Have `callback`, of `job`, called on the main thread, after those before it."""
+        callback = functools.partial(self._call_telling, callback)
         main_view = self._main_view()
         if main_view is None:
             return  # the app is gone
@@ -2198,6 +2213,9 @@ class Jobs:
             return
         self._running.discard(job)
         try:
+            if isinstance(outcome, DatabaseVersionError):
+                # first: a callback of `failed` can show a message of its own instead
+                self._tell_outdated()
             self._deliver(job, functools.partial(signal.emit, outcome))
         finally:  # a callback that raises leaves the jobs over all the same
             job._tell_over()  # noqa: SLF001 (the jobs' own bookkeeping)

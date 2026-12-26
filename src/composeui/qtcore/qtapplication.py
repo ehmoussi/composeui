@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import logging
 import signal
 import sys
@@ -12,6 +13,7 @@ from qtpy.QtWidgets import QApplication, QMainWindow, QWidget
 from typing_extensions import override
 
 from composeui.core.application import Application, ModelApplication
+from composeui.core.model import DatabaseVersionError
 from composeui.core.registry import RendererType
 from composeui.core.reload import (
     acknowledge_changes,
@@ -31,8 +33,9 @@ from composeui.qtcore.theme import apply_theme
 
 if TYPE_CHECKING:
     import argparse
-    from collections.abc import Callable, Sequence
+    from collections.abc import Callable, Generator, Sequence
     from pathlib import Path
+    from types import TracebackType
 
     from composeui.core.autosave import Autosave
     from composeui.core.model import Model
@@ -83,6 +86,30 @@ def _show_style(app: QApplication, run: _Run) -> None:
         AppStylesheet(app, run.stylesheet)
 
 
+@contextlib.contextmanager
+def _telling_outdated(main_view: Callable[[], MainView]) -> Generator[None]:
+    """Tell the user of a `DatabaseVersionError` that no code of the app catches.
+
+    PySide gives `sys.excepthook` the error of a slot, and of a method that Qt calls, such as
+    a table's as it reads its rows. `main_view` gives the one shown at that moment.
+    """
+    report = sys.excepthook
+
+    def report_and_tell(
+        kind: type[BaseException], error: BaseException, trace: TracebackType | None
+    ) -> None:
+        report(kind, error, trace)
+        if issubclass(kind, DatabaseVersionError):
+            # once Qt is back in its event loop: a widget that paints can't change the window
+            QTimer.singleShot(0, lambda: main_view()._tell_outdated())  # noqa: SLF001 (its backend)
+
+    sys.excepthook = report_and_tell
+    try:
+        yield
+    finally:
+        sys.excepthook = report
+
+
 def _exec(run: _Run) -> int:
     """Show the main view until its window is closed, or run it again on every change."""
     if run.args.reload and not is_reloaded():
@@ -106,7 +133,8 @@ def _exec(run: _Run) -> int:
         is_clean = False
         try:
             run.services.start()
-            code = app.exec()
+            with _telling_outdated(lambda: run.main_view):
+                code = app.exec()
             is_clean = code == 0
             return code
         finally:
@@ -130,7 +158,8 @@ def _exec(run: _Run) -> int:
         if not start_following():
             return 0
         run.services.start()
-        return app.exec()
+        with _telling_outdated(lambda: reloads.run.main_view):
+            return app.exec()
     finally:
         run.services.cancel()
         try:
@@ -151,7 +180,8 @@ class _Reloads:
     """The window of a reloaded app, which shows the app the changed code builds."""
 
     def __init__(self, run: _Run) -> None:
-        self._run = run
+        #: the app shown last
+        self.run = run
         #: the files changed, taken, whose code the app runs once it can
         self._changed: list[Path] | None = None
         load_reloaded_state(run.main_view, run.model)
@@ -162,9 +192,9 @@ class _Reloads:
 
     def close(self) -> None:
         """End the jobs of the app shown last, then close its model."""
-        self._run.main_view.jobs._close()  # noqa: SLF001 (the app's own end)
-        if self._run.model is not None:
-            self._run.model.close()
+        self.run.main_view.jobs._close()  # noqa: SLF001 (the app's own end)
+        if self.run.model is not None:
+            self.run.model.close()
 
     def _follow_changes(self) -> None:
         if self._changed is None:
@@ -176,7 +206,7 @@ class _Reloads:
             return
         changed, self._changed = self._changed, None
         try:
-            save_reloaded_state(self._run.main_view, self._run.model)
+            save_reloaded_state(self.run.main_view, self.run.model)
         except Exception:
             # answered, or the supervisor waits for this running app forever
             LOGGER.exception("The state can't be saved: the window keeps the previous code")
@@ -193,7 +223,7 @@ class _Reloads:
             LOGGER.exception("The changed code fails: the window keeps the previous code")
             acknowledge_changes()
             return
-        previous = self._run
+        previous = self.run
         has_services = len(previous.services) + len(run.services) > 0
         if not has_services and (run.theme, run.style, run.stylesheet) == (
             previous.theme,
@@ -212,14 +242,14 @@ class _Reloads:
         # services would run beside the previous app's, which end only with it.
         self._timer.stop()
         try:
-            if run.model is not None and run.model is not self._run.model:
+            if run.model is not None and run.model is not self.run.model:
                 run.model.close()
         finally:
             _quit_without_asking()
 
     def _show(self, run: _Run) -> None:
         """Show `run`'s main view in the window, in place of the previous one."""
-        previous = self._run
+        previous = self.run
         renderer = previous.main_view.renderer
         window = renderer.qt_object if isinstance(renderer, QtMainRenderer) else None
         assert window is not None
@@ -228,7 +258,7 @@ class _Reloads:
         _forget_widgets(previous.main_view, window)
         run.main_view.renderer = QtMainRenderer(run.main_view, window)
         run.render(RendererType.QT)
-        self._run = run
+        self.run = run
         if previous.model is not None and previous.model is not run.model:
             previous.model.close()
 

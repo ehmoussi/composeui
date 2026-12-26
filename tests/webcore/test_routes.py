@@ -15,6 +15,7 @@ pytest.importorskip("httpx2" if sys.version_info >= (3, 11) else "httpx")
 
 import contextlib
 import re
+import sqlite3
 import threading
 import time
 import zlib
@@ -31,21 +32,34 @@ from starlette.routing import Mount, Route
 from typing_extensions import override
 
 from composeui.core.application import WebSettings
+from composeui.core.sqlitemodel import (
+    DatabaseModel,
+    SqliteDatabase,
+    SqliteSource,
+    SqliteTable,
+    shared,
+    table,
+)
 from composeui.core.study import save_study
 from composeui.core.view import (
     ActionView,
+    ButtonView,
+    ConsoleView,
     ImageView,
     MainView,
     Menu,
     PickFileAction,
+    SourceColumn,
+    SourceTableView,
     child,
     define_view,
 )
 from composeui.webcore import webapplication
 from composeui.webcore.order import PAGE_FIELD, PAGE_HEADER, POST_HEADER
 from composeui.webcore.page import ANSWER_HEADER, SESSION_TAG_HEADER
+from composeui.webcore.rendertarget import call_in_session
 from composeui.webcore.session import answering
-from composeui.webcore.webapplication import WebApplication, _GZipMiddleware
+from composeui.webcore.webapplication import WebApplication, WebModelApplication, _GZipMiddleware
 from tests.hello import HelloMainView
 from tests.pages import PagesMainView
 from tests.webcore.support import (
@@ -63,6 +77,7 @@ from tests.webcore.support import (
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Generator, Iterator, Sequence
+    from pathlib import Path
 
     if sys.version_info >= (3, 11):
         import httpx2 as httpx
@@ -1085,3 +1100,232 @@ def test_an_app_that_closes_each_session_as_it_starts_still_shows_its_page() -> 
     with _Browser(app.create_starlette_app()) as client:
         assert client.get("/").status_code == 200
         assert client.get("/").status_code == 200
+
+
+class _Names(SqliteTable):
+    create = "CREATE TABLE name(text TEXT NOT NULL);"
+
+
+class _Book(SqliteDatabase):
+    names = table(_Names)
+
+
+class _BookModel(DatabaseModel):
+    book: _Book
+
+
+@define_view
+class _BookMainView(MainView):
+    add: ButtonView = child(ButtonView, text="Add")
+    load: ButtonView = child(ButtonView, text="Load")
+    log: ConsoleView = child(ConsoleView)
+    names: SourceTableView = child(SourceTableView, export_filename="names.csv")
+
+
+class _BookApp(WebModelApplication[_BookMainView, _BookModel]):
+    """An app whose sessions share a file, at the version that it opened."""
+
+    def __init__(self, path: Path, settings: WebSettings | None = None) -> None:
+        class OwnBook(_Book):  # the process keeps one per class
+            pass
+
+        class Model(_BookModel):
+            book = shared(OwnBook, location=path)
+
+        super().__init__(build_main_view=_BookMainView, build_model=Model, settings=settings)
+
+    @override
+    def setup_model(self, main_view: _BookMainView, model: _BookModel) -> None:
+        names = model.book.names
+
+        def add() -> None:
+            main_view.add.text = "Add another"
+            with names.connection() as db:
+                db.execute("INSERT INTO name VALUES ('Ada')")
+
+        def read(_result: None) -> None:
+            names.fetch_column("SELECT text FROM name")
+
+        main_view.add.clicked.connect(add)
+        main_view.load.clicked.connect(
+            lambda: main_view.jobs.start(lambda _job: None).finished.connect(read)
+        )
+        main_view.names.source = SqliteSource(
+            names,
+            "SELECT rowid AS id, text FROM name",
+            id_column="id",
+            columns=[SourceColumn("text", "Name")],
+        )
+
+
+@contextlib.contextmanager
+def _outdated_book(
+    path: Path, settings: WebSettings | None = None
+) -> Generator[tuple[_Browser, WebSession, _BookMainView]]:
+    """Open the page of a session, with a name in its table, then upgrade the file.
+
+    As another process does, with a connection of its own.
+    """
+    with _Browser(_BookApp(path, settings).create_starlette_app()) as browser:
+        browser.get("/")
+        session = _session_of(cast("Starlette", browser.app), browser)
+        main_view = cast("_BookMainView", session.main_view)
+        main_view.add.clicked.emit()
+        main_view.add.text = "Add"
+        browser.get("/")
+        with contextlib.closing(sqlite3.connect(path)) as db:
+            db.execute("PRAGMA user_version = 2")
+        yield browser, session, main_view
+
+
+def _click_book(browser: _Browser, button: ButtonView) -> httpx.Response:
+    answer: httpx.Response = browser.post(
+        f"/_composeui/widget/{_widget_id(button.renderer)}",
+        data={"event": "click"},
+        headers={"HX-Request": "true"},
+    )
+    return answer
+
+
+def _poll(browser: _Browser) -> httpx.Response:
+    answer: httpx.Response = browser.get("/_composeui/jobs", headers={"HX-Request": "true"})
+    return answer
+
+
+_RESTART = "Another version of the app updated the data. Restart the app, or ask"
+
+
+def test_a_click_refused_by_an_upgraded_database_tells_the_user_in_its_answer(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    path = tmp_path / "book.sqlite"
+    with _outdated_book(path) as (browser, _, main_view):
+        answers = [_click_book(browser, main_view.add) for _ in range(2)]
+
+    assert [answer.status_code for answer in answers] == [200, 200]
+    assert answers[0].headers["hx-reswap"] == "none"  # the button stays
+    notice = _element(answers[0].text, _widget_id(main_view.notification.renderer))
+    assert notice.text.startswith(_RESTART)
+    # what the callback changed before the refusal
+    assert _element(answers[0].text, _widget_id(main_view.add.renderer)).text == "Add another"
+    assert "content-security-policy" in answers[0].headers
+    # once, for the person who runs the server: not at each request
+    assert [record.message for record in caplog.records if str(path) in record.message] == [
+        f"{path}: {_RESTART} the person who runs it to."
+    ]
+
+
+def test_a_page_refused_by_an_upgraded_database_says_it_in_a_page_of_its_own(
+    tmp_path: Path,
+) -> None:
+    """A new session draws its table, whose rows can't be read."""
+    with _outdated_book(tmp_path / "book.sqlite") as (browser, _, _):
+        browser.cookies.clear()
+
+        answer = browser.get("/")
+
+    assert answer.status_code == 409
+    assert _RESTART in answer.text
+    assert "content-security-policy" in answer.headers
+
+
+@pytest.mark.parametrize("asks", ["poll", "click", "table"])
+def test_a_table_that_an_upgraded_database_refuses_leaves_out_nothing_else_of_an_answer(
+    tmp_path: Path, asks: str
+) -> None:
+    with _outdated_book(tmp_path / "book.sqlite") as (browser, session, main_view):
+
+        def change() -> None:  # as a job's callback does
+            main_view.set_language("fr")  # the table reads its rows again as it's drawn
+            main_view.load.text = "Relire"
+            main_view.log.append("ligne un\n")
+
+        call_in_session(session, change)
+
+        if asks == "table":  # its own fragment, such as a refresh
+            answer: httpx.Response = browser.get(
+                f"/_composeui/widget/{_widget_id(main_view.names.renderer)}",
+                headers={"HX-Request": "true"},
+            )
+        else:
+            answer = _poll(browser) if asks == "poll" else _click_book(browser, main_view.add)
+
+    assert answer.status_code == 200
+    assert "a mis à jour les données. Redémarrez l" in answer.text
+    assert _element(answer.text, _widget_id(main_view.load.renderer)).text == "Relire"
+    assert "ligne un" in answer.text
+
+
+@pytest.mark.filterwarnings(
+    "ignore::pytest.PytestUnhandledThreadExceptionWarning"  # the job's thread reports it
+)
+def test_a_job_s_callback_refused_by_an_upgraded_database_tells_the_user_at_the_next_poll(
+    tmp_path: Path,
+) -> None:
+    with _outdated_book(tmp_path / "book.sqlite") as (browser, _, main_view):
+        _click_book(browser, main_view.load)
+        answers = []
+        for _ in range(200):
+            answers.append(_poll(browser).text)
+            if _RESTART in answers[-1]:
+                break
+            time.sleep(0.02)
+
+    assert _RESTART in answers[-1]
+
+
+def test_a_refused_click_still_leaves_the_page_that_a_job_closed(tmp_path: Path) -> None:
+    """As it logs out the user whom a job logged out: the same answer says both."""
+    with _outdated_book(tmp_path / "book.sqlite") as (browser, session, main_view):
+        call_in_session(session, main_view.close)
+
+        answer = _click_book(browser, main_view.add)
+
+    assert answer.headers["hx-redirect"] == "/"
+
+
+def test_a_click_whose_session_can_t_wake_on_an_upgraded_database_reloads_the_page(
+    tmp_path: Path,
+) -> None:
+    """The page then loads as one that says why, which asks for nothing."""
+    clock = _Clock()
+    settings = WebSettings(session_idle=5.0)
+    with (
+        mock.patch("composeui.webcore.session.time", clock),
+        _outdated_book(tmp_path / "book.sqlite", settings) as (browser, _, main_view),
+    ):
+        clock.now += 6.0
+        cast("Starlette", browser.app).state.sessions.hibernate_idle()
+
+        answer = _click_book(browser, main_view.add)
+        reloaded = browser.get("/")
+
+    assert answer.headers["hx-refresh"] == "true"
+    assert reloaded.status_code == 409
+    assert _RESTART in reloaded.text
+
+
+def test_a_refused_click_whose_session_ends_meanwhile_reloads_the_page(tmp_path: Path) -> None:
+    """E.g. by Exit in another tab, between the refusal and its answer."""
+    with _outdated_book(tmp_path / "book.sqlite") as (browser, session, main_view):
+
+        def refused_as_it_ends() -> None:
+            try:
+                main_view.add.clicked.emit()
+            finally:
+                session.close()
+
+        main_view.load.clicked.connect(refused_as_it_ends)
+
+        answer = _click_book(browser, main_view.load)
+
+    assert answer.headers["hx-refresh"] == "true"
+
+
+def test_an_export_refused_by_an_upgraded_database_is_no_empty_file(tmp_path: Path) -> None:
+    with _outdated_book(tmp_path / "book.sqlite") as (browser, session, main_view):
+        address = f"/_composeui/widget/{_widget_id(main_view.names.renderer)}/csv"
+        answer = browser.get(session.resource_url(address))
+
+    assert answer.status_code == 409
+    assert _RESTART in answer.text
