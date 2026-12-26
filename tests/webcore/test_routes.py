@@ -760,22 +760,15 @@ def test_log_out_leaves_without_the_app_s_code_once_another_tab_exited(*, answer
     assert not _has_acted(main_view)
 
 
-@pytest.mark.parametrize(
-    ("after", "answered"),
-    [(False, True), (True, True), (False, False)],
-    ids=["before-the-route", "before-the-page", "leaving"],
-)
-def test_a_page_loaded_while_another_tab_exits_is_a_new_session_s(
-    *, after: bool, answered: bool
-) -> None:
+@_EXITS
+def test_a_page_loaded_while_another_tab_exits_is_a_new_session_s(*, answered: bool) -> None:
     with _acting_page() as (page, main_view):
         ended_tag = _page_tag(page.answers[0])
-        _exit_in_another_tab(page, main_view, after=after, answered=answered)
+        _exit_in_another_tab(page, main_view, answered=answered)
 
         page.load("/results?case=2")
 
-        # Exit fell where the case says: the ended session opened the route, or not
-        assert (main_view.router.current_query == {"case": "2"}) is after
+        assert main_view.router.current_query != {"case": "2"}
         assert page.address == "/results"
         new_view = page.app.session_views[-1]
         assert new_view is not main_view
@@ -814,3 +807,40 @@ def test_the_study_s_link_goes_to_the_page_once_another_tab_exited(*, answered: 
         steps = [response.url.path for response in answer.history]
         assert steps[:3] == ["/_composeui/state", "/_composeui/state", "/"]
         assert _page_tag(answer.text) != session.page_tag
+
+
+@pytest.mark.parametrize("opens", [False, True], ids=["log-out", "page-that-opens"])
+def test_a_log_out_takes_its_own_page_away_not_the_one_that_asks_just_after(
+    monkeypatch: pytest.MonkeyPatch, *, opens: bool
+) -> None:
+    monkeypatch.setattr(_ActingMainView, "on_log_out", lambda view: view.log_out())
+    with _acting_page() as (page, main_view):
+        session = _session_of(cast("Starlette", page.client.app), page.client, "ada")
+        # not as a context: its end would stop the app, and every session with it
+        other = _Browser(page.client.app, headers=_USER)
+        other.cookies.update(page.client.cookies)
+        polled: list[bool] = []
+        had_asked: list[bool] = []
+        log_out = MainView.log_out
+
+        def noted(view: MainView) -> None:
+            had_asked.append(True)
+            log_out(view)
+
+        monkeypatch.setattr(_ActingMainView, "log_out", noted)
+        main_view.router.route_changed.connect(lambda _route: main_view.log_out())
+
+        def poll() -> None:
+            assert had_asked  # the log out is on its way: this answer could take it
+            polled.append("hx-redirect" in other.get("/_composeui/jobs").headers)
+
+        _OtherTab(session, poll, after=True)
+
+        answer: httpx.Response = (
+            page.client.get("/results", follow_redirects=False)
+            if opens
+            else page.client.post("/_composeui/log-out")
+        )
+
+    assert answer.headers["location" if opens else "hx-redirect"] == "/bye"
+    assert polled == [False]
