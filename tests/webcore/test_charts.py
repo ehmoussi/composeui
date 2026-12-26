@@ -342,6 +342,26 @@ def test_a_line_that_goes_back_is_sent_whole_in_the_order_of_its_points() -> Non
     assert _sent_points(ChartView(series=[Series.line("Path", x, y)])) == (x, y)
 
 
+@pytest.mark.parametrize("power", [1, 2, -1])
+def test_a_wide_gap_of_a_long_line_takes_its_place_in_the_data(power: int) -> None:
+    # a small gap before each wide one, at each place in a bucket of points; also within one, where
+    # the x are close
+    y = [float(index % 5) for index in range(CHART_MAX_POINTS * 10)]
+    starts = range(1000, len(y) - 100, 211)
+    for start in starts:
+        y[start - 7] = math.nan
+        y[start : start + 100] = [math.nan] * 100
+
+    x = [float(math.copysign(index ** abs(power), power)) for index in range(len(y))]
+    xs, ys = _sent_points(ChartView(series=[Series.line("Load", x, y)]))
+
+    assert len(xs) <= CHART_MAX_POINTS
+    sent = dict(zip(xs, ys))
+    assert [sent.get(x[start - 1]) for start in starts] == [y[start - 1] for start in starts]
+    assert all(sent.get(x[start], 0) is None for start in starts)
+    assert [sent.get(x[start + 100]) for start in starts] == [y[start + 100] for start in starts]
+
+
 def test_a_long_line_toward_the_smaller_x_is_thinned_in_the_order_of_its_points() -> None:
     x = list(range(CHART_MAX_POINTS * 5, 0, -1))
     y = [value % 7 for value in x]

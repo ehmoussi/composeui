@@ -286,7 +286,8 @@ backends' modules included, can change in any release without an entry here.
 - A long line of a `ChartView` with many small gaps, such as a missing value every 10 points, lost
   most of its points. On Qt, with 200,000 points, nothing was left of it. On the web, with 20,000
   points, only a few marks were left. Both now draw the whole line, and a gap takes its own room
-  only. A gap narrower than a pixel does not show.
+  only. A gap narrower than a pixel does not show. On the web, a wide gap starts and ends at its
+  place in the data, also close to a small gap.
 - On the web, a `SourceTableView` stays where the user scrolled it when its data changes, such as
   each new result of a study. It went back to the first row at each change. The keyboard's focus
   stays too, on the header or on the row at the same position. A sort, a search, a filter or a new
