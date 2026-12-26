@@ -42,7 +42,7 @@ from composeui.core.view import (
     define_view,
 )
 from composeui.webcore import webapplication
-from composeui.webcore.order import PAGE_HEADER
+from composeui.webcore.order import PAGE_FIELD, PAGE_HEADER
 from composeui.webcore.page import ANSWER_HEADER, SESSION_TAG_HEADER
 from composeui.webcore.session import answering
 from composeui.webcore.webapplication import WebApplication, _GZipMiddleware
@@ -715,6 +715,63 @@ def test_a_late_answer_doesn_t_put_back_the_cookie_that_another_tab_replaced() -
         assert len(page.app.session_views) == 2
 
 
+@pytest.mark.parametrize(
+    "request_of",
+    [
+        pytest.param(_pick_request, id="file"),
+        pytest.param(_open_request, id="open"),
+        pytest.param(lambda _view: {"method": "GET", "url": "/_composeui/jobs"}, id="jobs-poll"),
+        pytest.param(
+            lambda view: {
+                "method": "POST",
+                "url": f"/_composeui/widget/{_widget_id(view.router.inputs.submit.renderer)}",
+                "data": {"event": "clicked"},
+            },
+            id="click",
+        ),
+        pytest.param(
+            lambda view: {
+                "method": "GET",
+                "url": f"/_composeui/widget/{_widget_id(view.status_bar.renderer)}",
+            },
+            id="fragment",
+        ),
+    ],
+)
+def test_the_page_that_exits_goes_on_its_way_whatever_it_asks_meanwhile(
+    request_of: Callable[[_ActingMainView], dict[str, Any]],
+) -> None:
+    """A reload would stop it, even on its way to the logout address, and blame the session."""
+    clock = _Clock()
+    with (
+        mock.patch("composeui.webcore.session.time", clock),
+        _acting_page() as (page, main_view),
+    ):
+        request = request_of(main_view)
+        exit_id = _action_id(main_view.file_menu.exit_app)
+        gone = page.client.post(f"/_composeui/widget/{exit_id}", data={"event": "triggered"})
+        # another user leaves just after
+        colleague = _Browser(page.client.app, headers={"Remote-User": "bob", PAGE_HEADER: "2" * 32})
+        colleague.get("/")
+        next_gone = colleague.post(f"/_composeui/widget/{exit_id}", data={"event": "triggered"})
+
+        own: httpx.Response = page.client.request(**request)
+        followed = page.client.get("/_composeui/jobs?follow")
+        page.client.headers[PAGE_HEADER] = "1" * 32
+        other: httpx.Response = page.client.request(**request)
+        page.client.headers[PAGE_HEADER] = "0" * 32
+        clock.now += 60.0  # the next page never came
+        stuck: httpx.Response = page.client.request(**request)
+
+    assert gone.headers["hx-redirect"] == next_gone.headers["hx-redirect"] == "/"
+    assert own.status_code == 204
+    assert "hx-refresh" not in own.headers
+    assert followed.status_code == 204  # nor does the page say that it follows no more
+    for answer in (other, stuck):
+        assert answer.headers["hx-refresh"] == "true"
+        assert answer.headers["x-composeui-reloaded"] == "ended"
+
+
 @pytest.mark.parametrize("address", ["/_composeui/jobs", "/_composeui/jobs?follow"])
 def test_the_poll_that_waited_behind_its_own_page_s_exit_lets_the_page_go(address: str) -> None:
     """A reload would stop the page on its way, and say that the session ended.
@@ -735,6 +792,25 @@ def test_the_poll_that_waited_behind_its_own_page_s_exit_lets_the_page_go(addres
     assert "hx-refresh" not in answer.headers
     assert "set-cookie" not in answer.headers
     assert session.has_ended
+
+
+@_EXITS
+def test_save_as_its_own_page_leaves_sends_it_on_where_it_went(*, answered: bool) -> None:
+    """A form's post stops the page on its way: the user would stay logged in after Log out."""
+    with _acting_page() as (page, main_view):
+        own_page = page.client.headers[PAGE_HEADER]
+        save = _save_request(main_view)
+        save["data"][PAGE_FIELD] = own_page
+        if answered:
+            exit_id = _action_id(main_view.file_menu.exit_app)
+            page.client.post(f"/_composeui/widget/{exit_id}", data={"event": "triggered"})
+        else:
+            _exit_in_another_tab(page, main_view, answered=False, tab=own_page)
+
+        answer: httpx.Response = page.client.request(**save)
+
+    assert answer.headers["refresh"] == "0; url=/"
+    assert "ended" not in answer.text
 
 
 @_EXITS

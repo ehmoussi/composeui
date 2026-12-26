@@ -238,13 +238,19 @@ async def _named_session_off_loop(request: Request) -> WebSession | None:
 
 
 def _gone_reload(request: Request) -> Response:
-    """Reload the page whose request has no session, saying why.
+    """Reload the page whose request has no session, saying why, unless the page ended it.
 
     `_session` found none, or it ended while the request waited (`ended_session`).
 
     Its session ended, or lives on in another page's (`ReloadReason`). `_session` woke it if
     it was on the disk: if it is still not in memory, it couldn't be.
+
+    Not the page that ended it itself, such as by Exit, which waits for the next page: a reload
+    would stop it on its way, even to the logout address, and tell the user of an end that they
+    asked for.
     """
+    if _store(request).left_for(page_of(request.headers)) is not None:
+        return _nothing()
     _, user_id, browser = _owner(request)
     is_kept = _store(request).peek(_session_id(request), user_id, browser) is not None
     return reload_response(ReloadReason.OUTDATED if is_kept else ReloadReason.ENDED)
@@ -471,9 +477,14 @@ def reload_poll(request: Request) -> Response:
     return Response(headers=_RELOAD)
 
 
+def _nothing() -> Response:
+    """Answer a page's request with nothing: the page stays as it is, or goes on its way."""
+    return Response(status_code=204, headers=_NO_STORE)
+
+
 async def duplicate_post(_request: Request, _error: Exception) -> Response:
     """Answer a post sent twice with nothing: the first one's answer brings its changes."""
-    return Response(status_code=204, headers=_NO_STORE)
+    return _nothing()
 
 
 async def freed_widget(_request: Request, _error: Exception) -> Response:
@@ -490,7 +501,7 @@ async def ended_session(request: Request, error: Exception) -> Response:
 def _ended_reload(request: Request, error: SessionEndedError) -> Response:
     _drop_leaving(request)
     if _is_going(request, error):
-        return Response(status_code=204, headers=_NO_STORE)
+        return _nothing()
     # one saved to the disk while the request waited lives on: it wakes, as for any request
     _session(request)
     return _gone_reload(request)
@@ -907,8 +918,10 @@ def _follow_poll(request: Request) -> Response:
         except SessionEndedError as error:  # or saved to the disk, as the fetch came
             _drop_leaving(request)
             if _is_going(request, error):
-                return Response(status_code=204, headers=_NO_STORE)
+                return _nothing()
     if session is None or followed is None:
+        if store.left_for(page_of(request.headers)) is not None:
+            return _nothing()  # it goes to the next page: nothing to say in this one
         return follow_stopped_response(request)
     answer, keeps_live = followed
     if keeps_live:
@@ -953,12 +966,15 @@ async def state_save(request: Request) -> Response:
     none, or one that didn't serve the page, such as the same session woken from the disk.
     A post that names no Save action that the page lets act, such as one disabled since,
     saves nothing (`WebSession.save`). A session that ends while the post waits gets the page
-    of an ended one.
+    of an ended one. The page that ended it itself goes on where it went (`_goes_on`).
     """
     form = await read_fields(request)
     tab = form.get(TAB_QUERY)
     session = await _session_off_loop(request, form.get(SESSION_TAG_FIELD), tab)
     if session is None:
+        left_for = _store(request).left_for(page_of(form_order(form)))
+        if left_for is not None:
+            return _goes_on(left_for)
         if await _session_off_loop(request, tab=tab) is None:
             return notice_response(request, ENDED_HEADING, ENDED_MESSAGE)
         return notice_response(request, OUTDATED_HEADING, NOT_SAVED_MESSAGE)
@@ -970,6 +986,9 @@ async def state_save(request: Request) -> Response:
                 study = await run_in_threadpool(session.save, form.get("trigger"))
         except SessionEndedError:  # while it waited, such as by Exit in another tab
             await run_in_threadpool(_drop_leaving, request, tab)
+            left_for = _store(request).left_for(page_of(order))
+            if left_for is not None:
+                return _goes_on(left_for)
             return notice_response(request, ENDED_HEADING, ENDED_MESSAGE)
         # refused, e.g. Save disabled since the page showed it: no file, and the page
         # stays (a form's post answered with no content); a notification says why
@@ -985,6 +1004,15 @@ async def state_save(request: Request) -> Response:
             SAVED_COOKIE + page, str(number), max_age=_SAVED_COOKIE_AGE, samesite="strict"
         )
     return response
+
+
+def _goes_on(url: str) -> Response:
+    """Send the page that ended its session on to `url`: its form's post stopped it on its way.
+
+    Not a redirect: the page's policy (`form-action`) lets a form's post go to no other site,
+    such as the logout address.
+    """
+    return HTMLResponse("", headers={**_NO_STORE, "Refresh": f"0; url={url}"})
 
 
 def _state_file(filename: str, body: bytes, media_type: str) -> Response:

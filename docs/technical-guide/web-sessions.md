@@ -93,6 +93,8 @@ address names.
   - A page's load goes to the same address again, which starts a new session. So does the study's
     link, which then goes to the app's page (`_loaded_again`).
   - The poll of another page that only follows other sessions stops.
+  - Save's form sent by the page whose Exit it was sends that page on where it went (see "A page
+    that ended its own session" below).
 
   A table's CSV link makes the same test itself, and finds no table. `WebSession.save` runs Save's
   action and writes the study under one hold of the lock, so the session can't end between them.
@@ -133,6 +135,15 @@ A page whose session or addresses are gone reloads, and says what it lost.
   in a corner says why, as nothing waits for the user. The page doesn't replay the action: it
   named a view of the old session, and the new one starts from its first page, with other
   views and another state.
+- **A page that ended its own session.** After Exit, or Log out in an app that closes too, the page
+  stays until the next one comes. The user can still act on it, and it can still poll. The answer
+  must not be a reload: the browser would drop the navigation under way, even the one to the logout
+  address, and the user would stay logged in. The next page would also say that the session ended.
+  So `SessionStore.drop` notes the page that left (`WebSession.departure`), before it closes the
+  session. For a minute, `_gone_reload` answers that page with nothing (`SessionStore.left_for`). A
+  page still there after that never got its answer: its next request reloads it. Save is a form's
+  post, which itself stops the navigation under way: its answer sends the page on where it went
+  (`_goes_on`).
 - **Pages of an older version.** After an upgrade that changes the backend's addresses, a tab
   left open asks for addresses that the server no longer serves, before any session check. So
   each page names ComposeUI's version, as a digest (`PAGE_VERSION`, `data-version` on `<body>`).
