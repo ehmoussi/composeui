@@ -998,6 +998,7 @@ class WebSession(RenderTarget):
         (e.g. a toolbar link, or an app's own `navigate`).
         """
         with self.lock:
+            self._check_not_ended()
             renderer = self._acting(widget_id, event)
             if renderer is None:
                 return None

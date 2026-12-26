@@ -596,6 +596,11 @@ def _has_acted(main_view: _ActingMainView) -> bool:
     return main_view.router.results.total.text == "Acted"
 
 
+def _click_request(main_view: _ActingMainView) -> dict[str, Any]:
+    url = f"/_composeui/widget/{_widget_id(main_view.router.inputs.submit.renderer)}"
+    return {"method": "POST", "url": url, "data": {"event": "click"}}
+
+
 def _pick_request(main_view: _ActingMainView) -> dict[str, Any]:
     url = f"/_composeui/widget/{_action_id(main_view.acts_menu.pick)}/file"
     return {"method": "POST", "url": url, "files": {"file": ("notes.txt", b"notes")}}
@@ -632,6 +637,7 @@ _EXITS = pytest.mark.parametrize("answered", [True, False], ids=["dropped", "lea
 @pytest.mark.parametrize(
     "request_of",
     [
+        pytest.param(_click_request, id="click"),
         pytest.param(_pick_request, id="file"),
         pytest.param(_refused_request, id="file-refused"),
         pytest.param(_open_request, id="open"),
