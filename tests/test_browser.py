@@ -12381,6 +12381,92 @@ class _HeldStepsMainView(MainView):
         series=[Series.line("Run", range(1, 7), _HELD, step=True)],
         region=ChartRegion(x=(4.5, 4.50000003)),
     )
+    deep_area: ChartView = child(
+        ChartView,
+        title="Deep Area",
+        series=[Series.line("Run", range(1, 7), _HELD, step=True, fill=True)],
+        region=ChartRegion(x=(4.5, 4.50000003)),
+    )
+
+
+def _dashed(title: str, x: list[float], y: list[float], shown: tuple[float, float]) -> Any:
+    """Get a chart of a dashed line, zoomed on a part of it."""
+    line = Series.line("Run", x, y, step=True, style=LineStyle.DASHED)
+    return child(ChartView, title=title, series=[line], region=ChartRegion(x=shown))
+
+
+@define_view
+class _DashesMainView(MainView):
+    """Charts of dashed lines, zoomed a hundred times, and a hundred thousand."""
+
+    corner: ChartView = _dashed("Corner", [1, 2, 3], [1, 2, 2], (1.995, 2.005))
+    # the first dash shown starts before the corner, which is just out of the plot
+    moved: ChartView = _dashed("Moved", [1, 2, 3], [1, 2, 2], (2.0001, 2.0101))
+    # its last value, held up to a gap
+    deep: ChartView = _dashed("Deep", [1, 2, 3], [1, 2, math.nan], (2.5, 2.50001))
+    back_corner: ChartView = _dashed("Back Corner", [3, 2, 1], [1, 2, 2], (1.995, 2.005))
+    back_moved: ChartView = _dashed("Back Moved", [3, 2, 1], [1, 2, 2], (1.9899, 1.9999))
+    back_deep: ChartView = _dashed("Back Deep", [3, 2, 1], [1, 2, 2], (1.5, 1.50001))
+    # not in steps: zoomed along the x, then along the y
+    slope: ChartView = child(
+        ChartView,
+        title="Slope",
+        series=[Series.line("Run", [1, 2], [1, 2], style=LineStyle.DASHED)],
+        region=ChartRegion(x=(1.5, 1.50001)),
+    )
+    steep: ChartView = child(
+        ChartView,
+        title="Steep",
+        series=[Series.line("Run", [1, 2], [1, 2], style=LineStyle.DASHED)],
+        region=ChartRegion(y=(1.5, 1.500001)),
+    )
+    whole: ChartView = child(
+        ChartView,
+        title="Whole",
+        series=[
+            Series.line(
+                "Run", range(6), [1, 3, math.nan, 2, 5, 4], style=LineStyle.DASHED, fill=True
+            )
+        ],
+    )
+    # several points in each column of pixels, some of them gaps
+    dense: ChartView = child(
+        ChartView,
+        title="Dense",
+        series=[
+            Series.line(
+                "Run",
+                range(4000),
+                [math.nan if index % 97 < 9 else index * 7919 % 101 for index in range(4000)],
+                style=LineStyle.DASHED,
+            )
+        ],
+    )
+    # few points beside those of another series: too few to merge
+    beside: ChartView = child(
+        ChartView,
+        title="Beside",
+        series=[
+            Series.line(
+                "Run", range(2000), [index * 7919 % 101 for index in range(2000)], fill=True
+            ),
+            Series.line("Next", range(2000, 5000), [50] * 3000),
+        ],
+    )
+    # enough points to merge, from the middle of a column of the points before them
+    after: ChartView = child(
+        ChartView,
+        title="After",
+        series=[
+            Series.line(
+                "Run",
+                range(1003, 5002),
+                [index * 7919 % 101 for index in range(3999)],
+                style=LineStyle.DASHED,
+            ),
+            Series.line("Before", range(1003), [50] * 1003),
+        ],
+    )
 
 
 @define_view
@@ -12793,7 +12879,7 @@ def test_a_step_line_holds_its_value_up_to_a_gap(browser: Browser) -> None:
     with _serve(app) as url, browser.new_context(base_url=url) as context:
         page = context.new_page()
         page.goto("/")
-        expect(page.locator("figure canvas")).to_have_count(10)
+        expect(page.locator("figure canvas")).to_have_count(11)
         linear, logs, lone = (_figure(page, title) for title in ("Linear", "Logs", "Lone"))
 
         # the line, then its area, up to the gap at 3 and to the one that ends the line, at 7
@@ -12832,7 +12918,133 @@ def test_a_step_line_holds_its_value_up_to_a_gap(browser: Browser) -> None:
         assert _drawn_at(_figure(page, "End"), [(4.95, 4), (5.05, 4)]) == [True, False]
         assert _drawn_at(_figure(page, "Back"), [(4.05, 3), (3.95, 3)], reach=1) == [True, False]
         # however far its point is
-        assert _drawn_at(_figure(page, "Deep"), [(4.500000003, 4), (4.500000027, 4)]) == [True] * 2
+        far = [4.500000003, 4.500000027]
+        assert _drawn_at(_figure(page, "Deep"), [(x, 4) for x in far]) == [True] * 2
+        assert _drawn_at(_figure(page, "Deep Area"), [(x, 2) for x in far]) == [True] * 2
+
+
+def _dashes(figure: Locator, y: float) -> tuple[list[float], list[float]]:
+    """Get the x at the middle of each dash of a flat line at `y`, and of each gap between two."""
+    dashes, gaps = figure.locator("[data-chart]").evaluate(
+        "(element, y) => { const chart = ComposeUI.charts.drawn.get(element);"
+        " const { left, width } = chart.bbox;"
+        " const row = Math.round(chart.valToPos(y, 'y', true));"
+        " const { data } = chart.ctx.getImageData(left, row, width, 1);"
+        " const isDrawn = at => data[4 * at + 3] > 90"  # half a pixel's, not the grid's
+        "   && Math.max(...data.slice(4 * at, 4 * at + 3)) - data[4 * at] > 60;"
+        " const middles = [[], []]; let start = 0;"
+        " for (let at = 1; at < width; at++) {"
+        "   if (isDrawn(at) === isDrawn(at - 1)) continue;"
+        "   const middle = (start + at) / 2;"  # the first run can be cut by the plot's side
+        "   if (start > 0) middles[isDrawn(at) ? 1 : 0].push("
+        "     chart.posToVal(middle / devicePixelRatio, 'x'));"
+        "   start = at; }"
+        " return middles; }",
+        y,
+    )
+    return dashes, gaps
+
+
+def test_a_dashed_line_keeps_its_dashes_at_each_zoom(browser: Browser) -> None:
+    app = WebApplication(build_main_view=_DashesMainView).create_starlette_app()
+    with _serve(app) as url, browser.new_context(base_url=url) as context:
+        page = context.new_page()
+        page.goto("/")
+        expect(page.locator("figure canvas")).to_have_count(12, timeout=15_000)
+
+        # the canvas gives up on a line with too many dashes, and draws it solid
+        for title in ("Deep", "Back Deep"):
+            assert len(_dashes(_figure(page, title), 2)[0]) > 20
+        assert len(_dashes(_figure(page, "Slope"), 1.5)[0]) > 20
+        steep = [(1.5, 1.5 + at / 1e8) for at in range(5, 95)]
+        assert 0.3 < sum(_drawn_at(_figure(page, "Steep"), steep, reach=1)) / len(steep) < 0.95
+
+        # the whole of a line as uPlot draws it
+        for title in ("Dense", "Whole", "Beside", "After"):
+            is_same = (
+                _figure(page, title)
+                .locator("[data-chart]")
+                .evaluate(
+                    "async element => { const chart = ComposeUI.charts.drawn.get(element);"
+                    " const { width, height } = chart.ctx.canvas;"
+                    " const drawn = async () => { let data;"
+                    # the browser draws in another way once a canvas is read several times
+                    " for (let n = 0; n < 5; n++) { chart.redraw(); await Promise.resolve();"
+                    " data = chart.ctx.getImageData(0, 0, width, height).data; }"
+                    " return data; };"
+                    " const ours = await drawn();"
+                    " chart.series[1].paths = uPlot.paths.linear();"
+                    " const theirs = await drawn();"
+                    " return theirs.some(Boolean) && theirs.every((v, at) => v === ours[at]); }"
+                )
+            )
+            assert is_same, title
+
+        # in place as the plot moves along the line
+        for start, shown in (("", (2.0003, 2.005)), ("Back ", (1.995, 1.9997))):
+            both = _dashes(_figure(page, f"{start}Corner"), 2)
+            dashes, gaps = ([(x, 2.0) for x in xs if shown[0] < x < shown[1]] for xs in both)
+            assert len(dashes) > 10
+            moved = _figure(page, f"{start}Moved")
+            assert all(_drawn_at(moved, dashes, reach=1))
+            assert not any(_drawn_at(moved, gaps))
+
+
+#: how many times the line of `_TurnsMainView` turns back in its smaller chart
+_TURNS = 5000
+
+
+def _turns(count: int) -> ChartView:
+    """Declare a chart of a filled line that goes there and back `count` times."""
+    x = [index % 2 * (2 + index % 3) for index in range(count)]
+    y = [4 - index % 5 / 5 if index < count / 2 else -2 + index % 5 / 5 for index in range(count)]
+    # a gap, then a part to the right of the others, on each side of 0
+    x, y = [*x, 5, 6, 8, 6], [*y, math.nan, 2, 2, -1]
+    return child(ChartView, title=f"Turns {count}", series=[Series.line("Path", x, y, fill=True)])
+
+
+@define_view
+class _TurnsMainView(MainView):
+    """Charts of filled lines that turn back many times."""
+
+    few: ChartView = _turns(_TURNS)
+    many: ChartView = _turns(4 * _TURNS)
+
+
+def test_the_area_of_a_line_that_turns_back_many_times(browser: Browser) -> None:
+    app = WebApplication(build_main_view=_TurnsMainView).create_starlette_app()
+    with _serve(app) as url, browser.new_context(base_url=url) as context:
+        page = context.new_page()
+        page.set_default_timeout(90_000)  # on a machine that other tests keep busy
+        page.goto("/")
+        expect(page.locator("figure canvas")).to_have_count(2)
+
+        def make_area(count: int) -> Callable[[], object]:
+            plot = _figure(page, f"Turns {count}").locator("[data-chart]")
+            # its path made, then painted
+            return lambda: plot.evaluate(
+                "element => { const chart = ComposeUI.charts.drawn.get(element);"
+                " const last = chart.data[0].length - 1;"
+                " const { fill } = chart.series[1].paths(chart, 1, 0, last);"
+                " const canvas = document.createElement('canvas');"
+                " canvas.width = 700; canvas.height = 300;"
+                " const context = canvas.getContext('2d', { willReadFrequently: true });"
+                " context.fill(fill); return context.getImageData(0, 0, 1, 1).data[0]; }"
+            )
+
+        assert growth(make_area, _TURNS) < 8
+
+        few = _figure(page, f"Turns {_TURNS}")
+        inside: list[tuple[float, float]] = [(1, 1), (1, -1), (3.9, 1), (7, 1), (6.1, -0.3)]
+        assert _drawn_at(few, inside) == [True] * 5
+        outside: list[tuple[float, float]] = [
+            (5, 1),
+            (5, -1),
+            (7, 2.5),
+            (7, -1),
+            (8, 1),
+        ]  # the last: just past the plot
+        assert not any(_drawn_at(few, outside))
 
 
 def test_a_line_fits_the_range_of_its_own_y_axis_while_it_is_shown(loops_page: Page) -> None:

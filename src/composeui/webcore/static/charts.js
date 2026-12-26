@@ -919,8 +919,9 @@
   function orderOf(spec, seriesIndex) {
     return spec.orders === undefined ? undefined : spec.orders[seriesIndex - 1];
   }
-  /* a line: uPlot's own, but one whose x are not ascending, such as a closed curve, is joined in
-     the order of its data. uPlot would join its points by x, and cut its gaps out of the plot's
+  /* a line, without what is out of the plot. One whose x are ascending has uPlot's own gaps, and
+     goes where uPlot's goes. One whose x are not, such as a closed curve, is joined in the order of
+     its data. uPlot would join its points by x, and cut its gaps out of the plot's
      whole height, with the other parts of the line there. Its parts stay in `drawn` for its dots,
      which uPlot asks for at each drawing, also of the same paths */
   /**
@@ -933,44 +934,43 @@
       ? /** @type {uPlot.Series.SteppedPathBuilderFactory} */ (uPlot.paths.stepped)({ align: 1 })
       : /** @type {uPlot.Series.LinearPathBuilderFactory} */ (uPlot.paths.linear)();
     return function (chart, seriesIndex, first, last) {
+      var dash = /** @type {uPlot.Series} */ (chart.series[seriesIndex]).dash || [];
       var order = orderOf(spec, seriesIndex);
       if (order === undefined) {
         var paths = sorted(chart, seriesIndex, first, last);
-        if (series.step && paths !== null) holdToLastGap(chart, seriesIndex, paths);
+        if (paths === null) return paths;
+        // uPlot's gaps and clip, but its line within the plot only
+        var line = sortedLine(chart, seriesIndex, first, last, series.step);
+        paths.stroke = new Path2D();
+        addTrimmed(paths.stroke, chart.bbox, line, dash);
+        if (series.fill) {
+          var key = /** @type {string} */ (
+            /** @type {uPlot.Series} */ (chart.series[seriesIndex]).scale
+          );
+          paths.fill = new Path2D();
+          addArea(paths.fill, chart.bbox, line, Math.round(areaBase(chart, key)));
+        }
         return paths;
       }
       var parts = lineParts(chart, seriesIndex, order, series.step);
       drawn.parts = parts;
       return {
-        stroke: partsPath(chart, parts),
+        stroke: partsPath(chart, parts, dash),
         fill: series.fill ? areaPath(chart, seriesIndex, parts) : null,
         clip: undefined, flags: 0,
       };
     };
   }
-  /* a step line that ends with a gap holds its last value up to it, as to the others: uPlot's path
-     ends at the last point */
-  /**
-   * @param {uPlot} chart @param {number} seriesIndex @param {uPlot.Series.Paths} paths
-   */
-  function holdToLastGap(chart, seriesIndex, paths) {
-    var ys = /** @type {(number | null | undefined)[]} */ (chart.data[seriesIndex]);
-    var gap = -1;
-    var row = ys.length - 1;
+  /* the gap that ends a line: its first row, and the row of the last point before it */
+  /** @param {(number | null | undefined)[]} ys */
+  function lastGap(ys) {
+    var start = -1;
+    var point = ys.length - 1;
     // undefined: an x of another series alone
-    for (; row >= 0 && (ys[row] === null || ys[row] === undefined); row--) {
-      if (ys[row] === null) gap = row;
+    for (; point >= 0 && (ys[point] === null || ys[point] === undefined); point--) {
+      if (ys[point] === null) start = point;
     }
-    if (gap < 0 || row < 0) return;
-    var start = pixelAt(chart, row);
-    var end = pixelAt(chart, gap);
-    var key = /** @type {string} */ (/** @type {uPlot.Series} */ (chart.series[seriesIndex]).scale);
-    var at = Math.round(chart.valToPos(/** @type {number} */ (ys[row]), key, true));
-    /** @type {Path2D} */ (paths.stroke).lineTo(end, at);
-    if (paths.fill) {
-      var base = areaBase(chart, key);
-      /** @type {Path2D} */ (paths.fill).rect(start, at, end - start, base - at);
-    }
+    return start < 0 || point < 0 ? null : { point: point, start: start };
   }
   /* where the area under a line ends, in the canvas' pixels: at 0, or the bottom of a log axis */
   /** @param {uPlot} chart @param {string} key its scale's */
@@ -1020,32 +1020,237 @@
     });
     return parts;
   }
-  /* a line through its parts. A segment past a side of the plot is left out: the dashes of a line
-     zoomed a thousand times would take seconds */
-  /** @param {uPlot} chart @param {LinePart[]} parts */
-  function partsPath(chart, parts) {
-    var box = chart.bbox;
-    var margin = 4 * uPlot.pxRatio;  // past the line's width
-    /** @param {number} from @param {number} to @param {number} start @param {number} size */
-    function isPast(from, to, start, size) {
-      return Math.max(from, to) < start - margin || Math.min(from, to) > start + size + margin;
+  /* the corners of a line whose x are ascending, in the canvas' pixels, as uPlot's path goes through
+     them: over the gaps too, which its clip hides */
+  /**
+   * @param {uPlot} chart @param {number} seriesIndex @param {number} first @param {number} last
+   * @param {boolean} step @returns {[number, number][]}
+   */
+  function sortedLine(chart, seriesIndex, first, last, step) {
+    var ys = /** @type {(number | null | undefined)[]} */ (chart.data[seriesIndex]);
+    var key = /** @type {string} */ (/** @type {uPlot.Series} */ (chart.series[seriesIndex]).scale);
+    /** @param {number} y */
+    function placeOf(y) { return Math.round(chart.valToPos(y, key, true)); }
+    /** @param {number} row */
+    function isEmpty(row) { return ys[row] === null || ys[row] === undefined; }
+    // from its own first point to its last, as uPlot: other series can have more x
+    while (first < last && isEmpty(first)) first++;
+    while (last > first && isEmpty(last)) last--;
+    if (!step && last - first >= 4 * chart.bbox.width) {
+      return mergedLine(chart, ys, first, last, placeOf);
     }
-    var path = new Path2D();
-    parts.forEach(function (part) {
-      var isDrawn = false;
-      part.points.forEach(function (point, index) {
-        var before = part.points[index - 1];
-        if (before === undefined) return;
-        if (isPast(before[0], point[0], box.left, box.width)
-          || isPast(before[1], point[1], box.top, box.height)) {
-          isDrawn = false;
-          return;
-        }
-        if (!isDrawn) path.moveTo(before[0], before[1]);
-        path.lineTo(point[0], point[1]);
-        isDrawn = true;
+    /** @type {[number, number][]} */
+    var points = [];
+    for (var row = first; row <= last; row++) {
+      var y = ys[row];
+      if (y === null || y === undefined) continue;
+      var x = pixelAt(chart, row);
+      var before = points[points.length - 1];
+      if (step && before !== undefined) points.push([x, before[1]]);
+      points.push([x, placeOf(y)]);
+    }
+    var end = points[points.length - 1];
+    var gap = step ? lastGap(ys) : null;
+    if (gap !== null && end !== undefined) points.push([pixelAt(chart, gap.start), end[1]]);
+    return points;
+  }
+  /* the corners of a line with many points per pixel, as uPlot merges them: those of a column of
+     pixels into its first point, its lowest, its highest and its last. A gap can start a column */
+  /**
+   * @param {uPlot} chart @param {(number | null | undefined)[]} ys
+   * @param {number} first @param {number} last @param {(y: number) => number} placeOf
+   * @returns {[number, number][]}
+   */
+  function mergedLine(chart, ys, first, last, placeOf) {
+    /** @type {[number, number][]} */
+    var points = [];
+    /** @type {number[]} */
+    var places = [];  // of the column's points along the y
+    var x = 0;
+    var next = -Infinity;  // the x value where the next column starts
+    function endColumn() {
+      var start = places[0];
+      var end = places[places.length - 1];
+      if (start === undefined || end === undefined) return;
+      points.push([x, start]);
+      // an axis' values go up as its pixels go down
+      [Math.max.apply(null, places), Math.min.apply(null, places)].forEach(function (edge) {
+        if (edge !== start && edge !== end) points.push([x, edge]);
       });
+      if (places.length > 1) points.push([x, end]);
+    }
+    for (var row = first; row <= last; row++) {
+      if (/** @type {number} */ (xs(chart)[row]) >= next) {
+        endColumn();
+        places = [];
+        x = pixelAt(chart, row);
+        next = chart.posToVal(x + 1, "x", true);
+      }
+      var y = ys[row];
+      if (y !== null && y !== undefined) places.push(placeOf(y));
+    }
+    endColumn();
+    return points;
+  }
+  /* a line through its parts */
+  /** @param {uPlot} chart @param {LinePart[]} parts @param {number[]} dash */
+  function partsPath(chart, parts, dash) {
+    var path = new Path2D();
+    parts.forEach(function (part) { addTrimmed(path, chart.bbox, part.points, dash); });
+    return path;
+  }
+  /* a line added to a path without what is out of the plot: the canvas makes each dash of a line,
+     those out of sight too, and a line zoomed a thousand times has tens of thousands. It draws a
+     line zoomed ten million times in part only, or not at all: its places are too large. Each piece
+     starts with a whole pattern of dashes, where the line drawn by uPlot has one: between two
+     points, the dashes stay in place as the plot moves */
+  /**
+   * @param {Path2D} path @param {uPlot.BBox} box @param {[number, number][]} points
+   * @param {number[]} dash
+   */
+  function addTrimmed(path, box, points, dash) {
+    var margin = 4 * uPlot.pxRatio;  // past the line's width
+    var lows = [box.left - margin, box.top - margin];
+    var highs = [box.left + box.width + margin, box.top + box.height + margin];
+    var pattern = dash.reduce(function (sum, length) { return sum + length; }, 0);
+    /** @param {number} index */
+    function pointAt(index) { return /** @type {[number, number]} */ (points[index]); }
+    /* a point of the segment that ends at `index`, by its share of the segment */
+    /** @param {number} index @param {number} share @returns {[number, number]} */
+    function along(index, share) {
+      var from = pointAt(index - 1);
+      var to = pointAt(index);
+      return [from[0] + share * (to[0] - from[0]), from[1] + share * (to[1] - from[1])];
+    }
+    var length = 0;  // of the line, up to the segment
+    var isDrawn = false;
+    for (var index = 1; index < points.length; index++) {
+      var from = pointAt(index - 1);
+      var to = pointAt(index);
+      var size = Math.hypot(to[0] - from[0], to[1] - from[1]);
+      // the shares of the segment where it comes into the plot, and leaves it
+      var enter = 0;
+      var leave = 1;
+      for (var side = 0; side < 2; side++) {
+        var start = /** @type {number} */ (from[side]);
+        var move = /** @type {number} */ (to[side]) - start;
+        var low = /** @type {number} */ (lows[side]) - start;
+        var high = /** @type {number} */ (highs[side]) - start;
+        if (move === 0) {
+          if (low > 0 || high < 0) leave = -1;  // past a side
+        } else {
+          enter = Math.max(enter, Math.min(low / move, high / move));
+          leave = Math.min(leave, Math.max(low / move, high / move));
+        }
+      }
+      if (enter <= leave) {
+        // back to the start of a pattern: out of the plot too, even before the segment
+        var back = pattern > 0 && size > 0 ? (length + enter * size) % pattern / size : 0;
+        if (!isDrawn) path.moveTo.apply(path, along(index, enter - back));
+        path.lineTo.apply(path, along(index, leave));
+      }
+      isDrawn = enter <= leave && leave === 1;
+      length += size;
+    }
+  }
+  /* the area between a line and its base added to a path, without what is out of the plot, as
+     `addTrimmed` does for the line: cut at each side of the plot in turn */
+  /**
+   * @param {Path2D} path @param {uPlot.BBox} box @param {[number, number][]} line
+   * @param {number} base
+   */
+  function addArea(path, box, line, base) {
+    var start = line[0];
+    var end = line[line.length - 1];
+    if (start === undefined || end === undefined) return;
+    var margin = 4 * uPlot.pxRatio;
+    /** @type {[number, number][]} */
+    var outline = [[start[0], base]];
+    outline = outline.concat(line, [[end[0], base]]);
+    // the axis of each side, its place, and which way the plot is
+    [
+      [0, box.left - margin, 1], [0, box.left + box.width + margin, -1],
+      [1, box.top - margin, 1], [1, box.top + box.height + margin, -1],
+    ].forEach(function (side) {
+      var axis = /** @type {0 | 1} */ (side[0]);
+      var place = /** @type {number} */ (side[1]);
+      var way = /** @type {number} */ (side[2]);
+      /** @type {[number, number][]} */
+      var kept = [];
+      outline.forEach(function (point, index) {
+        var before = outline[index === 0 ? outline.length - 1 : index - 1];
+        if (before === undefined) return;
+        var isIn = (point[axis] - place) * way >= 0;
+        if (isIn !== (before[axis] - place) * way >= 0) {
+          var share = (place - before[axis]) / (point[axis] - before[axis]);
+          kept.push([
+            before[0] + share * (point[0] - before[0]), before[1] + share * (point[1] - before[1]),
+          ]);
+        }
+        if (isIn) kept.push(point);
+      });
+      outline = kept;
     });
+    var corner = outline[0];
+    if (corner === undefined) return;
+    path.moveTo(corner[0], corner[1]);
+    outline.forEach(function (point) { path.lineTo(point[0], point[1]); });
+    // not `closePath`, which takes longer the more the path holds
+    path.lineTo(corner[0], corner[1]);
+  }
+  /* the most outlines that the area of a line has: the canvas takes a time that grows with the
+     square of those that cross */
+  var MAX_OUTLINES = 1000;
+  /* the area between a line that turns back many times and its base: how far the line goes from the
+     base, on each side of it, in each column of pixels */
+  /** @param {uPlot.BBox} box @param {LinePart[]} parts @param {number} base */
+  function columnsArea(box, parts, base) {
+    var margin = 4 * uPlot.pxRatio;
+    var left = Math.floor(box.left - margin);
+    var count = Math.ceil(box.width + 2 * margin);
+    /** @param {number} y */
+    function within(y) {
+      return Math.max(box.top - margin, Math.min(box.top + box.height + margin, y));
+    }
+    var floor = within(base);
+    var tops = new Float64Array(count).fill(floor);
+    var bottoms = new Float64Array(count).fill(floor);
+    /** @param {number} column @param {number} y */
+    function reach(column, y) {
+      if (y < /** @type {number} */ (tops[column])) tops[column] = y;
+      if (y > /** @type {number} */ (bottoms[column])) bottoms[column] = y;
+    }
+    parts.forEach(function (part) {
+      for (var index = 1; index < part.points.length; index++) {
+        var from = /** @type {[number, number]} */ (part.points[index - 1]);
+        var to = /** @type {[number, number]} */ (part.points[index]);
+        if (from[0] > to[0]) {
+          var swapped = from;
+          from = to;
+          to = swapped;
+        }
+        var start = Math.max(from[0] - left, 0);
+        var end = Math.min(to[0] - left, count);
+        if (start > end || start >= count) continue;
+        var slope = to[0] === from[0] ? 0 : (to[1] - from[1]) / (to[0] - from[0]);
+        var y = slope === 0 ? from[1] : from[1] + (start + left - from[0]) * slope;
+        reach(Math.floor(start), y);
+        for (var column = Math.floor(start) + 1; column < end; column++) {
+          y = from[1] + (column + left - from[0]) * slope;
+          reach(column - 1, y);  // at the side between the two columns
+          reach(column, y);
+        }
+        // the column before an end at a column's side, which has no width in the next one
+        reach(Math.max(Math.floor(start), Math.ceil(end) - 1), slope === 0
+          ? to[1] : from[1] + (end + left - from[0]) * slope);
+      }
+    });
+    var path = new Path2D();
+    for (var place = 0; place < count; place++) {
+      var top = within(/** @type {number} */ (tops[place]));
+      var bottom = within(/** @type {number} */ (bottoms[place]));
+      if (top < bottom) path.rect(left + place, top, 1, bottom - top);
+    }
     return path;
   }
   /* the area between a line whose x turn back and 0, or the bottom of a log axis: an outline for each
@@ -1056,19 +1261,14 @@
     var key = /** @type {string} */ (/** @type {uPlot.Series} */ (chart.series[seriesIndex]).scale);
     var base = areaBase(chart, key);
     var path = new Path2D();
+    /** @type {[number, number][][]} */
+    var runs = [];
     /** @param {[number, number][]} run */
     function close(run) {
-      var ends = [
-        /** @type {[number, number]} */ (run[0]), /** @type {[number, number]} */ (run[run.length - 1])
-      ];
-      if (/** @type {[number, number]} */ (ends[0])[0] > /** @type {[number, number]} */ (ends[1])[0]) {
-        run.reverse();
-        ends.reverse();
-      }
-      path.moveTo(/** @type {[number, number]} */ (ends[0])[0], base);
-      run.forEach(function (point) { path.lineTo(point[0], point[1]); });
-      path.lineTo(/** @type {[number, number]} */ (ends[1])[0], base);
-      path.closePath();
+      var start = /** @type {[number, number]} */ (run[0]);
+      var end = /** @type {[number, number]} */ (run[run.length - 1]);
+      if (start[0] > end[0]) run.reverse();
+      runs.push(run);
     }
     parts.forEach(function (part) {
       /** @type {[number, number][]} */
@@ -1086,6 +1286,8 @@
       });
       close(run);
     });
+    if (runs.length > MAX_OUTLINES) return columnsArea(chart.bbox, parts, base);
+    runs.forEach(function (run) { addArea(path, chart.bbox, run, base); });
     return path;
   }
   /* the last rows of the parts that a line can't show, narrower and lower than a pixel (see
