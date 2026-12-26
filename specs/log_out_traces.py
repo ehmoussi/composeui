@@ -39,7 +39,7 @@ if TYPE_CHECKING:
     from starlette.applications import Starlette
 
     from composeui.core.jobs import Job
-    from composeui.webcore.session import WebSession
+    from composeui.webcore.session import Answer, WebSession
 
 _LOGOUT_URL = "/oauth2/sign_out?rd=%2F"
 _SETTINGS = WebSettings(user_header="Remote-User", logout_url=_LOGOUT_URL)
@@ -160,6 +160,21 @@ class _Run:
     def log_out(self) -> None:
         self.request("POST", _LOG_OUT)
 
+    def log_out_after_exit(self) -> None:
+        """Click Log out as another tab's Exit ends the session, once the request found it."""
+        session = self._session
+        assert session is not None
+        clicked = session.log_out_clicked
+
+        def exit_first() -> Answer:
+            store = self.starlette.state.sessions
+            store.drop(next(iter(store._entries)))  # noqa: SLF001 (its only session)
+            self.lines.append({"state": self._state()})
+            return clicked()
+
+        session.log_out_clicked = exit_first  # type: ignore[method-assign]
+        self.log_out()
+
     def click(self, view: ButtonView | DialogView, event: str) -> None:
         renderer = view.renderer
         assert isinstance(renderer, WebRenderer)
@@ -218,6 +233,12 @@ def _ask(run: _Run) -> None:
     run.request("GET", "/")
 
 
+def _ended_meanwhile(run: _Run) -> None:
+    """Click Log out as the session ends: the page leaves, without the app's question."""
+    run.log_out_after_exit()
+    run.request("GET", "/")
+
+
 def _job(run: _Run) -> None:
     run.log_out()
     run.request("GET", _POLL)
@@ -268,6 +289,7 @@ RUNS: dict[str, tuple[str, Callable[[_Run], None], bool]] = {
     "stay": ("stay", _stay, False),
     "ask": ("ask", _ask, True),
     "askclose": ("askclose", _ask, True),
+    "ended-meanwhile": ("ask", _ended_meanwhile, True),
     "job": ("job", _job, True),
     "job-then-log-out": ("job", _job_then_log_out, True),
     "job-then-page": ("job", _job_then_page, True),

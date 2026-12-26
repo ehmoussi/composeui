@@ -77,6 +77,25 @@ address names.
   it came. Then it reloads at the next reload marked out of date, such as a `--reload` server's
   after a restart, and asks for what Save's action changed. Another press or a key ends the wait for
   the reload too.
+- **A session that ends while a request waits.** A request finds its session, then waits for the
+  session's lock. Meanwhile, Exit in another tab can close the session. So each of these requests
+  checks that the session goes on once it holds the lock, before it runs the app's code or reads the
+  model (`WebSession._check_not_ended`). Exit's event lets the lock go before its answer drops the
+  session, so the event marks the session first (`is_leaving`), and the check refuses both. The
+  requests are Open, Save, a file, Log out, a fragment, a jobs poll, a page's load, and the study's
+  link. `SessionEndedError` stops the request, which gets the answer of a request without a session:
+  - By default, the page reloads (`ended_session` in `routes.py`). A session saved to the disk
+    meanwhile wakes then.
+  - A poll or a fragment of the page whose Exit it was gets an empty answer: a reload would stop
+    that page on its way (`SessionEndedError.page`).
+  - Save's form gets the page that says the study wasn't saved, and Log out goes to the logout
+    address.
+  - A page's load goes to the same address again, which starts a new session. So does the study's
+    link, which then goes to the app's page (`_loaded_again`).
+  - The poll that only follows other sessions stops.
+
+  A table's CSV link makes the same test itself, and finds no table. `WebSession.save` runs Save's
+  action and writes the study under one hold of the lock, so the session can't end between them.
 
 ## Reloaded pages
 

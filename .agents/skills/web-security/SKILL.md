@@ -156,7 +156,10 @@ the checklist; the [OWASP Top 10](https://owasp.org/Top10/) is the overview.
     is false: an event, a file, Open's and Save's action. A request that only reads uses
     `_widget` (`tests/test_code_rules.py`). `_acting`, and `_known` for a request whose answer
     htmx reads, raise `FreedWidgetError` for a widget of a page that the session freed: the route
-    answers with a reload (`freed_widget`), and the post acts on nothing. A renderer
+    answers with a reload (`freed_widget`), and the post acts on nothing. A new method of
+    `WebSession` that acts, or reads the model, for a request calls `_check_not_ended` first, under
+    the lock: another tab's Exit can end the session while the request waits
+    (`SessionEndedError`). A renderer
     that overrides `takes_events`, as a table that still scrolls while disabled, checks each event
     in its `dispatch`.
 11. **Expect a post twice, late, or out of order.** `PostOrder` serves a page's posts in order and

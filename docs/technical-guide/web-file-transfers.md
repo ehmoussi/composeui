@@ -98,9 +98,10 @@ request order and session lifetime, see [Sessions on the web](web-sessions.md).
   the page shown and its address, as any event's answer does: the page doesn't reload when the
   study opens.
 - **Save and download a study.** The Save form sends `POST /_composeui/state/download` without
-  htmx. The response contains the study file, and the session marks the study as saved.
-  `GET /_composeui/state` downloads the study without marking it as saved. A link can request
-  the file without an explicit Save action, and the user may never get the file.
+  htmx. `WebSession.save` fires the action, then writes the study. The response contains the study
+  file, and the session marks the study as saved. `GET /_composeui/state` downloads the study
+  without marking it as saved. A link can request the file without an explicit Save action, and
+  the user may never get the file.
 - **What Save's action changed.** The file can't carry it. `WebSession.trigger_save` keeps the
   changed views in `pending`, as a job's callback does. The next answer sends them, the new
   address, and the language, the title and the jobs' poller if they changed. See "What the

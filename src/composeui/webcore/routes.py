@@ -36,7 +36,7 @@ from composeui.webcore.page import (
     ReloadReason,
 )
 from composeui.webcore.rendertarget import SESSION_QUERY, TAB_QUERY
-from composeui.webcore.session import MAX_STATE_SIZE, answering
+from composeui.webcore.session import MAX_STATE_SIZE, SessionEndedError, answering
 from composeui.webcore.stale import (
     ENDED_HEADING,
     ENDED_MESSAGE,
@@ -234,7 +234,9 @@ async def _named_session_off_loop(request: Request) -> WebSession | None:
 
 
 def _gone_reload(request: Request) -> Response:
-    """Reload the page whose request `_session` found no session for, saying why.
+    """Reload the page whose request has no session, saying why.
+
+    `_session` found none, or it ended while the request waited (`ended_session`).
 
     Its session ended, or lives on in another page's (`ReloadReason`). `_session` woke it if
     it was on the disk: if it is still not in memory, it couldn't be.
@@ -363,6 +365,40 @@ def _before_session(request: Request) -> Response | None:
     return cookies_needed_page(request, address)
 
 
+def _drop_leaving(request: Request, tab: object = None) -> None:
+    """Drop the request's session if an answer on its way does so (`WebSession.is_leaving`).
+
+    Rather than wait for that answer, which may never leave: the same request, sent again,
+    would find the session.
+    """
+    _, user_id, browser = _owner(request)
+    session_id = _session_id(request, tab)
+    session = _store(request).peek(session_id, user_id, browser)
+    if session is not None and session.is_leaving:
+        _store(request).drop(session_id)
+
+
+def _loaded_again(load: Callable[[Request], Response]) -> Callable[[Request], Response]:
+    """Send the browser to the same address again when the session ends while `load` waits.
+
+    Exit in another tab ends it this way. The second load finds no session: a page starts a new
+    one.
+    """
+
+    @functools.wraps(load)
+    def loaded(request: Request) -> Response:
+        try:
+            return load(request)
+        except SessionEndedError:
+            _drop_leaving(request)
+            query = request.url.query
+            address = request.url.path + (f"?{query}" if query else "")
+            return RedirectResponse(address, status_code=303, headers=_NO_STORE)
+
+    return loaded
+
+
+@_loaded_again
 def homepage(request: Request) -> Response:
     """Show the app; one with pages is sent to its first page's address."""
     instead = _before_session(request)
@@ -381,6 +417,7 @@ def homepage(request: Request) -> Response:
     return _page_response(request, session, html)
 
 
+@_loaded_again
 def page(request: Request) -> Response:
     """Show the app on the page of the address's route (`/<route>`).
 
@@ -435,6 +472,30 @@ async def freed_widget(_request: Request, _error: Exception) -> Response:
     return reload_response(ReloadReason.OUTDATED)
 
 
+async def ended_session(request: Request, error: Exception) -> Response:
+    """Reload a page whose session ended while its request waited, such as by another tab's Exit."""
+    assert isinstance(error, SessionEndedError)
+    return await run_in_threadpool(_ended_reload, request, error)
+
+
+def _ended_reload(request: Request, error: SessionEndedError) -> Response:
+    _drop_leaving(request)
+    if _is_going(request, error):
+        return Response(status_code=204, headers=_NO_STORE)
+    # one saved to the disk while the request waited lives on: it wakes, as for any request
+    _session(request)
+    return _gone_reload(request)
+
+
+def _is_going(request: Request, error: SessionEndedError) -> bool:
+    """Tell whether the request's own page ended the session, e.g. its Exit: it goes away.
+
+    Such as its jobs poll, which waited behind Exit: a reload would stop the page on its way,
+    and tell the user of an end that they asked for.
+    """
+    return error.page is not None and error.page == page_of(request.headers)
+
+
 async def widget_event(request: Request) -> Response:
     """Dispatch a browser event to a widget; respond with every fragment it changed."""
     session = await _session_off_loop(request)
@@ -472,8 +533,12 @@ async def log_out(request: Request) -> Response:
     if session is None:
         return Response(headers={**_NO_STORE, "HX-Redirect": logout_url})
     with session.held(), answering(page_of(request.headers)):
-        async with session.post_order.turn(request.headers):
-            result = await run_in_threadpool(session.log_out_clicked)
+        try:
+            async with session.post_order.turn(request.headers):
+                result = await run_in_threadpool(session.log_out_clicked)
+        except SessionEndedError:  # while it waited, such as by Exit in another tab
+            await run_in_threadpool(_drop_leaving, request)
+            return Response(headers={**_NO_STORE, "HX-Redirect": logout_url})
         return _widget_response(request, session, result)
 
 
@@ -818,8 +883,13 @@ def _follow_poll(request: Request) -> Response:
     tag = request.headers.get(SESSION_TAG_HEADER)
     followed = None
     if session is not None and (tag is None or tag == session.page_tag):
-        with answering(page_of(request.headers)):
-            followed = session.follow()
+        try:
+            with answering(page_of(request.headers)):
+                followed = session.follow()
+        except SessionEndedError as error:  # or saved to the disk, as the fetch came
+            _drop_leaving(request)
+            if _is_going(request, error):
+                return Response(status_code=204, headers=_NO_STORE)
     if session is None or followed is None:
         return follow_stopped_response(request)
     answer, keeps_live = followed
@@ -841,6 +911,7 @@ def _polled(request: Request, session: WebSession, answer: Answer) -> Response:
     return _answered(session, answer)
 
 
+@_loaded_again
 def state_download(request: Request) -> Response:
     """Download the session's state as a file, the web side of `MainView.save_state`.
 
@@ -850,7 +921,7 @@ def state_download(request: Request) -> Response:
     session = _session(request)
     if session is None:
         return RedirectResponse("/", status_code=303)
-    return _state_file(session)
+    return _state_file(*session.save_state())
 
 
 async def state_save(request: Request) -> Response:
@@ -862,7 +933,8 @@ async def state_save(request: Request) -> Response:
     the user could believe it was. Whether the work is lost depends on the cookie's session:
     none, or one that didn't serve the page, such as the same session woken from the disk.
     A post that names no Save action that the page lets act, such as one disabled since,
-    saves nothing (`WebSession.trigger_save`).
+    saves nothing (`WebSession.save`). A session that ends while the post waits gets the page
+    of an ended one.
     """
     form = await read_fields(request)
     tab = form.get(TAB_QUERY)
@@ -874,15 +946,17 @@ async def state_save(request: Request) -> Response:
     order = form_order(form)
     # after the page's posts sent before it, e.g. a field's value as Save took the focus
     with session.held():
-        async with session.post_order.turn(order):
-            saves = await run_in_threadpool(session.trigger_save, form.get("trigger"))
-            # refused, e.g. Save disabled since the page showed it: no file, and the page
-            # stays (a form's post answered with no content); a notification says why
-            response = (
-                _state_file(session, is_save=True)
-                if saves
-                else Response(status_code=204, headers=_NO_STORE)
-            )
+        try:
+            async with session.post_order.turn(order):
+                study = await run_in_threadpool(session.save, form.get("trigger"))
+        except SessionEndedError:  # while it waited, such as by Exit in another tab
+            await run_in_threadpool(_drop_leaving, request, tab)
+            return notice_response(request, ENDED_HEADING, ENDED_MESSAGE)
+        # refused, e.g. Save disabled since the page showed it: no file, and the page
+        # stays (a form's post answered with no content); a notification says why
+        response = (
+            Response(status_code=204, headers=_NO_STORE) if study is None else _state_file(*study)
+        )
     post = post_of(order)
     if post is not None:
         # the page puts off a reload while Save's answer may still come, which a reload
@@ -894,8 +968,7 @@ async def state_save(request: Request) -> Response:
     return response
 
 
-def _state_file(session: WebSession, *, is_save: bool = False) -> Response:
-    filename, body, media_type = session.save_state(is_save=is_save)
+def _state_file(filename: str, body: bytes, media_type: str) -> Response:
     headers = {**_NO_STORE, "Content-Disposition": f'attachment; filename="{filename}"'}
     return Response(body, media_type=media_type, headers=headers)
 

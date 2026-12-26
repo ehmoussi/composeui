@@ -69,7 +69,7 @@ from composeui.webcore.page import (
     jobs_poller,
 )
 from composeui.webcore.rendertarget import call_in_session
-from composeui.webcore.session import Hibernation, SessionStore, WebSession
+from composeui.webcore.session import Hibernation, SessionEndedError, SessionStore, WebSession
 from composeui.webcore.webapplication import (
     MAX_COOKIE_AGE,
     WebApplication,
@@ -816,10 +816,10 @@ def test_a_session_that_ends_as_its_page_asks_is_neither_followed_nor_kept() -> 
     assert session is not None
     store.drop(session_id)
 
-    followed = session.follow()
+    with pytest.raises(SessionEndedError):
+        session.follow()
     store.visit(session_id)  # the ask's count of a use, once the session is gone: nothing
 
-    assert followed is None
     store.close_all()
 
 
