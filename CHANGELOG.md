@@ -135,6 +135,8 @@ backends' modules included, can change in any release without an entry here.
   new session.
 - On the web, a click on Log out could leave its page as it was, when another tab asked the server
   for something at that moment: the other tab went to the logout address instead.
+- On the web, while Exit or Log out ended a session, the server could answer no other user until
+  that session's work, such as a job's callback, was over. Now it goes on answering them.
 - On the web, quick clicks could act on another row than the one chosen, or be lost. After a click
   on a table's row, a click on a button, then the same on the next row, the button could act on a
   later row. On a slow network, it did even with 0.3 s between the clicks. Of three quick clicks on

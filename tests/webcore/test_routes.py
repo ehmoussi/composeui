@@ -844,3 +844,32 @@ def test_a_log_out_takes_its_own_page_away_not_the_one_that_asks_just_after(
 
     assert answer.headers["location" if opens else "hx-redirect"] == "/bye"
     assert polled == [False]
+
+
+def test_the_server_answers_the_other_requests_while_exit_waits_to_end_its_session(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Its end waits for the session's lock, which a job's callback can hold."""
+    reached, release = threading.Event(), threading.Event()
+    with _acting_page() as (page, main_view), ThreadPoolExecutor(1) as executor:
+        session = _session_of(cast("Starlette", page.client.app), page.client, "ada")
+        close = session.close
+
+        def held() -> None:
+            reached.set()
+            if not release.wait(10):
+                msg = "no other request was answered while Exit ended its session"
+                raise TimeoutError(msg)
+            close()
+
+        monkeypatch.setattr(session, "close", held)
+        address = f"/_composeui/widget/{_action_id(main_view.file_menu.exit_app)}"
+        leaving = executor.submit(page.client.post, address, data={"event": "triggered"})
+        try:
+            assert reached.wait(10)
+            assert page.client.get("/_composeui/jobs").is_success
+            assert not leaving.done()
+        finally:
+            release.set()
+
+        assert leaving.result(10).headers["hx-redirect"] == "/"
