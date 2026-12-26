@@ -300,15 +300,15 @@ Not on Textual.
   `/_composeui/jobs` is not enough: changes shown sooner than a `DisplayDelay` allows (0.02 s at
   least), or than the 2 s of a page that follows other sessions, or too many polls for the server.
 - **htmx 4** (Next). The page moves to htmx 4, which swaps the fragments of one answer together:
-  1,000 out-of-band fragments take 80 ms, against 270 ms with htmx 2 patched (see
-  [Requests and updates](docs/technical-guide/web-backend.md#requests-and-updates)). The post
-  numbers and the order of the answers move from XHR to `fetch`: `page.js` holds an answer back
-  in the request's `onload`, and reads its `progress` events. The events and
-  the settings change names, error answers swap, and a swap settles after 1 ms by default: it
-  must still settle at once, else a click on a new fragment can be lost.
-  Remove the three patches of htmx 2 then. The one of a new element's look stays useless only
-  while a swap settles at once. The one that sends each click at once needs its equivalent: htmx 4
-  must not hold a click behind the one before it.
+  1,000 out-of-band fragments take 80 ms, against 270 ms with htmx 2 patched (see [Requests and
+  updates](docs/technical-guide/web-backend.md#requests-and-updates)). The post numbers and the
+  order of the answers move from XHR to `fetch`: `page.js` holds an answer back in the request's
+  `onload`, and reads its `progress` events. So do the page's report of the lost answers and the
+  dialog that `htmx:oobErrorNoTarget` adds. The events and the settings change names, error answers
+  swap, and a swap settles after 1 ms by default: it must still settle at once, else a click on a
+  new fragment can be lost. Remove the three patches of htmx 2 then. The one of a new element's look
+  stays useless only while a swap settles at once. The one that sends each click at once needs its
+  equivalent: htmx 4 must not hold a click behind the one before it.
 
 ## Deployment and users
 

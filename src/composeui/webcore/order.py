@@ -6,7 +6,8 @@ reach the server in the other order, and the click would see the old value. The 
 numbers its posts (`page.js`), and each one waits here for the one before it.
 
 The answers may cross on their way back too: the session numbers those of each page, and
-the page shows them in that order.
+the page shows them in that order. One can be lost: the page's next requests name it, and
+the session sends again the widgets that it brought.
 """
 
 from __future__ import annotations
@@ -16,10 +17,13 @@ import contextlib
 import re
 import sys
 from collections import OrderedDict
-from typing import TYPE_CHECKING
+from collections.abc import Mapping
+from typing import TYPE_CHECKING, Any, NamedTuple
+
+import attrs
 
 if TYPE_CHECKING:
-    from collections.abc import AsyncIterator, Callable, Mapping
+    from collections.abc import AsyncIterator, Callable
 
 #: the headers of a post: its page's id, made as the page loads, and its number there, from 1
 PAGE_HEADER = "X-ComposeUI-Page"
@@ -33,8 +37,15 @@ ORDER_TIMEOUT = 2.0
 #: forgotten, e.g. a page reloaded since: one of its posts would wait for nothing
 MAX_PAGES = 32
 #: the pages a session numbers the answers of; one forgotten, the least recently answered,
-#: loads again at its next answer. Many more than the tabs of a browser: a number each
+#: gets numbers from 1 again, which it follows. Many more than the tabs of a browser: a number each,
+#: and the ids of the widgets of its answers on their way
 MAX_ANSWERED_PAGES = 256
+#: the headers of a request that say which answers its page got (`AnswerReport`)
+SHOWN_HEADER = "X-ComposeUI-Shown"
+LOST_HEADER = "X-ComposeUI-Lost"
+#: how many answers of a page are kept until it reports them: many more than those on their way at
+#: once. Past it, the oldest is forgotten
+_MAX_SENT = 256
 _PAGE_PATTERN = re.compile(r"[0-9a-f]{32}")
 _POST_PATTERN = re.compile(r"[1-9][0-9]{0,8}")
 #: how many numbers not come yet, below a page's highest, are kept, e.g. that of a post
@@ -219,20 +230,103 @@ class PostOrder:
         return kept
 
 
-class AnswerOrder:
-    """The numbers of a session's answers, from 1 for each of its pages."""
+class AnswerReport(NamedTuple):
+    """What a request says of the answers that its page got before."""
+
+    #: the page waits for none up to this number: it showed them, but for those `lost`
+    shown: int
+    #: the numbers of those that never came, or too late to show in their order
+    lost: frozenset[int]
+
+
+@attrs.frozen
+class SentChanges:
+    """What an answer brought: enough to send it again as it now is, without its text."""
+
+    #: the widgets that changed, by id, each with the parts of it that did (`changed_parts`)
+    widgets: Mapping[str, Mapping[str, Any]] = attrs.field(factory=dict)
+    #: the ids, of `widgets`, drawn at the end of the page: nothing else removes one
+    drawn_apart: frozenset[str] = frozenset()
+    #: whether the page's address that it gave replaced the one before; None without one
+    replaces: bool | None = None
+    #: where it sent the page instead, e.g. the logout address; None to stay
+    leaves_to: str | None = None
+
+
+class _Answers:
+    """A page's answers: the last one's number, and what each brought until the page reports it."""
+
+    __slots__ = ("last", "sent")
 
     def __init__(self) -> None:
-        #: each page's last number, the page answered least recently first
-        self._last: OrderedDict[str, int] = OrderedDict()
+        self.last = 0
+        self.sent: dict[int, SentChanges] = {}
 
-    def number(self, page: str) -> int:
-        """Get the number of the next answer to `page`."""
-        number = self._last.pop(page, 0) + 1
-        self._last[page] = number
-        if len(self._last) > MAX_ANSWERED_PAGES:
-            self._last.popitem(last=False)
-        return number
+
+class AnswerOrder:
+    """The numbers of a session's answers, from 1 for each of its pages.
+
+    An answer can be lost on its way. So each page's next request says which came
+    (`AnswerReport`), and until then the order keeps which widgets each one brought.
+    """
+
+    def __init__(self) -> None:
+        #: each page's answers, the page answered least recently first
+        self._pages: OrderedDict[str, _Answers] = OrderedDict()
+
+    def number(self, page: str, sent: SentChanges, report: AnswerReport | None = None) -> int:
+        """Get the number of the next answer to `page`, which brings `sent`.
+
+        `sent` includes what the page lost (`lost`). So the answers up to the number that its
+        `report` gives are forgotten: the page showed them, or this one brings them again.
+        """
+        answers = self._pages.setdefault(page, _Answers())
+        self._pages.move_to_end(page)
+        # a report of more answers than there are is of those before the page was forgotten
+        if report is not None and report.shown <= answers.last:
+            for number in [number for number in answers.sent if number <= report.shown]:
+                del answers.sent[number]
+        answers.last += 1
+        # one without a widget too: it may have brought the page's title, or its address
+        answers.sent[answers.last] = sent
+        if len(answers.sent) > _MAX_SENT:
+            del answers.sent[next(iter(answers.sent))]
+        if len(self._pages) > MAX_ANSWERED_PAGES:
+            self._pages.popitem(last=False)
+        return answers.last
+
+    def forget_departures(self) -> None:
+        """Send no page where a lost answer did: the user logs out again, and may log in since."""
+        for answers in self._pages.values():
+            for number, sent in answers.sent.items():
+                if sent.leaves_to is not None:
+                    answers.sent[number] = attrs.evolve(sent, leaves_to=None)
+
+    def is_departing(self, page: str, report: AnswerReport | None) -> bool:
+        """Tell whether an answer sent `page` away, which may not have got it."""
+        return any(
+            sent.leaves_to is not None
+            and (report is None or number > report.shown or number in report.lost)
+            for number, sent in self._pages.get(page, _Answers()).sent.items()
+        )
+
+    def lost_address(self, page: str, report: AnswerReport) -> bool:
+        """Tell whether `page` lost the last address that an answer gave it."""
+        answers = self._pages.get(page, _Answers())
+        given = [number for number, sent in answers.sent.items() if sent.replaces is not None]
+        return len(given) > 0 and given[-1] in report.lost
+
+    def lost(self, page: str, report: AnswerReport) -> list[SentChanges] | None:
+        """Get what the answers that `page` lost brought, until an answer brings it (`number`).
+
+        None for a page forgotten (`MAX_ANSWERED_PAGES`), which can have lost anything.
+        """
+        answers = self._pages.get(page)
+        if answers is None:
+            return None
+        if report.shown > answers.last:  # sent before the page was forgotten (`number`)
+            return []
+        return [sent for number, sent in answers.sent.items() if number in report.lost]
 
 
 def form_order(form: Mapping[str, object]) -> dict[str, str]:
@@ -254,3 +348,17 @@ def page_of(headers: Mapping[str, str]) -> str | None:
     """Get the id of the page that sent `headers`; None without one, or invalid."""
     page = headers.get(PAGE_HEADER, "")
     return page if _PAGE_PATTERN.fullmatch(page) is not None else None
+
+
+def report_of(headers: Mapping[str, str]) -> AnswerReport | None:
+    """Get what the page that sent `headers` says of its answers.
+
+    None without a valid `SHOWN_HEADER`. An invalid number of a lost answer is left out.
+    """
+    shown = headers.get(SHOWN_HEADER, "")
+    if _POST_PATTERN.fullmatch(shown) is None:
+        return None
+    lost = headers.get(LOST_HEADER, "").split(",")
+    numbers = {int(number) for number in lost if _POST_PATTERN.fullmatch(number) is not None}
+    # none above `shown`: the order would keep it, brought again, however often it is named
+    return AnswerReport(int(shown), frozenset(n for n in numbers if n <= int(shown)))

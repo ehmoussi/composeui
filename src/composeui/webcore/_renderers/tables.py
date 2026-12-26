@@ -45,6 +45,7 @@ from composeui.webcore.markup import Html
 from composeui.webcore.serverfiles import resolve_roots
 from composeui.webcore.webrenderer import (
     _MARK_ICONS,
+    _WHOLE,
     KEEP_SCROLL,
     TView,
     UnsupportedEventError,
@@ -215,6 +216,7 @@ class WebFilterBarRenderer(WebRenderer[TView]):
 
     #: the parts each part holds, which swap with it rather than apart
     _parts_inside: ClassVar[Mapping[str, tuple[str, ...]]] = _BAR_PARTS_INSIDE
+    _part_marks: ClassVar[tuple[str, ...]] = ("_dirty_parts", "_is_whole_dirty")
 
     def __init__(self, view: TView) -> None:
         super().__init__(view)
@@ -660,6 +662,7 @@ class WebTableRenderer(WebFilterBarRenderer[TableViewLike]):
 
     _role = "table"
     _parts_inside = MappingProxyType({**_BAR_PARTS_INSIDE, "body": ("menu", "edited")})
+    _part_marks = ("_dirty_parts", "_is_whole_dirty", "_edited_rows")
 
     def __init__(self, view: TableViewLike) -> None:
         super().__init__(view)
@@ -2332,6 +2335,12 @@ class WebSourceTableRenderer(WebFilterBarRenderer[SourceTableViewLike]):
     def _copy(self, _form: Mapping[str, str]) -> None:
         self._copied = self._view.selection_text()
         self._mark_parts("copied")
+
+    @override
+    def show_again(self, parts: Mapping[str, Any] = _WHOLE) -> None:
+        super().show_again(parts)
+        if "copied" in parts.get("_dirty_parts", ()):  # the page still waits for the text
+            self._copied = self._view.selection_text()
 
     def _copied_html(self, *, oob: bool = False) -> Markup:
         """Render the hidden element posting a copy, holding the text copied once answered.

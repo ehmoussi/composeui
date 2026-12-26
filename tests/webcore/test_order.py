@@ -1,4 +1,4 @@
-"""Tests of the order in which the web backend handles the posts of a page."""
+"""Tests of the order of a page's posts and answers on the web, and of an answer lost."""
 
 from __future__ import annotations
 
@@ -11,7 +11,9 @@ import tracemalloc
 from typing import TYPE_CHECKING, Any
 from unittest import mock
 
+import attrs
 import pytest
+from typing_extensions import override
 
 pytest.importorskip("starlette")
 # Starlette's test client: httpx2, which needs Python 3.11, or httpx before it
@@ -20,22 +22,72 @@ pytest.importorskip("httpx2" if sys.version_info >= (3, 11) else "httpx")
 from hypothesis import given
 from hypothesis import strategies as st
 
+from composeui.core.application import WebSettings
+from composeui.core.view import (
+    ButtonView,
+    CellWidget,
+    CheckListView,
+    ComboBoxView,
+    ConsoleView,
+    DateRangeInputView,
+    DialogView,
+    FilePathInputView,
+    FileUploadView,
+    FormDialogView,
+    LabelView,
+    ListSource,
+    ListView,
+    MainView,
+    PageView,
+    Router,
+    SelectionMode,
+    SourceTableView,
+    TableView,
+    TabPage,
+    TabView,
+    TextEditorView,
+    TreeNode,
+    TreeView,
+    VerticalView,
+    View,
+    child,
+    define_view,
+)
 from composeui.webcore import order as order_module
 from composeui.webcore.order import (
+    LOST_HEADER,
     PAGE_FIELD,
     PAGE_HEADER,
     POST_FIELD,
     POST_HEADER,
+    SHOWN_HEADER,
     AnswerOrder,
+    AnswerReport,
     DuplicatePostError,
     PostOrder,
+    SentChanges,
+    report_of,
 )
+from composeui.webcore.webapplication import WebApplication
 from tests.growth import growth
-from tests.webcore.support import _action_id, _element, _field_id
+from tests.webcore.support import (
+    _action_id,
+    _Browser,
+    _element,
+    _field_id,
+    _find,
+    _swapped,
+    _widget_id,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Callable
+    from pathlib import Path
 
+    if sys.version_info >= (3, 11):
+        import httpx2 as httpx
+    else:
+        import httpx
     from starlette.testclient import TestClient
 
     from tests.hello import HelloMainView
@@ -521,7 +573,613 @@ def test_the_answers_of_each_page_are_numbered_apart(monkeypatch: pytest.MonkeyP
     monkeypatch.setattr("composeui.webcore.order.MAX_ANSWERED_PAGES", 2)
     order = AnswerOrder()
 
-    assert [order.number(page) for page in "abab"] == [1, 1, 2, 2]
-    order.number("a")
-    order.number("c")  # one page too many: the least recently answered is forgotten
-    assert [order.number(page) for page in "acb"] == [4, 2, 1]
+    assert [order.number(page, SentChanges()) for page in "abab"] == [1, 1, 2, 2]
+    order.number("a", SentChanges())
+    order.number("c", SentChanges())  # one page too many: the least recently answered is forgotten
+    assert [order.number(page, SentChanges()) for page in "acb"] == [4, 2, 1]
+
+
+def _sent(name: str) -> SentChanges:
+    return SentChanges({name: {}})
+
+
+def test_an_answer_lost_stays_known_until_another_brings_it_and_one_shown_is_forgotten() -> None:
+    order = AnswerOrder()
+    for name in ("shown", "lost", "on its way"):
+        order.number(_PAGE, _sent(name))
+    report = AnswerReport(2, frozenset({2}))
+
+    # the render of an answer can fail: the next one brings it
+    for _ in range(2):
+        assert order.lost(_PAGE, report) == [_sent("lost")]
+    order.number(_PAGE, _sent("lost"), report)
+
+    assert order.lost(_PAGE, report) == []
+    assert order.lost(_PAGE, AnswerReport(4, frozenset({1, 3, 4}))) == [
+        _sent("on its way"),
+        _sent("lost"),
+    ]
+
+
+def test_a_report_older_than_the_page_s_new_numbers_forgets_none_of_them() -> None:
+    order = AnswerOrder()
+    order.number(_PAGE, _sent("new"))
+    # sent before the session forgot the page, whose numbers started again
+    old = AnswerReport(57, frozenset({1}))
+
+    assert order.lost(_PAGE, old) == []
+    order.number(_PAGE, _sent("next"), old)
+
+    assert order.lost(_PAGE, AnswerReport(1, frozenset({1}))) == [_sent("new")]
+
+
+def test_the_answers_known_of_a_page_that_reports_none_are_bounded(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr("composeui.webcore.order._MAX_SENT", 2)
+    order = AnswerOrder()
+    for name in "abc":
+        order.number(_PAGE, _sent(name))
+
+    lost = order.lost(_PAGE, AnswerReport(3, frozenset({1, 2, 3})))
+    assert lost == [_sent("b"), _sent("c")]
+
+
+@pytest.mark.parametrize(
+    ("headers", "report"),
+    [
+        ({}, None),
+        ({SHOWN_HEADER: "-1", LOST_HEADER: "1"}, None),
+        ({SHOWN_HEADER: "3"}, AnswerReport(3, frozenset())),
+        ({SHOWN_HEADER: "3", LOST_HEADER: "1,2"}, AnswerReport(3, frozenset({1, 2}))),
+        (
+            {SHOWN_HEADER: "3", LOST_HEADER: "1,x,,-2," + "9" * 5000},
+            AnswerReport(3, frozenset({1})),
+        ),
+    ],
+)
+def test_a_page_s_report_of_its_answers_is_read_from_its_headers(
+    headers: dict[str, str], report: AnswerReport | None
+) -> None:
+    assert report_of(headers) == report
+
+
+@define_view
+class _BeamView(VerticalView):
+    name: LabelView = child(LabelView)
+    confirm: DialogView = child(DialogView, title="Sure?")
+    edit: FormDialogView = child(FormDialogView)
+
+
+@define_view
+class _Beams(ListView[str]):
+    @override
+    def build_item(self, item: str) -> View:
+        view = _BeamView()
+        view.name.text = item
+        return view
+
+
+@define_view
+class _InputsPage(PageView):
+    route = "inputs"
+    page_title = "Inputs"
+
+
+@define_view
+class _ResultsPage(PageView):
+    route = "results"
+    page_title = "Results"
+
+    total: LabelView = child(LabelView, text="Total")
+
+
+@define_view
+class _Pages(Router):
+    inputs: _InputsPage = child(_InputsPage)
+    results: _ResultsPage = child(_ResultsPage)
+
+
+@attrs.frozen
+class _Node:
+    name: str
+
+
+@define_view
+class _StudyMainView(MainView):
+    act: ButtonView = child(ButtonView, text="Act")
+    deflection: LabelView = child(LabelView, text="none")
+    console: ConsoleView = child(ConsoleView)
+    beams: _Beams = child(_Beams)
+    settings: FormDialogView = child(FormDialogView)
+    loads: TableView = child(
+        TableView, headers=["Load"], rows=[["wind"], ["snow"]], filterable_columns=[0]
+    )
+    checks: TableView = child(
+        TableView,
+        headers=["Beam", "Done"],
+        rows=[["pinned", ""]],
+        editable_columns=[1],
+        cell_widgets={1: CellWidget.check_box()},
+    )
+    nodes: SourceTableView = child(
+        SourceTableView,
+        source=ListSource(_Node, {"name": "Node"}, [_Node("top"), _Node("base")]),
+        selection_mode=SelectionMode.SINGLE,
+    )
+    router: _Pages = child(_Pages)
+
+
+class _Study:
+    """A page whose clicks each run an action, and that says which answers it lost."""
+
+    def __init__(self, settings: WebSettings | None = None) -> None:
+        self.view = _StudyMainView()
+        self._action: Callable[[], object] = lambda: None
+        self.view.act.clicked.connect(self._act)
+        self._client = _Browser(
+            WebApplication(
+                build_main_view=lambda: self.view, settings=settings
+            ).create_starlette_app(),
+            headers={PAGE_HEADER: _PAGE, "Remote-User": "ada"},
+        )
+        assert self._client.get("/").status_code == 200
+
+    def _act(self) -> None:
+        self._action()
+
+    def click(
+        self, action: Callable[[], object] = lambda: None, *, shown: int = 0, lost: str = ""
+    ) -> httpx.Response:
+        self._action = action
+        report = {SHOWN_HEADER: str(shown), LOST_HEADER: lost} if shown > 0 else {}
+        response: httpx.Response = self._client.post(
+            f"/_composeui/widget/{_widget_id(self.view.act.renderer)}",
+            data={"event": "click"},
+            headers=report,
+        )
+        assert response.status_code == 200
+        return response
+
+    def ask(self, *, shown: int, lost: str) -> httpx.Response:
+        response: httpx.Response = self._client.get(
+            "/_composeui/jobs", headers={SHOWN_HEADER: str(shown), LOST_HEADER: lost}
+        )
+        assert response.status_code == 200
+        return response
+
+
+def _set(view: View, name: str, value: Any) -> Callable[[], None]:
+    return lambda: setattr(view, name, value)
+
+
+def test_the_answer_after_a_lost_one_brings_its_widgets_as_they_now_are_once() -> None:
+    study = _Study()
+    label = _widget_id(study.view.deflection.renderer)
+    study.click(_set(study.view.deflection, "text", "41 mm"))
+    study.click(_set(study.view.deflection, "text", "42 mm"))
+
+    assert _swapped(study.ask(shown=2, lost="1,2").text, label).text == "42 mm"
+    assert _find(study.ask(shown=3, lost="").text, label) is None
+    # the session keeps nothing of what the page has: a page can stay open for days
+    assert _find(study.ask(shown=4, lost="1,2,3").text, label) is None
+
+
+def test_an_answer_that_brings_the_change_of_a_lost_one_brings_it_again_if_lost_too() -> None:
+    study = _Study()
+    label = _widget_id(study.view.deflection.renderer)
+    study.click(_set(study.view.deflection, "text", "42 mm"))
+    study.click(shown=1, lost="1")
+
+    assert _swapped(study.ask(shown=2, lost="1,2").text, label).text == "42 mm"
+
+
+def test_a_widget_that_loads_itself_again_brings_what_the_page_lost() -> None:
+    study = _Study()
+    label = _widget_id(study.view.deflection.renderer)
+
+    def change() -> None:
+        study.view.deflection.text = "42 mm"
+        study.view.act.text = "Act again"
+
+    study.click(change)
+    response = study._client.get(  # noqa: SLF001 (the test's own helper)
+        f"/_composeui/widget/{label}", headers={SHOWN_HEADER: "1", LOST_HEADER: "1"}
+    )
+    assert response.text.count("42 mm") == 1
+    assert "Act again" in response.text
+
+    # that answer lost too
+    answer = study.ask(shown=2, lost="1,2").text
+    assert "42 mm" in answer
+    assert "Act again" in answer
+
+
+def test_a_widget_that_loaded_itself_in_a_lost_answer_comes_again() -> None:
+    study = _Study()
+    label = _widget_id(study.view.deflection.renderer)
+    study._client.get(f"/_composeui/widget/{label}")  # noqa: SLF001 (the test's own helper)
+
+    assert _swapped(study.ask(shown=1, lost="1").text, label).text == "none"
+
+
+def test_a_console_and_a_list_come_whole_after_a_lost_answer() -> None:
+    study = _Study()
+    study.view.beams.items = ["first", "second"]
+    study._client.get("/")  # noqa: SLF001 (the test's own helper)
+
+    def change() -> None:
+        study.view.console.append("meshed\n")
+        study.view.beams.items = ["second", "third"]
+
+    study.click(change)
+    answer = study.click(lambda: study.view.console.append("solved\n"), shown=1, lost="1").text
+
+    console = _swapped(answer, _widget_id(study.view.console.renderer))
+    assert "meshed" in console.text
+    assert "solved" in console.text
+    beams = _swapped(answer, _widget_id(study.view.beams.renderer))
+    assert "first" not in beams.text
+    assert "second" in beams.text
+    assert "third" in beams.text
+
+
+def test_the_parts_of_a_table_that_a_lost_answer_brought_come_again_without_its_search() -> None:
+    study = _Study()
+    table = study.view.loads
+    study.click(_set(table, "search", "wi"))
+    table_id = _widget_id(table.renderer)
+    # the user types in it: only the server's own change of the search swaps it
+    lost = study._client.post(  # noqa: SLF001 (the test's own helper)
+        f"/_composeui/widget/{table_id}", data={"event": "search", "search": "win"}
+    ).text
+    assert _find(lost, f"{table_id}-search") is None
+
+    answer = study.click(shown=2, lost="2").text
+
+    assert "wind" in answer
+    assert "snow" not in answer
+    assert _find(answer, f"{table_id}-search") is None
+
+
+def test_a_table_that_changes_whole_comes_whole_after_a_lost_answer_brought_its_rows() -> None:
+    study = _Study()
+    table = study.view.loads
+    table_id = _widget_id(table.renderer)
+    study._client.post(  # noqa: SLF001 (the test's own helper)
+        f"/_composeui/widget/{table_id}", data={"event": "search", "search": "win"}
+    )
+
+    answer = study.click(_set(table, "headers", ["Action"]), shown=1, lost="1").text
+
+    assert "Action" in _swapped(answer, table_id).text
+
+
+def test_a_table_comes_whole_after_a_lost_answer_even_if_a_part_changes_again() -> None:
+    study = _Study()
+    table = study.view.loads
+    study.click(_set(table, "rows", [["ice"]]))
+
+    answer = study.click(_set(table, "selected_rows", [0]), shown=1, lost="1").text
+
+    assert "ice" in _swapped(answer, _widget_id(table.renderer)).text
+
+
+def test_the_dialog_of_a_record_gone_with_a_lost_answer_leaves_the_page() -> None:
+    study = _Study()
+    study.view.beams.items = ["first"]
+    study._client.get("/")  # noqa: SLF001 (the test's own helper)
+    (beam,) = study.view.beams.item_views
+    assert isinstance(beam, _BeamView)
+    dialog = _widget_id(beam.confirm.renderer)
+
+    def remove() -> None:
+        beam.name.text = "last"  # gone with its list, not by itself
+        study.view.beams.items = []
+
+    study.click(remove)
+
+    removal = f'<div id="{dialog}" hx-swap-oob="delete"></div>'
+    answer = study.ask(shown=1, lost="1").text
+    assert removal in answer
+    assert _widget_id(beam.name.renderer) not in answer
+    # that answer lost too
+    assert removal in study.ask(shown=2, lost="1,2").text
+    assert removal not in study.ask(shown=3, lost="").text
+
+
+def test_a_row_checked_by_a_lost_answer_comes_again_and_takes_the_next_click() -> None:
+    study = _Study()
+    table = study.view.checks
+    row = f"{_widget_id(table.renderer)}-cell-0-1"
+
+    def check(page: str, **fields: str) -> httpx.Response:
+        """Click the box as `page` shows it: its post names the row's cells there."""
+        values = json.loads(_element(page, row).attributes["hx-vals"] or "")
+        response: httpx.Response = study._client.post(  # noqa: SLF001 (the test's own helper)
+            f"/_composeui/widget/{_widget_id(table.renderer)}", data={**values, **fields}
+        )
+        return response
+
+    check(study._client.get("/").text, checked="on")  # noqa: SLF001 (the test's own helper)
+    assert table.rows == [["pinned", "True"]]
+
+    check(study.ask(shown=1, lost="1").text)
+
+    assert table.rows == [["pinned", "False"]]
+
+
+def test_the_rows_that_a_lost_answer_copied_come_again_for_the_clipboard() -> None:
+    study = _Study()
+    table = study.view.nodes
+    table.selected_ids = [1]
+    table_id = _widget_id(table.renderer)
+    study._client.post(  # noqa: SLF001 (the test's own helper)
+        f"/_composeui/widget/{table_id}", data={"event": "copy"}
+    )
+
+    copied = _swapped(study.ask(shown=1, lost="1").text, f"{table_id}-copied")
+
+    assert (copied.text, "data-copy-answer" in copied.attributes) == ("base", True)
+    # once: the page's next copy waits for its own answer
+    assert "data-copy-answer" not in study.ask(shown=2, lost="").text
+
+
+def test_a_page_whose_log_out_was_lost_leaves_with_its_next_answer() -> None:
+    study = _Study(WebSettings(user_header="Remote-User", logout_url="/bye"))
+    assert study.click(study.view.log_out).headers["HX-Redirect"] == "/bye"
+
+    # that answer lost too
+    assert study.ask(shown=1, lost="1").headers["HX-Redirect"] == "/bye"
+    assert study.ask(shown=2, lost="1,2").headers["HX-Redirect"] == "/bye"
+
+    assert "HX-Redirect" not in study.ask(shown=3, lost="").headers
+
+
+@pytest.mark.parametrize(
+    "report", [{}, {SHOWN_HEADER: "1", LOST_HEADER: "1"}], ids=["not known yet", "named"]
+)
+def test_a_second_log_out_while_the_answer_to_the_first_is_lost_is_ignored(
+    report: dict[str, str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The app's own work, such as a job, would log the user out again once they are back."""
+    clicks: list[None] = []
+
+    def log_out(view: MainView) -> None:
+        clicks.append(None)
+        view.log_out()
+
+    monkeypatch.setattr(_StudyMainView, "on_log_out", log_out)
+    study = _Study(WebSettings(user_header="Remote-User", logout_url="/bye"))
+
+    def click(headers: dict[str, str]) -> httpx.Response:
+        response: httpx.Response = study._client.post(  # noqa: SLF001 (the test's own helper)
+            "/_composeui/log-out", headers=headers
+        )
+        return response
+
+    assert click({}).headers["HX-Redirect"] == "/bye"
+    click(report)
+    assert clicks == [None]
+
+    # the page got it, but the address didn't load: the user tries again
+    study.ask(shown=2, lost="1,2")
+    assert click({SHOWN_HEADER: "3"}).headers["HX-Redirect"] == "/bye"
+    assert clicks == [None, None]
+
+
+def test_a_lost_log_out_is_not_played_again_after_another_tab_s() -> None:
+    study = _Study(WebSettings(user_header="Remote-User", logout_url="/bye"))
+    study.click(study.view.log_out)
+    act = _widget_id(study.view.act.renderer)
+    other = study._client.post(  # noqa: SLF001 (the test's own helper)
+        f"/_composeui/widget/{act}", data={"event": "click"}, headers={PAGE_HEADER: "1" * 32}
+    )
+    assert other.headers["HX-Redirect"] == "/bye"
+
+    # the user can have logged in again meanwhile
+    assert "HX-Redirect" not in study.ask(shown=1, lost="1").headers
+
+
+def test_a_form_dialog_s_lost_ok_button_comes_again_without_the_form_typed_in() -> None:
+    study = _Study()
+    settings = study.view.settings
+    study.click(settings.open)
+    study.click(lambda: setattr(settings, "is_accept_enabled", False))
+
+    answer = study.ask(shown=2, lost="2").text
+
+    dialog = _widget_id(settings.renderer)
+    assert "disabled" in _swapped(answer, f"{dialog}-accept").attributes
+    assert _find(answer, dialog) is None
+
+
+def test_a_form_dialog_added_by_a_lost_answer_comes_whole() -> None:
+    study = _Study()
+    study.click(_set(study.view.beams, "items", ["first"]))
+    (beam,) = study.view.beams.item_views
+    assert isinstance(beam, _BeamView)
+
+    answer = study.ask(shown=1, lost="1").text
+
+    assert _find(answer, _widget_id(beam.edit.renderer)) is not None
+
+
+def test_a_page_that_its_session_forgot_gets_all_that_it_shows(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr("composeui.webcore.order.MAX_ANSWERED_PAGES", 1)
+    study = _Study()
+    study.view.beams.items = ["first"]
+    (beam,) = study.view.beams.item_views
+    assert isinstance(beam, _BeamView)
+    study.click(_set(study.view.deflection, "text", "42 mm"))
+    other = study._client.get(  # noqa: SLF001 (the test's own helper)
+        "/_composeui/jobs", headers={PAGE_HEADER: "1" * 32}
+    )
+    assert "42 mm" not in other.text
+
+    answer = study.click(shown=1, lost="1").text
+    assert "42 mm" in answer
+    # drawn at the end of the page, not in the view that holds it
+    assert _find(answer, _widget_id(beam.confirm.renderer)) is not None
+
+
+def test_the_dialog_of_a_record_back_after_its_lost_removal_is_replaced_not_added_twice() -> None:
+    study = _Study()
+    study.view.beams.items = ["first"]
+    study._client.get("/")  # noqa: SLF001 (the test's own helper)
+    views = list(study.view.beams.item_views)
+    (beam,) = views
+    assert isinstance(beam, _BeamView)
+    study.click(_set(study.view.beams, "item_views", []))
+
+    answer = study.click(_set(study.view.beams, "item_views", views), shown=1, lost="1").text
+
+    _swapped(answer, _widget_id(beam.confirm.renderer))
+    assert "beforeend:#app" not in answer
+
+
+def test_a_lost_change_of_language_shows_with_the_next_answer() -> None:
+    study = _Study()
+    study.click(lambda: study.view.set_language("fr"))
+
+    # the page's language, which no widget holds
+    assert 'data-language="fr"' in study.ask(shown=1, lost="1").text
+    assert 'data-language="fr"' not in study.ask(shown=2, lost="").text
+
+
+@pytest.mark.parametrize(
+    ("replace", "header", "other"),
+    [(False, "hx-push-url", "hx-replace-url"), (True, "hx-replace-url", "hx-push-url")],
+)
+def test_a_page_opened_by_a_lost_answer_gets_its_address_with_the_next_one(
+    replace: bool,
+    header: str,
+    other: str,
+) -> None:
+    study = _Study()
+    study.click(lambda: study.view.router.navigate("results", replace=replace))
+
+    answer = study.ask(shown=1, lost="1")
+
+    assert answer.headers[header].endswith("/results")
+    assert other not in answer.headers
+    assert "Total" in answer.text
+    assert header not in study.ask(shown=2, lost="").headers
+
+
+def test_a_page_opened_after_a_lost_answer_replaced_one_gets_its_entry() -> None:
+    study = _Study()
+    study.click(lambda: study.view.router.navigate("results", replace=True))
+
+    answer = study.click(lambda: study.view.router.navigate("inputs"), shown=1, lost="1")
+
+    assert answer.headers["hx-push-url"].endswith("/inputs")
+
+
+def test_a_page_opened_by_a_lost_answer_gets_its_address_after_another_tab_moved_on() -> None:
+    study = _Study()
+    study.click(lambda: study.view.router.navigate("results"))
+    act = _widget_id(study.view.act.renderer)
+    study._action = lambda: study.view.router.navigate("inputs")  # noqa: SLF001 (as `click`)
+    study._client.post(  # noqa: SLF001 (the test's own helper)
+        f"/_composeui/widget/{act}", data={"event": "click"}, headers={PAGE_HEADER: "1" * 32}
+    )
+
+    assert study.ask(shown=1, lost="1").headers["hx-push-url"].endswith("/inputs")
+
+
+def test_a_page_can_t_lose_an_answer_above_those_that_it_waited_for() -> None:
+    headers = {SHOWN_HEADER: "2", LOST_HEADER: "1,3,x"}
+
+    assert report_of(headers) == AnswerReport(2, frozenset({1}))
+
+
+def test_a_lost_answer_older_than_the_page_s_address_gives_none_again() -> None:
+    study = _Study()
+    study.click(_set(study.view.deflection, "text", "42 mm"))
+    study.click(lambda: study.view.router.navigate("results"))
+
+    answer = study.ask(shown=2, lost="1")
+
+    assert "42 mm" in answer.text
+    assert "hx-push-url" not in answer.headers
+    assert "hx-replace-url" not in answer.headers
+
+
+def test_a_lost_address_that_a_later_answer_replaced_does_not_come_again() -> None:
+    study = _Study()
+    study.click(lambda: study.view.router.navigate("results"))
+    study.click(lambda: study.view.router.navigate("inputs", replace=True))
+
+    assert "hx-push-url" not in study.ask(shown=2, lost="1").headers
+
+
+@define_view
+class _PartsTabs(TabView):
+    loads: TabPage = child(TabPage, title="Loads")
+
+
+@define_view
+class _PartsMainView(MainView):
+    """Views that send a part of themselves alone: the user can be typing in the rest."""
+
+    beam: ComboBoxView[str] = child(
+        ComboBoxView[str], values={"pinned": "pinned", "fixed": "fixed"}, has_search=True
+    )
+    loads: CheckListView[str] = child(
+        CheckListView[str], values={"wind": "wind", "snow": "snow"}, has_search=True
+    )
+    site: TreeView = child(TreeView, nodes=[TreeNode("Hall")], has_search=True)
+    tabs: _PartsTabs = child(_PartsTabs)
+    mesh: FilePathInputView = child(FilePathInputView)
+    dataset: FileUploadView = child(FileUploadView)
+    script: TextEditorView = child(TextEditorView, language="python")
+    days: DateRangeInputView = child(DateRangeInputView)
+    act: ButtonView = child(ButtonView)
+
+    @override
+    def __attrs_post_init__(self) -> None:
+        super().__attrs_post_init__()
+        self.act.clicked.connect(self._act)
+
+    def _act(self) -> None:
+        self.tabs.loads.badge = "2"
+        self.dataset.empty_text = "Nothing yet"
+
+
+@pytest.mark.parametrize(
+    ("name", "event", "part"),
+    [
+        ("beam", {"event": "search", "search": "pin"}, "list"),
+        ("loads", {"event": "search", "search": "wi"}, "list"),
+        ("site", {"event": "search", "search": "ha"}, "list"),
+        ("mesh", {"event": "browse"}, "files"),
+        ("script", {"event": "input", "value": "x = 1"}, "colors"),
+        ("days", {"event": "change", "end": "0", "value": "soon"}, "start"),
+        # by the app's code
+        ("tabs", {"event": "click"}, "tab-0-label"),
+        ("dataset", {"event": "click"}, "name"),
+    ],
+)
+def test_a_part_that_a_lost_answer_brought_comes_again_alone(
+    name: str, event: dict[str, str], part: str, tmp_path: Path
+) -> None:
+    view = _PartsMainView()
+    view.mesh.server_roots = (tmp_path,)
+    client = _Browser(
+        WebApplication(build_main_view=lambda: view).create_starlette_app(),
+        headers={PAGE_HEADER: _PAGE},
+    )
+    client.get("/")
+    widget_id = _widget_id(getattr(view, name).renderer)
+    posted_id = _widget_id(view.act.renderer) if event == {"event": "click"} else widget_id
+    lost = client.post(f"/_composeui/widget/{posted_id}", data=event).text
+
+    answer = client.get("/_composeui/jobs", headers={SHOWN_HEADER: "1", LOST_HEADER: "1"}).text
+
+    assert (
+        _swapped(answer, f"{widget_id}-{part}").text == _swapped(lost, f"{widget_id}-{part}").text
+    )
+    assert _find(answer, widget_id) is None

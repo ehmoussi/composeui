@@ -482,6 +482,7 @@ class _WebPathInputRenderer(_WebTextFieldRenderer[TPathView]):
     _kind: ClassVar[_FilesKind] = "file"
     #: the view's fields that change the field's HTML
     _shown_fields: ClassVar[tuple[str, ...]] = _PATH_FIELDS
+    _part_marks = ("_swaps",)
 
     def __init__(self, view: TPathView) -> None:
         super().__init__(view)
@@ -860,6 +861,7 @@ class WebFileUploadRenderer(WebRenderer[FileUploadViewLike]):
 
     _role = FILE_UPLOAD_ROLE
     is_labelable = False
+    _part_marks = ("_swaps_name", "_swaps_whole")
 
     def __init__(self, view: FileUploadViewLike) -> None:
         super().__init__(view)

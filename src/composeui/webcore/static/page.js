@@ -1094,11 +1094,16 @@
       return;
     }
     earlyAnswers.delete(number);
+    var isMissingOne = nextAnswer < number;
+    for (var missing = nextAnswer; missing < number; missing += 1) lostAnswers.add(missing);
     nextAnswer = number + 1;
     isOverEarly = true;
+    var brought = namedLost.get(answer.request) || [];
+    brought.forEach(function (lost) { lostAnswers.delete(lost); });
     try {
       answer.show();
     } finally {
+      if (isMissingOne) showPoller(asker("load"));
       showAnswers();
     }
   }
@@ -1147,43 +1152,28 @@
     return request.getResponseHeader("HX-Push-Url") ||
       request.getResponseHeader("HX-Replace-Url") || "";
   }
-  /* An answer that comes once the page went on without it: only the server has it all. The page
-     loads again once nothing would be lost: the user edits no field, a table's filter included,
-     nor moves a slider, and no post, such as a file that goes up, nor Save is under way. */
-  var RELOAD_CHECK_MS = 500;
-  var EDITED = "input:not([type=checkbox], [type=radio], [type=range]), select, textarea, "
-    + "form[hx-post] *";
-  var reloadTimer = 0;
-  var lateAddress = ""; /* where such an answer took the page, unless a later one took it on */
-  var isLateReplaced = false; /* that address replaces the page's in the browser's history */
-  var addressAnswer = 0; /* the number of the last answer that gave the page an address */
-  function reloadOnceIdle() {
-    if (reloadTimer !== 0) return;
-    function check() {
-      var isEditing = document.activeElement !== null &&
-        document.activeElement.matches(EDITED);
-      typedTexts.forEach(function (text, id) {
-        var field = typedField(id);
-        if (field === null) return;
-        if (text.isEdited || text.hasFailed || field.value !== text.sent) isEditing = true;
-      });
-      var isPosting = Array.from(requestsUnderWay.keys()).some(function (request) {
-        return request.composeuiPost !== undefined;
-      });
-      if (isEditing || isPosting || saving !== null) return;
-      clearInterval(reloadTimer);
-      if (lateAddress === "") location.reload();
-      else if (isLateReplaced) location.replace(lateAddress);
-      else location.assign(lateAddress);
-    }
-    reloadTimer = window.setInterval(check, RELOAD_CHECK_MS);
-    check();
-  }
+  /* The answers that the page went on without: lost with the network, or too late to show in
+     their order. The page asks at once for what they brought: each request names them, and the
+     server sends again the widgets, as they now are (`AnswerOrder`). */
+  /** @type {Set<number>} their numbers, until an answer brings what they did */
+  var lostAnswers = new Set();
+  /** @type {WeakMap<XMLHttpRequest, number[]>} those that each request named */
+  var namedLost = new WeakMap();
+  /* an answer that changes a dialog that the page never got, with an answer lost: it adds it */
+  document.addEventListener("htmx:oobErrorNoTarget", function (event) {
+    var dialog = event.detail.content;
+    if (!(dialog instanceof HTMLDialogElement)) return;
+    htmx.swap("#app", dialog.outerHTML, {swapStyle: "beforeend", swapDelay: 0, settleDelay: 0});
+  });
   document.addEventListener("htmx:beforeSend", function (event) {
     var request = event.detail.xhr;
     var element = event.detail.elt;
     var target = event.detail.target;
     var sentAt = nextAnswer;
+    var lost = Array.from(lostAnswers);
+    namedLost.set(request, lost);
+    if (nextAnswer > 1) request.setRequestHeader("X-ComposeUI-Shown", String(nextAnswer - 1));
+    if (lost.length > 0) request.setRequestHeader("X-ComposeUI-Lost", lost.join(","));
     var handle = /** @type {(event: ProgressEvent) => void} */ (request.onload);
     function note() { requestsUnderWay.set(request, performance.now()); }
     note();
@@ -1227,18 +1217,17 @@
         /* below those that the page had as the request left: the session forgot the page, which
            many others followed, and numbers its answers from 1 again */
         nextAnswer = 1;
-        addressAnswer = 0;
-      }
-      if (number > addressAnswer && newAddress(request) !== "") {
-        addressAnswer = number;
-        lateAddress = number < nextAnswer ? newAddress(request) : "";
-        isLateReplaced = request.getResponseHeader("HX-Replace-Url") !== null;
       }
       if (number === 0) {
         show();
       } else if (number < nextAnswer) {
-        drop();
-        reloadOnceIdle();
+        drop(); /* named as lost: the server sends again what it brought */
+      } else if (request.getResponseHeader("HX-Redirect") !== null) {
+        /* the page leaves at once, whatever is on its way. In its turn, the answer counts as
+           shown: named as lost, it would send the page there again */
+        earlyAnswers.set(number,
+          {request: request, show: function () {}, since: performance.now(), isShown: true});
+        show();
       } else {
         earlyAnswers.set(number,
           {request: request, show: show, since: performance.now(), isShown: false});
@@ -1251,6 +1240,10 @@
     request.addEventListener("loadend", function () {
       requestsUnderWay.delete(request);
       if (request.status === 0) tellShown();
+      /* the network or a proxy failed: the server may have handled the request, which the number
+         of the next answer tells. The poller asks again by itself */
+      var hasFailed = request.status === 0 || request.status >= 500;
+      if (hasFailed && element.id !== "cui-jobs") askLater();
       showAnswers();
     });
   });
@@ -1412,11 +1405,12 @@
   var isPolling = false;
   /** @type {string | null} the poller that waits for the answer to the poll under way */
   var nextPoller = null;
-  /* asks for what Save's action changed; the answer brings the poller that the jobs need */
+  /* asks for what Save's action changed, as the user's own request; the answer brings the poller
+     that the jobs need */
   var POLLER_AT_ONCE = '<div id="cui-jobs" hx-get="/_composeui/jobs" hx-trigger="load"'
     + ' hx-swap="outerHTML" hidden></div>';
-  /* how long the page waits, after a poll that failed, to ask again: as long as the page is
-     open, since nothing else says that the network or the server is back */
+  /* how long the page waits, after a poll or another request that failed, to ask again: as long
+     as the page is open, since nothing else says that the network or the server is back */
   var POLL_RETRY_MS = 2000;
   /**
    * @param {string | null} poller
@@ -1437,11 +1431,32 @@
     if (isPolling) nextPoller = poller;
     else htmx.swap("#cui-jobs", poller, {swapStyle: "outerHTML", swapDelay: 0, settleDelay: 0});
   }
+  /* A poller that asks for what a lost answer brought. One that only follows other sessions
+     (`follows_only`) stays so: its asks don't keep the session alive. */
+  /** @param {string} trigger */
+  function asker(trigger) {
+    var shown = document.getElementById("cui-jobs");
+    var url = shown !== null && shown.getAttribute("hx-get") || "/_composeui/jobs";
+    return '<div id="cui-jobs" hx-get="' + url + '" hx-trigger="' + trigger
+      + '" hx-swap="outerHTML" hidden></div>';
+  }
+  /* how long after a request failed the server can still take it: a post waits for the one
+     before it, which may never come (`ORDER_TIMEOUT`, 2 s) */
+  var SERVED_LATE_MS = 2500;
+  /** until when a poll can leave before the server took a request that failed */
+  var isUnsureUntil = 0;
+  /* asks in a while, unless the page asks sooner by itself */
+  function askLater() {
+    isUnsureUntil = performance.now() + SERVED_LATE_MS;
+    var wait = isPolling ? pollerWait(nextPoller) : shownWait();
+    if (wait > POLL_RETRY_MS) showPoller(asker("load delay:" + POLL_RETRY_MS + "ms"));
+  }
   document.addEventListener("htmx:beforeSend", function (event) {
     var element = event.detail.elt;
     if (element.id !== "cui-jobs") return;
     var request = event.detail.xhr;
     isPolling = true;
+    var isTooSoon = performance.now() < isUnsureUntil;
     request.addEventListener("loadend", function () {
       var poller = nextPoller;
       isPolling = false;
@@ -1452,6 +1467,8 @@
       if (failed && pollerWait(poller) > POLL_RETRY_MS) {
         element.setAttribute("hx-trigger", "load delay:" + POLL_RETRY_MS + "ms");
         poller = element.outerHTML;
+      } else if (isTooSoon && pollerWait(poller) > POLL_RETRY_MS) {
+        poller = asker("load delay:" + POLL_RETRY_MS + "ms");
       }
       // the same element once a poll failed: it asked already
       var wait = document.getElementById("cui-jobs") === element ? Infinity : shownWait();

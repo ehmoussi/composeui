@@ -395,7 +395,12 @@ backends' modules included, can change in any release without an entry here.
   content, such as the previous rows of a table, nor the lines of a console in another order. The
   page no longer drops the answer to a request that took long to arrive, such as a large file's,
   when a later request was answered first. When an answer comes more than 5 s after a later one, the
-  page loads again. A `SourceTableView` scrolled again before its rows came no longer stays blank.
+  page shows the views that it changed as they now are. A `SourceTableView` scrolled again before
+  its rows came no longer stays blank.
+- On the web, when the network lost the server's answer to a click, or a proxy answered it with an
+  error, the page kept showing the old value until the view changed again or the user loaded the
+  page again. The page now asks the server for what it missed, within a few seconds of the network's
+  return, without loading again. A text being typed stays.
 - On the web, a `MeshView` keeps its last image until the next one is whole, when its field, its
   deformation or its mesh changes, such as at each step of a computation. It showed the mesh in its
   plain color, and undeformed, for a moment at each change: a quick move through the steps

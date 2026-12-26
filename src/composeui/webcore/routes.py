@@ -26,7 +26,7 @@ from composeui.webcore._renderers.graphics import OutdatedMeshError, UnknownPlac
 from composeui.webcore.cookies import cookies_needed_page, cookies_needed_text
 from composeui.webcore.icons import icon_path
 from composeui.webcore.limits import read_fields
-from composeui.webcore.order import form_order, page_of, post_of
+from composeui.webcore.order import form_order, page_of, post_of, report_of
 from composeui.webcore.page import (
     ANSWER_HEADER,
     FOLLOW_QUERY,
@@ -530,7 +530,7 @@ def _tell_outdated(request: Request) -> Response:
         # its session can't wake from the disk: the page loads again, and says so (above)
         return reload_response(ReloadReason.OUTDATED)
     try:
-        with answering(page_of(request.headers)):
+        with _answering(request):
             answer = session.tell_outdated()
     except SessionEndedError as error:  # as the request was refused, such as by another tab
         return _ended_reload(request, error)
@@ -548,12 +548,17 @@ def _is_going(request: Request, error: SessionEndedError) -> bool:
     return error.page is not None and error.page == page_of(request.headers)
 
 
+def _answering(request: Request) -> AbstractContextManager[None]:
+    """Give the answers that the block makes their numbers among those of the request's page."""
+    return answering(page_of(request.headers), report_of(request.headers))
+
+
 async def widget_event(request: Request) -> Response:
     """Dispatch a browser event to a widget; respond with every fragment it changed."""
     session = await _session_off_loop(request)
     if session is None:
         return _gone_reload(request)
-    with session.held(), answering(page_of(request.headers)):
+    with session.held(), _answering(request):
         fields = await read_fields(request)
         event = fields.pop("event", "")
         lost = fields.pop("lost", None)
@@ -588,7 +593,7 @@ async def log_out(request: Request) -> Response:
     session = await _session_off_loop(request)
     if session is None:
         return Response(headers={**_NO_STORE, "HX-Redirect": logout_url})
-    with session.held(), answering(page_of(request.headers)):
+    with session.held(), _answering(request):
         try:
             async with session.post_order.turn(request.headers):
                 result = await run_in_threadpool(session.log_out_clicked)
@@ -598,10 +603,19 @@ async def log_out(request: Request) -> Response:
         return await _widget_response(request, session, result)
 
 
-def _leave(request: Request, session: WebSession, url: str, *, is_page: bool = False) -> Response:
+def _leave(
+    request: Request,
+    session: WebSession,
+    url: str,
+    number: int | None = None,
+    *,
+    is_page: bool = False,
+) -> Response:
     """Send the page to `url`; the session ends there if the app closed it (`MainView.close`).
 
-    A page's load (`is_page`) goes there itself; htmx's requests follow ``HX-Redirect``.
+    A page's load (`is_page`) goes there itself; htmx's requests follow ``HX-Redirect``. The
+    `number` of the answer tells the page that it got it: it would else name it as lost, and
+    leave again.
     """
     if session.closed:
         # e.g. Exit: end the session; the page it lands on starts a fresh one. By its own
@@ -610,7 +624,10 @@ def _leave(request: Request, session: WebSession, url: str, *, is_page: bool = F
         _store(request).drop(own_id)
     if is_page:
         return RedirectResponse(url, status_code=303, headers=_NO_STORE)
-    return Response(headers={**_NO_STORE, "HX-Redirect": url})
+    headers = {**_NO_STORE, "HX-Redirect": url}
+    if number is not None:
+        headers[ANSWER_HEADER] = str(number)
+    return Response(headers=headers)
 
 
 def _loaded_page(request: Request, session: WebSession) -> tuple[str, str | None]:
@@ -637,7 +654,7 @@ async def _widget_response(request: Request, session: WebSession, answer: Answer
     if answer.leaves_to is not None:
         # off the event loop: the session's end waits for its lock, which another thread, such
         # as a job's as it ends, can hold, and every session shares the loop
-        return await run_in_threadpool(_leave, request, session, answer.leaves_to)
+        return await run_in_threadpool(_leave, request, session, answer.leaves_to, answer.number)
     return _answered(session, answer)
 
 
@@ -679,7 +696,7 @@ async def widget_file(request: Request) -> Response:
     session = await _session_off_loop(request)
     if session is None:
         return _gone_reload(request)
-    with session.held(), answering(page_of(request.headers)):
+    with session.held(), _answering(request):
         return await _receive_file(request, session)
 
 
@@ -737,14 +754,14 @@ def widget_fragment(request: Request) -> Response:
     session = _session(request)
     if session is None:
         return _gone_reload(request)
-    with answering(page_of(request.headers)):
+    with _answering(request):
         answer = session.fragment(request.path_params["widget_id"])
     if answer is None:
         return PlainTextResponse("Unknown widget", status_code=404)
     # what changed outside any request came along, e.g. a job's callback that logged out, or
     # closed the session
     if answer.leaves_to is not None:
-        return _leave(request, session, answer.leaves_to)
+        return _leave(request, session, answer.leaves_to, answer.number)
     return _answered(session, answer)
 
 
@@ -949,7 +966,7 @@ def jobs_poll(request: Request) -> Response:
     session = _session(request)
     if session is None:
         return _gone_reload(request)
-    with answering(page_of(request.headers)):
+    with _answering(request):
         answer = session.poll_jobs()
     return _polled(request, session, answer)
 
@@ -970,7 +987,7 @@ def _follow_poll(request: Request) -> Response:
     followed = None
     if session is not None and (tag is None or tag == session.page_tag):
         try:
-            with answering(page_of(request.headers)):
+            with _answering(request):
                 followed = session.follow()
         except SessionEndedError as error:  # or saved to the disk, as the fetch came
             _drop_leaving(request)
@@ -996,7 +1013,7 @@ def _polled(request: Request, session: WebSession, answer: Answer) -> Response:
     # e.g. a job's callback logged the user out, or closed the session: the page doesn't wait
     # for a click
     if answer.leaves_to is not None:
-        return _leave(request, session, answer.leaves_to)
+        return _leave(request, session, answer.leaves_to, answer.number)
     return _answered(session, answer)
 
 
@@ -1094,7 +1111,7 @@ async def state_upload(request: Request) -> Response:
     session = await _session_off_loop(request)
     if session is None:
         return _gone_reload(request)
-    with session.held(), answering(page_of(request.headers)):
+    with session.held(), _answering(request):
         async with receive_upload(request, MAX_STATE_SIZE) as (upload, fields):
             if upload is None:
                 return PlainTextResponse("No file uploaded", status_code=400)

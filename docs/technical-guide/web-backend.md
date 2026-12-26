@@ -166,13 +166,16 @@ a form. `jobs_poll` runs no event: its response sends the changes that the threa
   A text field handles a user edit inside `stop_refresh()` to avoid replacing the field while
   the user types. If the user leaves a numeric field with text that does not parse, the
   renderer marks the field dirty so the response restores the view's value.
-- **What the page shows.** The session records the language, the title and the jobs' poller as
-  the page last got them (`_page_parts`), and the page's address (`_address`). Each answer
-  sends those that changed since: an event's, a jobs poll's and a widget's fragment's alike.
-  Code can change them between two requests, such as a job's callback, or in a request whose
-  answer is a file, such as Save's action. A comparison with the state at the request's start
-  would miss those changes. `test_a_page_shows_what_its_request_changed_whatever_the_route`
-  follows the answer of each route that acts, as htmx does.
+- **What the page shows.** The session records the language, the title and the jobs' poller as the
+  page last got them (`_page_parts`), and the page's address (`_address`). Each answer sends those
+  that changed since: an event's, a jobs poll's and a widget's fragment's alike. After a lost
+  answer, the session sends the language, the title and the poller again, and the address if a lost
+  answer gave the last one ("An answer that is lost, or that comes after the wait" in [Sessions on
+  the web](web-sessions.md)). Code can change them between two requests, such as a job's callback,
+  or in a request whose answer is a file, such as Save's action. A comparison with the state at the
+  request's start would miss those changes.
+  `test_a_page_shows_what_its_request_changed_whatever_the_route` follows the answer of each route
+  that acts, as htmx does.
 - **A swap that settles at once.** htmx 2 inserts a fragment, then settles the swap 20 ms later by
   default: only then does it bind the fragment's `hx-post` and give it its own `class` and
   `style`. A click or a key in between was lost. `defaultSettleDelay` is 0 in `htmx-config`
@@ -270,11 +273,12 @@ a form. `jobs_poll` runs no event: its response sends the changes that the threa
   `Job.call_in_process` see the cancel within 50 ms.
 - **A poller waits for the poll under way.** When a response brings a poller while the one shown is
   asking, `page.js` swaps the new one in only once the answer came, or failed. Two polls under way
-  would ask for the same changes twice. Of the new poller and that
-  answer's own, the one that asks sooner stays, as either can be the older. The poll that follows a
-  Save waits in the same way. Between two polls too, a response's poller replaces the one shown only
-  if it asks sooner: a poll too soon costs one request, and its answer brings the right wait. After
-  a poll without an answer, or with an error (4xx or 5xx), the page asks again 2 s later at most.
+  would ask for the same changes twice. Of the new poller and that answer's own, the one that asks
+  sooner stays, as either can be the older. The poll that follows a Save waits in the same way.
+  Between two polls too, a response's poller replaces the one shown only if it asks sooner: a poll
+  too soon costs one request, and its answer brings the right wait. After a poll without an answer,
+  or with an error (4xx or 5xx), the page asks again 2 s later at most. The polls that ask for a
+  lost answer wait in the same way ("When the page asks" in [Sessions on the web](web-sessions.md)).
 - **Other sessions' changes.** A session whose model holds a `shared` database that sessions write
   to follows the other sessions' writes (`Jobs.follows_others`). A write only counts itself, per
   table, in the shared store: it calls no code of another session, and takes no other session's

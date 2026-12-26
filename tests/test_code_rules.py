@@ -213,6 +213,20 @@ def test_a_growth_test_asserts_its_ratio_below_a_number_at_a_factor_of_4_or_16()
     assert wrong == []
 
 
+def test_a_route_answers_a_page_with_its_report_of_the_answers_it_lost() -> None:
+    # a route that called `answering` itself would number its answer, and leave out what the page
+    # lost, which the page would take as brought
+    routes = SOURCE / "composeui" / "webcore" / "routes.py"
+    calls = [
+        function.name
+        for function in ast.walk(ast.parse(routes.read_text(encoding="utf-8")))
+        if isinstance(function, (ast.FunctionDef, ast.AsyncFunctionDef))
+        for node in ast.walk(function)
+        if isinstance(node, ast.Call) and ast.unparse(node.func) == "answering"
+    ]
+    assert calls == ["_answering"]
+
+
 #: the methods of `WebSession` that look up the widget that a request names: `_acting` refuses
 #: one that its page doesn't let act, disabled or hidden; `_widget` only reads
 WIDGET_LOOKUPS = {"_acting", "_widget"}

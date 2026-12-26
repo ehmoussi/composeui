@@ -27,6 +27,7 @@ from contextvars import ContextVar
 from pathlib import Path, PurePosixPath
 from typing import TYPE_CHECKING, Any, Callable, Final, NamedTuple, Protocol
 
+import attrs
 from markupsafe import Markup
 
 from composeui.core._files import partial_path, scratch_directory
@@ -70,7 +71,8 @@ from composeui.webcore._renderers.navigation import WebMainRenderer, page_path, 
 from composeui.webcore._renderers.tables import WebSourceTableRenderer, WebTableRenderer
 from composeui.webcore.changes import collect_dirty
 from composeui.webcore.downloads import downloads_marker
-from composeui.webcore.order import AnswerOrder, PostOrder
+from composeui.webcore.markup import Html
+from composeui.webcore.order import AnswerOrder, AnswerReport, PostOrder, SentChanges
 from composeui.webcore.page import NO_LINKS, jobs_poller, page_marker
 from composeui.webcore.rendertarget import (
     FieldIds,
@@ -451,15 +453,24 @@ _KEPT_PAGES: Final = WebSettings().kept_pages
 _HOLDING: ContextVar[WebSession | None] = ContextVar("composeui_web_holding", default=None)
 #: The id of the page that the request running answers (`answering`), in its threads too.
 _ANSWERED_PAGE: ContextVar[str | None] = ContextVar("composeui_web_answered_page", default=None)
+#: What that page says of the answers that it got before.
+_ANSWER_REPORT: ContextVar[AnswerReport | None] = ContextVar(
+    "composeui_web_answer_report", default=None
+)
 
 
 @contextlib.contextmanager
-def answering(page: str | None) -> Iterator[None]:
-    """Have the answers that the block makes numbered among those of `page`; None: no number."""
+def answering(page: str | None, report: AnswerReport | None = None) -> Iterator[None]:
+    """Have the answers that the block makes numbered among those of `page`; None: no number.
+
+    They also bring again what the answers that the page lost brought: `report` names them.
+    """
     token = _ANSWERED_PAGE.set(page)
+    report_token = _ANSWER_REPORT.set(report)
     try:
         yield
     finally:
+        _ANSWER_REPORT.reset(report_token)
         _ANSWERED_PAGE.reset(token)
 
 
@@ -552,8 +563,8 @@ class WebSession(RenderTarget):
             #: the language, title and jobs' poller that the page shows, as the last page or
             #: answer sent them: each answer sends those that changed since (`_changed_parts`),
             #: whatever changed them, such as a job's callback or Save's action, whose answer is a
-            #: file
-            self._page_parts = self._parts()
+            #: file. None once an answer was lost, which may have brought any of them
+            self._page_parts: tuple[str, str, Markup] | None = self._parts()
             #: from 1 again in a session woken: its page loads again (`page_tag`)
             self._answer_order = AnswerOrder()
 
@@ -704,8 +715,9 @@ class WebSession(RenderTarget):
         """Answer the user's Log out (`MainView.on_log_out`); returns what `handle_event` does.
 
         Ignored while a job that the last one's `on_log_out` started runs, and once the app
-        asked to log out (`MainView.log_out`), until the page leaves: a second `on_log_out`'s
-        job would log out again once the user is back from the proxy.
+        asked to log out (`MainView.log_out`), until the page leaves, also while the answer that
+        sends it away may be lost: a second `on_log_out`'s job would log out again once the user
+        is back from the proxy.
         """
         with self.lock:
             self._check_not_ended()
@@ -717,6 +729,9 @@ class WebSession(RenderTarget):
             # second `on_log_out` would start what the page doesn't wait for, e.g. a job
             # whose `log_out` sends the user back from the proxy
             leaving = isinstance(renderer, WebMainRenderer) and renderer.is_logging_out
+            page = _ANSWERED_PAGE.get()
+            if page is not None:
+                leaving |= self._answer_order.is_departing(page, _ANSWER_REPORT.get())
             if self._log_out_jobs or leaving:
                 return self._respond(lambda: None)  # still what changed, e.g. its outcome
             before = set(running)
@@ -735,6 +750,7 @@ class WebSession(RenderTarget):
             if not isinstance(renderer, WebMainRenderer) or not renderer.is_logging_out:
                 return None
             renderer.is_logging_out = False
+            self._answer_order.forget_departures()
             return renderer.logout_url
 
     def _check_not_ended(self) -> None:
@@ -1514,29 +1530,98 @@ class WebSession(RenderTarget):
         """Render what changed since the page showed it, as `handle_event` returns it."""
         self._settle_pages()
         # after: the event may hand changes over with `call_on_main_thread` too
-        body = self._render({**self.take_pending(), **dirty})
+        body, sent = self._render_changes(dirty)
         body += self._changed_parts()
         body += self._downloads_marker()
         # a new page goes in the browser's history
-        return self._numbered(body)
+        return self._numbered(body, sent)
 
-    def _render(self, dirty: dict[str, WebRenderer[Any]]) -> Markup:
-        """Render the changed fragments, and tell the user if a database refuses one's rows."""
-        return render_dirty(dirty, tell_outdated=self.main_view._tell_outdated)  # noqa: SLF001 (its backend)
+    def _render_changes(
+        self, dirty: Mapping[str, WebRenderer[Any]], shown: str | None = None
+    ) -> tuple[Markup, SentChanges]:
+        """Render `dirty`, what changed outside any request, and what the page lost.
 
-    def _numbered(self, body: str) -> Answer:
-        """Make the next answer to its page of `body`, under the lock that rendered it."""
+        Leaves out the widget of id `shown`, which the answer holds already. Returns what the
+        answer brings too, that widget included.
+        """
+        lost, gone, leaves_to = self._take_lost()
+        changed = {**lost, **self.take_pending(), **dirty}
+        # before the render, which clears the parts
+        widgets = {name: renderer.changed_parts() for name, renderer in changed.items()}
+        drawn_apart = {name for name, renderer in changed.items() if renderer.is_drawn_apart}
+        if shown is not None:
+            widgets[shown] = {}
+            changed.pop(shown, None)
+        removed = Markup("").join(
+            Html('<div id="{}" hx-swap-oob="delete"></div>').format(name) for name in gone
+        )
+        widgets.update((name, {}) for name in gone)
+        # the notice of a database that refuses a table's rows: lost, it comes again with the table
+        tell_outdated = self.main_view._tell_outdated  # noqa: SLF001 (its backend)
+        body = removed + render_dirty(changed, tell_outdated=tell_outdated)
+        return body, SentChanges(widgets, frozenset(drawn_apart | gone), leaves_to=leaves_to)
+
+    def _take_lost(self) -> tuple[dict[str, WebRenderer[Any]], set[str], str | None]:
+        """Get the widgets that the page's lost answers brought, to send as they now are.
+
+        Gets the ids of the dialogs gone since too, to remove: nothing else removes a widget drawn
+        at the end of the page. And where a lost answer sent the page, which leaves again with this
+        one. A widget changed again meanwhile goes out once.
+        """
+        page, report = _ANSWERED_PAGE.get(), _ANSWER_REPORT.get()
+        if page is None or report is None:
+            return {}, set(), None
+        answers = self._answer_order.lost(page, report)
+        if answers is None:
+            # each view that no other one draws: these bring the others
+            answers = [
+                SentChanges(
+                    {
+                        name: {}
+                        for name, renderer in self.renderers.items()
+                        if renderer.parent is None or renderer.is_drawn_apart
+                    }
+                )
+            ]
+        elif len(answers) == 0:
+            return {}, set(), None
+        self._page_parts = None
+        if self._answer_order.lost_address(page, report):
+            self._address = None
+            self._adds_entry = self._adds_entry or any(sent.replaces is False for sent in answers)
+        gone: set[str] = set()
+        with collect_dirty() as lost:
+            for sent in answers:
+                for widget_id, parts in sent.widgets.items():
+                    renderer = self._widget(widget_id)
+                    if renderer is not None:
+                        renderer.show_again(parts)
+                    elif widget_id in sent.drawn_apart:
+                        gone.add(widget_id)
+        leaves_to = next((sent.leaves_to for sent in answers if sent.leaves_to is not None), None)
+        return lost, gone, leaves_to
+
+    def _numbered(self, body: str, sent: SentChanges) -> Answer:
+        """Make the next answer to its page of `body`, under the lock that rendered it.
+
+        It brings `sent`.
+        """
         page = _ANSWERED_PAGE.get()
-        number = None if page is None else self._answer_order.number(page)
+        moved = self._moved_to()
         # under the same lock as the event: another tab's answer would else take it
-        leaves_to = self.take_log_out() or ("/" if self.closed else None)
+        leaves_to = self.take_log_out() or sent.leaves_to or ("/" if self.closed else None)
+        number = None
+        if page is not None:
+            replaces = None if moved is None else moved.replaces
+            sent = attrs.evolve(sent, replaces=replaces, leaves_to=leaves_to)
+            number = self._answer_order.number(page, sent, _ANSWER_REPORT.get())
         # e.g. Exit, or a job's callback: this answer drops the session, once the lock is free. A
         # request that waits for the lock now comes too late
         if leaves_to is not None and self.closed and not self.is_leaving:
             # the page first: another tab's request may drop the session once it leaves
             self.departure = None if page is None else Departure(page, leaves_to)
             self.is_leaving = True
-        return Answer(body, self._moved_to(), number, leaves_to)
+        return Answer(body, moved, number, leaves_to)
 
     def _parts(self) -> tuple[str, str, Markup]:
         """Get the language, title and jobs' poller as the page shows them once sent."""
@@ -1552,8 +1637,8 @@ class WebSession(RenderTarget):
         main_view = self.main_view
         renderer = main_view.renderer
         assert isinstance(renderer, WebMainRenderer)  # the session rendered it on the web
-        language, title, shown_poller = self._page_parts
-        self._page_parts = self._parts()
+        shown, self._page_parts = self._page_parts, self._parts()
+        language, title, shown_poller = (None, None, None) if shown is None else shown
         body = Markup()
         if main_view.title != title:
             body += renderer.brand_html(oob=True)
@@ -1666,7 +1751,7 @@ class WebSession(RenderTarget):
         """Render one of this session's widgets as it is now; None if it isn't one.
 
         What changed outside any request comes along too, as with `poll_jobs`, with the
-        address of the page that it navigated to.
+        address of the page that it navigated to, and what the page lost.
         """
         with self.lock:
             self._check_not_ended()
@@ -1674,11 +1759,10 @@ class WebSession(RenderTarget):
             if renderer is None:
                 return None
             html = renderer.to_html()  # first: if it can't read its rows, the others stay pending
-            pending = self.take_pending()
-            pending.pop(widget_id, None)  # swapped in already
-            body = html + self._render(pending) + self._changed_parts()
+            changes, sent = self._render_changes({}, shown=widget_id)
+            body = html + changes + self._changed_parts()
             self._settle_pages()  # only now: the widget's page may be one to free
-            return self._numbered(body + self._downloads_marker())
+            return self._numbered(body + self._downloads_marker(), sent)
 
     def chart_image(
         self, widget_id: str, image_format: str, query: Mapping[str, str]
@@ -1800,7 +1884,7 @@ class WebSession(RenderTarget):
         return filename, locked()
 
     def poll_jobs(self) -> Answer:
-        """Render the jobs' poller as it is now, and what changed outside any request.
+        """Render the jobs' poller, what changed outside any request, and what the page lost.
 
         The poller fetches this while the main view's jobs run (see `jobs_poller`). Along
         with the address of the page that a change navigated to, as `handle_event` does
@@ -1811,14 +1895,14 @@ class WebSession(RenderTarget):
             with collect_dirty() as dirty:
                 self._catch_up()
             self._settle_pages()
-            pending = self._render({**self.take_pending(), **dirty})
+            pending, sent = self._render_changes(dirty)
             self._remove_replaced_uploads()
             # e.g. the language that a job's callback or Save's action changed: the page asks
             # once Save's file came
             pending += self._changed_parts(poller=False)
             downloads = self._downloads_marker()
             poller = jobs_poller(self.main_view.jobs)
-            return self._numbered(poller + pending + downloads)
+            return self._numbered(poller + pending + downloads, sent)
 
     def _catch_up(self) -> None:
         """Emit the other sessions' changes since the last request, e.g. a shared database's.
