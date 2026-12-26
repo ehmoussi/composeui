@@ -390,9 +390,11 @@ The lock gives each Python version its own packages, and CI runs `mypy` on each:
 that `make mypy` passes on 3.9 can fail on 3.10. The web tests' client runs on `httpx2` from
 Python 3.11 and on `httpx` before, whose types differ: on 3.10, a helper that returns
 `client.post(...).text` returns `Any` (`no-any-return`). Type the response, as
-`tests/webcore/test_actions.py` does: `response: httpx.Response = client.post(...)`, with
-`httpx` imported under `TYPE_CHECKING` as that module imports it. To see what CI sees, run
-`mypy` in a scratch environment of that version, with the arguments of `make mypy`:
+`tests/webcore/test_actions.py` does: `response: httpx.Response = client.post(...)`. That
+module imports `httpx2 as httpx` under `if sys.version_info >= (3, 11):`, and `httpx` under its
+`else:`: `import httpx` alone fails from Python 3.11 on, and `tests/test_code_rules.py` refuses
+it. To see what CI sees, run `mypy` in a scratch environment of that version, with the arguments
+of `make mypy`:
 
 ```bash
 UV_PROJECT_ENVIRONMENT=<scratch>/venv310 uv run --python 3.10 --locked --group browser --all-extras mypy ...

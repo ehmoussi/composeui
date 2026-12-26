@@ -77,7 +77,9 @@ A test's place says which code it protects. Some places have rules of their own.
 
 - Backend tests exercise real rendered widgets: `qtbot` for Qt, `App.run_test()` for
   Textual, and the Starlette test client for the web. It runs on `httpx2`, or on `httpx`
-  before Python 3.11, as `httpx2` needs 3.11.
+  before Python 3.11, as `httpx2` needs 3.11. A test that imports it writes
+  `import httpx2 as httpx` under `if sys.version_info >= (3, 11):`, and `import httpx` under
+  its `else:` (`tests/test_code_rules.py`).
 - A backend's tests are in `tests/qtcore/`, `tests/textualcore/` or `tests/webcore/`, a
   module per family of `_renderers/` or per other module, such as `test_session.py`. A
   folder's `support.py` holds the helpers that several of its modules use, and its
