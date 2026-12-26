@@ -47,6 +47,10 @@ backends' modules included, can change in any release without an entry here.
 - **Breaking:** A `TreeView` whose `nodes` have more than 400 levels raises a `ValueError`. Before,
   Save failed on a tree of about 500 levels. Open now refuses a study whose tree has more than 400
   levels. Give the view fewer levels, such as only those under the node that the user opens.
+- **Breaking:** The `migrations` of a `shared` database kept in a file run in one transaction,
+  without foreign keys. In a migration, `ON DELETE CASCADE` deletes nothing: delete the rows that
+  refer to a deleted row too, or the upgrade is refused. `rollback()` and `VACUUM` fail. A study's
+  database upgrades as before.
 - On the web, a long `TableView` or `RecordTableView` answers sooner to a click on a row, a sort or
   a search. With 10,000 rows, a click took 6 s and now takes 2.3 s. With 2,000 rows, it took 0.6 s
   and now takes 0.5 s. A `SourceTableView` still suits a long table better: it sends only the rows
@@ -149,6 +153,10 @@ backends' modules included, can change in any release without an entry here.
   removed, could still write into the new study's database. So could a job that a callback started
   as New, Open or a restore stopped the others. The database now refuses their writes, as it does
   those of the other jobs.
+- An app killed while it upgraded the file of a `shared` database, or one whose migration failed,
+  left a file that no version of the app could open. Two apps that opened an older file at once both
+  ran its migrations, and one failed. The file now upgrades whole or stays as it was, and only one
+  of the apps upgrades it.
 - On the web, a page stopped answering for good, and its job never ended, when a callback used the
   database while the job reported its progress in a transaction. The callback now fails with an
   error that tells what to change, and the job goes on. Save tells the user to try again, and New
