@@ -130,6 +130,14 @@ backends' modules included, can change in any release without an entry here.
 - On the web, a page stopped showing what a job does, until the user's next action, when one of its
   requests failed, such as during a short network cut or on an error of the server. It now asks
   again after 2 s at most.
+- After New or Open, a run that `Task.start_latest` had replaced, or the run of a list's row since
+  removed, could still write into the new study's database. So could a job that a callback started
+  as New, Open or a restore stopped the others. The database now refuses their writes, as it does
+  those of the other jobs.
+- On the web, a page stopped answering for good, and its job never ended, when a callback used the
+  database while the job reported its progress in a transaction. The callback now fails with an
+  error that tells what to change, and the job goes on. Save tells the user to try again, and New
+  and Open wait for the transaction to end.
 - A task refuses an `every` that is infinite or not a number. On the web, the app's pages failed
   while such a task waited for its next run. On Windows, an `every` of more than 49 days stopped
   each repeating task of the app after its current run.

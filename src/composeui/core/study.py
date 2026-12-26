@@ -11,13 +11,14 @@ import json
 import tempfile
 import zipfile
 import zlib
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
 from contextvars import ContextVar
 from pathlib import Path
-from typing import IO, TYPE_CHECKING, Optional
+from typing import IO, TYPE_CHECKING, Any, Optional
 
 from composeui.core._files import partial_path, scratch_directory
 from composeui.core._json import read_json
+from composeui.core._turns import EndlessWaitError
 from composeui.core.jobs import starting_study
 from composeui.core.model import InvalidStateError
 
@@ -68,17 +69,31 @@ def has_data(model: Model | None) -> bool:
 
 def new_study(main_view: MainView, model: Model | None) -> None:
     """Start a new study: the model's data and the views back to their start."""
-    main_view.reset_state()
-    with starting_study(main_view.jobs):
+    jobs = main_view.jobs
+    with jobs._replacing_study(main_view._mark_saved) as signals:  # noqa: SLF001 (the jobs of the study replaced)
+        main_view.reset_state()
         if model is not None:
-            model.new()  # its data unchanged when it fails: the study isn't new
+            with starting_study(jobs):
+                _new_data(main_view, model)
+    with starting_study(jobs):
         # new also when `loaded` raises: as Open
         try:
-            if model is not None:
-                model.loaded()
-            main_view.loaded.emit()
+            with signals:
+                if model is not None:
+                    model.loaded()
+                main_view.loaded.emit()
         finally:
             main_view._mark_saved()  # noqa: SLF001 (what `loaded`'s callbacks set too)
+
+
+def _new_data(main_view: MainView, model: Model) -> None:
+    """Start new data; when it fails, the data is unchanged: the study isn't new."""
+    try:
+        model.new()
+    except EndlessWaitError:
+        # of a job that the app started as it reset its views: dropped, it stops waiting
+        main_view.jobs.drop()
+        model.new()
 
 
 def save_study(main_view: MainView, model: Model | None, path: Path) -> None:
@@ -148,12 +163,12 @@ def open_named_study(  # noqa: PLR0913
     if model is None or model.data_name is None:
         main_view.load_state(path)
         main_view._remember_study_file(path)  # noqa: SLF001 (the main view's study, which only the core and backends keep)
-        _tell_opened(main_view, model, path, name, saves_in_place=saves_in_place)
+        _tell_opened(main_view, model, path, name, ExitStack(), saves_in_place=saves_in_place)
         return
     invalid = f"it isn't a valid {main_view.extension} file"
     try:
         # the file opened first: one that can't be read raises its own `OSError`
-        with path.open("rb") as file, _archive(file, invalid) as archive:
+        with path.open("rb") as file, _archive(file, invalid) as archive, ExitStack() as opening:
             members = archive.infolist()
             if sorted(member.filename for member in members) != sorted(
                 [VIEWS_NAME, model.data_name]
@@ -181,33 +196,37 @@ def open_named_study(  # noqa: PLR0913
             main_view.check_state_data(data)
             # before the model's data is replaced: a job writing to it would write into the
             # study opened (see `Jobs`), so it stops once its open fails too
-            main_view.jobs.drop()
+            jobs, mark = main_view.jobs, main_view._mark_saved  # noqa: SLF001 (the main view's study, which only the core and backends keep)
+            signals = opening.enter_context(jobs._replacing_study(mark))  # noqa: SLF001 (the jobs of the study replaced)
             with tempfile.TemporaryDirectory(
                 prefix="composeui-", dir=scratch_directory()
             ) as directory:
                 # the member is named after the model's file, never a path of the archive's
                 archive.extract(model.data_name, directory)
                 model.open_data(Path(directory, model.data_name))
+            replacing = opening.pop_all()  # until the views are the opened study's too
     except _BAD_ARCHIVE_ERRORS as error:
         raise InvalidStateError(invalid) from error
     # checked above, so it can't fail now that the model has changed
-    main_view.load_state_data(data)
+    with replacing:
+        main_view.load_state_data(data)
     main_view.state_filepath = path
     main_view._remember_study_file(path)  # noqa: SLF001 (the main view's study, which only the core and backends keep)
-    _tell_opened(main_view, model, path, name, saves_in_place=saves_in_place)
+    _tell_opened(main_view, model, path, name, signals, saves_in_place=saves_in_place)
 
 
-def _tell_opened(
+def _tell_opened(  # noqa: PLR0913 (the study opened, and what to tell of it)
     main_view: MainView,
     model: Model | None,
     path: Path,
     name: str,
+    signals: ExitStack[Any],
     *,
     saves_in_place: bool | None,
 ) -> None:
-    """Emit `loaded` for the study opened from `path`, then warn of what it left out.
+    """Emit `loaded` for the study opened from `path`, then `signals`; warn of what it left out.
 
-    The study is open, also when `loaded` raises: it is marked saved and its warning comes
+    The study is open, also when a callback raises: it is marked saved and its warning comes
     all the same, and an `InvalidStateError` isn't one of a file that can't open, which the
     callers of `open_study` take for nothing changed.
     """
@@ -215,12 +234,12 @@ def _tell_opened(
     if opened is not None:
         opened.append(path)
     try:
-        with starting_study(main_view.jobs):
+        with starting_study(main_view.jobs), signals:
             if model is not None:
                 model.loaded()
             main_view.loaded.emit()
     except InvalidStateError as error:
-        msg = "a callback of `loaded` raised, with the study open"
+        msg = "a callback raised, with the study open"
         raise RuntimeError(msg) from error
     finally:
         try:

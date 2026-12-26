@@ -401,6 +401,11 @@ See https://ehmoussi.github.io/composeui/user-guide/building-views.html#structur
   test), not at once. Batch inserts
   and CSV imports (`insert_batches`, `CSVSqliteTable`, `fill`, `fill_from_file`,
   `fill_from_url`) commit once their generator is read to the end. Pass only trusted URLs.
+  A callback that uses `connection()`, `fetch`, `fetch_one` or `fetch_column` waits for a
+  job's open transaction, and on the web raises `RuntimeError` if that job reports its
+  progress in it. So write a job's rows in its function, disable the views that write while it
+  runs (`task.disables`), and read meanwhile with `with table.reading() as db:` (the rows
+  committed only).
   See https://ehmoussi.github.io/composeui/user-guide/sqlite-model.html and
   https://ehmoussi.github.io/composeui/user-guide/csv-import.html
 - **Show more than about 1,000 rows in a `SourceTableView`,** on a `ListSource`, a `SqliteSource`

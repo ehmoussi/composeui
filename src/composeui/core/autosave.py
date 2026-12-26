@@ -458,18 +458,23 @@ class Autosave:
             state = json.loads((path / record.views).read_text(encoding="utf-8"))
             data = main_view.state_data_from_file(state)
             main_view.check_state_data(data)
-            if has_data(model):
-                assert model is not None  # has data
-                assert record.data is not None  # read with `needs_data`
-                main_view.jobs.drop()  # before the data is replaced, as `open_study` does
-                model.open_data(path / record.data)
+            with contextlib.ExitStack() as opening:
+                # before the data is replaced, as `open_study` does
+                jobs, mark = main_view.jobs, main_view._mark_unsaved  # noqa: SLF001 (never saved by the user)
+                signals = opening.enter_context(jobs._replacing_study(mark))  # noqa: SLF001 (the jobs of the study replaced)
+                if has_data(model):
+                    assert model is not None  # has data
+                    assert record.data is not None  # read with `needs_data`
+                    model.open_data(path / record.data)
+                replacing = opening.pop_all()
         except (InvalidStateError, OSError, ValueError) as error:
             LOGGER.warning("The unsaved work of %s can't open: %s", path, error)
             message = main_view.tr("Can't restore the unsaved work: {error}.")
             main_view.notify(message.format(error=error), LogType.ERROR)
             self._leave(aside=True)
             return
-        main_view.load_state_data(data)
+        with replacing:
+            main_view.load_state_data(data)
         main_view.state_filepath = None if record.study is None else Path(record.study)
         main_view._study_file = (  # noqa: SLF001 (what Save compares the file with)
             None
@@ -480,7 +485,7 @@ class Autosave:
             main_view._left_out_file = record.study  # noqa: SLF001 (what Save asks about)
         # restored, also when a callback of `loaded` raises: else the autosave would stop
         try:
-            with starting_study(main_view.jobs):
+            with starting_study(main_view.jobs), signals:
                 if model is not None:
                     model.loaded()
                 main_view.loaded.emit()

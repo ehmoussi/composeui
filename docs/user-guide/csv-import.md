@@ -115,7 +115,8 @@ finally:
 - **Progress and transactions.** `fill(text, batch_size=100_000, limit=None)` follows the
   rules of [`insert_batches`](sqlite-model.md#read-and-write-rows): it yields the rows sent so
   far, and commits all the batches together once the loop reads it to the end. `limit` sets the
-  number of rows to import. `fill` does not close the input.
+  number of rows to import. `fill` does not close the input. In a job that reports its progress
+  between two batches, see [what a callback can read](sqlite-model.md#write-from-a-job).
 - **Invalid rows.** An error of conversion or of validation (`ValueError` or `TypeError`)
   becomes a `RefusedError`, caused by the original error. The whole import rolls back,
   with the batches before it. In a callback, `self.refusing(...)` shows the refusal. In a

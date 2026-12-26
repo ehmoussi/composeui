@@ -439,6 +439,10 @@ These rules hold for every job, and for the jobs of a task.
   On the web, after the main view renders, they run on the job's thread under the session
   lock. This prevents a request and a job callback from changing the same session at the
   same time. Callbacks queued before rendering run as part of rendering.
+- **Don't wait for a job in a callback.** A callback that waits for a job, such as with
+  `threading.Event.wait` or a lock that the job holds, freezes the window or the page. On the web, a
+  job that reports its progress waits for the page: neither ever ends. Connect a callback to
+  `finished` instead. For a database, see [Write from a job](sqlite-model.md#write-from-a-job).
 - **Work and callbacks.** Call `jobs.start`, `jobs.cancel`, and `jobs.drop` from app setup
   or a callback. They raise `CalledInJobError` from the function of a job. To start another
   job, return what it needs, and start it from the callback that gets it. `job.cancel()`
@@ -468,7 +472,8 @@ These rules hold for every job, and for the jobs of a task.
 - **New, Open, and closing the app** cancel the running jobs and drop their results,
   because the results belong to the study replaced. Open drops the jobs once the views' state
   in the file is checked, before the model's data changes. So an Open that fails still stops
-  the jobs.
+  the jobs. New and Open also drop a job that a callback starts as they stop the others, such as
+  one of `running_changed`. They report the end of that job after `loaded`.
 - **As the app ends,** Qt and Textual wait for the functions of the canceled jobs, 5 seconds
   at most, before the model closes: a function can still read it. Check `job.is_canceled` in a
   long function, or it delays the end of the process. After 5 seconds, the app logs a warning and
