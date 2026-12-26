@@ -1974,6 +1974,8 @@ class SessionStore:
         #: the expired sessions that a thread closes (`_end_apart`), until each is closed: its
         #: id, user and browser
         self._ending: dict[tuple[str, str | None, str | None], threading.Event] = {}
+        #: the closed sessions whose jobs' threads still run (`_note_working`)
+        self._working: set[WebSession] = set()
         #: where each page that ended its session went, and when (`left_for`)
         self._left: dict[str, tuple[str, float]] = {}
         self._lock = threading.Lock()
@@ -2501,7 +2503,7 @@ class SessionStore:
 
         Within `SessionFolder.max_saved` on disk, once the expired sessions are dropped. One
         that can't be saved, or finds no room, is closed. The next server gets the folder
-        once the jobs of those closed are over: their uploads, in it, go only then, and it
+        once the jobs of the closed ones are over: their uploads, in it, go only then, and it
         would take them for a crash's. Once no request runs, nor `hibernate_idle`.
         """
         assert self._folder is not None  # only a store with a folder keeps them
@@ -2522,21 +2524,17 @@ class SessionStore:
                 if entry.place is _Place.LIVE
             ]
             saved = self._saved_count()
-        closed: list[WebSession] = []
         try:
             for session_id, entry in expired:
-                if entry.session is not None:
-                    closed.append(entry.session)
                 self._release(session_id, entry)
             for session_id, entry in live:
-                session = entry.session
-                assert session is not None  # live
                 if self._keep(session_id, entry, has_place=saved < self._folder.max_saved):
                     saved += 1
-                else:
-                    closed.append(session)
         finally:
-            _release_after_workers(lock, closed)
+            # also of the sessions closed before the stop, such as by Exit
+            with self._lock:
+                working = list(self._working)
+            _release_after_workers(lock, working)
 
     def _keep(self, session_id: str, entry: _Entry, *, has_place: bool) -> bool:
         """Save one live session as the server stops, then release it; else close it.
@@ -2650,10 +2648,26 @@ class SessionStore:
         for ended in ending:
             ended.wait()
 
+    def _note_working(self, session: WebSession) -> None:
+        """Remember a closed session while its jobs' threads run: its uploads go after them."""
+        if self._folder is None:
+            return  # no other server waits for them
+
+        def over() -> None:
+            with self._lock:
+                self._working.discard(session)
+
+        with self._lock:
+            self._working.add(session)
+        session.main_view.jobs.after_workers(over)  # now if none runs
+
     def _end(self, session_id: str, entry: _Entry) -> None:
         """Close a session dropped from the store, in memory or on disk."""
         if entry.session is not None:
-            entry.session.close()
+            try:
+                entry.session.close()
+            finally:
+                self._note_working(entry.session)
         else:
             assert self._directory is not None  # where it is
             _remove_saved(self._directory / session_id, self._uploads_folder)

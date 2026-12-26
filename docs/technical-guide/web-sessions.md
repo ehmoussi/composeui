@@ -342,10 +342,10 @@ server stops with `session_folder`.
     middleware needs, and the lifespan takes it again at each start after a stop, reading the
     folder again. A server that fails to be made, e.g. on a missing stylesheet, releases it
     (`close_folder`). The system releases the lock when the process ends, even killed.
-    `keep_all` releases it once the job threads of the sessions it closed have ended
-    (`Jobs.after_workers`): their uploads, in the folder, go only then, and the next server's
-    start would take them for a crash's. On Windows, the release unlocks first: Windows releases
-    the lock of a closed file only after a delay.
+    `keep_all` releases it once the job threads of the closed sessions have ended, also of those
+    closed before the stop, such as by Exit (`SessionStore._note_working`): their uploads, in the
+    folder, go only then, and the next server's start would take them for a crash's. On Windows, the
+    release unlocks first: Windows releases the lock of a closed file only after a delay.
   - **The key.** `secret-key` holds the cookies' key, written once, beside it, then renamed, with
     mode 0600. An empty key stops the server: it would sign cookies that anyone can make.
     `_SteadySigner.unsign` takes a cookie signed later than its clock, as one a previous
