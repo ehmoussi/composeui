@@ -222,6 +222,11 @@ backends' modules included, can change in any release without an entry here.
   page could stop it before the next page came. After Log out, the user stayed logged in. After
   Exit, the user read that the session ended and that the last action was lost. Now the page goes
   on to the next one.
+- On the web, when the network lost the server's answer to Exit, the page stayed. The user's next
+  click then opened the app again, and a message said that the session ended and that the action was
+  lost. After Log out in an app that closes too, the user stayed logged in. Now the page leaves by
+  itself, within a few seconds of the network's return. After `session_ttl` (a minute at least), or
+  a restart of the server, it opens the app again as before.
 - On the web, when a session expired, the server could answer no other user until its model was
   closed, and an error of the model's `close` went to another user. The server now closes it apart,
   and logs the error.

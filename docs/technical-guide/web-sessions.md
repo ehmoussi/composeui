@@ -114,15 +114,14 @@ address names.
   the answer of a request without a session:
   - By default, the page reloads (`ended_session` in `routes.py`). A session saved to the disk
     meanwhile wakes then.
-  - An event, a poll or a fragment of the page whose Exit it was gets an empty answer: a reload
-    would stop that page on its way (`SessionEndedError.page`).
+  - The page whose Exit it was goes where Exit sent it, for an event, Open, a file, a poll or a
+    fragment: a reload would stop it on its way (see "A page that ended its own session" below).
   - Save's form gets the page that says the study wasn't saved, and Log out goes to the logout
     address.
   - A page's load goes to the same address again, which starts a new session. So does the study's
     link, which then goes to the app's page (`_loaded_again`).
   - The poll of another page that only follows other sessions stops.
-  - Save's form sent by the page whose Exit it was sends that page on where it went (see "A page
-    that ended its own session" below).
+  - Save's form sent by the page whose Exit it was sends that page on where it went too.
 
   A table's CSV link makes the same test itself, and finds no table. `WebSession.save` runs Save's
   action, writes the study and emits `saved` under one hold of the lock, so another request can't
@@ -168,11 +167,29 @@ A page whose session or addresses are gone reloads, and says what it lost.
   stays until the next one comes. The user can still act on it, and it can still poll. The answer
   must not be a reload: the browser would drop the navigation under way, even the one to the logout
   address, and the user would stay logged in. The next page would also say that the session ended.
-  So `SessionStore.drop` notes the page that left (`WebSession.departure`), before it closes the
-  session. For a minute, `_gone_reload` answers that page with nothing (`SessionStore.left_for`). A
-  page still there after that never got its answer: its next request reloads it. Save is a form's
-  post, which itself stops the navigation under way: its answer sends the page on where it went
-  (`_goes_on`).
+  So `SessionStore.drop` notes the page that left and where it went (`WebSession.departure`), before
+  it closes the session.
+
+  The network can also lose the answer that sends the page away. The server can't tell a page that
+  lost that answer from a page on its way to a slow one. So it sends both to the noted address, in
+  an answer that it marks (`_leave_again`, `LEFT_HEADER`). The page that lost the first answer
+  follows the marked one, without a click: after a request that failed, a page asks again 2 s later
+  at most. A page on its way ignores the marked answer, which would ask for the next page again.
+
+  No event says that the user stopped the next page, or that it was a download. So after 10 s, the
+  page follows the marked answer to the user's next action, but not to its own requests, such as a
+  poll. When a request sent after these 10 s fails, the page follows the next marked answer, as the
+  first time. The answer to a click on Log out has no mark: when the session goes on after it, a
+  second click leaves at once.
+
+  The store keeps the address for `session_ttl`, a minute at least, and gives it to the session's
+  user alone: another user can log in with the same browser, and the logout address would log that
+  user out. Past 10 000 pages, it forgets the oldest ones that left more than a minute ago. Once it
+  forgot the page, or the server restarted, the page's next request reloads it: after a Log out
+  whose answer was lost, the user stays logged in.
+
+  Save is a form's post, which itself stops the navigation under way: its answer sends the page on
+  where it went (`_goes_on`).
 - **Pages of an older version.** After an upgrade that changes the backend's addresses, a tab
   left open asks for addresses that the server no longer serves, before any session check. So
   each page names ComposeUI's version, as a digest (`PAGE_VERSION`, `data-version` on `<body>`).
