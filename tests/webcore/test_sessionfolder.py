@@ -588,7 +588,8 @@ def test_a_model_that_fails_to_close_at_the_stop_leaves_the_other_sessions_kept(
 
     assert len(_saved_ids(folder)) == 2
     assert lost_id not in _saved_ids(folder)
-    assert "Can't release a session as the server stops" in caplog.text
+    assert "Can't release a session." in caplog.text
+    assert "Can't release a session as the server stops." in caplog.text
     _store(folder).keep_all()  # the folder is free
 
 

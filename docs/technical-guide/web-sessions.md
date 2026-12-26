@@ -101,6 +101,12 @@ address names.
   (`Answer.leaves_to`). A page that loads first starts a new session too
   (`WebSession._check_not_closed`), or goes to the logout address if the callback also logged the
   user out.
+- **Expired sessions.** The request that finds a session expired is often another user's. It holds
+  the store's lock, sometimes on the event loop. So the store only takes the session out, and a
+  thread closes it (`SessionStore._end_apart`): the session's own lock and the model's `close` keep
+  no user waiting, and an error of `close` goes to the server's log. The page's load that names the
+  expired session waits for that end before it builds a new one, whose model may need what the old
+  one holds. The server waits too as it stops (`wait_for_ends`).
 
 ## Reloaded pages
 
@@ -294,8 +300,9 @@ server stops with `session_folder`.
      get the new link.
 
   **Lock order.** The sweep calls `WebSession.can_hibernate` with the session's lock held.
-  It releases that lock before it takes the store's lock. `_drop_expired` takes the locks in
-  the opposite order.
+  It releases that lock before it takes the store's lock. No code holds the store's lock while
+  it waits for a session's: every user's request takes the store's (see "Expired sessions"
+  above).
 
   **Active requests.** `held()` keeps a session in memory during work outside its lock,
   such as reading an upload or streaming a CSV. The session's idle time starts when the last

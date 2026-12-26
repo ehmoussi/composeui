@@ -70,7 +70,14 @@ from composeui.webcore.page import (
     jobs_poller,
 )
 from composeui.webcore.rendertarget import call_in_session
-from composeui.webcore.session import Hibernation, SessionEndedError, SessionStore, WebSession
+from composeui.webcore.session import (
+    Hibernation,
+    SessionEndedError,
+    SessionFolder,
+    SessionStore,
+    WebSession,
+)
+from composeui.webcore.sessionfolder import FolderInUseError
 from composeui.webcore.webapplication import (
     MAX_COOKIE_AGE,
     WebApplication,
@@ -763,6 +770,8 @@ def test_a_page_that_follows_other_sessions_keeps_its_session_only_if_the_app_sa
         assert browser.get(url).status_code == 200
         clock.now = 12.0  # 10 s after the page, 4 s after the last ask
         followed = browser.get(url)
+        if not watched:
+            _wait_until_released(app.models[0])  # a thread closes it
         ended = app.models[0].is_released  # the server's stop ends it too
 
     if watched:
@@ -1132,6 +1141,148 @@ def test_a_session_that_expires_cancels_its_jobs() -> None:
     assert canceled.wait(10)
 
 
+class _HeldModel(Model):
+    """A session's model whose `close` waits until the test lets it go."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.is_closing = threading.Event()
+        self.may_close = threading.Event()
+        self.is_closed = False
+
+    @override
+    def close(self) -> None:
+        self.is_closing.set()
+        assert self.may_close.wait(10)
+        self.is_closed = True
+
+
+@pytest.mark.parametrize("asks_for_it", [False, True], ids=["another-s", "its-own"])
+def test_a_request_doesn_t_wait_for_the_end_of_an_expired_session(*, asks_for_it: bool) -> None:
+    clock, models = _Clock(), [_HeldModel(), _HeldModel()]
+    building = iter(models)
+    with mock.patch.object(session_module, "time", clock):
+        store = SessionStore(lambda: (HelloMainView(), next(building)), ttl=10, max_sessions=2)
+        try:
+            first = store.get_or_create(None)
+            assert first is not None
+            clock.now = 6.0
+            created = store.get_or_create(None)
+            assert created is not None
+            if asks_for_it:
+                clock.now = 9.8
+                store.get("another")  # checks them all: the next request, its own only
+            clock.now = 10.2  # the first one expired
+
+            found = store.get(first[0] if asks_for_it else created[0])
+            assert models[0].is_closing.wait(10)
+
+            assert found is (None if asks_for_it else created[1])
+            assert not models[0].is_closed
+            assert store.get(created[0]) is created[1]  # nor do the next requests
+        finally:
+            for model in models:
+                model.may_close.set()
+        store.close_all()
+    assert all(model.is_closed for model in models)
+
+
+def test_a_browser_s_new_session_waits_for_the_end_of_its_expired_one() -> None:
+    """Its model may still hold what the new one needs, such as the user's file."""
+    clock, models, built = _Clock(), [_HeldModel(), _HeldModel(), _HeldModel()], []
+    building = iter(models)
+    threads, waiting = _watched_threading()
+
+    def build() -> tuple[MainView, Model]:
+        built.append(models[0].is_closed)
+        return HelloMainView(), next(building)
+
+    with (
+        mock.patch.object(session_module, "time", clock),
+        mock.patch.object(session_module, "threading", threads),
+    ):
+        store = SessionStore(build, ttl=10, max_sessions=2)
+        created = store.get_or_create(None)
+        assert created is not None
+        clock.now = 10.0
+        assert store.get_or_create(created[0], "another user") is not None  # finds it expired
+        assert models[0].is_closing.wait(10)
+        assert not waiting.is_set()
+
+        coming_back = threading.Thread(target=store.get_or_create, args=(created[0],))
+        coming_back.start()
+        try:
+            assert waiting.wait(10)
+            assert len(built) == 2
+        finally:
+            for model in models:
+                model.may_close.set()
+            coming_back.join(10)
+        store.close_all()
+    assert built == [False, False, True]
+
+
+@pytest.mark.parametrize("error", [RuntimeError, SystemExit])
+def test_an_expired_session_whose_model_fails_to_close_still_lets_the_next_ones_close(
+    caplog: pytest.LogCaptureFixture, error: type[BaseException]
+) -> None:
+    class Failing(Model):
+        @override
+        def close(self) -> None:
+            msg = "the disk is gone"
+            raise error(msg)
+
+    clock, last = _Clock(), _CountedModel()
+    models = iter([Failing(), last])
+    with mock.patch.object(session_module, "time", clock):
+        store = SessionStore(lambda: (HelloMainView(), next(models)), ttl=10, max_sessions=2)
+        assert store.get_or_create(None) is not None
+        assert store.get_or_create(None) is not None
+        clock.now = 10.0
+
+        assert store.get("another") is None  # no error of the first one's
+        store.wait_for_ends()
+
+    assert last.closes == 1  # after the one that failed
+    assert "the disk is gone" in caplog.text
+
+
+@pytest.mark.parametrize("stop", ["close_all", "save_all", "keep_all"])
+def test_the_server_stops_once_the_expired_sessions_are_closed(stop: str, tmp_path: Path) -> None:
+    """Its process would else end while a model writes, or its folder go to another server."""
+    clock, model = _Clock(), _HeldModel()
+    saved = {
+        "close_all": None,
+        "save_all": tmp_path,
+        "keep_all": SessionFolder(tmp_path, max_saved=1),
+    }[stop]
+    threads, waiting = _watched_threading()
+    with (
+        mock.patch.object(session_module, "time", clock),
+        mock.patch.object(session_module, "threading", threads),
+    ):
+        store = SessionStore(lambda: (HelloMainView(), model), ttl=10, max_sessions=1, saved=saved)
+        assert store.get_or_create(None) is not None
+        clock.now = 10.0
+        store.get("another")
+        assert model.is_closing.wait(10)
+
+        stopping = threading.Thread(target=getattr(store, stop))
+        stopping.start()
+        try:
+            assert waiting.wait(10)
+            if stop == "keep_all":
+                with pytest.raises(FolderInUseError):
+                    SessionStore(
+                        lambda: (HelloMainView(), None), ttl=10, max_sessions=1, saved=saved
+                    )
+        finally:
+            model.may_close.set()
+            stopping.join(10)
+    assert not stopping.is_alive()
+    assert model.is_closed
+
+
 def test_a_full_server_refuses_new_sessions_but_keeps_its_own() -> None:
     """Requests without a cookie, which anyone can send, can't push out a user's session."""
     app = _HelloApp(WebSettings(max_sessions=2))
@@ -1338,6 +1489,7 @@ class _SessionStoreMachine(RuleBasedStateMachine):
         # dropped or saved at once; expired once the store is used again
         self._expire()
         self.store.get("forged")  # used: it drops the expired ones
+        self.store.wait_for_ends()  # each closed in a thread
 
         def released(session: WebSession) -> bool:
             assert isinstance(session.model, _ReleasedModel)
@@ -1599,7 +1751,10 @@ def _watched_threading() -> tuple[types.SimpleNamespace, threading.Event]:
             waiting.set()
             return super().wait(timeout)
 
-    return types.SimpleNamespace(Lock=threading.Lock, Event=WatchedEvent), waiting
+    watched = types.SimpleNamespace(
+        Lock=threading.Lock, Event=WatchedEvent, Thread=threading.Thread
+    )
+    return watched, waiting
 
 
 class _SlowSavedModel(Model):

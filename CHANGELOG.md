@@ -148,6 +148,9 @@ backends' modules included, can change in any release without an entry here.
 - On the web, with Starlette 1.0 or later, a page that stayed open without a reload lost its
   session `browser_ttl` after its load, or `session_ttl` if longer, even while the user worked in
   it. Its requests now renew the session's cookie.
+- On the web, when a session expired, the server could answer no other user until its model was
+  closed, and an error of the model's `close` went to another user. The server now closes it apart,
+  and logs the error.
 - On the web, quick clicks could act on another row than the one chosen, or be lost. After a click
   on a table's row, a click on a button, then the same on the next row, the button could act on a
   later row. On a slow network, it did even with 0.3 s between the clicks. Of three quick clicks on

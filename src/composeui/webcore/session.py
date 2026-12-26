@@ -1959,6 +1959,9 @@ class SessionStore:
         self._entries: dict[str, _Entry] = {}
         #: sessions being built, outside the lock: they count against `max_sessions` too
         self._building = 0
+        #: the expired sessions that a thread closes (`_end_apart`), until each is closed: its
+        #: id, user and browser
+        self._ending: dict[tuple[str, str | None, str | None], threading.Event] = {}
         self._lock = threading.Lock()
         # absolute: the paths of its uploads, which the fields hold, are then too, on every
         # Python (`mkdtemp` gives a relative one in a relative folder before 3.12)
@@ -2118,6 +2121,7 @@ class SessionStore:
         self, session_id: Any, user: str | None, browser: str | None, *, may_create: bool
     ) -> tuple[str, WebSession] | None:
         """Find, wake or build `user`'s session, each step decided with the lock held."""
+        ending: threading.Event | None = None
         while True:
             with self._lock:
                 # one time for every check of the decision: a session found in time can't
@@ -2129,6 +2133,8 @@ class SessionStore:
                     if not may_create or not self._has_room(now):
                         return None
                     self._building += 1
+                    if isinstance(session_id, str):
+                        ending = self._ending.get((session_id, user, browser))
                     break
                 entry.claimed = True  # its browser's request, wherever the session is
                 if entry.place is _Place.LIVE:
@@ -2146,6 +2152,9 @@ class SessionStore:
             assert settled is not None  # saving or waking
             settled.wait()
         if entry is None:
+            if ending is not None:
+                # its browser's own: the new one may need what the old one's model still holds
+                ending.wait()
             return self._create(user, browser)
         return session_id, self._wake(session_id, entry)
 
@@ -2180,7 +2189,7 @@ class SessionStore:
             return
         entry = self._entries.get(session_id) if isinstance(session_id, str) else None
         if entry is not None and entry.is_expired(now, self._ttl):
-            self._end(session_id, self._entries.pop(session_id))
+            self._end_apart([session_id])
 
     def _has_room(self, now: float) -> bool:
         """Tell whether a session can come into memory, once those expired at `now` leave theirs.
@@ -2381,8 +2390,6 @@ class SessionStore:
             LOGGER.exception("Can't save an idle session to disk: it stays in memory.")
             failed = True
             can_hibernate = False
-        # the store's lock only once the session's is released: `_drop_expired` takes them
-        # the other way around
         with self._lock:
             entry.unsaveable = failed
             kept = not can_hibernate or entry.touched
@@ -2409,6 +2416,7 @@ class SessionStore:
     def save_all(self) -> None:
         """Save every live session into `saved`, as a ``--reload`` server's process stops."""
         assert self._directory is not None  # only such a server's lifespan calls it
+        self.wait_for_ends()
         with self._lock:
             sessions = [
                 (session_id, entry.session, entry.user, entry.browser)
@@ -2463,6 +2471,7 @@ class SessionStore:
         lock = self._folder_lock
         assert lock is not None  # held since the server started
         self._folder_lock = None
+        self.wait_for_ends()  # before another server takes the folder, where their uploads are
         now = time.monotonic()
         with self._lock:
             expired = [
@@ -2530,18 +2539,19 @@ class SessionStore:
         return kept
 
     def _release(self, session_id: str, entry: _Entry) -> None:
-        """End a session as the server stops, whatever its model does: the next are saved."""
+        """End a session, whatever its model does: the next ones are ended, or saved, too."""
         try:
             self._end(session_id, entry)
-        except Exception:
-            # e.g. an app's model failing to close
-            LOGGER.exception("Can't release a session as the server stops.")
+        except (Exception, SystemExit):
+            # e.g. an app's model failing to close, or that quits as it does
+            LOGGER.exception("Can't release a session.")
 
     def close_all(self) -> None:
         """Close every session as the server stops: nothing else removes their uploads.
 
         Once no request runs, nor `hibernate_idle`: no session is being saved or woken.
         """
+        self.wait_for_ends()
         with self._lock:
             entries = list(self._entries.items())
             self._entries.clear()
@@ -2566,8 +2576,42 @@ class SessionStore:
             elif entry.place is not _Place.ON_DISK and entry.last_seen < oldest_use:
                 oldest_use = entry.last_seen
         self._oldest_use = oldest_use
+        if expired:
+            self._end_apart(expired)
+
+    def _end_apart(self, expired: list[str]) -> None:
+        """Take the `expired` sessions out, and close them in a thread. With the lock held.
+
+        The request that finds them expired is often another user's, and it holds the store's lock,
+        maybe on the event loop: closing waits for a session's own lock and runs its model's
+        `close`, for which every user would wait, and whose error this one would get.
+        """
+        entries = [(session_id, self._entries[session_id]) for session_id in expired]
+
+        def end() -> None:
+            while entries:
+                # let go one by one: new sessions may take their place in memory already
+                session_id, entry = entries.pop(0)
+                key = (session_id, entry.user, entry.browser)
+                self._release(session_id, entry)
+                del entry
+                with self._lock:
+                    ended = self._ending.pop(key)
+                ended.set()
+
+        ender = threading.Thread(target=end, name="composeui-expired-sessions", daemon=True)
+        # before they are taken out: without a thread to spare, they stay for the next check
+        ender.start()
         for session_id in expired:
-            self._end(session_id, self._entries.pop(session_id))
+            entry = self._entries.pop(session_id)
+            self._ending[session_id, entry.user, entry.browser] = threading.Event()
+
+    def wait_for_ends(self) -> None:
+        """Wait until the sessions expired so far are closed, as the server stops."""
+        with self._lock:
+            ending = list(self._ending.values())
+        for ended in ending:
+            ended.wait()
 
     def _end(self, session_id: str, entry: _Entry) -> None:
         """Close a session dropped from the store, in memory or on disk."""
