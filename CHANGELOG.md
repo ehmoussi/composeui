@@ -119,6 +119,11 @@ backends' modules included, can change in any release without an entry here.
 
 ### Fixed
 
+- A change of language raised `KeyError` once a view showed a translated text formatted twice, such
+  as `T("{what}: {{n}}").format(what=name).format(n=3)`. The text now follows the language.
+- `tr` didn't translate a formatted or joined text, such as `self.tr(T("{n} rooms").format(n=3))`,
+  in any language. It now does, from the text of the code: an entry of the catalog for `"3 rooms"`
+  itself no longer counts, and the translation check no longer asks for one.
 - On the web, a page stopped showing what a job does, until the user's next action, when one of its
   requests failed, such as during a short network cut or on an error of the server. It now asks
   again after 2 s at most.

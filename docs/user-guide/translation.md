@@ -49,7 +49,10 @@ main view says otherwise). A regional language (`fr-CA`) falls back on the catal
 base language (`fr.json`). Text that no catalog translates shows as written.
 
 - **Formatted text follows too.** `self.tr("Picked {color}").format(color=self.tr("Red"))`
-  is formatted again in the new language, and its translated arguments are translated too.
+  is formatted again in the new language, and its translated arguments are translated too. So is
+  text formatted twice, such as `self.tr("{what}: {{n}}").format(what=name).format(n=3)`. The
+  second `format` also reads the braces of `name`, as with a `str`. `tr` takes a text already
+  formatted too, such as one declared with `T`, and translates it at once.
 - **Joined text follows too, with `join_text`** (from `composeui.core.view`).
   `join_text(" · ", [self.tr("Inputs: {n}").format(n=1), self.tr("Mesh ready")])` joins the
   parts again in the new language. `" · ".join(...)` gives a `str` that stays in its language.
