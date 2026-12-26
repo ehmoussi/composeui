@@ -152,6 +152,8 @@ class TranslatedText(str):  # noqa: SLOT000
     view can `tr` it, e.g. a field's default or a class variable.
     """
 
+    #: what it translates, as written in the code: itself a `TranslatedText`, which follows the
+    #: language, for a text formatted twice
     source: str
     #: the `format` arguments, or `None` if it isn't formatted
     arguments: tuple[tuple[Any, ...], dict[str, Any]] | None
@@ -175,17 +177,22 @@ class TranslatedText(str):  # noqa: SLOT000
     @override
     def format(self, *args: Any, **kwargs: Any) -> TranslatedText:
         """Format it, remembering the arguments: translated text among them follows too."""
-        return TranslatedText(str.format(self, *args, **kwargs), self.source, (args, kwargs))
+        source = self.source if self.arguments is None else self.translated(no_translation)
+        return TranslatedText(str.format(self, *args, **kwargs), source, (args, kwargs))
 
     def translated(self, translate: Translate) -> TranslatedText:
         """Translate it again, with `translate`."""
-        text = translate(self.source)
+        source = self.source
+        if isinstance(source, TranslatedText):
+            text: str = source.translated(translate)
+        else:
+            text = translate(source)
         if self.arguments is None:
-            return TranslatedText(text, self.source)
+            return TranslatedText(text, source)
         args, kwargs = self.arguments
         args = tuple(translate_again(arg, translate) for arg in args)
         kwargs = {key: translate_again(value, translate) for key, value in kwargs.items()}
-        return TranslatedText(text.format(*args, **kwargs), self.source, (args, kwargs))
+        return TranslatedText(str.format(text, *args, **kwargs), source, (args, kwargs))
 
 
 class _JoinedText(TranslatedText):

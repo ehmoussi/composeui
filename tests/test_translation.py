@@ -26,6 +26,7 @@ from composeui.core.translation import (
     translate_again,
     translator,
 )
+from composeui.core.translationcheck import shown_texts
 from composeui.core.view import (
     Axis,
     BreadcrumbView,
@@ -541,6 +542,55 @@ def test_a_row_s_label_and_its_help_follow_the_language(
     assert main_view.size.label.help_button_text == "Aide"
     main_view.set_language("en")
     assert main_view.size.label == FormLabel("Mesh size", help="")
+
+
+def test_a_text_formatted_twice_follows_the_language() -> None:
+    def french(text: str) -> str:
+        return {"{what}: {{number}}": "{what} : n° {{number}}", "Pipe": "Tuyau"}.get(text, text)
+
+    text = T("{what}: {{number}}").format(what=T("Pipe")).format(number=3)
+    assert text == "Pipe: 3"
+    translated = text.translated(french)
+    assert translated == "Tuyau : n° 3"
+    assert translated.translated(no_translation) == "Pipe: 3"
+    # a mistake of the code
+    with pytest.raises(KeyError, match="b"):
+        T("{a}").format(a="{b}").format(a=5)
+
+
+@define_view
+class AgainMainView(MainView):
+    extension = ".again"
+
+    rooms: LabelView = child(LabelView)
+
+
+def test_tr_translates_a_formatted_or_joined_text_at_once(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    catalogs = {
+        "fr": {"{n} rooms": "{n} pièces", "Rooms": "Pièces"},
+        "de": {"{n} rooms": "{n} Zimmer", "Rooms": "Zimmer"},
+    }
+    for language, catalog in catalogs.items():
+        (tmp_path / f"{language}.json").write_text(json.dumps(catalog), encoding="utf-8")
+    monkeypatch.setattr(AgainMainView, "translations_dir", tmp_path)
+    main_view = AgainMainView()
+    text: str = T("{n} rooms").format(n=3)
+    for language, shown in (("fr", "3 pièces"), ("de", "3 Zimmer"), ("en", "3 rooms")):
+        main_view.set_language(language)
+        text = main_view.tr(text)  # also one in another language, such as in `retranslate`
+        assert text == shown
+    main_view.set_language("fr")
+    main_view.rooms.text = main_view.tr(join_text(" · ", [T("Rooms"), text]))
+    assert main_view.rooms.text == "Pièces · 3 pièces"
+    main_view.set_language("de")
+    assert main_view.rooms.text == "Zimmer · 3 Zimmer"
+    # what the translation check asks a catalog for: not "3 rooms", nor "A: {n}"
+    main_view.rooms.text = main_view.tr(T("{what}: {{n}}").format(what="A").format(n=text))
+    shown_ones = shown_texts(main_view)
+    assert {"{what}: {{n}}", "{n} rooms"} <= shown_ones
+    assert not {"3 rooms", "A: {n}"} & shown_ones
 
 
 @define_view

@@ -928,7 +928,10 @@ class View:
 
         A view that keeps the translation, in a field or in a list or dict of one, shows it in
         the next language that `MainView.set_language` sets. Formatted text follows too.
+        `text` can also be `TranslatedText`, formatted or joined: it is translated again.
         """
+        if isinstance(text, TranslatedText):
+            return text.translated(self._tr)
         return TranslatedText(self._tr(text), text)
 
     @catching_context
