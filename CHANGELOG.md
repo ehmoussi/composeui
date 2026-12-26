@@ -116,6 +116,12 @@ backends' modules included, can change in any release without an entry here.
   reactive methods that read it.
 - On Qt, the context menu of a `ChartView` no longer has pyqtgraph's Downsample entry: it moved the
   points of a line whose x are uneven or not in order.
+- `composeui translations` also fails on a translation with a format that can't write what the
+  text's can, such as `{value:,1f}` for `{value:.1f}`, or `{value:.1f}` for `{value}`: write the
+  format in the text of the code too. It fails on a format that shows other digits, letters or
+  parts of a date, such as `{value:.1f}` for `{value:.3f}`. It also checks the
+  placeholders in double braces of a text formatted twice, such as `{what}: {{n}}`, and their
+  formats. Before, the check passed such a translation.
 
 ### Fixed
 

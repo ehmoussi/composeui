@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import importlib
 import json
+import string
 import sys
+from decimal import Decimal
 from pathlib import Path
 
 import pytest
@@ -19,6 +21,7 @@ from composeui.core.translationcheck import (
     check_main_view,
     find_texts,
     main,
+    placeholders,
     write_catalog,
 )
 from composeui.core.view import LabelView, MainView, T, child, define_view
@@ -81,6 +84,130 @@ def test_a_translation_that_isn_t_a_valid_format_is_mismatched(tmp_path: Path) -
     assert report.mismatched == [("{count} rooms", "{count pièces")]
 
 
+@pytest.mark.parametrize(
+    ("text", "translation"),
+    [
+        ("{value:.1f} MPa", "{value:,1f} MPa"),  # a decimal comma: no format of Python
+        ("{count:,} cells", "{count:.} mailles"),
+        ("{count:d} cells", "{count:s} mailles"),
+        ("{value:.2f}", "{value:d}"),  # 12.5 has no `d`
+        ("{value}", "{value:.1f}"),  # the text can write a word
+        ("{name:>10}", "{name:>10,}"),  # a word takes no separator
+        ("{name}", "{name!z}"),
+        # the user of each language sees the same digits, letters and parts of a date
+        ("{value:.3f}", "{value:.1f}"),
+        ("{value:.1f}", "{value}"),
+        ("{value:.2f}", "{value:g}"),
+        ("{value:.1f} ({value:.3f})", "{value:.3f} ({value:.3f})"),
+        ("{ratio:.1%}", "{ratio:.3f}"),  # 25.0% and 0.250
+        ("{count:d}", "{count:.9g}"),  # 1.23456789e+14
+        ("{value:,}", "{value:,.9g}"),
+        ("{name!s:>9}", "{name!s:.60}"),
+        ("{name}", "{name!a}"),  # Zo\\xe9
+        ("{code:c}", "{code!s:.0}"),
+        ("{day:%m/%d/%Y}", "{day:%d/%m}"),
+        ("{day:%m/%d/%Y}", "{day:%d/%m/%y}"),
+        ("{day:%m/%d/%Y}", "{day:%d/%Y}"),
+        ("{day:%m/%d/%Y}", "{day:%m/%Y}"),
+        ("{day:%Y-%m-%d}", "{day}"),  # the time too
+        ("{day:%m/%d/%y}", "{day:%d/%m}"),
+        ("{time:%I:%M %p}", "{time:%I:%M}"),
+        ("{time:%I %p}", "{time:%p}"),
+        ("{day:%d/%m/%Y}", "{day:%A %d %B}"),
+        ("{time:%H:%M %Z}", "{time:%H:%M}"),
+        ("{time:%H:%M}", "{time:%H:%M %:z}"),
+        ("{day:%m/%d/%Y}", "{day:%x}"),  # 01/02/26
+        ("{day:%d/%m/%Y}", "{day!s}"),
+        ("{day:%d}", "{day:%d %Q}"),  # not a directive
+        ("{time:%H:%M:%S}", "{time:%H:%M}"),
+        ("{time:%H:%M:%S}", "{time:%H:%S}"),
+        ("{time:%H:%M:%S.%f}", "{time:%H:%M:%S}"),
+        ("{path!s:>20}", "{path:>20}"),  # a path takes no format
+        ("{day:%m/%d/%Y}", "{day:.1f}"),  # shows ".1f"
+        ("{a} {{b}}", "{a:{{b}}}"),
+        ("{a}", "{a:{{x}}}"),
+        ("{a:{b}} {b:>2} {c}", "{a:{b:{c}}} {b}"),  # `str.format` refuses the third level
+        ("{count:,}", "{count:99999999999}"),  # takes the memory
+        ("{point.x:.1f}", "{point.x:,1f}"),
+        ("{point}", "{point.x:.1f}"),
+        ("{name}", "{name.first:>9}"),
+        ("{point}", "{point..x}"),
+        ("{size:own}", "{size!z}"),  # the format of a class of the app
+        ("{count:d}", "{count:c}"),
+        ("{code:c}", "{code:/}"),
+        ("{day:%m/%d/%Y}", "{day!s:%d/%m/%Y}"),
+        ("{:.1f}", "{0:,1f}"),
+        ("{value:.{digits}f}", "{value:,{digits}f}"),
+        # formatted twice, first with `what`
+        ("{what}: {{n}}", "{what}"),
+        ("{what}: {{n}}", "{what} : {{nombre}}"),
+        ("{what}: {{n}}", "{what} : {{n"),
+        ("{what}: {{n:.1f}}", "{what} : {{n:,1f}}"),
+    ],
+)
+def test_a_translation_that_cannot_write_the_text_s_values_is_mismatched(
+    text: str, translation: str
+) -> None:
+    report = check_catalog(Path("fr.json"), {text}, {text: translation})
+
+    assert report.mismatched == [(text, translation)]
+    assert f"other placeholders or formats: {text!r} -> {translation!r}" in str(report)
+
+
+@pytest.mark.parametrize(
+    ("text", "translation"),
+    [
+        ("{value:.1f}", "{value:,.1f}"),
+        ("{value:08.1f}", "{value:+.1f}"),
+        ("{count:d}", "{count:.0f}"),
+        ("{value:.1f} ({value:.3f})", "{value:.3f} ({value:.1f})"),
+        ("{count:,d}", "{count:_d}"),
+        ("{day:%m/%d/%Y}", "{day:%d/%m/%Y}"),
+        ("{day:%B %d, %Y}", "{day:%d.%m.%Y}"),
+        ("{day:%m/%d/%y}", "{day:%x}"),
+        ("{time:%I:%M %p}", "{time:%H:%M}"),
+        ("{day:%B %d, %Y}", "{day:%d} de {day:%B} de {day:%Y}"),
+        ("{day:%d/%m/%Y %H:%M}", "{day:%d/%m/%Y} à {day:%H:%M}"),
+        ("{count:>5}", "{count}"),
+        ("{name:s}", "{name}"),
+        ("{name}", "{name!r:>10}"),
+        ("{size:own}", "{size:other}"),
+        ("{code:c}", "{code:>2c}"),
+        ("{day:%Y 12345}", "{day:%Y 12345}"),
+        ("{name:>10}", "{name:<12}"),
+        ("{:.1f}", "{0:,.1f}"),
+        ("{point.x:.1f}, {point.name:>5}", "{point.name:>5} : {point.x:,.1f}"),
+        ("{value:.{digits}f}", "{value:>9.{digits}f}"),
+        ("{what}: {{n:.3f}}", "{{n:,.3f}} : {what}"),
+        ("a lone {{", "une {{ de {{nom}}"),  # not formatted twice: "a lone {" can't be
+    ],
+)
+def test_a_translation_can_write_the_text_s_values_in_its_own_format(
+    text: str, translation: str
+) -> None:
+    assert check_catalog(Path("fr.json"), {text}, {text: translation}).mismatched == []
+
+
+def test_a_date_s_format_that_only_windows_refuses_is_mismatched_there() -> None:
+    text, translation = "{day:%d/%m}", "{day:%-d.%m}"
+
+    report = check_catalog(Path("fr.json"), {text}, {text: translation})
+
+    assert report.mismatched == ([(text, translation)] if sys.platform == "win32" else [])
+
+
+def test_a_format_that_this_python_refuses_for_a_decimal_is_mismatched() -> None:
+    text, translation = "{value:,.1f}", "{value:_.1f}"
+    try:
+        translation.format(value=Decimal("1234.5"))
+    except ValueError:  # an older Python, such as 3.11
+        expected = [(text, translation)]
+    else:
+        expected = []
+
+    assert check_catalog(Path("fr.json"), {text}, {text: translation}).mismatched == expected
+
+
 class _Recorded:
     """A value to format, which records its name in `used` when it is formatted."""
 
@@ -90,12 +217,12 @@ class _Recorded:
     @override
     def __format__(self, spec: str) -> str:
         self.used.add(self.name)
-        return "x"
+        return "1"
 
     @override
     def __repr__(self) -> str:
         self.used.add(self.name)
-        return "x"
+        return "1"
 
     def __getattr__(self, attribute: str) -> _Recorded:  # `{name.real}`: still its value
         return self
@@ -104,19 +231,39 @@ class _Recorded:
         return self
 
 
-def _used(text: str) -> set[str] | None:
-    """Get the values `text` formats, as `str.format` does; None if it fails."""
-    used: set[str] = set()
-    positional = [_Recorded(str(index), used) for index in range(3)]
-    named = {name: _Recorded(name, used) for name in ("name", "count", "width")}
+class _Recorder(string.Formatter):
+    """Format any value, by name or position, and record each in `used`."""
+
+    def __init__(self) -> None:
+        self.used: set[str] = set()
+
+    @override
+    def get_value(self, key: int | str, args: object, kwargs: object) -> _Recorded:
+        return _Recorded(str(key), self.used)
+
+
+def _used(text: str) -> tuple[set[str], str] | None:
+    """Get the values `text` formats, as Python does, and the result; None if it fails."""
+    recorder = _Recorder()
     try:
-        text.format(*positional, **named)
-    except (ValueError, IndexError, KeyError):
+        return recorder.used, recorder.format(text)
+    except ValueError:
         return None
-    return used
 
 
-#: a text's pieces: words, values by name or position, in a format, escaped braces
+def _formats_alike(text: str, translation: str) -> bool:
+    """Tell whether both format the same values, and again as long as `text` has some."""
+    of_text, of_translation = _used(text), _used(translation)
+    while of_text is not None and of_translation is not None and of_text[0] == of_translation[0]:
+        of_text = _used(of_text[1])
+        if of_text is None or not of_text[0]:
+            return True
+        of_translation = _used(of_translation[1])
+    return False
+
+
+#: a text's pieces: words, values by name or position, in a format, escaped braces. The formats
+#: write any value, thanks to `!r`: the property is about the names
 _PIECES = st.sampled_from(
     [
         "a ",
@@ -127,13 +274,13 @@ _PIECES = st.sampled_from(
         "{0}",
         "{1}",
         "{name!r}",
-        "{count:>3}",
+        "{count!r:>3}",
         "{{",
         "}}",
         "{name.real}",
         "{name[0]}",
-        "{count:{width}}",
-        "{:{}}",
+        "{count!r:{width}}",
+        "{!r:{}}",
     ]
 )
 
@@ -154,27 +301,32 @@ def _translated(draw: st.DrawFn) -> tuple[str, str]:
 
 @given(_translated())
 @example(("{}{}", "{} b"))  # loses a value
-@example(("{}", "{}{} b"))  # one value more: `IndexError`
-@example(("{count}", "{count:{width}} b"))  # a value in a format: `KeyError`
+@example(("{}", "{}{} b"))  # one value more
+@example(("{count}", "{count:{width}} b"))  # a value in a format
 @example(("{name}", "{name.real} b"))  # the same value: no mismatch
 @example(("{0}", "{0}{} b"))  # by position and by number: `str.format` refuses it
+@example(("{{{name}}}", "{name} b"))  # loses the value of the text formatted again
 def test_a_translation_is_accepted_when_it_formats_the_text_s_values(
     translated: tuple[str, str],
 ) -> None:
     text, translation = translated
     used = _used(text)
+    assert placeholders(text) == (None if used is None else used[0])
     if used is None:
         return  # not a text the app formats: nothing a translation must keep
     report = check_catalog(Path("fr.json"), {text}, {text: translation})
-    # as `str.format` finds it: it formats, and the same values
-    assert (report.mismatched == []) == (_used(translation) == used)
+    # as Python finds it: it formats, and the same values, once or twice
+    assert (report.mismatched == []) == _formats_alike(text, translation)
 
 
 def test_the_command_fails_only_on_a_catalog_that_isn_t_ok(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     assert main(["tests.translated:TranslatedMainView"]) == 0
-    assert "fr.json: 0 missing, 0 with other placeholders, 0 unused" in capsys.readouterr().out
+    assert (
+        "fr.json: 0 missing, 0 with other placeholders or formats, 0 unused"
+        in capsys.readouterr().out
+    )
 
     # refused: a missing name, a class that isn't a main view (it has no catalogs), or an empty
     # or a relative module name
