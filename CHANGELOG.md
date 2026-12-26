@@ -135,6 +135,9 @@ backends' modules included, can change in any release without an entry here.
   why. The page of Open or of an upload reloads and says that its session ended. Save says that the
   study wasn't saved. Log out goes to the logout address. A page that loads at that moment starts a
   new session.
+- On the web, a click or a change of a field that waited while Exit in another tab ended the
+  session still ran the app's code, on views and a model already closed. The page now reloads
+  instead, and says that its session ended.
 - On the web, a click on Log out could leave its page as it was, when another tab asked the server
   for something at that moment: the other tab went to the logout address instead.
 - On the web, when a job's callback closed the main view (`MainView.close`), the page stayed until

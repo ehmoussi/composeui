@@ -82,12 +82,13 @@ address names.
   checks that the session goes on once it holds the lock, before it runs the app's code or reads the
   model (`WebSession._check_not_ended`). Exit's event lets the lock go before its answer drops the
   session, so the event marks the session first (`is_leaving`), and the check refuses both. The
-  requests are Open, Save, a file, Log out, a fragment, a jobs poll, a page's load, and the study's
-  link. `SessionEndedError` stops the request, which gets the answer of a request without a session:
+  requests are a view's event (a click, for example), Open, Save, a file, Log out, a fragment, a
+  jobs poll, a page's load, and the study's link. `SessionEndedError` stops the request, which gets
+  the answer of a request without a session:
   - By default, the page reloads (`ended_session` in `routes.py`). A session saved to the disk
     meanwhile wakes then.
-  - A poll or a fragment of the page whose Exit it was gets an empty answer: a reload would stop
-    that page on its way (`SessionEndedError.page`).
+  - An event, a poll or a fragment of the page whose Exit it was gets an empty answer: a reload
+    would stop that page on its way (`SessionEndedError.page`).
   - Save's form gets the page that says the study wasn't saved, and Log out goes to the logout
     address.
   - A page's load goes to the same address again, which starts a new session. So does the study's
