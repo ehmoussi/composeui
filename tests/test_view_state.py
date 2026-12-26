@@ -1104,6 +1104,18 @@ def test_a_step_line_holds_each_value_until_the_next_point() -> None:
     assert math.isnan(gap)
 
 
+@pytest.mark.parametrize("missing", [math.nan, math.inf, -math.inf])
+def test_a_step_line_holds_no_value_from_a_point_without_an_x(missing: float) -> None:
+    xs, ys = [0.0, missing, 2.0, 5.0], [1.0, 9.0, 2.0, 3.0]
+    step_xs, step_ys = ChartView.step_points(xs, ys)
+    drawn = [(x, y) for x, y in zip(step_xs, step_ys) if math.isfinite(y)]
+    assert drawn == [(0, 1), (2, 2), (5, 2), (5, 3)]  # no 9, nor 1 held to no x
+    gap = ChartView.held_value(xs, ys, 1)
+    assert gap is not None
+    assert math.isnan(gap)
+    assert ChartView.held_value(xs, ys, 3) == 2
+
+
 def test_a_series_of_whole_numbers_tells_its_values_are_counts() -> None:
     assert ChartView.is_whole([3.0, 0.0, -45280.0, math.nan])  # a gap aside
     assert not ChartView.is_whole([3.0, 0.5])

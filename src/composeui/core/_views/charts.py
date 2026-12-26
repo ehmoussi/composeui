@@ -1058,16 +1058,18 @@ class ChartView(EnlargeMixin, View):
     def step_points(xs: list[float], ys: list[float]) -> tuple[list[float], list[float]]:
         """Get the corners of a step line through the points: each y held until the next x.
 
-        A NaN y stays a gap, up to the next point.
+        A NaN y stays a gap, up to the next point. So does a point without an x: nothing tells
+        from where its y would be held.
         """
         step_xs: list[float] = []
         step_ys: list[float] = []
         for index, (x, y) in enumerate(zip(xs, ys)):
+            held = y if math.isfinite(x) else math.nan
             step_xs.append(x)
-            step_ys.append(y)
+            step_ys.append(held)
             if index + 1 < len(xs):
                 step_xs.append(xs[index + 1])
-                step_ys.append(y)
+                step_ys.append(held if math.isfinite(xs[index + 1]) else math.nan)
         return step_xs, step_ys
 
     @staticmethod
@@ -1078,9 +1080,12 @@ class ChartView(EnlargeMixin, View):
         """
         held: Optional[float] = None
         for point_x, point_y in zip(xs, ys):
-            if point_x > x:
+            if not math.isfinite(point_x):
+                held = math.nan
+            elif point_x > x:
                 break
-            held = point_y
+            else:
+                held = point_y
         return held
 
     @staticmethod
