@@ -500,37 +500,53 @@ def _draw_series(sides: dict[bool, Axes], chart: ChartView) -> list[Artist | Con
                 label=series.name,
             )
         elif isinstance(series, LineSeries):
-            # a NaN is a gap in a matplotlib line too; its path simplification keeps what
-            # shows at the figure's resolution, so a long series needs no thinning
-            handles += axes.plot(
-                x,
-                y,
-                linestyle=(
-                    LINE_STYLES[index % len(LINE_STYLES)]
-                    if series.style is None
-                    else _style_dashes(series.style)
-                ),
-                linewidth=1.2,
-                color=color,
-                label=series.name,
-                # each value held until the next point
-                drawstyle="steps-post" if series.step else "default",
-            )
-            # a line can't show a point alone between two gaps: a dot, out of the legend
-            lone = _lone_points(x, y, is_step=series.step)
-            if len(lone) > 0:
-                axes.plot(
-                    [x[at] for at in lone],
-                    [y[at] for at in lone],
-                    linestyle="none",
-                    marker="o",
-                    markersize=3,
-                    color=color,
-                )
-            if series.fill:  # down to 0, e.g. a shape
-                _fill_area(axes, series, x, y, color=series.fill_color or color)
+            handles += _draw_line(axes, series, index, (x, y), color=color)
         else:
             assert_never(series)
+    return handles
+
+
+def _draw_line(
+    axes: Axes,
+    series: LineSeries,
+    index: int,
+    points: tuple[list[float], list[float]],
+    *,
+    color: str,
+) -> list[Any]:
+    """Draw a line, the series at `index` of its chart, and get its handles for the legend."""
+    x, y = points
+    if series.step:  # as `step_points`: matplotlib would hold the y of a point without an x
+        y = [value if math.isfinite(at) else math.nan for at, value in zip(x, y)]
+    # a NaN is a gap in a matplotlib line too; its path simplification keeps what
+    # shows at the figure's resolution, so a long series needs no thinning
+    handles = axes.plot(
+        x,
+        y,
+        linestyle=(
+            LINE_STYLES[index % len(LINE_STYLES)]
+            if series.style is None
+            else _style_dashes(series.style)
+        ),
+        linewidth=1.2,
+        color=color,
+        label=series.name,
+        # each value held until the next point
+        drawstyle="steps-post" if series.step else "default",
+    )
+    # a line can't show a point alone between two gaps: a dot, out of the legend
+    lone = _lone_points(x, y, is_step=series.step)
+    if len(lone) > 0:
+        axes.plot(
+            [x[at] for at in lone],
+            [y[at] for at in lone],
+            linestyle="none",
+            marker="o",
+            markersize=3,
+            color=color,
+        )
+    if series.fill:  # down to 0, e.g. a shape
+        _fill_area(axes, series, x, y, color=series.fill_color or color)
     return handles
 
 
@@ -560,14 +576,17 @@ def _fill_area(
 def _lone_points(xs: list[float], ys: list[float], *, is_step: bool) -> list[int]:
     """Get the indexes of a line's points with a gap, or no point, on each side.
 
-    A step line holds each value until the next x: only its last point can be alone.
+    A step line holds each value until the next x: only a point without one can be alone.
     """
     drawn = [math.isfinite(x) and math.isfinite(y) for x, y in zip(xs, ys)]
     sides = zip([False, *drawn], drawn, [*drawn[1:], False])
     return [
         index
         for index, (before, is_drawn, after) in enumerate(sides)
-        if is_drawn and not before and not after and not (is_step and index + 1 < len(xs))
+        if is_drawn
+        and not before
+        and not after
+        and not (is_step and index + 1 < len(xs) and math.isfinite(xs[index + 1]))
     ]
 
 

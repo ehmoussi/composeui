@@ -273,6 +273,9 @@ backends' modules included, can change in any release without an entry here.
 - On the web, a line of a `ChartView` in steps (`step=True`) holds its value up to a gap, as on Qt
   and Textual. It stopped at the last point before the gap. In report images, its area stopped there
   too. A zoom in on such a value, without its point, showed an empty chart.
+- On Qt, Textual and in report images, a line of a `ChartView` in steps drew the y of a point
+  without an x (NaN) as a rise at the next point, and Qt showed it at the cursor. The point now
+  leaves a gap, as on the web.
 - On Textual, a filled line of a `ChartView` with gaps had a dot in each gap, at the level that its
   area goes down to. A gap is now empty.
 - A line of a `ChartView` did not show a point without a point next to it, such as the only

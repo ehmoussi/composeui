@@ -626,6 +626,17 @@ def test_a_filled_line_is_filled_under_the_part_that_goes_back_over_the_rest() -
     assert _filled_at(line, [(1, 0.5), (3, 0.5), (2.5, 1.5), (1.5, 1.5)]) == [True] * 3 + [False]
 
 
+def test_a_step_line_draws_nothing_of_a_point_without_an_x() -> None:
+    line = Series.line("Load", [0, math.nan, 2, 5], [1, 9, 2, 3], color="#d00000", step=True)
+    figure = chart_figure(ChartView(series=[line]))
+    is_red = _red_of(figure)
+    (axes,) = figure.axes
+    # the point before it as a dot, not a rise from 9 at the next one
+    places = [axes.transData.transform(point) for point in [(0, 1), (3.5, 2), (2, 5)]]
+    drawn = [is_red[len(is_red) - 1 - round(y), round(x)] for x, y in places]
+    assert drawn == [True, True, False]
+
+
 def test_a_filled_step_line_is_filled_up_to_its_gaps() -> None:
     y = [1, 3, math.nan, 2, math.nan]
     line = Series.line("Load", range(5), y, fill=True, fill_color="#d00000", step=True)
