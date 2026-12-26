@@ -259,12 +259,12 @@ bob.close()
   A session that ends lets it go: the shared database never keeps a session.
 - **Not in the study.** Save and Open leave it out, and New leaves it alone. Its writes are not
   [unsaved changes](saving-and-loading-state.md#unsaved-changes).
-- **A file, or a temporary one.** With `location`, the database is kept in that file across the
-  runs of the app. SQLite then waits for the disk at each commit (`synchronous = NORMAL`). A
-  file of a newer version is refused, with `InvalidStateError`. The process closes the file
-  once no session holds it, such as between two tests. The next model opens it again, without
-  `fill`. Without `location`, the database is a temporary file, deleted as the process ends,
-  or after a crash, as an app starts again.
+- **A file, or a temporary one.** With `location`, the database is kept in that file across the runs
+  of the app. SQLite then waits for the disk at each commit (`synchronous = NORMAL`). See
+  [A new version of the app](#a-new-version-of-the-app) for its migrations. The process closes the
+  file once no session holds it, such as between two tests. The next model opens it again, without
+  `fill`. Without `location`, the database is a temporary file, deleted as the process ends, or
+  after a crash, as an app starts again.
 - **A file chosen as the model is built.** A callable `location` gives the file as each model
   is built, such as a file in a state folder that the app reads as it starts, or that each test
   sets: `shared(Crm, location=lambda: Path(os.environ["CRM_FOLDER"]) / "crm.sqlite")`. When
@@ -301,6 +301,52 @@ bob.close()
   and so is a file that two classes, or two `read_only` values, share. A shared database's
   tables are declared in its class or added in its `__init__`: `add_table` on a session's
   handle is refused.
+
+### A new version of the app
+
+A shared database kept in a file outlives a version of the app. When its `schema_version` is
+higher than the file's, the first model built runs the `migrations`. For example:
+
+```python
+import sqlite3
+from pathlib import Path
+
+import composeui as cui
+
+
+def add_email(db: sqlite3.Connection) -> None:
+    db.execute("ALTER TABLE customer ADD COLUMN email TEXT")
+
+
+class Customers(cui.SqliteTable):
+    create = "CREATE TABLE customer(name TEXT NOT NULL, email TEXT);"
+
+
+class Crm(cui.SqliteDatabase):
+    schema_version = 2
+    migrations = {1: add_email}
+    customers = cui.table(Customers)
+
+
+class CrmModel(cui.DatabaseModel):
+    crm = cui.shared(Crm, location=Path("crm.sqlite"))
+```
+
+- **The whole upgrade, or nothing.** All the migrations run in one transaction. When one fails, or
+  when the process is killed, the file stays as it was, and the next start runs them again. When
+  two processes open the file at once, one waits, then finds the file up to date. The wait is one
+  minute at most: with a longer migration, the other process fails with `sqlite3.OperationalError`
+  (`database is locked`). Start it again.
+- **Disk space.** Until the commit, SQLite keeps each page that the migrations change in a file
+  beside the database (`-wal`): changing every row of a 1 GB table takes about 1 GB more.
+- **What a migration can't do.** It doesn't end the transaction: `commit()` does nothing in it, and
+  `rollback()` fails. `VACUUM`, which SQLite refuses in a transaction, fails too.
+- **Foreign keys.** SQLite doesn't enforce them during the migrations, so that a migration can make
+  a table again without losing the rows that refer to it. `ON DELETE CASCADE` deletes nothing
+  either: a migration that deletes a row also deletes the rows that refer to it. If it leaves
+  rows without the row they refer to, the upgrade is refused with `InvalidStateError`, and
+  the file stays as it was. A database whose `pragmas` turn `foreign_keys` off isn't checked.
+- **An older app that starts** on the file of a newer version is refused, with `InvalidStateError`.
 
 ### Filled once, read-only
 

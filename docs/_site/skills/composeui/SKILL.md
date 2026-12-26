@@ -398,7 +398,8 @@ See https://ehmoussi.github.io/composeui/user-guide/building-views.html#structur
   `per_session`, saved in the study. A `shared` one is the process's, for every session,
   outside the study; with `fill`, call `ready(job)` in a job before a query. A write to it
   emits its tables' `changed` in the other sessions within 2 seconds (at `Jobs.wait` in a
-  test), not at once. Batch inserts
+  test), not at once. With `location`, its `migrations` run in one transaction without foreign
+  keys: delete the rows that refer to a deleted row too. Batch inserts
   and CSV imports (`insert_batches`, `CSVSqliteTable`, `fill`, `fill_from_file`,
   `fill_from_url`) commit once their generator is read to the end. Pass only trusted URLs.
   A callback that uses `connection()`, `fetch`, `fetch_one` or `fetch_column` waits for a

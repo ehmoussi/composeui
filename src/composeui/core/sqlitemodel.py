@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import array
 import atexit
+import collections
 import contextlib
 import csv
 import datetime
@@ -1268,7 +1269,9 @@ class SqliteDatabase:
     #: the tables' version, kept in the database (``PRAGMA user_version``); raise it with
     #: every change to the tables, adding the migration from the previous one
     schema_version: ClassVar[int] = 1
-    #: by version: the function bringing a database at that version to the next one
+    #: by version: the function bringing a database at that version to the next one. Those of
+    #: a `shared` database kept in a file run in one transaction, which commits after the last
+    #: one, without foreign keys: a function that deletes a row also deletes those that refer to it
     migrations: ClassVar[Mapping[int, Callable[[sqlite3.Connection], None]]] = {}
     #: seconds opening a study's database may take, checks and migrations included: its
     #: schema comes from the file, and a view of it may never finish (e.g. a recursive one)
@@ -1642,6 +1645,7 @@ class _Engine:
             try:
                 self._check(db)
                 self._upgrade(db)
+                db.commit()
                 self._check_schema(db)
             finally:
                 db.set_progress_handler(None, 0)
@@ -1669,15 +1673,45 @@ class _Engine:
                 self._check_version(db)
             else:
                 self._database.start_journal()
-                self._upgrade(db)
+                # a write only then: a shared file opened again doesn't wait for a write of the
+                # engine it had, which a job of a session that ended may still make
+                if _version(db) != self._owner.schema_version:
+                    self._upgrade_kept()
             self._check_schema(db)
         except InvalidStateError as error:
             msg = f"{self._database.path}: {error}"
             raise InvalidStateError(msg) from error
 
+    def _upgrade_kept(self) -> None:
+        """Bring the kept file up to `schema_version` in one transaction: whole, or not at all.
+
+        Other processes can open it too: the next one waits for the write lock, then finds the
+        file up to date. A crash, or a failure, leaves it at its version.
+        """
+        with contextlib.closing(self._database.open_writer()) as db:
+            # a connection of its own, for what follows is only for the migrations
+            (enforced,) = db.execute("PRAGMA foreign_keys").fetchone()
+            # SQLite ignores a migration's own `foreign_keys = OFF` in a transaction, and with
+            # them on, dropping a table to make it again deletes the rows that refer to it
+            db.execute("PRAGMA foreign_keys = OFF")
+            db.execute("BEGIN IMMEDIATE")
+            orphans = _orphans(db) if enforced else collections.Counter()
+            db.set_authorizer(functools.partial(_keep_transaction, db))
+            try:
+                self._upgrade(db)
+            finally:
+                db.set_authorizer(_allow)  # Python before 3.11 can't remove it
+            self._check_schema(db)
+            new_orphans = (_orphans(db) if enforced else collections.Counter()) - orphans
+            if len(new_orphans) > 0:
+                tables = ", ".join(sorted({table for table, _ in new_orphans}))
+                msg = f"its migration leaves rows without the row they refer to, in {tables}"
+                raise InvalidStateError(msg)
+            db.commit()  # else the close rolls back
+
     def _check_version(self, db: sqlite3.Connection) -> None:
         """Refuse a read-only database at another version: it can't be brought up to date."""
-        (version,) = db.execute("PRAGMA user_version").fetchone()
+        version = _version(db)
         if version != self._owner.schema_version:
             msg = (
                 f"its version ({version}) isn't {self._owner.schema_version}, and a"
@@ -1738,9 +1772,10 @@ class _Engine:
             raise InvalidStateError(msg)
 
     def _upgrade(self, db: sqlite3.Connection) -> None:
-        """Bring a database opened from a file up to `schema_version`."""
+        """Bring a database opened from a file up to `schema_version`; the caller commits."""
         schema_version = self._owner.schema_version
-        (version,) = db.execute("PRAGMA user_version").fetchone()
+        in_transaction = db.in_transaction
+        version = _version(db)
         if version > schema_version:
             msg = "it was saved by a newer version of the application"
             raise InvalidStateError(msg)
@@ -1753,11 +1788,12 @@ class _Engine:
                 msg = f"its data (version {version}) can't be brought up to date"
                 raise InvalidStateError(msg)
             migrate(db)
+            if in_transaction and not db.in_transaction:
+                # by an error that it caught: the steps before are undone
+                msg = f"The migration from version {step} ended the upgrade's transaction"
+                raise RuntimeError(msg)
         if version != schema_version:
-            # a write only then: a shared file opened again doesn't wait for a write of the
-            # engine it had, which a job of a session that ended may still make
             db.execute(f"PRAGMA user_version = {int(schema_version)}")
-        db.commit()
 
     def finish_file(self) -> None:
         """Close a shared database's new file, in SQLite's default journal: one file alone."""
@@ -2411,15 +2447,9 @@ class _Database:
             path = Path(name)
         self.path = path
         # threads take turns through the engine's lock
-        self.connection = sqlite3.connect(
-            f"{path.as_uri()}?mode=ro" if read_only else str(path),
-            uri=read_only,
-            check_same_thread=False,
-            timeout=WAIT_SECONDS,
+        self.connection = (
+            self._open(f"{path.as_uri()}?mode=ro", uri=True) if read_only else self.open_writer()
         )
-        self.connection.row_factory = sqlite3.Row
-        for statement in statements:
-            self.connection.execute(statement)
         #: the read-only connections not in use, for the next queries `reading` it
         self.idle_readers: list[sqlite3.Connection] = []
         # also when the database is dropped unclosed (e.g. an expired web session's)
@@ -2464,6 +2494,17 @@ class _Database:
         creator = self._creator
         if self.users == 0 and (creator is threading.current_thread() or not creator.is_alive()):
             self.close()
+
+    def open_writer(self) -> sqlite3.Connection:
+        """Open a connection that writes, with the database's `pragmas`; the caller closes it."""
+        return self._open(str(self.path), uri=False)
+
+    def _open(self, name: str, *, uri: bool) -> sqlite3.Connection:
+        db = sqlite3.connect(name, uri=uri, check_same_thread=False, timeout=WAIT_SECONDS)
+        db.row_factory = sqlite3.Row
+        for statement in self.pragma_statements:
+            db.execute(statement)
+        return db
 
     def open_reader(self) -> sqlite3.Connection:
         """Open a read-only connection, with the database's `pragmas`: any thread uses it."""
@@ -2569,6 +2610,40 @@ def _remove_file(path: Path) -> None:
     """Delete a database file, with the WAL journal's files a crash may leave beside it."""
     for name in (path.name, f"{path.name}-wal", f"{path.name}-shm", f"{path.name}-journal"):
         path.with_name(name).unlink(missing_ok=True)
+
+
+def _version(db: sqlite3.Connection) -> int:
+    """Get the tables' version that a database keeps (`SqliteDatabase.schema_version`)."""
+    (version,) = db.execute("PRAGMA user_version").fetchone()
+    return int(version)
+
+
+def _orphans(db: sqlite3.Connection) -> collections.Counter[tuple[str, str]]:
+    """Count the rows without the row they refer to, by their table and the one referred to."""
+    return collections.Counter(
+        (table, parent) for table, _, parent, _ in db.execute("PRAGMA foreign_key_check")
+    )
+
+
+def _keep_transaction(
+    db: sqlite3.Connection, action: int, operation: str | None, *_names: str | None
+) -> int:
+    """Authorize a migration's statements, but keep them in the upgrade's transaction.
+
+    Its `BEGIN` and `COMMIT` do nothing, those that Python's `executescript` and `commit` run
+    included: the upgrade commits once every step is done. Its `ROLLBACK` is refused, which
+    fails the upgrade: ignored, what it takes back would stay. Once SQLite ended the transaction
+    itself, e.g. for an `INSERT OR ROLLBACK`, each statement would commit alone: refused too.
+    """
+    if not db.in_transaction:
+        return sqlite3.SQLITE_DENY
+    if action != sqlite3.SQLITE_TRANSACTION:
+        return sqlite3.SQLITE_OK
+    return sqlite3.SQLITE_DENY if operation == "ROLLBACK" else sqlite3.SQLITE_IGNORE
+
+
+def _allow(*_statement: object) -> int:
+    return sqlite3.SQLITE_OK
 
 
 def _schema(db: sqlite3.Connection) -> set[tuple[object, ...]]:

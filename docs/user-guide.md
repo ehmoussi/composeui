@@ -118,6 +118,7 @@ not in the package: run them from a clone of the repository (see
   - [The database in a study](user-guide/sqlite-model.md#the-database-in-a-study)
   - [Write from a job](user-guide/sqlite-model.md#write-from-a-job)
   - [A database shared by every session](user-guide/sqlite-model.md#a-database-shared-by-every-session)
+    - [A new version of the app](user-guide/sqlite-model.md#a-new-version-of-the-app)
     - [Filled once, read-only](user-guide/sqlite-model.md#filled-once-read-only)
     - [Record the app's users](user-guide/sqlite-model.md#record-the-apps-users)
 - [Importing CSV data](user-guide/csv-import.md)
