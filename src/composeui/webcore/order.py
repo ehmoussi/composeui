@@ -8,6 +8,10 @@ numbers its posts (`page.js`), and each one waits here for the one before it.
 The answers may cross on their way back too: the session numbers those of each page, and
 the page shows them in that order. One can be lost: the page's next requests name it, and
 the session sends again the widgets that it brought.
+
+A post can be lost too, after the browser changed what it shows, such as a dialog that a button
+closed. The page names the posts that got no answer. Those that never came are refused from
+then on (`PostOrder.refuse_missed`), and the session sends their widgets again.
 """
 
 from __future__ import annotations
@@ -23,7 +27,7 @@ from typing import TYPE_CHECKING, Any, NamedTuple
 import attrs
 
 if TYPE_CHECKING:
-    from collections.abc import AsyncIterator, Callable
+    from collections.abc import AsyncIterator, Callable, Iterable
 
 #: the headers of a post: its page's id, made as the page loads, and its number there, from 1
 PAGE_HEADER = "X-ComposeUI-Page"
@@ -46,8 +50,14 @@ LOST_HEADER = "X-ComposeUI-Lost"
 #: how many answers of a page are kept until it reports them: many more than those on their way at
 #: once. Past it, the oldest is forgotten
 _MAX_SENT = 256
+#: the header of a poll that names the posts its page got no answer to (`failed_of`)
+FAILED_HEADER = "X-ComposeUI-Failed"
+#: the header of that poll's answer: which of those posts never came (`PostOrder.refuse_missed`)
+MISSED_HEADER = "X-ComposeUI-Missed"
 _PAGE_PATTERN = re.compile(r"[0-9a-f]{32}")
 _POST_PATTERN = re.compile(r"[1-9][0-9]{0,8}")
+#: a widget's id, as `FAILED_HEADER` gives it
+_WIDGET_PATTERN = re.compile(r"[A-Za-z0-9_-]{1,100}")
 #: how many numbers not come yet, below a page's highest, are kept, e.g. that of a post
 #: overtaken by the next one: past it, the lowest are taken as sent, and a post with one is
 #: refused. The limit is on their count, not on how far below they are: a large upload takes
@@ -66,7 +76,7 @@ class _Page:
     order, rather than a number per post.
     """
 
-    __slots__ = ("handled", "highest", "holes", "next", "waiting")
+    __slots__ = ("handled", "highest", "holes", "next", "refused", "waiting")
 
     def __init__(self) -> None:
         #: the number of the post whose turn it is
@@ -75,6 +85,9 @@ class _Page:
         self.highest = 0
         #: the numbers below `highest` not admitted yet, the lowest first: None for none
         self.holes: dict[int, None] | None = None
+        #: the numbers that never came, and are refused since (`refuse`), the first ones first:
+        #: None for none
+        self.refused: dict[int, None] | None = None
         #: the posts admitted that wait for their turn, each woken by its future
         self.waiting: dict[int, asyncio.Future[None]] = {}
         #: the numbers of those being handled
@@ -97,6 +110,31 @@ class _Page:
                 self.holes = None
         else:
             raise DuplicatePostError
+
+    def refuse(self, number: int) -> bool:
+        """Refuse the post with `number` from now on if it didn't come; tell whether it is refused.
+
+        Also one refused already: the page may have lost the answer that said it.
+        """
+        if self.refused is not None and number in self.refused:
+            return True
+        try:
+            self.admit(number)
+        except DuplicatePostError:
+            return False
+        refused = self.refused = self.refused or {}
+        refused[number] = None
+        if len(refused) > _MAX_HOLES:
+            del refused[next(iter(refused))]
+        self.pass_to(self.next)
+        return True
+
+    def pass_to(self, number: int) -> None:
+        """Give the turn to the post with `number`, or to the first one after it not refused."""
+        self.next = max(self.next, number)
+        while self.refused is not None and self.next in self.refused:
+            self.next += 1
+        self.wake()
 
     def wake(self) -> None:
         """Have the lowest post that waits look at its turn again, after a change.
@@ -154,8 +192,7 @@ class PostOrder:
                 # forgotten meanwhile: known again from this post
                 kept = self._page(page)
                 kept.admit(number)
-            kept.next = max(kept.next, number + 1)
-            kept.wake()
+            kept.pass_to(number + 1)
 
     def take_over(self, headers: Mapping[str, str], lost: str) -> bool:
         """Tell whether the page's post numbered `lost` never came, to handle its repeat instead.
@@ -171,6 +208,15 @@ class PostOrder:
         except DuplicatePostError:
             return False
         return True
+
+    def refuse_missed(self, page: str, numbers: Iterable[int]) -> list[int]:
+        """Get those of the page's posts with these `numbers` that never came, now refused.
+
+        The page got no answer to them, so it can't tell. The user acts again, or not: a post that
+        came later, such as a deletion, would act without them. On the event loop, as `turn`.
+        """
+        posts = self._page(page)
+        return [number for number in sorted(numbers) if posts.refuse(number)]
 
     async def _wait(self, posts: _Page, number: int) -> None:
         """Wait until the post with `number` can be handled."""
@@ -362,3 +408,22 @@ def report_of(headers: Mapping[str, str]) -> AnswerReport | None:
     numbers = {int(number) for number in lost if _POST_PATTERN.fullmatch(number) is not None}
     # none above `shown`: the order would keep it, brought again, however often it is named
     return AnswerReport(int(shown), frozenset(n for n in numbers if n <= int(shown)))
+
+
+def failed_of(headers: Mapping[str, str]) -> dict[int, str] | None:
+    """Get the posts that the page that sent `headers` got no answer to, each with its widget's id.
+
+    "" for one whose widget the page doesn't ask for, such as a dialog still open. None without
+    the header. An invalid part is left out, and so are those past `_MAX_HOLES`.
+    """
+    header = headers.get(FAILED_HEADER)
+    if header is None:
+        return None
+    failed: dict[int, str] = {}
+    for part in header.split(",", _MAX_HOLES)[:_MAX_HOLES]:
+        number, _, widget_id = part.partition("=")
+        if _POST_PATTERN.fullmatch(number) is not None and (
+            widget_id == "" or _WIDGET_PATTERN.fullmatch(widget_id) is not None
+        ):
+            failed[int(number)] = widget_id
+    return failed

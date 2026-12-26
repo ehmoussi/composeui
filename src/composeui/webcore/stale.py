@@ -11,6 +11,8 @@ never a page that looks as if it was. The same page answers a study's download t
 
 A reload says why (`RELOADED_HEADER`), and the reloaded page says so (`reloaded_notice`), with
 whether its last action was lost: the server did nothing of a post that it answered this way.
+
+A page whose post got no answer says so too, without a reload (`connection_notice`).
 """
 
 from __future__ import annotations
@@ -19,6 +21,7 @@ from typing import TYPE_CHECKING, Callable, Optional
 from urllib.parse import urlsplit
 
 import attrs
+from markupsafe import Markup
 from starlette.datastructures import URL, Headers
 from starlette.requests import Request
 from starlette.responses import HTMLResponse, Response
@@ -36,7 +39,6 @@ from composeui.webcore.page import (
 )
 
 if TYPE_CHECKING:
-    from markupsafe import Markup
     from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
     from composeui.webcore.style import StyleFiles
@@ -68,6 +70,12 @@ FOLLOW_STOPPED_MESSAGE = T("This page no longer shows the other users' changes."
 RELOAD_TEXT = T("Reload")
 #: a post that the server answered with a reload: it did nothing of it
 ACTION_LOST_MESSAGE = T("Your last action wasn't done: do it again.")
+#: a post that never came; the user may have acted since, so it isn't always the last one
+ACTION_MISSED_MESSAGE = T(
+    "One of your actions didn't reach the server: check, then do it again if needed."
+)
+#: the network or the server failed: the page can't tell whether the server got the post
+NO_ANSWER_MESSAGE = T("The server doesn't answer. Your last action may not have been done.")
 CLOSE_TEXT = T("Close")
 
 
@@ -128,6 +136,29 @@ def reloaded_notice(translate: Translate) -> Markup:
         '<button type="button" class="btn btn-primary" autofocus data-close-reloaded>{close}'
         "</button></div></div></dialog></template>"
     ).format(headings=headings, close=close, action_lost=translate(ACTION_LOST_MESSAGE))
+
+
+def connection_notice(translate: Translate, *, oob: bool = False) -> Markup:
+    """Get what the page says, in a toast, of a post that got no answer.
+
+    `page.js` shows a copy with one of the two messages: the first while the server doesn't
+    answer, the second once the server says that a post never came. With `oob`, swapped in,
+    as the language changes.
+    """
+    return Html(
+        '<div id="cui-connection" hidden{swap}>'
+        '<div class="toast toast-end z-50" data-cui="connection">'
+        '<div role="status" class="alert alert-warning alert-soft text-sm">'
+        '<span data-notice="no-answer">{no_answer}</span>'
+        '<span data-notice="missed">{missed}</span>'
+        '<button type="button" class="btn btn-ghost btn-xs" data-close-connection>{close}</button>'
+        "</div></div></div>"
+    ).format(
+        swap=Markup(' hx-swap-oob="true"') if oob else "",
+        no_answer=translate(NO_ANSWER_MESSAGE),
+        missed=translate(ACTION_MISSED_MESSAGE),
+        close=translate(CLOSE_TEXT),
+    )
 
 
 def back_link(request: Request) -> str:

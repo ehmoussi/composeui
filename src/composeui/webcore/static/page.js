@@ -321,6 +321,7 @@
         dialog.dataset.opened = "";
         htmx.process(dialog);
         dialog.showModal();
+        placeConnection();
       },
     );
   }
@@ -580,12 +581,18 @@
      page is heavy, or the network slow. The next keys then wait for the pause, rather than make
      the app work, and the page freeze, at each of them. */
   var SLOW_ANSWER_MS = 100;
-  /** @typedef {{sent: string, posts: XMLHttpRequest[], hasFailed: boolean,
+  /** @param {XMLHttpRequest} request @returns {boolean} whether the server may not have got it:
+      no answer, or a proxy's error, such as 502 or 504. 500 is an error of the app's code */
+  function isUnanswered(request) {
+    return request.status === 0 || request.status > 500;
+  }
+  /** @typedef {{sent: string, known: string, posts: XMLHttpRequest[], hasFailed: boolean,
    *   finishPost: XMLHttpRequest | null,
    *   isSlow: boolean, isEdited: boolean, typedAt: number, isComposing: boolean,
    *   timer: number | undefined}} TypedText `sent`: the last text posted, or that the server
-   *   showed; `posts`: those whose answer doesn't show yet; `hasFailed`: the last one got
-   *   no answer; `finishPost`: the first post that told the end of the edit, if the last one did;
+   *   showed; `known`: the last one that the server took or showed; `posts`: those whose answer
+   *   doesn't show yet; `hasFailed`: the last one got no answer;
+   *   `finishPost`: the first post that told the end of the edit, if the last one did;
    *   `isSlow`: the last answer to a new text took more than `SLOW_ANSWER_MS`;
    *   `isEdited`: typed in since the last `change` posted;
    *   `isComposing`: the last key didn't end a character, such as an accented or a Chinese
@@ -601,8 +608,9 @@
     if (!("typedText" in field.dataset)) return;
     var text = typedTexts.get(field.id);
     if (text === undefined) {
-      text = {sent: field.defaultValue, posts: [], hasFailed: false, finishPost: null,
-        isSlow: false, isEdited: false, typedAt: 0, isComposing: false, timer: undefined};
+      text = {sent: field.defaultValue, known: field.defaultValue, posts: [], hasFailed: false,
+        finishPost: null, isSlow: false, isEdited: false, typedAt: 0, isComposing: false,
+        timer: undefined};
       typedTexts.set(field.id, text);
     }
     text.typedAt = performance.now();
@@ -735,6 +743,7 @@
     var id = element.dataset.typedCopy || element.id;
     var text = typedTexts.get(id);
     if (text === undefined) return;
+    post.composeuiTyped = true;
     var kept = text;
     var sent = /** @type {HTMLInputElement} */ (element).value;
     var isNew = sent !== text.sent;
@@ -753,7 +762,8 @@
       /* a `change` with a text that the app has makes it do little: it tells nothing */
       if (isNew) kept.isSlow = performance.now() - postedAt > SLOW_ANSWER_MS;
       /* not sent again by itself, without end, but before the next post */
-      if (post.status === 0 && kept.sent === sent) kept.hasFailed = true;
+      if (!isUnanswered(post)) kept.known = sent;
+      else if (kept.sent === sent) kept.hasFailed = true;
       postAfterPause(id, kept);
     });
   }
@@ -765,7 +775,19 @@
   /** @type {XMLHttpRequest | null} the request whose answer is swapped in */
   var swapped = null;
   document.addEventListener("htmx:beforeSwap", function (event) { swapped = event.detail.xhr; });
+  /* before the other listeners: a part refused changes nothing (`askingPolls`) */
   document.addEventListener("htmx:oobBeforeSwap", function (event) {
+    var target = event.detail.target;
+    var changed = swapped === null ? undefined : askingPolls.get(swapped);
+    if (swapped !== null && changed !== undefined && Array.from(changed).some(function (other) {
+      return target.contains(document.getElementById(other));
+    })) {
+      event.preventDefault();
+      lostAnswers.add(answerNumber(swapped));  /* the next poll brings it, as it then is */
+    }
+  });
+  document.addEventListener("htmx:oobBeforeSwap", function (event) {
+    if (event.defaultPrevented) return;  /* refused, as above: the text typed stays as it is */
     isSwapping = true;
     /* the swap runs within the same task. No event of htmx ends each swap: it sends none for
        one that only removes elements. */
@@ -785,7 +807,10 @@
         typedTexts.delete(id);
         return;
       }
-      var isKnown = field.value === text.sent &&
+      /* one whose post failed stays too, while the server has the text before it */
+      var isLost = text.hasFailed && next.value === text.known;
+      text.known = next.value;
+      var isKnown = field.value === text.sent && !isLost &&
         text.posts.every(function (post) { return (post.composeuiPost || 0) <= known; });
       if (isKnown) {
         /* as the browser reads it: a decimal slider's "3.0" is "3" there */
@@ -1218,7 +1243,9 @@
     var element = event.detail.elt;
     var target = event.detail.target;
     var sentAt = nextAnswer;
-    var lost = Array.from(lostAnswers);
+    /* one that a choice dropped (`askingPolls`) can be ahead of its turn (`showEarly`): named
+       only once its turn is over */
+    var lost = Array.from(lostAnswers).filter(function (number) { return number < sentAt; });
     namedLost.set(request, lost);
     if (nextAnswer > 1) request.setRequestHeader("X-ComposeUI-Shown", String(nextAnswer - 1));
     if (lost.length > 0) request.setRequestHeader("X-ComposeUI-Lost", lost.join(","));
@@ -1293,9 +1320,122 @@
       var hasFailed = request.status === 0 || request.status >= 500;
       if (hasFailed) leavesAfterFailure(request);
       if (hasFailed && element.id !== "cui-jobs") askLater();
+      if (!isUnanswered(request)) noteAnswer(request.composeuiPost || 0);
+      else if (request.composeuiPost !== undefined) keepUnsurePost(request);
       showAnswers();
     });
   });
+  /* The posts that got no answer: the page can't tell whether the server handled them. The next
+     poll names them. The server says which never came, and refuses them from then on
+     (`PostOrder.refuse_missed`). It sends their widgets as they are, since the browser had
+     already changed them: a dialog that its button closed opens again, a box goes back. None is
+     sent again by itself: a deletion could then run long after the click, unseen. A typed text
+     goes again before the next post (`postTypedTexts`). */
+  var MAX_NAMED_POSTS = 64;  /* in one poll: the server reads no more (`_MAX_HOLES`) */
+  /** @type {Map<number, string>} by number, the widget to show as the server has it: "" for none */
+  var unsurePosts = new Map();
+  /** @type {Map<XMLHttpRequest, string>} the posts under way, with their widgets' ids */
+  var postsUnderWay = new Map();
+  /** @type {Map<XMLHttpRequest, Set<string>>} the polls that named posts, until their answer
+      shows, each with the widgets that the user changed since the server could draw them: its
+      answer would show the choice before */
+  var askingPolls = new Map();
+  /** @param {string} path @returns {string} the id of the widget that a request's path names */
+  function widgetOf(path) {
+    var widget = /^\/_composeui\/widget\/([\w-]+)/.exec(path);
+    return widget === null ? "" : widget[1] || "";
+  }
+  /** @param {XMLHttpRequest} request */
+  function keepUnsurePost(request) {
+    tellSoon();
+    if (request.composeuiTyped) return;
+    var widget = postsUnderWay.get(request) || "";
+    var shown = document.getElementById(widget);
+    /* a dialog still open, its own or a field's list of files: swapping it would take the focus,
+       and a name typed there */
+    if (shown !== null && (shown.matches("dialog[open]")
+      || shown.querySelector("dialog[open]") !== null)) widget = "";
+    unsurePosts.set(/** @type {number} */ (request.composeuiPost), widget);
+  }
+  document.addEventListener("htmx:beforeSend", function (event) {
+    var request = event.detail.xhr;
+    if (request.composeuiPost !== undefined) {
+      var widget = widgetOf(event.detail.requestConfig.path);
+      postsUnderWay.set(request, widget);
+      askingPolls.forEach(function (changed) { changed.add(widget); });
+      request.addEventListener("loadend", function () { postsUnderWay.delete(request); });
+    }
+    if (event.detail.elt.id !== "cui-jobs" || unsurePosts.size === 0) return;
+    var named = Array.from(unsurePosts).slice(0, MAX_NAMED_POSTS);
+    askingPolls.set(request, new Set(postsUnderWay.values()));
+    request.setRequestHeader("X-ComposeUI-Failed", named.map(function (post) {
+      return post[0] + (post[1] === "" ? "" : "=" + post[1]);
+    }).join(","));
+    request.addEventListener(ANSWER_SHOWN, function () {
+      askingPolls.delete(request);
+      /* another answer, such as an error of a proxy: the next poll names them again */
+      var missed = request.getResponseHeader("X-ComposeUI-Missed");
+      if (missed === null) return;
+      named.forEach(function (post) { unsurePosts.delete(post[0]); });
+      if (lostAnswers.size > 0) askLater();
+      if (missed !== "") showConnection("missed");
+    });
+  });
+  /* The toast that says so (`connection_notice`). A page that the user leaves fails its requests
+     too, and the network can fail for a moment: the first message waits a little. */
+  var NO_ANSWER_MS = 1000;
+  /** @type {number | undefined} */
+  var noAnswerTimer;
+  /** @type {{toast: Element, message: string, post: number} | null} the toast shown, and the
+      last post as it showed */
+  var connection = null;
+  function tellSoon() {
+    if (noAnswerTimer !== undefined) return;
+    noAnswerTimer = window.setTimeout(function () {
+      noAnswerTimer = undefined;
+      showConnection("no-answer");
+    }, NO_ANSWER_MS);
+  }
+  function hideConnection() {
+    window.clearTimeout(noAnswerTimer);
+    noAnswerTimer = undefined;
+    closeConnection();
+  }
+  function closeConnection() {
+    if (connection !== null) connection.toast.remove();
+    connection = null;
+  }
+  /** @param {string} message */
+  function showConnection(message) {
+    var kept = document.querySelector("#cui-connection > div");
+    if (kept === null) return;
+    hideConnection();
+    var toast = /** @type {Element} */ (kept.cloneNode(true));
+    toast.querySelectorAll("[data-notice]").forEach(function (text) {
+      if (/** @type {HTMLElement} */ (text).dataset.notice !== message) text.remove();
+    });
+    /** @type {Element} */ (toast.querySelector("[data-close-connection]"))
+      .addEventListener("click", closeConnection);
+    connection = {toast: toast, message: message, post: postNumber};
+    placeConnection();
+  }
+  /* puts the toast in the dialog on top, if any: the rest of the page is inert. Its backdrop
+     covers the window's corner, under the pointer or not. Again at each dialog that opens or
+     closes. */
+  function placeConnection() {
+    if (connection === null) return;
+    var top = document.elementFromPoint(0, 0);
+    var holder = top === null ? null : top.closest("dialog:modal");
+    if (holder === null) holder = document.body;
+    if (connection.toast.parentNode !== holder) holder.append(connection.toast);
+  }
+  /** An answer came: the server is back. Once it handled a later post, the user went on.
+      @param {number} post its number; 0 for none */
+  function noteAnswer(post) {
+    if (connection === null || connection.message === "no-answer" || post > connection.post) {
+      hideConnection();
+    }
+  }
   /* Save and Save As submit a form, which carries no header: its fields carry the same */
   document.addEventListener("submit", function (event) {
     var form = /** @type {HTMLFormElement} */ (event.target);
@@ -1345,6 +1485,7 @@
     var dialog = /** @type {HTMLDialogElement} */ (event.target);
     // one swapped out, or swapped in closed by the server, is no longer this one shown
     if ("keepOpen" in dialog.dataset && dialog.isConnected && !dialog.hidden) dialog.showModal();
+    placeConnection();
   }, true);
   /* a menu's item, or the Theme menu's choice, closes its dropdown (daisyUI's stays open
      while it has the focus) */

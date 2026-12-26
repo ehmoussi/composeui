@@ -132,6 +132,10 @@ These are common answers, grouped by kind. Your table can need another one.
   bounded number of times, as `loadLibrary` does. Never retry a post that changes state: `PostOrder`
   refuses a number that it has seen. A repeat of the end of an edit has a new number, and names the
   first one's as `lost`: `PostOrder.take_over` tells whether that one came.
+- **A control that the browser changes before the answer needs a way back.** Its post may never
+  come. The page names the posts that failed. The server finds those that never came
+  (`PostOrder.refuse_missed`), sends their widgets as they are, and refuses these posts from then
+  on.
 
 ### Files and other resources
 

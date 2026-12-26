@@ -406,6 +406,13 @@ backends' modules included, can change in any release without an entry here.
   error, the page kept showing the old value until the view changed again or the user loaded the
   page again. The page now asks the server for what it missed, within a few seconds of the network's
   return, without loading again. A text being typed stays.
+- On the web, when the network lost a click on a button of a dialog, the dialog closed on the page
+  but stayed open for the app. The button that opens the dialog then did nothing until the user
+  loaded the page again. A check box, a drop-down list, or a tab went on showing a change that the
+  app never got. Now, once the network is back, the dialog opens again, and these views show what
+  the app has. Meanwhile, the page says that the server doesn't answer. If an action never reached
+  the app, the page then says so. The page doesn't send the click again by itself: the user does it
+  again, or not. A text typed in the dialog's form stays.
 - On the web, a `MeshView` keeps its last image until the next one is whole, when its field, its
   deformation or its mesh changes, such as at each step of a computation. It showed the mesh in its
   plain color, and undeformed, for a moment at each change: a quick move through the steps

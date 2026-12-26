@@ -21,6 +21,8 @@ import socket
 import struct
 import threading
 import time
+import urllib.request
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Union, cast
 from urllib.parse import parse_qs, urlsplit
@@ -64,12 +66,15 @@ from composeui.core.view import (
     CheckBoxView,
     ComboBoxView,
     ConsoleView,
+    ContentDialogView,
     DateInputView,
+    DialogKind,
     DialogView,
     ExpanderView,
     FieldLocation,
     FloatInputView,
     FloatSliderView,
+    FormCheckBoxView,
     FormDateRangeInputView,
     FormFileUploadView,
     FormInputView,
@@ -103,6 +108,7 @@ from composeui.core.view import (
     RangeSliderView,
     ReferenceLine,
     Router,
+    SavePathInputView,
     Scale,
     SelectionMode,
     Series,
@@ -117,6 +123,7 @@ from composeui.core.view import (
     TextAreaView,
     ToolBar,
     TreeNode,
+    TypedFormDialogView,
     VerticalView,
     View,
     child,
@@ -124,6 +131,7 @@ from composeui.core.view import (
     grid_cell,
 )
 from composeui.core.webstyle import Palette, Theme, WebStyle
+from composeui.webcore import order
 from composeui.webcore.order import ORDER_TIMEOUT
 from composeui.webcore.page import ANSWER_HEADER, PAGE_VERSION
 from composeui.webcore.webapplication import WebApplication, WebModelApplication
@@ -239,7 +247,7 @@ from tests.vertical import VerticalMainView
 from tests.workers import OpacityMainView, WorkersMainView
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Generator, Iterable, Iterator, Sized
+    from collections.abc import Callable, Generator, Iterable, Iterator, Sequence, Sized
     from typing import BinaryIO
 
     from PIL.Image import Image
@@ -11194,11 +11202,14 @@ def _open_counted(page: Page) -> None:
 
 
 @contextlib.contextmanager
-def _received(page: Page) -> Generator[None, None, None]:
-    """Wait until the page (`_open_counted`) took the whole next answer, not its headers alone."""
-    answers = page.evaluate("window.answers")
+def _received(page: Page, *, answers: int = 1) -> Generator[None, None, None]:
+    """Wait until the page (`_open_counted`) took the whole next answer, not its headers alone.
+
+    Or the next `answers`. A request that failed counts too.
+    """
+    known = page.evaluate("window.answers")
     yield
-    page.wait_for_function("answers => window.answers > answers", arg=answers)
+    page.wait_for_function("known => window.answers >= known", arg=known + answers)
 
 
 def _hold_the_first(page: Page) -> list[tuple[Route, APIResponse]]:
@@ -11882,33 +11893,604 @@ def test_a_click_that_a_proxy_answers_with_an_error_shows_its_change(browser: Br
         expect(page.get_by_text("42 mm", exact=True)).to_be_visible(timeout=15000)
 
 
-def test_a_click_that_the_server_takes_after_the_page_asked_shows_its_change(
-    browser: Browser,
-) -> None:
-    app = WebApplication(build_main_view=_BeamMainView).create_starlette_app()
-    with _serve(app) as url, browser.new_context(base_url=url) as context:
-        page = _clocked_page(context)
-        lost: list[PageRequest] = []
+def _repeated(post: PageRequest) -> urllib.request.Request:
+    """Get a post that the page sent, for the test to send it as the network held it."""
+    headers = {
+        name: value for name, value in post.all_headers().items() if not name.startswith(":")
+    }
+    return urllib.request.Request(  # noqa: S310 (the test's own server)
+        post.url, data=(post.post_data or "").encode(), headers=headers
+    )
 
-        def lose(route: Route) -> None:
-            lost.append(route.request)
+
+def _send(request: urllib.request.Request) -> tuple[int, str]:
+    with urllib.request.urlopen(request, timeout=60) as answer:  # noqa: S310 (the test's server)
+        return answer.status, answer.read().decode()
+
+
+def test_a_click_that_the_server_takes_after_the_page_asked_shows_its_change(
+    browser: Browser, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(order, "ORDER_TIMEOUT", 60)
+    admitted: list[int] = []
+    admit = order._Page.admit  # noqa: SLF001 (to wait until the server has the post)
+
+    def note(posts: order._Page, number: int) -> None:
+        admit(posts, number)
+        admitted.append(number)
+
+    monkeypatch.setattr(order._Page, "admit", note)  # noqa: SLF001 (as above)
+    app = WebApplication(build_main_view=_BeamMainView).create_starlette_app()
+    with (
+        _serve(app) as url,
+        browser.new_context(base_url=url) as context,
+        ThreadPoolExecutor() as threads,
+    ):
+        page = _clocked_page(context)
+        failed: list[PageRequest] = []
+
+        def fail(route: Route) -> None:
+            failed.append(route.request)
             route.abort()
 
-        page.route("**/_composeui/widget/**", lose, times=1)
+        page.route("**/_composeui/widget/**", fail, times=2)
         _pause_clock(page)
-        with page.expect_event("requestfailed"):
+        with _received(page, answers=2):  # both fail, the text first
+            page.get_by_placeholder("Note").press("b")
             page.get_by_role("button", name="Compute").click()
+        # the click came, and waits for the text, which didn't come yet
+        text, click = map(_repeated, failed)
+        answer = threads.submit(_send, click)
+        number = int(failed[1].headers["x-composeui-post"])
+        _eventually(lambda: _assert_in(number, admitted))
         with _received(page):
             page.clock.run_for(2000)  # the page asks
-        # the post waited for an earlier one, which never came
-        (post,) = lost
-        response = context.request.post(
-            post.url, headers=post.all_headers(), data=post.post_data or ""
-        )
-        assert "42 mm" in response.text()
-        page.clock.resume()
+        _send(text)
+        assert "42 mm" in answer.result(timeout=60)[1]
+        with _received(page):
+            page.clock.run_for(2000)
 
-        expect(page.get_by_text("42 mm", exact=True)).to_be_visible(timeout=15000)
+        expect(page.get_by_text("42 mm", exact=True)).to_be_visible()
+
+
+def _posted_text(posts: list[PageRequest], text: str) -> list[int]:
+    """Get 1 for each of the `posts` that holds `text`."""
+    return [1 for post in posts if text in (post.post_data or "")]
+
+
+def _assert_in(item: object, items: Sequence[object]) -> None:
+    assert item in items
+
+
+@define_view
+class _NameForm(FormView):
+    name: FormInputView = child(FormInputView, label="Name")
+
+
+@define_view
+class _RunTabs(TabView):
+    table: TabPage = child(TabPage, title="Table")
+    chart: TabPage = child(TabPage, title="Chart")
+
+
+@define_view
+class _DeleteMainView(MainView):
+    """What the browser changes by itself as the user acts, before the server answers."""
+
+    delete: ButtonView = child(ButtonView, text="Delete")
+    edit: ButtonView = child(ButtonView, text="Edit")
+    start: ButtonView = child(ButtonView, text="Start")
+    read: ButtonView = child(ButtonView, text="Read")
+    notes: ContentDialogView[LabelView] = child(
+        ContentDialogView[LabelView],
+        title="Notes",
+        kind=DialogKind.MESSAGE,
+        content=LabelView(text="Checked"),
+    )
+    is_exact: CheckBoxView = child(CheckBoxView, text="Exact")
+    method: ComboBoxView[str] = child(
+        ComboBoxView[str],
+        values={"Euler": "euler", "Newton": "newton", "Heun": "heun"},
+        value="euler",
+    )
+    runs: _RunTabs = child(_RunTabs)
+    confirm: DialogView = child(DialogView, title="Delete the run?", kind=DialogKind.CONFIRM)
+    room: TypedFormDialogView[_NameForm] = child(
+        TypedFormDialogView[_NameForm], title="Edit the room", form=_NameForm()
+    )
+
+    @override
+    def __attrs_post_init__(self) -> None:
+        super().__attrs_post_init__()
+        self.done: list[str] = []
+        self.delete.clicked.connect(self.confirm.open)
+        self.edit.clicked.connect(self.room.open)
+        self.read.clicked.connect(self.notes.open)
+        self.start.clicked.connect(lambda: self.done.append("started"))
+        self.confirm.accepted.connect(lambda: self.done.append("deleted"))
+        self.room.accepted.connect(lambda: self.done.append(self.room.form.name.text))
+
+
+_NO_ANSWER = "The server doesn't answer. Your last action may not have been done."
+_NOT_DONE = "One of your actions didn't reach the server: check, then do it again if needed."
+
+
+def _said(shown: Page | Locator, text: str) -> Locator:
+    """Get the page's message about its connection, not the hidden copy that it is made from."""
+    return shown.get_by_role("status").filter(has_text=text)
+
+
+@contextlib.contextmanager
+def _page_of(browser: Browser, main_view: MainView) -> Generator[Page]:
+    app = WebApplication(build_main_view=lambda: main_view).create_starlette_app()
+    with _serve(app) as url, browser.new_context(base_url=url) as context:
+        yield _clocked_page(context)
+
+
+@contextlib.contextmanager
+def _cut(
+    page: Page, failed: list[PageRequest] | None = None, *, status: int | None = None
+) -> Generator[None]:
+    """Cut the network while the block runs: no request reaches the server.
+
+    With a `status`, the server alone is cut, and a proxy before it answers.
+    """
+
+    def fail(route: Route) -> None:
+        if failed is not None:
+            failed.append(route.request)
+        if status is None:
+            route.abort()
+        else:
+            route.fulfill(status=status, body="Bad Gateway")
+
+    page.route("**/_composeui/**", fail)
+    yield
+    page.unroute("**/_composeui/**")
+
+
+def _hold_next(page: Page, path: str) -> list[tuple[Route, APIResponse]]:
+    """Keep the answer to the page's next request of `path`, once the server made it.
+
+    The route stays: one with `times` can keep the request that comes as it ends.
+    """
+    held: list[tuple[Route, APIResponse]] = []
+
+    def hold(route: Route) -> None:
+        if len(held) == 0:
+            held.append((route, route.fetch()))
+        else:
+            route.continue_()
+
+    page.route(path, hold)
+    return held
+
+
+def _long_cut(page: Page, button: Locator) -> None:
+    """Lose the click of `button`, and the page's questions until it asks no sooner than usual."""
+    with _cut(page):
+        with _received(page):
+            button.click()
+        with _received(page):
+            page.clock.run_for(2000)
+
+
+@pytest.mark.parametrize("arrives", [True, False])
+def test_a_dialog_answered_as_the_network_fails_opens_again_only_if_the_answer_never_came(
+    browser: Browser, *, arrives: bool
+) -> None:
+    main_view = _DeleteMainView()
+
+    def fail(route: Route) -> None:
+        if arrives:
+            route.fetch()
+        route.abort()
+
+    with _page_of(browser, main_view) as page:
+        page.get_by_role("button", name="Delete").click()
+        dialog = page.get_by_role("dialog", name="Delete the run?")
+        expect(dialog).to_be_visible()
+        _pause_clock(page)
+        page.route("**/_composeui/widget/**", fail, times=1)
+        with _received(page):  # the failure
+            dialog.get_by_role("button", name="OK").click()
+        expect(dialog).to_be_hidden()
+        with _received(page):
+            page.clock.run_for(2000)  # the page asks
+        expect(_said(page, _NO_ANSWER)).to_have_count(0)
+        if arrives:
+            with _received(page):  # it asks once more
+                page.clock.run_for(2000)
+            expect(dialog).to_be_hidden()
+            expect(_said(page, _NOT_DONE)).to_have_count(0)
+        else:
+            assert main_view.done == []
+            expect(_said(dialog, _NOT_DONE)).to_be_visible()
+            with _received(page):
+                dialog.get_by_role("button", name="OK").click()
+            expect(dialog).to_be_hidden()
+            expect(_said(page, _NOT_DONE)).to_have_count(0)
+        assert main_view.done == ["deleted"]
+
+
+def test_a_question_that_escape_closed_during_a_cut_comes_back_once(
+    browser: Browser,
+) -> None:
+    with _page_of(browser, _DeleteMainView()) as page:
+        page.get_by_role("button", name="Delete").click()
+        dialog = page.get_by_role("dialog", name="Delete the run?")
+        expect(dialog).to_be_visible()
+        page.evaluate(
+            "() => { window.opened = 0; const show = HTMLDialogElement.prototype.showModal;"
+            " HTMLDialogElement.prototype.showModal ="
+            " function () { window.opened += 1; show.call(this); }; }"
+        )
+        _pause_clock(page)
+        with _cut(page):
+            with _received(page):
+                page.keyboard.press("Escape")
+            expect(dialog).to_be_hidden()
+            with _received(page):
+                page.get_by_role("button", name="Delete").click()
+            with _received(page):
+                page.clock.run_for(2000)  # the page asks, in vain
+            with _received(page):
+                page.get_by_role("button", name="Delete").click()
+            expect(_said(page, _NO_ANSWER)).to_be_visible()
+        with _received(page):
+            page.clock.run_for(2000)
+        expect(dialog).to_be_visible()
+        expect(_said(page, _NO_ANSWER)).to_have_count(0)
+        with _received(page):  # it asks once more
+            page.clock.run_for(5000)
+        assert page.evaluate("window.opened") == 1
+
+
+def test_what_the_browser_changed_with_a_click_that_never_came_goes_back(browser: Browser) -> None:
+    with _page_of(browser, _DeleteMainView()) as page:
+        _pause_clock(page)
+        exact = page.get_by_role("checkbox", name="Exact")
+        chart = page.get_by_role("tab", name="Chart")
+        with _cut(page), _received(page, answers=2):
+            exact.check()
+            chart.click()
+        expect(chart).to_have_attribute("aria-selected", "true")
+        with _received(page):
+            page.clock.run_for(2000)
+        expect(exact).not_to_be_checked()
+        expect(chart).to_have_attribute("aria-selected", "false")
+
+
+@define_view
+class _RoomForm(GroupFormView):
+    name: FormInputView = child(FormInputView, label="Name")
+    is_heated: FormCheckBoxView = child(FormCheckBoxView, label="Heated")
+
+
+@define_view
+class _RoomMainView(MainView):
+    """A form that the app swaps whole, as it changes its title."""
+
+    room: _RoomForm = child(_RoomForm, title="Room")
+    start: ButtonView = child(ButtonView, text="Start")
+
+
+def test_a_text_that_the_app_sets_shows_after_a_choice_made_as_the_page_asks_for_a_lost_click(
+    browser: Browser,
+) -> None:
+    main_view = _RoomMainView()
+    room = main_view.room
+
+    def rename() -> None:
+        room.title = "Hall"
+        room.name.text = "hall"
+
+    with _page_of(browser, main_view) as page:
+        name = page.get_by_role("textbox")
+        name.press_sequentially("room")
+        _eventually(lambda: _assert_in(room.name.text, ["room"]))
+        with page.expect_response(lambda answer: "change" in (answer.request.post_data or "")):
+            name.press("Tab")  # the edit ends
+        _pause_clock(page)
+        _long_cut(page, page.get_by_role("button", name="Start"))
+        assert room.renderer is not None
+        room.renderer.call_on_main_thread(rename)
+        held = _hold_next(page, "**/_composeui/jobs")
+        page.clock.run_for(2000)  # the page asks: the answer brings the form
+        _eventually(lambda: _assert_in(page.evaluate("1"), [len(held)]))
+        with _received(page):
+            page.get_by_role("checkbox").check()
+        with _received(page):
+            held[0][0].fulfill(response=held[0][1])
+        page.clock.resume()  # the page asks again, at once or in a while
+
+        expect(page.get_by_text("Hall", exact=True)).to_be_visible(timeout=15000)
+        expect(name).to_have_value("hall")
+        expect(page.get_by_role("checkbox")).to_be_checked()
+        assert room.name.text == "hall"
+
+
+def test_a_change_of_the_app_shows_with_the_choice_that_the_server_gets_after_it(
+    browser: Browser,
+) -> None:
+    main_view = _DeleteMainView()
+    exact = main_view.is_exact
+    with _page_of(browser, main_view) as page:
+        _pause_clock(page)
+        _long_cut(page, page.get_by_role("button", name="Start"))
+        slow: list[Route] = []
+
+        def hold(route: Route) -> None:
+            if len(slow) == 0:
+                slow.append(route)
+            else:
+                route.continue_()
+
+        page.route("**/_composeui/widget/**", hold)
+        page.get_by_role("checkbox", name="Exact").check()
+        _eventually(lambda: _assert_in(page.evaluate("1"), [len(slow)]))
+        assert exact.renderer is not None
+        exact.renderer.call_on_main_thread(lambda: setattr(exact, "text", "Exact now"))
+        with _received(page):
+            page.clock.run_for(2000)  # the page asks: the answer has the box not checked yet
+        with _received(page):
+            slow[0].continue_()
+        page.clock.resume()  # the page asks again, at once or in a while
+
+        expect(page.get_by_role("checkbox", name="Exact now")).to_be_checked(timeout=15000)
+        assert exact.is_checked
+
+
+def test_a_change_that_comes_ahead_of_a_slow_answer_shows_after_a_lost_click(
+    browser: Browser,
+) -> None:
+    main_view = _DeleteMainView()
+    start = main_view.start
+    with _page_of(browser, main_view) as page:
+        _pause_clock(page)
+        _long_cut(page, page.get_by_role("button", name="Edit"))
+        slow = _hold_next(page, "**/_composeui/widget/**")
+        page.get_by_role("button", name="Start").click()
+        _eventually(lambda: _assert_in(page.evaluate("1"), [len(slow)]))
+        assert start.renderer is not None
+        start.renderer.call_on_main_thread(lambda: setattr(start, "text", "Start again"))
+        with _received(page):
+            page.clock.run_for(2000)  # the page asks: the answer comes before the click's
+        with _received(page):
+            page.get_by_role("combobox").select_option(label="Heun")
+        with _received(page):
+            slow[0][0].fulfill(response=slow[0][1])
+        page.clock.resume()  # the page asks again, at once or in a while
+
+        expect(page.get_by_role("button", name="Start again")).to_be_visible(timeout=15000)
+        assert main_view.done == ["started"]
+
+
+@pytest.mark.parametrize("status", [None, 502])
+def test_a_text_typed_during_a_cut_stays_in_its_form_and_reaches_the_server(
+    browser: Browser, status: int | None
+) -> None:
+    main_view = _DeleteMainView()
+    with _page_of(browser, main_view) as page:
+        page.get_by_role("button", name="Edit").click()
+        dialog = page.get_by_role("dialog", name="Edit the room")
+        name = dialog.get_by_role("textbox")
+        shown = dialog.element_handle()
+        failed: list[PageRequest] = []
+        with _cut(page, failed, status=status):
+            name.press_sequentially("hall")
+            with _received(page):
+                dialog.get_by_role("button", name="OK").click()
+            expect(_said(dialog, _NO_ANSWER)).to_be_visible()
+            name.press("End")
+            name.press_sequentially("way")
+            # each key posts, one at a time: the last one too, before the network is back.
+            # `evaluate` lets Playwright run the route
+            _eventually(lambda: _assert_in(page.evaluate("1"), _posted_text(failed, "hallway")))
+        # its own OK closed nothing: the dialog isn't swapped, and the focus stays
+        expect(_said(dialog, _NOT_DONE)).to_be_visible(timeout=15000)
+        assert shown.evaluate("dialog => dialog.isConnected")
+        expect(name).to_be_focused()
+        failed.clear()
+        with _cut(page, failed, status=status):
+            dialog.get_by_role("button", name="Cancel").click()
+            _eventually(lambda: _assert_in(page.evaluate("1"), _posted_text(failed, "reject")))
+        expect(_said(dialog, _NOT_DONE)).to_be_visible(timeout=15000)
+        assert not shown.evaluate("dialog => dialog.isConnected")  # swapped, and open again
+        expect(name).to_have_value("hallway")
+        with _received(page):
+            dialog.get_by_role("button", name="OK").click()
+        expect(dialog).to_be_hidden()
+        assert main_view.done == ["hallway"]
+
+
+def test_a_button_whose_click_never_came_says_so_until_the_next_one(browser: Browser) -> None:
+    main_view = _DeleteMainView()
+    with _page_of(browser, main_view) as page:
+        _pause_clock(page)
+        start = page.get_by_role("button", name="Start")
+        with _cut(page):
+            with _received(page):
+                start.click()
+            page.clock.run_for(1000)
+            message = _said(page, _NO_ANSWER)
+            expect(message).to_be_visible()
+            page.get_by_role("button", name="Close").click()
+            expect(message).to_have_count(0)
+            with _received(page):
+                start.click()
+            page.clock.run_for(999)
+            expect(message).to_have_count(0)
+            with _received(page):  # the page asks, in vain
+                page.clock.run_for(1)
+            expect(message).to_be_visible()  # said again
+        with _received(page):
+            page.clock.run_for(2000)
+        expect(_said(page, _NOT_DONE)).to_be_visible()
+        assert main_view.done == []
+        with _received(page):
+            start.click()
+        expect(_said(page, _NOT_DONE)).to_have_count(0)
+        assert main_view.done == ["started"]
+
+        with _cut(page), _received(page):  # for less than a second
+            start.click()
+        with _received(page):
+            start.click()
+        page.clock.run_for(1000)
+        expect(message).to_have_count(0)
+
+
+def test_escape_that_the_network_loses_leaves_a_dialog_that_waits_for_its_answer(
+    browser: Browser,
+) -> None:
+    with _page_of(browser, _DeleteMainView()) as page:
+        page.get_by_role("button", name="Read").click()
+        dialog = page.get_by_role("dialog", name="Notes")
+        expect(dialog).to_be_visible()
+        _pause_clock(page)
+        shown = dialog.element_handle()
+        with _cut(page), _received(page):
+            page.keyboard.press("Escape")
+        with _received(page):
+            page.clock.run_for(2000)
+        expect(_said(dialog, _NOT_DONE)).to_be_visible()
+        assert shown.evaluate("dialog => dialog.isConnected")
+
+
+@define_view
+class _TwoDialogsMainView(MainView):
+    """A dialog declared first, which opens over the other one."""
+
+    edit: ButtonView = child(ButtonView, text="Edit")
+    confirm: DialogView = child(DialogView, title="Leave the form?", kind=DialogKind.CONFIRM)
+    room: TypedFormDialogView[_NameForm] = child(
+        TypedFormDialogView[_NameForm], title="Edit the room", form=_NameForm()
+    )
+
+    @override
+    def __attrs_post_init__(self) -> None:
+        super().__attrs_post_init__()
+        self.edit.clicked.connect(self.room.open)
+        self.room.form.name.editing_finished.connect(self.confirm.open)
+
+
+def test_the_message_of_a_click_that_never_came_shows_in_the_dialog_on_top(
+    browser: Browser,
+) -> None:
+    with _page_of(browser, _TwoDialogsMainView()) as page:
+        page.get_by_role("button", name="Edit").click()
+        room = page.get_by_role("dialog", name="Edit the room")
+        room.get_by_role("textbox").press_sequentially("hall")
+        room.get_by_role("textbox").press("Tab")
+        confirm = page.get_by_role("dialog", name="Leave the form?")
+        expect(confirm).to_be_visible()
+        with _cut(page), _received(page):
+            confirm.get_by_role("button", name="OK").click()
+        expect(_said(confirm, _NOT_DONE)).to_be_visible(timeout=15000)
+        confirm.get_by_role("button", name="Close").click()  # not inert
+        expect(_said(page, _NOT_DONE)).to_have_count(0)
+
+
+@define_view
+class _SaveMainView(MainView):
+    results: SavePathInputView = child(SavePathInputView)
+
+
+def test_a_list_of_files_keeps_the_name_typed_and_comes_back_after_a_lost_cancel(
+    browser: Browser, tmp_path: Path
+) -> None:
+    main_view = _SaveMainView()
+    main_view.results.server_roots = (tmp_path,)
+    with _page_of(browser, main_view) as page:
+        page.get_by_role("button", name="Save as").click()
+        files = page.get_by_role("dialog")
+        name = files.get_by_role("textbox")
+        name.fill("beam.csv")
+        _pause_clock(page)
+        with _cut(page), _received(page):
+            files.get_by_role("button", name="Save", exact=True).click()
+        with _received(page):
+            page.clock.run_for(2000)
+        expect(_said(files, _NOT_DONE)).to_be_visible()
+        expect(name).to_have_value("beam.csv")
+
+        with _cut(page), _received(page):
+            files.get_by_role("button", name="Cancel").click()
+        expect(files).to_be_hidden()
+        with _received(page):
+            page.clock.run_for(2000)
+        expect(files).to_be_visible()
+
+
+@define_view
+class _FailingMainView(MainView):
+    start: ButtonView = child(ButtonView, text="Start")
+
+    @override
+    def __attrs_post_init__(self) -> None:
+        super().__attrs_post_init__()
+        self.start.clicked.connect(self._fail)
+
+    def _fail(self) -> None:
+        msg = "No such material"
+        raise ValueError(msg)
+
+
+def test_an_error_of_the_app_is_not_said_to_be_a_server_that_doesn_t_answer(
+    browser: Browser,
+) -> None:
+    with _page_of(browser, _FailingMainView()) as page:
+        _pause_clock(page)
+        with page.expect_response(lambda answer: answer.status == 500), _received(page):
+            page.get_by_role("button", name="Start").click()
+        page.clock.run_for(1000)
+        expect(_said(page, _NO_ANSWER)).to_have_count(0)
+
+
+@define_view
+class _RenameMainView(MainView):
+    """A field that the app changes too."""
+
+    name: FormInputView = child(FormInputView, label="Name")
+    start: ButtonView = child(ButtonView, text="Start")
+
+    @override
+    def __attrs_post_init__(self) -> None:
+        super().__attrs_post_init__()
+        self.start.clicked.connect(lambda: setattr(self.name, "text", "hall"))
+
+
+@pytest.mark.parametrize("is_typed", [True, False])
+def test_a_text_that_the_network_loses_stays_as_its_field_is_drawn_again(
+    browser: Browser, *, is_typed: bool
+) -> None:
+    main_view = _RenameMainView()
+    with _page_of(browser, main_view) as page:
+        name = page.get_by_role("textbox")
+        if is_typed:
+            name.press_sequentially("hall")
+        else:  # typed in before, then set by the app
+            name.press_sequentially("h")
+            page.get_by_role("button", name="Start").click()
+        expect(name).to_have_value("hall")
+        _eventually(lambda: _assert_in(main_view.name.text, ["hall"]))
+        _pause_clock(page)
+        with _cut(page):
+            with _received(page):
+                name.press("End")
+                name.press("s")
+                page.clock.run_for(1000)
+            for _ in range(2):
+                with _received(page):
+                    page.clock.run_for(2000)
+            assert main_view.name.renderer is not None
+            main_view.name.renderer.call_on_main_thread(
+                lambda: setattr(main_view.name, "placeholder", "Room")
+            )
+        with _received(page):
+            page.clock.run_for(2000)  # the page asks: the answer has the field as the app has it
+        expect(page.get_by_placeholder("Room")).to_have_value("halls")
 
 
 def test_a_page_that_only_follows_other_sessions_asks_for_a_lost_answer_as_it_follows_them(

@@ -70,7 +70,7 @@ $content
 $page_marker
 $pollers
 $downloads
-$reloaded_notice
+$notices
 <form id="$save_form" method="post" action="/_composeui/state/download" hidden>
 <input type="hidden" name="page" autocomplete="off">
 <input type="hidden" name="post" autocomplete="off">
@@ -367,7 +367,7 @@ def get_page(  # noqa: PLR0913 (each is a part of the page)
     icon: str | None = None,
     downloads: str = "",
     style_links: Markup = NO_LINKS,
-    reloaded_notice: Markup = NO_NOTICE,
+    notices: Markup = NO_NOTICE,
 ) -> str:
     """Get the app's page showing `content`, with the browser tab's `icon` at its address.
 
@@ -379,7 +379,8 @@ def get_page(  # noqa: PLR0913 (each is a part of the page)
     name its `tab` too (`TAB_HEADER`, or Save's `TAB_QUERY` field).
     `downloads` names the files the page fetches (`downloads.downloads_marker`), and
     `style_links` the app's stylesheets, after ComposeUI's (`style.StyleFiles`).
-    `reloaded_notice` is what the page says once reloaded for a `ReloadReason`.
+    `notices` holds what the page can say, hidden: once reloaded for a `ReloadReason`
+    (`reloaded_notice`), and when a post gets no answer (`connection_notice`).
     """
     return _PAGE.substitute(
         {
@@ -391,7 +392,7 @@ def get_page(  # noqa: PLR0913 (each is a part of the page)
             "pollers": pollers,
             "downloads": downloads,
             "style_links": style_links,
-            "reloaded_notice": reloaded_notice,
+            "notices": notices,
             "max_upload_attribute": Markup()
             if max_upload_size is None
             else Html(' data-max-upload="{}"').format(max_upload_size),

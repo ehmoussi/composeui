@@ -41,13 +41,15 @@ declare global {
   interface XMLHttpRequest {
     /* its number among the page's posts, which the server handles in order */
     composeuiPost?: number;
+    /* whether it holds a typed text, which the page sends again before its next post */
+    composeuiTyped?: boolean;
   }
 
   /* the events of htmx that the scripts handle: their `detail`, in part */
   interface HtmxRequestDetail {
     elt: HTMLElement;
     xhr: XMLHttpRequest;
-    requestConfig: { verb: string };
+    requestConfig: { verb: string; path: string };
     target: Element;
   }
   interface DocumentEventMap {
