@@ -281,6 +281,9 @@ backends' modules included, can change in any release without an entry here.
   Zoomed ten million times, a line and its area could miss a part of the plot.
 - On Textual, a filled line of a `ChartView` with gaps had a dot in each gap, at the level that its
   area goes down to. A gap is now empty.
+- On Textual, a filled line of a `ChartView` that is noisy, or that turns back many times, no longer
+  stops the app for a second or more at each drawing. Its area takes about as long to draw as the
+  line itself.
 - A line of a `ChartView` did not show a point without a point next to it, such as the only
   computation done among failed ones, or the only point of a line. Qt, the web and report images now
   show it as a dot, as Textual did.
