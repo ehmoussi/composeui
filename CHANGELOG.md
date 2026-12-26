@@ -276,6 +276,9 @@ backends' modules included, can change in any release without an entry here.
 - On Qt, Textual and in report images, a line of a `ChartView` in steps drew the y of a point
   without an x (NaN) as a rise at the next point, and Qt showed it at the cursor. The point now
   leaves a gap, as on the web.
+- On the web, a dashed or dotted line of a `ChartView` moves smoothly when the user zooms in far
+  between two points. Each drawing took up to 0.2 s, and past some zoom the line became solid.
+  Zoomed ten million times, a line and its area could miss a part of the plot.
 - On Textual, a filled line of a `ChartView` with gaps had a dot in each gap, at the level that its
   area goes down to. A gap is now empty.
 - A line of a `ChartView` did not show a point without a point next to it, such as the only

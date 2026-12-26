@@ -157,11 +157,24 @@ swaps that the scripts handle.
   different pixels: a long line with many small gaps would fall apart. `drawnGaps` in `charts.js`
   gives uPlot only the gaps wider than a pixel. A step line holds its value up to a gap, but uPlot
   starts each gap at the last point: `drawnGaps` starts it at the gap's own x. uPlot's path ends at
-  the last point of the line, so `holdToLastGap` extends it to a gap that ends the line. The
-  server's thinning of a long line (`_thin`) keeps the widest gap within each bucket, with the point
-  on each side of it. With the bucket's extremes alone, the gap would reach from one to the other.
-  It also keeps the gaps at the two ends of a bucket, which can go on far past it: a step line holds
-  its value up to one.
+  the last point of the line, so `sortedLine` extends it to a gap that ends the line. The server's
+  thinning of a long line (`_thin`) keeps the widest gap within each bucket, with the point on each
+  side of it. With the bucket's extremes alone, the gap would reach from one to the other. It also
+  keeps the gaps at the two ends of a bucket, which can go on far past it: a step line holds its
+  value up to one.
+- **A line zoomed far.** The canvas makes each dash of a line, those out of the plot too. Between
+  two points zoomed a thousand times, a line has tens of thousands: each drawing took up to 0.2 s.
+  With more, the canvas drew a solid line. Zoomed ten million times, a line's points are so far away
+  that Chromium could draw only a part of the line and of its area. `addTrimmed` and `addArea` give
+  the canvas only the part in the plot. `addTrimmed` starts each piece where the pattern of the line
+  that uPlot draws starts again, so that the dashes between two points stay in place when the plot
+  moves. uPlot merges the points of a column of pixels when there are many: `mergedLine` merges them
+  too, so that the dashes of a dense line fall in the same places.
+- **The area of a line that turns back.** `areaPath` gives the canvas an outline for each run of
+  points between two turns. The canvas takes a time that grows with the square of the outlines that
+  cross: with 20,000 turns, more than a second. Past 1,000 outlines, `columnsArea` paints the area
+  in columns a pixel wide instead, each as high as the line goes in it. The edge of the area can
+  then be a pixel off, but not the line.
 - **A line's points alone.** A line can't show a run of points narrower than a pixel between two of
   the gaps that `drawnGaps` keeps. `lonePoints` shows it as a dot. It counts in pixels, not in
   points, so that a small gap on each side of a point leaves the line whole. For a step line, it
