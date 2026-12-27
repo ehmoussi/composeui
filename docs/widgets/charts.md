@@ -318,9 +318,9 @@ Qt, the [toolbar](chart-interactions.md#the-toolbar) adds its own height, 29 pix
 Only lines are thinned, on the web those whose x do not turn back. Every backend draws all the dots
 and bars that its axes can show, and the dots can come in any order of x. Many dots take time and
 memory. On the web, 20,000 dots make a page of about 0.8 MB, and 100,000 dots a page of about 4 MB,
-which a browser takes about a second to show. The points of a line whose x turn back take as much
-room in the page. At each change of the series, the server sends all its points again. To send fewer
-points, give fewer, for example one in three: `Series.scatter("Runs", x[::3], y[::3])`.
+which a browser takes about half a second to show. The points of a line whose x turn back take as
+much room in the page. At each change of the series, the server sends all its points again. To send
+fewer points, give fewer, for example one in three: `Series.scatter("Runs", x[::3], y[::3])`.
 
 | Qt | Textual | Web |
 | --- | --- | --- |

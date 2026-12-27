@@ -103,7 +103,7 @@
         // dots alone, ringed with the background: overlapping ones stay apart
         options.paths = function () { return null; };
         options.points = { show: true, size: 8, fill: color, stroke: background, width: 1 };
-        if (isTriangles(series, index)) options.points.paths = trianglePaths;
+        options.points.paths = paintDots(isTriangles(series, index), color, background);
       } else {
         /** @type {{parts: LinePart[]}} */
         var drawn = { parts: [] };
@@ -1744,45 +1744,227 @@
   /* a triangle's width and height, by the diameter of the circle of the same area: as wide as
      the circle, it would look smaller */
   var TRIANGLE_SIDE = Math.sqrt(Math.PI / 2);
-  /* how many triangles are put in a path of their own first: closing one takes longer the more its
-     path holds */
-  var TRIANGLES_TOGETHER = 200;
-  /* the triangles of a series: uPlot's own paths draw circles only. No chart of dots is
-     horizontal */
-  /** @type {uPlot.Series.Points.PathBuilder} */
-  function trianglePaths(chart, seriesIndex, first, last) {
-    var series = /** @type {uPlot.Series} */ (chart.series[seriesIndex]);
-    var points = /** @type {{size: number, width: number}} */ (series.points);
-    var scale = /** @type {string} */ (series.scale);
-    var xs = chart.data[0];
-    var ys = /** @type {uPlot.AlignedData[number]} */ (chart.data[seriesIndex]);
-    var half = TRIANGLE_SIDE / 2 * (points.size - points.width) * uPlot.pxRatio;
-    var path = new Path2D();
-    var some = new Path2D();
-    var count = 0;
-    for (var index = first; index <= last; index++) {
-      var value = ys[index];
-      if (value === null || value === undefined) continue;
-      var x = Math.round(chart.valToPos(/** @type {number} */ (xs[index]), "x", true));
-      var y = Math.round(chart.valToPos(value, scale, true));
-      some.moveTo(x - half, y - half);
-      some.lineTo(x + half, y - half);
-      some.lineTo(x, y + half);
-      some.closePath();
-      count++;
-      if (count % TRIANGLES_TOGETHER === 0) {
-        path.addPath(some);
-        some = new Path2D();
+  /* paints the dots of a series, each with its ring over the dots before it, as on
+     Qt. uPlot's own paths would paint all the rings over all the dots: where
+     many dots are close together, the rings would hide them, and their one large path takes
+     the canvas much longer. No chart of dots is horizontal */
+  /**
+   * @param {boolean} isTriangle @param {string} color @param {string} ring
+   * @returns {uPlot.Series.Points.PathBuilder}
+   */
+  function paintDots(isTriangle, color, ring) {
+    return function (chart, seriesIndex, first, last) {
+      var points = /** @type {{size: number, width: number}} */ (
+        /** @type {uPlot.Series} */ (chart.series[seriesIndex]).points
+      );
+      var line = points.width * uPlot.pxRatio;
+      var half = (isTriangle ? TRIANGLE_SIDE : 1) * (points.size - points.width) / 2
+        * uPlot.pxRatio;
+      /** @type {Dot} */
+      var dot = {
+        isTriangle: isTriangle, half: half, line: line, color: color, ring: ring,
+        // a line of an odd width between pixels, as uPlot shifts it
+        shift: line % 2 / 2,
+        reach: Math.ceil(half + line) + 1,
+      };
+      // a dot at the plot's edge shows whole
+      var box = chart.bbox;
+      var clip = {
+        left: box.left - 2 * half, top: box.top - 2 * half,
+        width: box.width + 4 * half, height: box.height + 4 * half,
+      };
+      var centers = dotCenters(chart, seriesIndex, first, last, {
+        left: clip.left - dot.reach, top: clip.top - dot.reach,
+        width: clip.width + 2 * dot.reach, height: clip.height + 2 * dot.reach,
+      });
+      var context = chart.ctx;
+      context.save();
+      context.beginPath();
+      context.rect(clip.left + dot.shift, clip.top + dot.shift, clip.width, clip.height);
+      context.clip();
+      // the canvas takes longer the more dots it draws; their pixels computed here, the larger
+      // the plot is, even for one dot: those of dots that would cover the plot side by side
+      var covered = centers.length / 2 * Math.pow(2 * dot.reach + 1, 2);
+      if (covered < clip.width * clip.height) {
+        for (var at = 0; at < centers.length; at += 2) {
+          paintDot(
+            context, dot, /** @type {number} */ (centers[at]),
+            /** @type {number} */ (centers[at + 1])
+          );
+        }
+      } else {
+        paintManyDots(context, dot, centers, clip);
+      }
+      context.restore();
+      // painted: nothing is left to uPlot
+      return { stroke: null, fill: null, clip: null, flags: 1 | 2 };
+    };
+  }
+  /** @typedef {{isTriangle: boolean, half: number, line: number, color: string, ring: string,
+   *   shift: number, reach: number}} Dot */
+  /* where a series' dots are, in the canvas' whole pixels, x then y, those in `box` alone:
+     uPlot gives the rows of the x range, whatever their y */
+  /**
+   * @param {uPlot} chart @param {number} seriesIndex @param {number} first
+   * @param {number} last @param {uPlot.BBox} box
+   */
+  function dotCenters(chart, seriesIndex, first, last, box) {
+    /** @type {number[]} */
+    var centers = [];
+    uPlot.orient(chart, seriesIndex, function (
+      series, xs, ys, xScale, yScale, xToPos, yToPos, left, top, width, height
+    ) {
+      for (var row = first; row <= last; row++) {
+        var value = ys[row];
+        if (value === null || value === undefined) continue;
+        var x = Math.round(xToPos(/** @type {number} */ (xs[row]), xScale, width, left));
+        var y = Math.round(yToPos(value, yScale, height, top));
+        if (
+          x >= box.left && x <= box.left + box.width && y >= box.top && y <= box.top + box.height
+        ) centers.push(x, y);
+      }
+    });
+    return centers;
+  }
+  /** @param {CanvasRenderingContext2D} context @param {Dot} dot @param {number} x
+   * @param {number} y */
+  function drawDot(context, dot, x, y) {
+    x += dot.shift;
+    y += dot.shift;
+    context.beginPath();
+    if (dot.isTriangle) {
+      context.moveTo(x - dot.half, y - dot.half);
+      context.lineTo(x + dot.half, y - dot.half);
+      context.lineTo(x, y + dot.half);
+      context.closePath();
+    } else {
+      context.arc(x, y, dot.half, 0, 2 * Math.PI);
+    }
+    context.lineWidth = dot.line;
+    context.lineJoin = "round";
+  }
+  /** @param {CanvasRenderingContext2D} context @param {Dot} dot @param {number} x
+   * @param {number} y */
+  function paintDot(context, dot, x, y) {
+    drawDot(context, dot, x, y);
+    context.fillStyle = dot.color;
+    context.fill();
+    context.strokeStyle = dot.ring;
+    context.stroke();
+  }
+  /* as `paintDot` for each center, on pixels of our own: how much of each is the dots' color,
+     and how much the rings', from 0 to 255. Of the dots at the same pixel, the last one hides
+     the others: it is painted alone */
+  /**
+   * @param {CanvasRenderingContext2D} context @param {Dot} dot @param {number[]} centers
+   * @param {uPlot.BBox} clip
+   */
+  function paintManyDots(context, dot, centers, clip) {
+    // room around the clip for the whole of each dot that reaches it
+    var left = Math.floor(clip.left) - 2 * dot.reach - 1;
+    var top = Math.floor(clip.top) - 2 * dot.reach - 1;
+    var width = Math.ceil(clip.width) + 4 * dot.reach + 3;
+    var height = Math.ceil(clip.height) + 4 * dot.reach + 3;
+    var color = colorBytes(dot.color);
+    var ring = colorBytes(dot.ring);
+    var stamp = dotStamp(dot, width);
+    var taken = new Uint8Array(width * height);
+    /** @type {number[]} */
+    var places = [];  // the last one first
+    for (var at = centers.length - 2; at >= 0; at -= 2) {
+      var center = (/** @type {number} */ (centers[at + 1]) - top) * width
+        + /** @type {number} */ (centers[at]) - left;
+      if (taken[center] === 1) continue;
+      taken[center] = 1;
+      places.push(center);
+    }
+    // clamped: a sum rounded up past 255 stays there
+    var inks = new Uint8ClampedArray(width * height);
+    var rings = new Uint8ClampedArray(width * height);
+    var size = stamp.offsets.length;
+    for (var index = places.length - 1; index >= 0; index--) {
+      var place = /** @type {number} */ (places[index]);
+      for (var part = 0; part < size; part++) {
+        var pixel = place + /** @type {number} */ (stamp.offsets[part]);
+        var kept = /** @type {number} */ (stamp.kept[part]);
+        inks[pixel] = (/** @type {number} */ (inks[pixel]) * kept + 128 >> 8)
+          + /** @type {number} */ (stamp.inks[part]);
+        rings[pixel] = (/** @type {number} */ (rings[pixel]) * kept + 128 >> 8)
+          + /** @type {number} */ (stamp.rings[part]);
       }
     }
-    path.addPath(some);
-    // a point at the plot's edge shows whole
-    var box = chart.bbox;
-    var size = 2 * half;
-    var clip = new Path2D();
-    clip.rect(box.left - size, box.top - size, box.width + 2 * size, box.height + 2 * size);
-    // the clip is for the fill (1) and the stroke (2)
-    return { stroke: path, fill: path, clip: clip, flags: 1 | 2 };
+    var image = new ImageData(width, height);
+    var bytes = image.data;
+    for (var from = 0, to = 0; from < inks.length; from++, to += 4) {
+      var ink = /** @type {number} */ (inks[from]);
+      var edge = /** @type {number} */ (rings[from]);
+      var both = ink + edge;
+      if (both === 0) continue;
+      // rounded by the array
+      bytes[to] = (color[0] * ink + ring[0] * edge) / both;
+      bytes[to + 1] = (color[1] * ink + ring[1] * edge) / both;
+      bytes[to + 2] = (color[2] * ink + ring[2] * edge) / both;
+      bytes[to + 3] = both;
+    }
+    var layer = scratch(width, height);
+    layer.putImageData(image, 0, 0);
+    context.drawImage(layer.canvas, left, top);
+  }
+  /* the pixels of a dot, by their offsets from its center in rows of `width`: how much of its
+     color and of its ring's it puts there, from 0 to 255, and how much it keeps of what is
+     under it, from 0 to 256 */
+  /** @param {Dot} dot @param {number} width */
+  function dotStamp(dot, width) {
+    var side = 2 * dot.reach + 1;
+    /* how much of each pixel the dot's inside covers, or its line */
+    /** @param {boolean} isLine */
+    function covered(isLine) {
+      var context = scratch(side, side);
+      drawDot(context, dot, dot.reach, dot.reach);
+      if (isLine) context.stroke();
+      else context.fill();
+      return context.getImageData(0, 0, side, side).data;
+    }
+    var inside = covered(false);
+    var line = covered(true);
+    /** @type {{offsets: number[], inks: number[], rings: number[], kept: number[]}} */
+    var stamp = { offsets: [], inks: [], rings: [], kept: [] };
+    for (var at = 0; at < side * side; at++) {
+      var ink = /** @type {number} */ (inside[4 * at + 3]) / 255;
+      var edge = /** @type {number} */ (line[4 * at + 3]) / 255;
+      if (ink === 0 && edge === 0) continue;
+      stamp.offsets.push(
+        (Math.floor(at / side) - dot.reach) * width + at % side - dot.reach
+      );
+      stamp.inks.push(Math.round(255 * ink * (1 - edge)));
+      stamp.rings.push(Math.round(255 * edge));
+      stamp.kept.push(Math.round(256 * (1 - ink) * (1 - edge)));
+    }
+    return stamp;
+  }
+  /* a CSS color's red, green and blue, from 0 to 255: a chart's dots are opaque */
+  /** @param {string} color */
+  function colorBytes(color) {
+    var context = scratch(1, 1);
+    context.fillStyle = color;
+    context.fillRect(0, 0, 1, 1);
+    return /** @type {[number, number, number]} */ (
+      Array.from(context.getImageData(0, 0, 1, 1).data.slice(0, 3))
+    );
+  }
+  /** @type {CanvasRenderingContext2D | undefined} */
+  var scratchContext;
+  /* a canvas off the page, cleared: in memory, not on the graphics card, as the page reads it */
+  /** @param {number} width @param {number} height */
+  function scratch(width, height) {
+    if (scratchContext === undefined) {
+      scratchContext = /** @type {CanvasRenderingContext2D} */ (
+        document.createElement("canvas").getContext("2d", { willReadFrequently: true })
+      );
+    }
+    scratchContext.canvas.width = width;
+    scratchContext.canvas.height = height;
+    return scratchContext;
   }
   /* a line's dash pattern in the canvas' pixels, which uPlot doesn't scale */
   /** @param {LineStyleName} style */

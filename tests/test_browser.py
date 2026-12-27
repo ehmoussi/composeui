@@ -15617,31 +15617,115 @@ def test_dots_past_the_colors_are_triangles_in_the_plot_and_the_legends(
     assert ninth_top > 2 * ninth_bottom > 0
 
 
-#: how many dots the smaller series of triangles of `_ManyDotsMainView` has
-_TRIANGLES = 5000
+#: the plot's corners, a dot alone, and one over others a few pixels away: the server
+#: gives the page the dots by ascending x
+_OVERLAID_DOTS = [
+    *[(0.0, 0.0), (0.0, 10.0), (10.0, 0.0), (10.0, 10.0), (0.0, 5.0), (2.0, 5.0)],
+    *((4 + across / 200, 5 + up / 20) for across in range(-6, 1) for up in range(-3, 4)),
+    (4.0, 5.0),
+]
 
 
-def _triangles(count: int) -> ChartView:
-    """Declare a chart whose ninth series draws `count` triangles, 200 at each place."""
+def _overlaid(name: str, count: int, *, before: int = 0) -> ChartView:
+    """Declare a chart of `_OVERLAID_DOTS`, then `count` dots at the right, after other series."""
+    dots = [*_OVERLAID_DOTS, *((8 + index / count, 5.0) for index in range(count))]
     return child(
         ChartView,
-        title=f"Triangles {count}",
+        title=name,
         series=[
-            *(Series.scatter(f"S{index}", [0], [index]) for index in range(8)),
-            Series.scatter("Many", [1 + index // 200 for index in range(count)], [3.5] * count),
+            *(Series.scatter(f"S{index}", [10], [10]) for index in range(before)),
+            Series.scatter("Dots", [x for x, _ in dots], [y for _, y in dots], color="#204080"),
+        ],
+    )
+
+
+@define_view
+class _OverlaidDotsMainView(MainView):
+    """The same dots over each other, in charts of few dots and of many."""
+
+    few: ChartView = _overlaid("Few", 5)
+    many: ChartView = _overlaid("Many", 9000)
+    few_triangles: ChartView = _overlaid("Few triangles", 5, before=8)
+    many_triangles: ChartView = _overlaid("Many triangles", 9000, before=8)
+
+
+#: how many of the canvas' pixels that two charts have at the left of an x are not the same: by
+#: more than an edge's blend, over their share that either draws on
+_OTHER_PIXELS = """(first, second) => {
+    const read = element => {
+        const chart = ComposeUI.charts.drawn.get(element);
+        const right = Math.round(chart.valToPos(6, "x", true));
+        return chart.ctx.getImageData(0, 0, right, chart.ctx.canvas.height).data;
+    };
+    const [one, two] = [read(first), read(second)];
+    let drawn = 0;
+    let others = 0;
+    for (let i = 0; i < one.length; i += 4) {
+        if (one[i + 3] === 0 && two[i + 3] === 0) continue;
+        drawn += 1;
+        // each over black: a ring is not a hole
+        const shown = data => [0, 1, 2].map(at => data[i + at] * data[i + 3] / 255);
+        const [a, b] = [shown(one), shown(two)];
+        if (a.some((value, at) => Math.abs(value - b[at]) > 40)) others += 1;
+    }
+    return one.length === two.length ? others / drawn : 1;
+}"""
+
+
+@pytest.mark.parametrize("scale", [1, 2])
+def test_each_dot_is_drawn_over_those_before_it(browser: Browser, scale: int) -> None:
+    app = WebApplication(build_main_view=_OverlaidDotsMainView).create_starlette_app()
+    with (
+        _serve(app) as url,
+        browser.new_context(base_url=url, device_scale_factor=scale) as context,
+    ):
+        page = context.new_page()
+        page.goto("/")
+        expect(page.locator("figure canvas")).to_have_count(4)
+
+        for few, many in [("Few", "Many"), ("Few triangles", "Many triangles")]:
+            # the last one whole: the rings of those before it are under it
+            for figure in (_figure(page, few), _figure(page, many)):
+                assert _drawn_at(figure, [(0, 5), (2, 5), (3, 5), (4, 5)]) == [
+                    True,
+                    True,
+                    False,
+                    True,
+                ]
+            # many are drawn another way, with the same look, also at the plot's edge
+            other = _figure(page, many).locator("[data-chart]").element_handle()
+            plot = _figure(page, few).locator("[data-chart]")
+            assert plot.evaluate(_OTHER_PIXELS, other) < 0.03
+
+
+#: how many dots the smaller series of `_ManyDotsMainView` has
+_DOTS = 12_500
+
+
+def _cloud(count: int) -> ChartView:
+    """Declare a chart of `count` dots all over the plot."""
+    return child(
+        ChartView,
+        title=f"Dots {count}",
+        series=[
+            Series.scatter(
+                "Many",
+                [index / count for index in range(count)],
+                [index * 0.618 % 1 for index in range(count)],
+            )
         ],
     )
 
 
 @define_view
 class _ManyDotsMainView(MainView):
-    """Charts of many triangles."""
+    """Charts of many dots."""
 
-    few: ChartView = _triangles(_TRIANGLES)
-    many: ChartView = _triangles(4 * _TRIANGLES)
+    few: ChartView = _cloud(_DOTS)
+    many: ChartView = _cloud(16 * _DOTS)
 
 
-def test_many_triangles_take_a_time_in_proportion(browser: Browser) -> None:
+def test_many_dots_take_the_canvas_little_longer(browser: Browser) -> None:
     app = WebApplication(build_main_view=_ManyDotsMainView).create_starlette_app()
     with _serve(app) as url, browser.new_context(base_url=url) as context:
         page = context.new_page()
@@ -15649,19 +15733,16 @@ def test_many_triangles_take_a_time_in_proportion(browser: Browser) -> None:
         page.goto("/")
         expect(page.locator("figure canvas")).to_have_count(2)
 
-        def make_paths(count: int) -> Callable[[], object]:
-            plot = _figure(page, f"Triangles {count}").locator("[data-chart]")
+        def draw(count: int) -> Callable[[], object]:
+            plot = _figure(page, f"Dots {count}").locator("[data-chart]")
+            # the canvas paints once its pixels are read
             return lambda: plot.evaluate(
                 "element => { const chart = ComposeUI.charts.drawn.get(element);"
-                " const last = chart.data[0].length - 1;"
-                " chart.series[9].points.paths(chart, 9, 0, last); }"
+                " chart.batch(() => chart.redraw());"
+                " return chart.ctx.getImageData(0, 0, 1, 1).data[3]; }"
             )
 
-        assert growth(make_paths, _TRIANGLES) < 8
-
-        # at each place
-        few = _figure(page, f"Triangles {_TRIANGLES}")
-        assert all(_drawn_at(few, [(1 + at, 3.5) for at in range(_TRIANGLES // 200)]))
+        assert growth(draw, _DOTS, factor=16) < 12
 
 
 #: how many of a chart's canvas pixels near a row of a y axis' value have a CSS color, from
