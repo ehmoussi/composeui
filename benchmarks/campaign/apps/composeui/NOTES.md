@@ -15,24 +15,16 @@ the shared database. The filters, the sort and the histograms run **on the serve
 **A colleague's decision** is a row of `decisions.sqlite` in `DATA`; each page asks for changes every
 2 seconds. "Undo" compares the identifier of the run's last change.
 
-**Levels.** 1: charts (`ChartView`), table (`SourceTableView`), shared data, link, CSV. 2, in
-`live_controls/`, HTML with htmx attributes and CSS, no JavaScript: the sliders (ComposeUI's gives 0
-changes in a drag of 3 seconds, against 134) and the buttons of decisions and steps (three quick
-clicks on ComposeUI's "Undo" gave two on Far). Their renderers use names of `webrenderer` and
+**Levels.** 1: charts (`ChartView`), table (`SourceTableView`), buttons, shared data, link, CSV. 2, in
+`live_controls/`, HTML with htmx attributes and CSS, no JavaScript: the range sliders. ComposeUI's
+report a drag once the handle rests for 150 ms. Their renderer uses names of `webrenderer` and
 `markup`: the technical guide documents them, but says that they are not in the API. 3, left out:
-hover and the keys of the table. No view reports a hover, shortcuts need Ctrl or Alt, and a package
+hover and the keys of the table. No chart reports a hover, shortcuts need Ctrl or Alt, and a package
 cannot add a script.
 
 **What does not meet the text**
 - No hover: a **click** near a mark points at its run (and removes the rectangle). "Pointed run" fails.
 - ↓ ↑ K R U, Ctrl+Z, Ctrl+Shift+Z do nothing. "Keyboard" and "Undo", also on Far, fail only for this.
-- **A decision can go to a wrong run**, on Local too, with no pause between clicks on rows and on the
-  same button: the button holds a click until the answer to the one before, a click on a row goes at
-  once.
-- After quick clicks on a slow network, an older answer can overwrite a text or the curve.
-- Equal x are set apart by 0.002 g or Pa: a chart of several series draws one point of each at an x.
-- ComposeUI samples a series over 4,000 points: 50,000 runs are 11 series. The legend says "Run" 11
-  times, and past the eighth series the dots are triangles, "Kept" and "Rejected" too.
 - ComposeUI does not tell the size of a plot. The 10 pixels of a click are exact in a window of 1440
   pixels, and stretch with a wider one, as do the marks of the current and pointed run.
 

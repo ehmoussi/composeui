@@ -45,20 +45,6 @@
   pointer-events: auto;
 }
 
-[data-cui="each_click_button"] {
-  height: 2.5rem;
-  padding: 0 1rem;
-  border: 1px solid #94a3b8;
-  border-radius: 0.5rem;
-  font-size: 0.875rem;
-  font-weight: 600;
-  cursor: pointer;
-}
-
-[data-cui="each_click_button"]:hover {
-  background: #94a3b833;
-}
-
 /* the app has one page: its tab says nothing */
 [data-cui="page_tabs"] {
   display: none;

@@ -501,9 +501,6 @@ def check_value(app: PipePage) -> None:
         app.page.mouse.move(x - 3, y)
         app.page.mouse.move(x, y)
         app.pause(1)
-        if app.read(VALUE) is None:
-            app.page.mouse.click(x, y)
-
         def is_right(right_value: float | None = right_value) -> bool:
             if (found := app.read(VALUE)) is None:
                 return False
@@ -516,6 +513,8 @@ def check_value(app: PipePage) -> None:
             found = app.read(VALUE)
             return f'the page shows "{found[0] if found else "no value"}", not {right_value}'
 
+        if not is_right():  # no value, or the one of the last click: this app needs a click
+            app.page.mouse.click(x, y)
         wait_until(is_right, tell, 5)
 
 

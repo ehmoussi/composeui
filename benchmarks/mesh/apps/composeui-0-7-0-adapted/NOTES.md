@@ -2,9 +2,9 @@
 
 **A variant of `../composeui-first`,** the app that a developer wrote from the text alone, with ComposeUI
 0.6.0. The first measures showed weak points of ComposeUI. It was then corrected, and this app
-adapted to the corrected version, by the author of the benchmark. The results give both apps.
+adapted to the corrected version, by the author of the benchmark. `../composeui-0-7-0` is the first app, unchanged, with ComposeUI 0.7.0.
 The differences:
-- The version of ComposeUI: a wheel of its `main` branch, in this folder, not a release.
+- The version of ComposeUI: 0.7.0.
 - The server makes the values of a step when a page shows it, with `Mesh.with_fields`, and keeps the
   last 16. The first app made those of the 21 steps before the first page.
 - The values stay 32-bit floats: the outline's empty values no longer make them 64-bit.
@@ -14,7 +14,7 @@ a pipe that is cut or lacks a layer, the other shows the mesh. `meshes.py` makes
 `style/pipe.css` is the only browser code. "Step" is a number, with a slider beside it.
 
 **3D package.** `MeshView`, a view of ComposeUI itself: the first choice, so none before
-it to rule out. Last release before this wheel: 0.6.0, 2026-12-23. It needs NumPy, and draws
+it to rule out. Last release: 0.7.0, 2026-12-27. It needs NumPy, and draws
 with the vtk.js that ComposeUI ships. VTK 9.7.3 finds the outside of the hexahedra, cuts them and
 finds the sharp edges of the undeformed shape: `MeshView` cannot cut a mesh, nor show two shapes.
 
@@ -27,7 +27,8 @@ sends only HTML. The server holds the outside of the whole pipes, made before th
 the values of the last 16 steps shown, shared by the sessions. A cut, or a hidden layer, is made
 again at each step, in a task: the page asks for its result after 0.05 s, then less and less often.
 
-**Left out.** "Value": `MeshView` has no picking and tells nothing of the pointer.
+"Value" shows the value at the node nearest to a click. `MeshView` also shows it by itself
+where the mouse rests.
 
 **What does not meet the text, or hardly**
 - The ticks of the legend are round numbers, and no option shows the two limits. They are in the

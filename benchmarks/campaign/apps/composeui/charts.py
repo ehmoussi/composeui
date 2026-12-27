@@ -15,15 +15,12 @@ SHOWN_COLOR, KEPT_COLOR, REJECTED_COLOR = "#3b82f6", "#15803d", "#c2410c"
 CURRENT_COLOR, POINTED_COLOR, SELECTION_COLOR = "#111827", "#d946ef", "#475569"
 CURVE_COLOR = "#64748b"  # the current run off the blue points: it shows on a dark page too
 
-#: ComposeUI draws a sample of a longer series: the runs go in several ones
-SERIES_RUNS = 4000
 #: the size of the plot of a chart of points, in pixels: its height, and its width in a window of
 #: 1440 pixels. ComposeUI does not tell the width: in a wider window, NEAR and the marks stretch
 PLOT_WIDTH, PLOT_HEIGHT = 462, 153
 #: the size of the marks of the current and of the pointed run, in pixels
 MARK_SIZE = 15
 NEAR = 10
-SET_APART = 0.002
 
 
 @attrs.frozen
@@ -73,55 +70,36 @@ def points_series(
         decided[run - 1] = 1 if value == KEPT else 2
     has_results = ~np.isnan(x)
     plain, kept, rejected = (np.flatnonzero(shown & has_results & (decided == n)) for n in range(3))
-    count = -(-np.count_nonzero(has_results) // SERIES_RUNS)
-    top, bottom = _rectangle(selection)
     return [
-        *(_points("Run", x, y, plain[n::count], SHOWN_COLOR, f"shown-{n}") for n in range(count)),
+        _points("Run", x, y, plain, SHOWN_COLOR),
         _points(KEPT, x, y, kept, KEPT_COLOR),
         _points(REJECTED, x, y, rejected, REJECTED_COLOR),
-        _line("Area", top, SELECTION_COLOR),
-        _line("Area", bottom, SELECTION_COLOR, key="lower side"),
+        _line("Area", _rectangle(selection), SELECTION_COLOR),
         _line("Current", _mark(campaign, axes, current), CURRENT_COLOR),
         _line("Pointed", _mark(campaign, axes, pointed), POINTED_COLOR),
     ]
 
 
 def _points(
-    name: str, x: np.ndarray, y: np.ndarray, runs: np.ndarray, color: str, key: str | None = None
+    name: str, x: np.ndarray, y: np.ndarray, runs: np.ndarray, color: str
 ) -> cui.AnySeries:
     """Draw the runs, by their positions."""
     runs = runs[np.argsort(x[runs])]
-    return cui.Series.scatter(name, _set_apart(x[runs]), y[runs], color=color, key=key)
-
-
-def _set_apart(xs: np.ndarray) -> np.ndarray:
-    """Make sorted values increase, by far less than a pixel.
-
-    In a chart of several series, the page draws only the last point of a series at each x, and
-    many runs have the same mass.
-    """
-    steps = np.arange(len(xs)) * SET_APART
-    return (np.maximum.accumulate(xs - steps) + steps).round(3)
+    return cui.Series.scatter(name, x[runs], y[runs], color=color)
 
 
 def _line(
-    name: str, points: tuple[Iterable[float], Iterable[float]], color: str, key: str | None = None
+    name: str, points: tuple[Iterable[float], Iterable[float]], color: str
 ) -> cui.AnySeries:
-    return cui.Series.line(name, *points, color=color, style=cui.LineStyle.SOLID, key=key)
+    return cui.Series.line(name, *points, color=color, style=cui.LineStyle.SOLID)
 
 
-def _rectangle(
-    selection: Selection | None,
-) -> tuple[tuple[list[float], list[float]], tuple[list[float], list[float]]]:
-    """Get the upper three sides and the lower side: a line has one y for each x."""
+def _rectangle(selection: Selection | None) -> tuple[list[float], list[float]]:
+    """Get the corners in order, the first one again at the end."""
     if selection is None:
-        return ([], []), ([], [])
+        return [], []
     (left, right), (low, high) = selection.x, selection.y
-    hair = (right - left) / 10_000
-    return (
-        ([left, left + hair, right - hair, right], [low, high, high, low]),
-        ([left, right], [low, low]),
-    )
+    return [left, right, right, left, left], [low, low, high, high, low]
 
 
 def _mark(campaign: Campaign, axes: PointsAxes, run: int | None) -> tuple[list[float], list[float]]:

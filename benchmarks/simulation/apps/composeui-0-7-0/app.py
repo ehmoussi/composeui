@@ -336,8 +336,6 @@ def _curve(name: str, points: list[Point], color: str | None) -> cui.AnySeries:
     """Draw the points done; one that waits or failed is a gap."""
     x = [point.first for point in points]
     y = [math.nan if point.highest is None else point.highest for point in points]
-    if sum(point.highest is not None for point in points) == 1:
-        return cui.Series.scatter(name, x, y, color=color)  # the page draws no line of one point
     return cui.Series.line(name, x, y, color=color, style=cui.LineStyle.SOLID)
 
 
@@ -386,6 +384,7 @@ class PointsTab(cui.TabPage):
         column_formats={"first": "g", "second": "g", "highest": ".2f"},
         export_filename=None,  # the file has the names of the model's fields: `download`
         max_height=480,
+        shows_row_numbers=False,  # the points have a number of their own
     )
 
     def start(self, study: Study) -> None:

@@ -7,7 +7,7 @@ import composeui as cui
 
 from campaign import INPUTS, RESULTS, SIZES, TIMES
 from charts import MASS_AXES, PRESSURE_AXES, PointsAxes
-from live_controls import EachClickButtonView, LiveRangeView
+from live_controls import LiveRangeView
 from runs import FILTERS, RunFilter
 
 POINTS_HEIGHT, SMALL_HEIGHT, TABLE_HEIGHT = 250, 188, 180
@@ -70,17 +70,21 @@ class FiltersView(cui.VerticalView):
         return view
 
 
+def _button(text: str) -> cui.ButtonView:
+    return cui.child(cui.ButtonView, text=text, variant=cui.ButtonVariant.SECONDARY)
+
+
 @cui.define_view
 class DecisionButtons(cui.HorizontalView):
-    keep: EachClickButtonView = cui.child(EachClickButtonView, text="Keep")
-    reject: EachClickButtonView = cui.child(EachClickButtonView, text="Reject")
-    clear: EachClickButtonView = cui.child(EachClickButtonView, text="Clear")
+    keep: cui.ButtonView = _button("Keep")
+    reject: cui.ButtonView = _button("Reject")
+    clear: cui.ButtonView = _button("Clear")
 
 
 @cui.define_view
 class StepButtons(cui.HorizontalView):
-    undo: EachClickButtonView = cui.child(EachClickButtonView, text="Undo")
-    redo: EachClickButtonView = cui.child(EachClickButtonView, text="Redo")
+    undo: cui.ButtonView = _button("Undo")
+    redo: cui.ButtonView = _button("Redo")
 
 
 @cui.define_view

@@ -1,6 +1,7 @@
 # Heat sink study with ComposeUI 0.7.0 (web backend)
 
-The app was written for ComposeUI 0.6.0. These notes date from then.
+The app was written for ComposeUI 0.6.0, then adapted to 0.7.0 by the author of the benchmark: a curve
+of one point is a line, and the table hides the positions of its rows.
 
 **Files.** `study.py`: the study, its checks, its CSV file, and the job that computes it; it knows
 no view. `worker.py`: the program that computes the points. `app.py`: the views. All is Python: no
@@ -13,7 +14,7 @@ outcomes of its first points. Reactive methods write the status, the summary, th
 table from them.
 
 **Where the computation runs.** Each study runs in a process of its own. A `Task` starts it with
-`job.run_process`, the documented way to run a solver, and reads a line of JSON per point. The job
+`job.run_program`, the documented way to run a solver, and reads a line of JSON per point. The job
 reports the points once a second. Stop ends the process at once: the point that it computes is lost,
 and Continue computes it again. The number of studies at once has no limit. On a machine with fewer
 cores than users, add `JobSlots` ("A limit on the jobs that run at once").
@@ -21,7 +22,7 @@ cores than users, add `JobSlots` ("A limit on the jobs that run at once").
 **The server.** `run.sh` starts one process, with `cui.run`, which starts uvicorn. The documentation
 allows one process only, as the sessions live in its memory. The settings are the defaults. The
 framework sends no usage statistics. The page
-gets no push: it asks for the changes each 300 ms while a study runs.
+gets no push: it asks for the changes while a study runs, each 300 ms at most.
 
 **The table.** `SourceTableView` sends only the rows near those that the user sees, and sorts on the
 server. Its CSV export has the column titles and the order shown, so "Download CSV" is a
@@ -43,12 +44,6 @@ Tasks, Charts, A large table, Showing results (Drawing), Download, Tabs, Serving
   changes it in place, and no reactive method runs. The outcomes are a tuple for this reason.
 - By the documentation, a grid or a row narrower than 42rem stacks its views. So the form takes most
   of the width, and the results have their own tab.
-- A line does not show a point between two gaps. A curve with one point done is drawn as a dot.
-- The legend does not show that the curves past the eighth are dashed, so two curves look the same in
-  it. The curves have colors of `ColorScale` instead.
-- A value typed without Enter shows after 0.3 s. No setting for this delay was found.
 
-**What does not meet the text.** A point done between two failed ones, in a curve with other points
-done, does not show in the chart; the table has it. "First values" and "Second values" take 10,000 at most, also for the
-fins, whose duplicates are dropped. The position of each row shows before its number: no option to
-hide it was found.
+**What does not meet the text.** "First values" and "Second values" take 10,000 at most, also for the
+fins, whose duplicates are dropped.

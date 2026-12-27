@@ -7,7 +7,7 @@
    Meanwhile, "Loading" shows in place of "Shown". */
 [data-cui="status_zones"] > :first-child,
 body:has([role="region"][aria-label="Pipe"]:not([aria-busy="false"]))
-  [data-cui="status_zones"] > :last-child {
+  [data-cui="status_zones"] > :nth-child(2) {
   display: none;
 }
 body:has([role="region"][aria-label="Pipe"]:not([aria-busy="false"]))

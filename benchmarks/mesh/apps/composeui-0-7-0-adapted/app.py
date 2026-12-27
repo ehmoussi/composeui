@@ -20,6 +20,7 @@ from meshes import (
 )
 from part import FIELDS, LAST_STEP, SIZES
 
+NO_VALUE = "Value:"
 STYLE = Path(__file__).parent / "style"
 #: from above the end z = 400, which shows the bore and the length
 START = cui.MeshCamera(position=(588, 346, 788), focal_point=(0, -15, 195), view_up=(0, 1, 0))
@@ -131,6 +132,7 @@ class State(cui.StatusZones):
     #: the stylesheet shows it in place of `shown` while the browser fetches a mesh
     loading: cui.LabelView = cui.child(cui.LabelView)
     shown: cui.LabelView = cui.child(cui.LabelView)
+    value: cui.LabelView = cui.child(cui.LabelView, text=NO_VALUE)
 
 
 @cui.define_view
@@ -152,6 +154,7 @@ class PipeMainView(cui.MainView):
         controls.step.text_edited.connect(self.follow_number)
         controls.step_slider.value_changed.connect(self.follow_slider)
         self.workspace.display.front.clicked.connect(self.look_from_front)
+        self.workspace.pipe.clicked.connect(self.show_value)
 
     def reset_limits(self) -> None:
         controls = self.controls
@@ -169,6 +172,13 @@ class PipeMainView(cui.MainView):
 
     def look_from_front(self) -> None:
         self.workspace.pipe.camera = FRONT
+
+    def show_value(self, pick: cui.MeshPick) -> None:
+        """Show the value at the node nearest to the click."""
+        pipe = self.workspace.pipe
+        if pipe.mesh is not None and pipe.shown_field in pipe.mesh.fields:
+            value = pipe.mesh.fields[pipe.shown_field].values[pick.point]
+            self.state.value.text = f"{NO_VALUE} {value:.1f}"
 
     def choice(self) -> Choice:
         controls, display = self.controls, self.workspace.display
@@ -210,6 +220,12 @@ class PipeMainView(cui.MainView):
         self.state.shown.text = (
             f"Shown: {choice.size}, {choice.field}, step {choice.step}, {low:.2f} to {high:.2f}"
         )
+
+    @cui.reactive
+    def forget_value(self) -> None:
+        """Remove the value of the last click at each new mesh: another step, or another shape."""
+        if self.workspace.pipe.mesh is not None:
+            self.state.value.text = NO_VALUE
 
     @cui.reactive
     def show_lines(self) -> None:

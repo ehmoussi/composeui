@@ -1,4 +1,4 @@
-"""The web renderers of the controls: HTML with htmx attributes, styled by `explorer.css`."""
+"""The web renderer of the slider: HTML with htmx attributes, styled by `explorer.css`."""
 
 from __future__ import annotations
 
@@ -8,7 +8,7 @@ from composeui.webcore.markup import Html
 from composeui.webcore.webrenderer import WebRenderer
 from typing_extensions import override
 
-from live_controls import EachClickButtonView, LiveRangeView
+from live_controls import LiveRangeView
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -69,31 +69,4 @@ class WebLiveRangeRenderer(WebRenderer[LiveRangeView]):
             view.value_changed.emit(value)
 
 
-class WebEachClickButtonRenderer(WebRenderer[EachClickButtonView]):
-    """htmx holds the clicks made during a request, and sends them all, one after the other."""
-
-    _role = "each_click_button"
-
-    def __init__(self, view: EachClickButtonView) -> None:
-        super().__init__(view)
-        self._refresh_dispatcher.update({"text": self._mark_dirty})
-
-    @override
-    def to_html(self, *, oob: bool = False) -> Markup:
-        return Html(
-            '<button {} type="button" hx-post="/_composeui/widget/{}" hx-vals="{}"'
-            ' hx-sync="this:queue all" hx-swap="none">{}</button>'
-        ).format(
-            self._root_attributes(oob=oob), self.widget_id, '{"event": "click"}', self._view.text
-        )
-
-    @override
-    def dispatch(self, event: str, form: Mapping[str, str]) -> None:
-        if event == "click":
-            self._view.clicked.emit()
-
-
-RENDERERS = {
-    "live_controls.range": WebLiveRangeRenderer,
-    "live_controls.button": WebEachClickButtonRenderer,
-}
+RENDERERS = {"live_controls.range": WebLiveRangeRenderer}
