@@ -291,11 +291,11 @@ The cookies hold what must be known before the session's main view is built.
   header. `_session_id` in `routes.py` reads the id: from the page's `X-ComposeUI-Tab` header
   (`TAB_HEADER`, which `page.js` sends with htmx's requests and `ComposeUI.fetch`), from Save's form
   field, or from the address of a request without headers. The renderers write that address with
-  `RenderTarget.url`: an image's, a link's (a table's CSV, a
-  console's text, a chart's image, a download's ticket), and a hidden field in a form that gets its
-  fields (a pie's image). `charts.js` keeps the field as it writes a chart's image address. A page's
-  load without the id, or with an id that names no session of this browser, gets a new session and a
-  303 to its address. A load at that address without the cookie, by a client that asks for no HTML,
+  `RenderTarget.url`: an image's, a link's (a table's CSV, a console's text, a chart's image, a
+  download's ticket), the text of copied rows, and a hidden field in a form that gets its fields (a
+  pie's image). `charts.js` keeps the field as it writes a chart's image address. A page's load
+  without the id, or with an id that names no session of this browser, gets a new session and a 303
+  to its address. A load at that address without the cookie, by a client that asks for no HTML,
   comes from one that keeps no cookie: a new session would get another 303, without end.
   `_without_cookies` answers it that the app needs cookies, and drops the session that the 303 named
   (`SessionStore.drop_unclaimed`), which no request with its browser's cookie reached yet

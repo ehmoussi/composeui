@@ -392,6 +392,12 @@ a form. `jobs_poll` runs no event: its response sends the changes that the threa
   would scroll to the end.
   With `shows_row_numbers` False, each row keeps its position as its header, hidden with
   `sr-only`: a screen reader still names the row, and the cell takes no column.
+- **A copy of a large table's rows.** Ctrl+C posts `copy`, in order with the clicks before it. For
+  at most `SOURCE_TABLE_WINDOW_ROWS` rows, the answer holds their text. For more, it holds an
+  address (`data-copy-from`), and `tables.js` fetches the text there. The server reads the rows a
+  window at a time and sends a few windows together (`_SENT_CHUNKS`), as for Export CSV. The
+  browser alone holds the whole text, which the clipboard needs. When the text does not come
+  whole, the clipboard keeps what it had.
 - **A large table's new rows.** A new sort, search, filter or source swaps the whole frame, back
   at the top. New data in the same source swaps only the `<tbody>`, so the frame stays, and a
   scroll under way goes on. The `<tbody>` holds the number of rows, which `tables.js` writes in the
@@ -515,7 +521,8 @@ took the id of a record deleted.
   another one with 404, never a redirect, which would save the page as the file. After a wake, the
   counter starts again: an old page's link could name another view. An image's and a mesh's
   addresses name their content's digest (`version`) instead: a session serves them only at that
-  digest, so they need no tag, and the browser keeps them over a wake.
+  digest, so they need no tag, and the browser keeps them over a wake. The text of a large table's
+  copied rows, which `tables.js` fetches, names the session as the links do.
 - **Uploads.** A field's upload is kept in `uploads/<widget id>/`, which a wake keeps: a field's
   id then names the same folder again. A table's cell uploads, in `uploads/<table id>/`, are
   removed when no cell holds them, but only those that this session made: after a `--reload`

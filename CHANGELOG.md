@@ -24,6 +24,8 @@ backends' modules included, can change in any release without an entry here.
   `list(table.selected_ids)`. `selection_changed` emits the same sequence: a callback with type
   hints takes a `Sequence[int]`, not a `list[int]`. A million rows selected with Shift+click no
   longer take 70 MB of memory.
+- On the web, Ctrl+C on more than 100 rows of a `SourceTableView` sends their text to the browser in
+  pieces. The server no longer holds the whole text. A million rows of two columns took 125 MB.
 - In a `SourceTableView` on Qt and Textual, Shift+click after a click that deselected its row
   deselects the rows from it. Before, it selected them.
 - On Textual, a `TableView` or a `RecordTableView` with `SelectionMode.MULTIPLE` shows the rows that

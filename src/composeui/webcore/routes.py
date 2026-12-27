@@ -898,7 +898,7 @@ def _attachment(filename: str) -> str:
 
 
 def table_csv(request: Request) -> Response:
-    """Download a large table's rows shown as CSV, streamed a window of rows at a time.
+    """Download a large table's rows shown as CSV, streamed a few windows of rows at a time.
 
     A plain link, like a chart's image: it only reads.
     """
@@ -911,6 +911,18 @@ def table_csv(request: Request) -> Response:
     filename, chunks = result
     headers = {**_NO_STORE, "Content-Disposition": _attachment(filename)}
     return StreamingResponse(chunks, media_type="text/csv; charset=utf-8", headers=headers)
+
+
+def table_selection(request: Request) -> Response:
+    """Get the text of a large table's selected rows, which the page puts in the clipboard.
+
+    Streamed a few windows of rows at a time, as `table_csv`: it only reads.
+    """
+    session = _named_session(request)
+    chunks = None if session is None else session.table_selection(request.path_params["widget_id"])
+    if chunks is None:
+        return PlainTextResponse("Not Found", status_code=404, headers=_NO_STORE)
+    return StreamingResponse(chunks, media_type="text/plain; charset=utf-8", headers=_NO_STORE)
 
 
 async def download(request: Request) -> Response:
