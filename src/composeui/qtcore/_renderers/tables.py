@@ -62,6 +62,8 @@ class TableViewLike(ViewLike, Protocol):
 
     @property
     def children_views(self) -> list[View]: ...
+    def _start_range(self, row: int, *, adds: bool) -> None: ...
+    def _extended_rows(self, row: int) -> list[int]: ...
     def activate_selected(self) -> None: ...
     def open_row_menu(self, row: int) -> bool: ...
     def row_has_detail(self, row: int) -> bool: ...
@@ -408,6 +410,8 @@ class QtTableRenderer(QtWidgetRenderer[TableViewLike, QFilterTable]):
         if self._rendered_object is None:
             self._rendered_object = QFilterTable()
             table, bar = self._rendered_object.table, self._rendered_object.bar
+            self._connect(table.row_toggled, self._start_range)
+            self._connect(table.range_requested, self._extend_selection)
             self._connect(table.selected_rows_changed, self._update_selected_rows)
             # a double click that edits nothing, Enter, or a click (see `QTextTableView`)
             self._connect(table.row_activated, self._activate_row)
@@ -635,6 +639,17 @@ class QtTableRenderer(QtWidgetRenderer[TableViewLike, QFilterTable]):
         mark: NodeMark, _view: TableViewLike, rendered_object: QFilterTable, value: str
     ) -> None:
         rendered_object.table.set_mark_text(mark, value)
+
+    def _start_range(self, position: int, adds: bool) -> None:
+        row = self._view.shown_rows[position]
+        self._view._start_range(row, adds=adds)  # noqa: SLF001 (the view's, for its renderers)
+
+    def _extend_selection(self, position: int) -> None:
+        row = self._view.shown_rows[position]
+        rows = self._view._extended_rows(row)  # noqa: SLF001 (the view's, for its renderers)
+        if rows != self._view.selected_rows:
+            self._view.selected_rows = rows  # shown by the widget too, which has not changed
+            self._view.selection_changed.emit(rows)
 
     def _update_selected_rows(self, positions: list[int]) -> None:
         shown = self._view.shown_rows

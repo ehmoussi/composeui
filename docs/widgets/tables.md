@@ -79,7 +79,16 @@ class RunsMainView(cui.MainView):
   A record changed in place, such as `table.records[0].name = "B"`, does not reach the table:
   the records are your own classes, which ComposeUI can't watch. Set new `records`, with a new
   record made by `attrs.evolve`.
-- **Selection.** Read `selected_record`, or `selected_records`.
+- **Selection.** The user selects one row by default. Read `selected_record`, or `selected_records`.
+  With `selection_mode = SelectionMode.MULTIPLE`, a click adds its row, or removes it if it is
+  selected. `selected_rows` holds the indexes in `rows`, and `selection_changed` emits them.
+- **A range of rows.** With `SelectionMode.MULTIPLE`, Shift+click selects the rows shown from the
+  row clicked last. If that click deselected its row, Shift+click deselects the rows instead. The
+  other rows keep their state. A range emits `selection_changed` once. Shift+Space does the same up
+  to the row that has the keyboard's focus. After new `records` or `rows`, or while a filter hides
+  the row clicked last, Shift+click acts as a click. On Textual, a range needs a terminal that
+  passes these gestures on: some keep Shift+click for their own selection of text, and some send
+  Shift+Space as Space.
 - **Height on Textual.** In a page, a tab, or a column, the table is as tall as its rows, but
   not taller than the terminal, or than `max_height` when it is set. It scrolls its other rows,
   and the page scrolls to the views under the table. Where the window sets its height, such as

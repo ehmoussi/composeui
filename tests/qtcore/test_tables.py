@@ -7,13 +7,24 @@ from functools import partial
 from typing import TYPE_CHECKING, Any, Optional
 
 import pytest
-from qtpy.QtCore import QEvent, QModelIndex, QObject, QPoint, QRect, Qt, QTimer
+from qtpy.QtCore import (
+    QEvent,
+    QItemSelectionModel,
+    QModelIndex,
+    QObject,
+    QPoint,
+    QPointF,
+    QRect,
+    Qt,
+    QTimer,
+)
 from qtpy.QtGui import (
     QColor,
     QContextMenuEvent,
     QHelpEvent,
     QImage,
     QKeySequence,
+    QMouseEvent,
     QPaintEvent,
     QShortcut,
 )
@@ -229,6 +240,139 @@ def test_rows_selected_by_code_that_follow_each_other_are_one_range_for_qt(
     # Qt compares each range with the others: a range per row takes seconds for thousands
     assert table.selectionModel().selection().count() == 2
     assert len(table.selectionModel().selectedRows()) == 999
+
+
+def test_a_drag_selects_the_rows_it_crosses_and_shift_goes_on_from_its_first_one(
+    qtbot: QtBot,
+) -> None:
+    view = TableView(
+        headers=["Room"],
+        rows=[[f"Room {row}"] for row in range(8)],
+        selection_mode=SelectionMode.MULTIPLE,
+    )
+    view.render(RendererType.QT)
+    window = _widget(view)
+    qtbot.addWidget(window)
+    window.show()
+    qtbot.waitExposed(window)
+    table = _table(view)
+    viewport = table.viewport()
+
+    def center(row: int) -> QPoint:
+        return table.visualRect(table.model().index(row, 0)).center()
+
+    def move(row: int, held: Qt.KeyboardModifier = Qt.KeyboardModifier.NoModifier) -> None:
+        # the left button down, which `qtbot.mouseMove` leaves up
+        place = center(row)
+        left = Qt.MouseButton.LeftButton
+        position, on_screen = QPointF(place), QPointF(viewport.mapToGlobal(place))
+        QApplication.sendEvent(
+            viewport,
+            QMouseEvent(
+                QEvent.Type.MouseMove, position, on_screen, Qt.MouseButton.NoButton, left, held
+            ),
+        )
+
+    left, shift = Qt.MouseButton.LeftButton, Qt.KeyboardModifier.ShiftModifier
+    qtbot.mousePress(viewport, left, pos=center(1))
+    for row in (2, 3, 4, 3):
+        move(row)
+    qtbot.mouseRelease(viewport, left, pos=center(3))
+    assert view.selected_rows == [1, 2, 3]
+
+    # Shift's own small move before the release toggles nothing
+    qtbot.mousePress(viewport, left, shift, center(5))
+    move(6, shift)
+    qtbot.mouseRelease(viewport, left, shift, center(6))
+    assert view.selected_rows == [1, 2, 3, 4, 5]
+
+    # by key: Space removes its row, and Shift+Space the rows up to the current one
+    table.selectionModel().setCurrentIndex(
+        table.model().index(4, 0), QItemSelectionModel.SelectionFlag.NoUpdate
+    )
+    qtbot.keyClick(table, Qt.Key.Key_Space)
+    assert view.selected_rows == [1, 2, 3, 5]
+    qtbot.keyClick(table, Qt.Key.Key_Up)
+    qtbot.keyClick(table, Qt.Key.Key_Up)
+    qtbot.keyClick(table, Qt.Key.Key_Space, shift)
+    assert view.selected_rows == [1, 5]
+
+    # neither a right click, which opens a row's menu, nor a click under the rows is a range
+    qtbot.mouseClick(viewport, Qt.MouseButton.RightButton, shift, center(5))
+    table.resize(table.width(), table.height() + 100)
+    under = QPoint(5, table.visualRect(table.model().index(7, 0)).bottom() + 20)
+    assert viewport.rect().contains(under)
+    qtbot.mouseClick(viewport, left, shift, under)
+    assert view.selected_rows == [1, 5]
+
+    # Ctrl+A changes the first row too, but the next range still starts at the row clicked last
+    qtbot.mouseClick(viewport, left, pos=center(5))
+    qtbot.keyClick(table, Qt.Key.Key_A, Qt.KeyboardModifier.ControlModifier)
+    assert view.selected_rows == list(range(8))
+    qtbot.mouseClick(viewport, left, shift, center(6))
+    assert view.selected_rows == [0, 1, 2, 3, 4, 7]
+
+
+def test_a_click_on_a_row_s_header_starts_a_range_and_shift_ends_one_there(qtbot: QtBot) -> None:
+    view = TableView(
+        headers=["Load"],
+        rows=[[str(row)] for row in range(8)],
+        row_headers=[f"Run {row}" for row in range(8)],
+        selection_mode=SelectionMode.MULTIPLE,
+    )
+    view.render(RendererType.QT)
+    window = _widget(view)
+    qtbot.addWidget(window)
+    window.show()
+    qtbot.waitExposed(window)
+    table = _table(view)
+    header = table.verticalHeader()
+    emitted: list[list[int]] = []
+    view.selection_changed.connect(emitted.append)
+
+    def click(row: int, held: Qt.KeyboardModifier = Qt.KeyboardModifier.NoModifier) -> None:
+        middle = header.sectionViewportPosition(row) + header.sectionSize(row) // 2
+        left = Qt.MouseButton.LeftButton
+        qtbot.mouseClick(header.viewport(), left, held, QPoint(header.width() // 2, middle))
+
+    click(2)
+    cell = table.visualRect(table.model().index(4, 0)).center()
+    shift = Qt.KeyboardModifier.ShiftModifier
+    qtbot.mouseClick(table.viewport(), Qt.MouseButton.LeftButton, shift, cell)
+    click(6, shift)
+    assert emitted == [[2], [2, 3, 4], [2, 3, 4, 5, 6]]
+
+
+def test_shift_and_a_click_that_ends_an_edit_act_on_the_rows_that_answer_it(qtbot: QtBot) -> None:
+    view = TableView(
+        headers=["Load"],
+        rows=[[str(row)] for row in range(8)],
+        selection_mode=SelectionMode.MULTIPLE,
+        editable_columns=[0],
+    )
+    view.render(RendererType.QT)
+    window = _widget(view)
+    qtbot.addWidget(window)
+    window.show()
+    qtbot.waitExposed(window)
+    table = _table(view)
+    left, shift = Qt.MouseButton.LeftButton, Qt.KeyboardModifier.ShiftModifier
+
+    def keep_three(_row: int, _column: int, _text: str) -> None:
+        view.rows = view.rows[:3]
+
+    view.cell_edited.connect(keep_three)
+    last = table.visualRect(table.model().index(6, 0)).center()
+    first = table.model().index(0, 0)
+    table.setCurrentIndex(first)
+    table.edit(first)
+    editor = table.viewport().findChild(QLineEdit)
+    assert isinstance(editor, QLineEdit)
+    qtbot.keyClicks(editor, "9")
+
+    qtbot.mouseClick(table.viewport(), left, shift, last)  # its row is gone once it is answered
+    assert len(view.rows) == 3
+    assert all(row < 3 for row in view.selected_rows)
 
 
 def test_each_click_adds_or_removes_its_row_in_a_table_selecting_several(

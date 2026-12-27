@@ -17,6 +17,7 @@ from textual.app import App
 from textual.binding import Binding
 from textual.containers import VerticalScroll
 from textual.coordinate import Coordinate
+from textual.render import measure
 from textual.screen import ModalScreen
 from textual.widgets import (
     Footer,
@@ -99,6 +100,7 @@ from tests.tables import (
 if TYPE_CHECKING:
     from collections.abc import Callable
 
+    from rich.console import Console, RenderableType
     from textual.app import ComposeResult
     from textual.binding import BindingType
     from textual.pilot import Pilot
@@ -275,6 +277,62 @@ async def test_a_click_activates_a_row_with_activates_on_click_unless_it_edits_o
         assert events[5:] == [("selected", [1])]
         await pilot.double_click(table, offset=(x(1) + 1, 2))
         assert events[6:] == [("activated", 1)]
+
+
+@pytest.mark.asyncio
+async def test_shift_and_space_select_the_rows_up_to_the_cursor_of_a_small_table() -> None:
+    view = EditableTableMainView()
+    places = view.places
+    places.rows = [["Lake", "Calm"], ["Harbour", "Busy"], ["Bay", "Windy"]]
+    places.selection_mode = SelectionMode.MULTIPLE
+    view.render(RendererType.TEXTUAL)
+    assert isinstance(view.renderer, TextualMainRenderer)
+    app = view.renderer.app
+    assert app is not None
+
+    async with app.run_test(size=(80, 30)) as pilot:
+        app.query_one(ComposeTable).focus()
+        await pilot.press("shift+space")  # no cursor yet: nothing to select
+        assert places.selected_rows == []
+        await pilot.press("enter")  # shows the cursor
+        await pilot.press("enter", "down", "down", "shift+space")
+        assert places.selected_rows == [0, 1, 2]
+        await pilot.press("enter", "up", "shift+space")  # the bay deselected, then up from it
+        assert places.selected_rows == [0]
+
+
+@pytest.mark.asyncio
+async def test_a_range_measures_no_column_for_each_of_its_rows(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    view = EditableTableMainView()
+    places = view.places
+    places.rows = [[f"Place {row}", "Calm"] for row in range(200)]
+    places.selection_mode = SelectionMode.MULTIPLE
+    view.render(RendererType.TEXTUAL)
+    assert isinstance(view.renderer, TextualMainRenderer)
+    app = view.renderer.app
+    assert app is not None
+    measured: list[object] = []
+
+    def count(console: Console, cell: RenderableType, default: int) -> int:
+        measured.append(cell)
+        return measure(console, cell, default)
+
+    monkeypatch.setattr("textual.widgets._data_table.measure", count)
+    async with app.run_test(size=(80, 30)) as pilot:
+        await pilot.click(ComposeTable, offset=(6, 2))
+        await pilot.pause()
+        assert len(measured) >= len(places.rows)  # each new row's cells: `count` counts
+        measured.clear()
+        await pilot.click(ComposeTable, offset=(6, 5), shift=True)
+        await pilot.pause()
+        assert places.selected_rows == [1, 2, 3, 4]
+        # no row was selected as the column was made: it still has room for the check
+        assert "✓" in app.query_one(ComposeTable).render_line(3).text
+        # Textual measures the cells changed as it goes idle: not all of a column for each,
+        # 40,000 cells, which freezes an app of 1,000 rows for seconds
+        assert len(measured) <= 2 * 2 * len(places.rows)
 
 
 @pytest.mark.asyncio

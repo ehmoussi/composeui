@@ -128,7 +128,11 @@ filters.
   export keeps the full value. A cell of `None` is empty. An enum shows its text.
 - **The selection** is a list of ids: `selected_ids`. A new order keeps the selected rows
   that it still shows. A click on a row selects it. With `SelectionMode.MULTIPLE`, the
-  click adds the row, or removes it if it is selected. `selection_changed` emits the ids.
+  click adds the row, or removes it if it is selected. Shift+click selects the rows from the row
+  clicked last, and so does Shift+Space on the row that has the keyboard's focus. If that click
+  deselected its row, the two gestures deselect the rows instead. After a new order, such as a sort,
+  a search or a filter, each one acts as a click. `selection_changed` emits the ids.
+  A range can hold every row shown: in a table of a million rows, it can then emit a million ids.
   A double click, or Enter, emits the id of the row with `row_activated`. With
   `activates_on_click`, a click without Ctrl or Shift emits it too, as on any table (see
   [A table of records](tables.md#a-table-of-records)).
@@ -169,8 +173,8 @@ What each backend shows:
 
 - **Qt** shows a `QTableView`. Its model asks the view only for the rows that Qt draws.
   - The header of the sorted column shows Qt's sort indicator.
-  - A selected row has the highlight colors. Shift+click selects the rows from the row
-    clicked last. Space selects the current row, and Enter activates it.
+  - A selected row has the highlight colors. Space selects the current row, and Enter
+    activates it.
   - When the rows change, also after a sort, a search or a filter, the scroll and the current row
     keep their position in the table.
   - "Export CSV…", above the rows and in their context menu, asks where to save the file.
@@ -180,8 +184,9 @@ What each backend shows:
     terminal, or than `max_height` when it is set, as a table of records. Elsewhere, it takes
     all the free lines.
   - A cursor marks a row. The arrow keys, Page Up, Page Down, Home, and End move it.
-  - Space selects the row of the cursor, and Shift+Space or Shift+click a range. Enter or
-    a double click activates the row.
+  - Space selects the row of the cursor. Enter or a double click activates the row. A range needs a
+    terminal that passes Shift+click or Shift+Space on (see
+    [A table of records](tables.md#a-table-of-records)).
   - When the rows change, the cursor keeps its position, or goes to the last row.
   - The header of the sorted column ends with ▲ or ▼.
   - The key `e` asks where to export the rows as CSV.
@@ -195,7 +200,7 @@ What each backend shows:
     source, such as new `records`, keeps the scroll position. The keyboard's focus stays on the
     header, or on the row at the same position.
   - A click or Enter on a row selects it (`aria-selected`, or `aria-current` for one row
-    at most). A double click or Enter then activates it. The web selects no range.
+    at most). A double click or Enter then activates it.
   - A click selects the row that the page shows, also while a sort, a filter or new data is on its
     way. When that row is no longer in the table, or when the server can't tell which row it was,
     the click selects nothing, and a table that selects one row clears its selection. The server

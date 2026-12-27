@@ -107,6 +107,11 @@ _PINNED_HEAD = Markup(' class="sticky top-0 z-10 bg-base-100"')
 _CAP_JOIN = Markup("; ")
 
 
+def _is_extended(form: Mapping[str, str]) -> bool:
+    """Tell whether the user extends the selection to the row posted (see `tables.js`)."""
+    return form.get("extended") == "true"
+
+
 class TableViewLike(ViewLike, Protocol):
     headers: list[str]
     max_height: int | None
@@ -143,6 +148,8 @@ class TableViewLike(ViewLike, Protocol):
 
     @property
     def children_views(self) -> list[View]: ...
+    def _start_range(self, row: int, *, adds: bool) -> None: ...
+    def _extended_rows(self, row: int) -> list[int]: ...
     def activate_selected(self) -> None: ...
     def open_row_menu(self, row: int) -> bool: ...
     def row_has_detail(self, row: int) -> bool: ...
@@ -1710,12 +1717,16 @@ class WebTableRenderer(WebFilterBarRenderer[TableViewLike]):
         row = self._posted_row(form)
         if row is None:
             return
-        if self._is_multiple():
-            rows = sorted(set(self._view.selected_rows) ^ {row})
-        elif self._view.selected_rows == [row]:
-            return
-        else:
+        if not self._is_multiple():
             rows = [row]
+        elif _is_extended(form):
+            rows = self._view._extended_rows(row)  # noqa: SLF001 (as `_rows_version`)
+        else:
+            selected = set(self._view.selected_rows)
+            self._view._start_range(row, adds=row not in selected)  # noqa: SLF001 (as above)
+            rows = sorted(selected ^ {row})
+        if rows == self._view.selected_rows:
+            return
         self._view.selected_rows = rows
         self._view.selection_changed.emit(rows)
 
@@ -2035,22 +2046,24 @@ class WebSourceTableRenderer(WebFilterBarRenderer[SourceTableViewLike]):
     (`aria-rowindex` of `aria-rowcount`). With `shows_row_numbers` False, the position is
     hidden (`sr-only`), out of the columns: it stays the row's header for screen readers.
 
-    A sort, a search, a filter or another source swaps the whole frame, scrolled to the top.
-    New data in the same source swaps the rows alone, the scroll position kept (`_reorder`).
-    The `<tbody>` holds the number of rows, which `tables.js` gives the `<table>`, and which
-    frame it goes in (`_order_asked`): another tab of the session, whose frame has the headers
-    of the order before, asks for the new one. A header is a button sorting by its column
-    (`SourceTableView.sort_by`), keeping the focus as it comes back (`autofocus`). A click
-    on a row, or Enter on it, selects it (`select_at`), also when the rows have a new order that
-    the page doesn't show yet (`_clicked_position`): only the rows come back, the row
-    keeping the focus. A double click on a row, or Enter, then activates it (`activate_at`,
-    posted by `tables.js`), or a click with `activates_on_click`. The web doesn't extend a
-    selection. While a column of `filterable_columns` filters, the filter bar
-    (`WebFilterBarRenderer`) is above the frame. Ctrl+C in the frame posts `copy` (see
-    `tables.js`): the selected rows' text (`SourceTableView.selection_text`) comes back in
-    a hidden element, which the page writes to the clipboard. A link above the frame
-    downloads the rows shown as CSV (`csv_chunks`, streamed by the
-    `/_composeui/widget/{id}/csv` route), unless `export_filename` is None.
+    A sort, a search, a filter or another source swaps the whole frame, scrolled to the
+    top. New data in the same source swaps the rows alone, the scroll position kept
+    (`_reorder`). The `<tbody>` holds the number of rows, which `tables.js` gives the
+    `<table>`, and which frame it goes in (`_order_asked`): another tab of the session,
+    whose frame has the headers of the order before, asks for the new one. A header is a
+    button sorting by its column (`SourceTableView.sort_by`), keeping the focus as it
+    comes back (`autofocus`). A click on a row, or Enter on it, selects it (`select_at`),
+    also when the rows have a new order that the page doesn't show yet
+    (`_clicked_position`): only the rows come back, the row keeping the focus. A double
+    click on a row, or Enter, then activates it (`activate_at`, posted by `tables.js`), or
+    a click with `activates_on_click`. Shift+click or Shift+Space on a row extends the
+    selection to it (`extend_to`): `tables.js` posts `extended`. While a column of
+    `filterable_columns` filters, the filter bar (`WebFilterBarRenderer`) is above the
+    frame. Ctrl+C in the frame posts `copy` (see `tables.js`): the selected rows' text
+    (`SourceTableView.selection_text`) comes back in a hidden element, which the page
+    writes to the clipboard. A link above the frame downloads the rows shown as CSV
+    (`csv_chunks`, streamed by the `/_composeui/widget/{id}/csv` route), unless
+    `export_filename` is None.
     """
 
     #: its `dispatch` decides by event: a disabled table still scrolls and is read
@@ -2252,7 +2265,10 @@ class WebSourceTableRenderer(WebFilterBarRenderer[SourceTableViewLike]):
                 self._view.selection_changed.emit([])
             return
         self._focused_row = position
-        self._view.select_at(position)
+        if _is_extended(form):
+            self._view.extend_to(position)
+        else:
+            self._view.select_at(position)
 
     def _clicked_position(self, form: Mapping[str, str]) -> int | None:
         """Get where the row that the user clicked is now; None if it isn't shown any more.

@@ -151,17 +151,20 @@ class ComposeRowEditor(ModalScreen[Optional[dict[int, str]]]):
 class ComposeTable(DataTable[Text]):
     """A table of text where the user selects rows, like Qt's `QTextTableView`.
 
-    Selecting one row, the row cursor is the selection: hidden while nothing is
-    selected, shown once the user clicks a row or presses Enter. Selecting several
+    Selecting one row, the row cursor is the selection: hidden while nothing is selected,
+    shown once the user clicks a row or presses Enter. Selecting several
     (`set_multiple_selection`), the cursor only moves, and a click or Enter adds or
-    removes its row, checked in a first column of its own. The cursor can't show
-    several rows. `selected_rows_changed` emits the selected rows, in order, only when
-    the user changes them, re-emitting `DataTable`'s messages through a plain composeui
-    `Signal` a renderer can connect to (see `ComposeRadioSet`). `row_activated` emits a
-    row on Enter, after its selection, and on a double click that edits or clicks nothing.
-    With `click_action`, a click without Ctrl or Shift on such a cell emits it, or else
-    `detail_toggled` if the row has a detail, after selecting the row; the double click
-    then doesn't emit it again, nor `row_activated`.
+    removes its row, checked in a first column of its own. The cursor can't show several
+    rows. `row_toggled` emits the row and whether it was added, before `selected_rows_changed`.
+    Shift+click, or Shift+Space on the cursor's row, emits `range_requested` with
+    the row instead: the renderer selects the range. `selected_rows_changed` emits the
+    selected rows, in order, only when the user changes them, re-emitting `DataTable`'s
+    messages through a plain composeui `Signal` a renderer can connect to (see
+    `ComposeRadioSet`). `row_activated` emits a row on Enter, after its selection, and on
+    a double click that edits or clicks nothing. With `click_action`, a click without Ctrl
+    or Shift on such a cell emits it, or else `detail_toggled` if the row has a detail,
+    after selecting the row; the double click then doesn't emit it again, nor
+    `row_activated`.
 
     The user edits the cells of `editable_columns` in a `ComposeRowEditor`: F2 opens it
     on the cursor's row, a double click on the clicked cell's. It types paths too, whose
@@ -207,6 +210,7 @@ class ComposeTable(DataTable[Text]):
     BINDINGS: ClassVar[list[BindingType]] = [
         Binding("f2", "edit_row", "Edit"),
         Binding("space", "toggle_check", "Check", show=False),
+        Binding("shift+space", "select_range", "Select up to", show=False),
         Binding("plus", "toggle_detail(True)", "Expand", show=False),
         Binding("minus", "toggle_detail(False)", "Collapse", show=False),
         Binding("shift+f10", "open_menu", "Menu", show=False),
@@ -215,6 +219,10 @@ class ComposeTable(DataTable[Text]):
     def __init__(self) -> None:
         super().__init__(cursor_type="row", show_cursor=False, zebra_stripes=True)
         self.selected_rows_changed: Signal[list[int]] = Signal()
+        #: selecting several rows: the row a click or Enter adds (True) or removes
+        self.row_toggled: Signal[int, bool] = Signal()
+        #: selecting several rows: the row up to which the user extends the selection
+        self.range_requested: Signal[int] = Signal()
         self.row_activated: Signal[int] = Signal()
         #: the user's gesture opened its row, which new rows moved: the selection says where
         self.selected_activated: SignalNoArgs = SignalNoArgs()
@@ -280,7 +288,11 @@ class ComposeTable(DataTable[Text]):
         self.clear(columns=True)
         self.header_height = 2 if len(self._groups) > 0 else 1
         check = [Text("")] if self._is_multiple else []
-        self.add_columns(*check, *(Text(label) for label in self._labels(headers)))
+        if self._is_multiple:
+            # a width of its own: `DataTable` measures every cell of a column again for each
+            # one that gets narrower, so for each row unselected
+            self.add_column(Text(""), width=Text(_CHECK).cell_len)
+        self.add_columns(*(Text(label) for label in self._labels(headers)))
         covered = {
             (row + offset, column)
             for (row, column), style in self._styles.items()
@@ -470,7 +482,9 @@ class ComposeTable(DataTable[Text]):
         if event.chain == 1:
             self._click_version = version
         self.show_cursor = True
-        if self._is_multiple:
+        if self._is_multiple and event.shift:
+            self.range_requested.emit(row)
+        elif self._is_multiple:
             self._toggle(row)
         column = event.style.meta.get("column", -1) - (1 if self._is_multiple else 0)
         kind = self._kind(column, row)
@@ -747,6 +761,10 @@ class ComposeTable(DataTable[Text]):
             self._select(self.cursor_row)
             self._activate(self.cursor_row, version)  # Enter has moved the cursor already
 
+    def action_select_range(self) -> None:
+        if self._is_multiple and self.show_cursor and self.cursor_row < self.row_count:
+            self.range_requested.emit(self.cursor_row)
+
     def on_data_table_row_highlighted(self, event: DataTable.RowHighlighted) -> None:
         self._select(event.cursor_row)
 
@@ -768,9 +786,10 @@ class ComposeTable(DataTable[Text]):
         selected = set(self._selected_rows) ^ {row}
         self._selected_rows = sorted(selected)
         self._show_checked(row, selected)
+        self.row_toggled.emit(row, row in selected)
         self.selected_rows_changed.emit(self._selected_rows)
 
     def _show_checked(self, row: int, selected: set[int]) -> None:
         """Show `row`'s check mark if it's among the `selected` rows, else none."""
         check = _CHECK if row in selected else ""
-        self.update_cell_at(Coordinate(row, 0), Text(check), update_width=True)
+        self.update_cell_at(Coordinate(row, 0), Text(check))
