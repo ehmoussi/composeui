@@ -1,6 +1,6 @@
 # /// script
 # requires-python = ">=3.9"
-# dependencies = ["attrs", "composeui[web]>=0.6", "typing-extensions>=4.12"]
+# dependencies = ["attrs", "composeui[web]>=0.7", "typing-extensions>=4.12"]
 # ///
 """Keep a catalogue of pipes in a SQLite database: add, filter, edit, and remove them.
 

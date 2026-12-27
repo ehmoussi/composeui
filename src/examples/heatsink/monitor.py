@@ -1,6 +1,6 @@
 # /// script
 # requires-python = ">=3.9"
-# dependencies = ["attrs", "composeui[tui]>=0.6", "numpy>=1.22", "typing-extensions>=4.12"]
+# dependencies = ["attrs", "composeui[tui]>=0.7", "numpy>=1.22", "typing-extensions>=4.12"]
 # ///
 """Run a solver, an existing program, and follow how it converges.
 

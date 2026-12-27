@@ -1,6 +1,6 @@
 # /// script
 # requires-python = ">=3.9"
-# dependencies = ["composeui[web]>=0.6", "typing-extensions>=4.12", "tzdata>=2025.2"]
+# dependencies = ["composeui[web]>=0.7", "typing-extensions>=4.12", "tzdata>=2025.2"]
 # ///
 """Watch the Vélib' bike-sharing stations of Paris live: bikes, empty and full stations.
 

@@ -1,6 +1,6 @@
 # /// script
 # requires-python = ">=3.9"
-# dependencies = ["attrs", "composeui[web]>=0.6", "typing-extensions>=4.12"]
+# dependencies = ["attrs", "composeui[web]>=0.7", "typing-extensions>=4.12"]
 # ///
 """Explore the Uber pickups of New York City by hour: their count, a map, and the rows.
 

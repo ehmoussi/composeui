@@ -1,6 +1,6 @@
 # /// script
 # requires-python = ">=3.9"
-# dependencies = ["attrs", "composeui[web]>=0.6", "polars>=1.36.1", "typing-extensions>=4.12"]
+# dependencies = ["attrs", "composeui[web]>=0.7", "polars>=1.36.1", "typing-extensions>=4.12"]
 # ///
 """Review the aftershock sequences of the world's great earthquakes since 1970.
 

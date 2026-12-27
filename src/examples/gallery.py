@@ -1,6 +1,6 @@
 # /// script
 # requires-python = ">=3.9"
-# dependencies = ["attrs", "composeui[web]>=0.6", "numpy>=1.22", "typing-extensions>=4.12"]
+# dependencies = ["attrs", "composeui[web]>=0.7", "numpy>=1.22", "typing-extensions>=4.12"]
 # ///
 """Every public view of ComposeUI, a page per family, each view above the code that makes it.
 
