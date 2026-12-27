@@ -75,13 +75,16 @@ uv sync --group dev --group docs --all-extras
 
 ## Continuous integration
 
-`.github/workflows/ci.yml` runs on every pull request and every push to `main`. It runs
-the lint, `make mypy`, `make translations`, and `make test` on Python 3.9 to 3.14, and
-`make js-check`, `make browser-test` and `make docs` on Python 3.13. On Windows, it runs
+`.github/workflows/ci.yml` runs on every pull request and every push to `main`. It runs the lint,
+`make mypy`, `make translations`, and `make test` on Python 3.9 to 3.14, and `make js-check`,
+`make browser-test` and `make docs` on Python 3.13. On Windows, it runs
 `.\make.ps1 translations test` on Python 3.9 and 3.14. On macOS, it runs `make translations test` on
 Python 3.14. A push to `main` runs it on Python 3.9 too. GitHub gives few macOS machines, and
 cancels a job that gets none in about 15 minutes, which blocks the merge: a pull request asks for
-one machine, not two.
+one machine, not two. It asks for none when it changes only the web backend, Textual, the
+translations, the examples or the documentation, except their files that start a server or a
+program, or work with the user's files. The `changes` job of `ci.yml` holds the list. A file that
+the list doesn't name runs the macOS tests.
 
 A new push to a pull request cancels its run on the older commit. A run on `main`, or one started by
 hand, goes on after a new push.
@@ -93,12 +96,17 @@ modules that the specs model, the `Makefile` or `ci.yml`. When the pull request 
 When it runs, the "Required checks" job needs it to pass. Run `make check test` before you commit.
 
 To check a pushed branch before its pull request, start the workflow by hand:
-`gh workflow run ci.yml --ref <branch>`. It runs every check, whatever the branch changes, except
-`repeat` and `slow`, which need a pull request. It tests fewer versions of Python than a pull
-request, to leave machines to the other runs: 3.9 and 3.14 on Linux, and 3.9 on Windows and macOS.
-A pull request leaves out Python 3.9 on macOS, so this run is the only one to test it before the
-merge. Its last job is "Checks started by hand", not "Required checks": it doesn't count for the
-merge.
+`gh workflow run ci.yml --ref <branch>`. It compares the branch with `main`, and runs the checks
+that a pull request would run, except `repeat` and `slow`, which need a pull request. It tests fewer
+versions of Python than a pull request, to leave machines to the other runs: 3.9 and 3.14 on Linux,
+and 3.9 on Windows and macOS. A pull request leaves out Python 3.9 on macOS, so this run is the only
+one to test it before the merge. Its last job is "Checks started by hand", not "Required checks": it
+doesn't count for the merge.
+
+A list of files can miss a change that acts otherwise on macOS, draws meshes otherwise, or no longer
+follows a spec. To run one of these jobs all the same, name it:
+`gh workflow run ci.yml --ref <branch> -f only=macos` (or `mesh`, or `specs`). On macOS, this run
+tests Python 3.9 only. GitHub doesn't wait for it before a merge.
 
 On a pull request, the `repeat` job runs each test module that the pull request adds or
 changes on Windows with Python 3.9, the slowest runner. It runs each module 20 times, and

@@ -480,16 +480,22 @@ there, propose what to add, and open nothing. Give an issue these labels:
 - `make check test` must be clean before committing; CI (`.github/workflows/ci.yml`) runs the same
   checks on Python 3.9 to 3.14 for every pull request and push to `main`, and the tests on Windows
   (`.\make.ps1 translations test`) on Python 3.9 and 3.14. On macOS (`make translations test`), a
-  pull request runs them on Python 3.14 only, and a push to `main` on 3.9 too. To check a pushed
-  branch before its pull request, run `gh workflow run ci.yml --ref <branch>`: it runs every check
-  but `repeat` and `slow`, on Python 3.9 and 3.14 on Linux and on 3.9 on Windows and macOS, and
-  doesn't count for the merge. A change of only the documentation (`docs/`, Markdown files) and
-  benchmark results (`benchmarks/results/`) runs only the docs job: the site build, docs lint, and
-  documentation tests. The existing mypy matrix also checks tests. Separate CI jobs run Pyright,
-  Pyrefly and ty on tests on Python 3.9. The `repeat` job runs each test module that a pull request
-  adds or changes 20 times on Windows with Python 3.9, fewer when many modules change: a test that
-  passes by chance fails there before it reaches `main`. The `slow` job runs the same modules with
-  `make slow-test`.
+  pull request runs them on Python 3.14 only, and not at all for a change that can't act otherwise
+  on macOS (the `changes` job of `ci.yml` lists its files). A push to `main` runs them on 3.9 too.
+  To check a pushed branch before its pull request, run `gh workflow run ci.yml --ref <branch>`: it
+  runs the checks of a pull request but `repeat` and `slow`, on Python 3.9 and 3.14 on Linux and on
+  3.9 on Windows and macOS, and doesn't count for the merge. A change of only the documentation
+  (`docs/`, Markdown files) and benchmark results (`benchmarks/results/`) runs only the docs job:
+  the site build, docs lint, and documentation tests. The existing mypy matrix also checks tests.
+  Separate CI jobs run Pyright, Pyrefly and ty on tests on Python 3.9. The `repeat` job runs each
+  test module that a pull request adds or changes 20 times on Windows with Python 3.9, fewer when
+  many modules change: a test that passes by chance fails there before it reaches `main`. The `slow`
+  job runs the same modules with `make slow-test`.
+- CI chooses the `macos`, `mesh` and `specs` jobs from the files that the branch changes. When it
+  leaves one out and your change can still break it, run it with
+  `gh workflow run ci.yml --ref <branch> -f only=macos` (or `mesh`, or `specs`). Examples for macOS
+  are how the app stops, a process, a file's path, or a keyboard shortcut. On macOS, this run tests
+  Python 3.9 only. GitHub doesn't wait for it: tell the user to wait for it before the merge.
 
 ## Documentation
 

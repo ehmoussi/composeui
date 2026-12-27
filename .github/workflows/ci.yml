@@ -7,6 +7,12 @@ on:
     tags: ["v*"]
   pull_request:
   workflow_dispatch:
+    inputs:
+      only:
+        description: Run only this job, even when the branch changes none of its files
+        type: choice
+        options: ["", macos, mesh, specs]
+        default: ""
 
 # a new push to a pull request cancels its run on the older commit, whose result no longer counts.
 # Any other run is alone in its group, so nothing cancels it: main's runs publish the site
@@ -21,7 +27,9 @@ jobs:
   # specs/, the code they model, or how they are checked: else the specs job has nothing new;
   # and whether it changes everystate's version: then TLC checks the specs too.
   # And whether it changes the mesh view, its tests or its dependencies, or reaches main: else
-  # the mesh job has nothing new
+  # the mesh job has nothing new. And whether it changes a file that can act otherwise on macOS, or
+  # reaches main: else no job waits for one of GitHub's few macOS machines.
+  # A run started by hand compares its branch with main, or runs the one job of its `only` input
   changes:
     runs-on: ubuntu-latest
     outputs:
@@ -29,6 +37,7 @@ jobs:
       specs: ${{ steps.diff.outputs.specs }}
       checker: ${{ steps.diff.outputs.checker }}
       mesh: ${{ steps.diff.outputs.mesh }}
+      macos: ${{ steps.diff.outputs.macos }}
       tests: ${{ steps.diff.outputs.tests }}
     steps:
       - uses: actions/checkout@v7
@@ -36,21 +45,35 @@ jobs:
           fetch-depth: 0
       - id: diff
         env:
-          BASE: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}
+          BASE: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event_name == 'workflow_dispatch' && 'origin/main' || github.event.before }}
           HEAD: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.sha || github.sha }}
+          ONLY: ${{ inputs.only }}
         run: |
           if [ "$GITHUB_EVENT_NAME" = push ] && [ "$GITHUB_REF_TYPE" = tag ]; then
             code=false  # the release workflow checks the tagged code
             specs=false
             checker=false
             mesh=false
-          elif [ -z "$BASE" ] || ! git diff --name-only "$BASE...$HEAD" > changed.txt; then
-            # nothing to compare with, such as a run started by hand, which has no base (an
-            # empty one compares HEAD with itself): check everything
+            macos=false
+          elif [ -n "$ONLY" ]; then
+            code=false
+            specs=false
+            checker=false
+            mesh=false
+            macos=false
+            case "$ONLY" in
+              specs) specs=true; checker=true ;;
+              mesh) mesh=true ;;
+              macos) macos=true ;;
+            esac
+          elif [ -z "$BASE" ] || ! git diff --name-only "$BASE...$HEAD" > changed.txt || ! [ -s changed.txt ]; then
+            # nothing to compare with (an empty base compares HEAD with itself), or no change, such
+            # as a run started by hand on main: check everything
             code=true
             specs=true
             checker=true
             mesh=true
+            macos=true
           else
             if grep -qvE '^docs/|\.md$|^benchmarks/results/' changed.txt; then
               code=true
@@ -77,6 +100,17 @@ jobs:
             else
               mesh=false
             fi
+            # `apart`: the web, Textual, the translations and the examples, which act alike on
+            # Linux and macOS, except `system`, their files that start a server or a program, or
+            # work with the user's files. A file that `apart` doesn't name runs the macOS tests.
+            # On main, each push of code does
+            apart='^(docs|benchmarks|css|js|specs)/|\.md$|^src/(composeui/(webcore|textualcore|locales)|examples)/|^tests/((webcore|textualcore)/|test_(browser|code_rules|stylesheet|webstyle)\.py$)'
+            system='/(files|serverfiles|staticfiles|session|sessionfolder|streaming|uploads|webapplication|textualapplication|composefile[a-z]*|monitor)\.py$|/test_(application|downloads|files|reload|session|sessionfolder|staticfiles|uploads)\.py$'
+            if { [ "$GITHUB_EVENT_NAME" = push ] && [ "$code" = true ]; } || grep -qvE "$apart" changed.txt || grep -qE "$system" changed.txt; then
+              macos=true
+            else
+              macos=false
+            fi
           fi
           # the test modules that the pull request adds or changes, for the repeat and slow jobs
           tests=""
@@ -89,6 +123,7 @@ jobs:
           echo "specs=$specs" >> "$GITHUB_OUTPUT"
           echo "checker=$checker" >> "$GITHUB_OUTPUT"
           echo "mesh=$mesh" >> "$GITHUB_OUTPUT"
+          echo "macos=$macos" >> "$GITHUB_OUTPUT"
           echo "tests=$tests" >> "$GITHUB_OUTPUT"
 
   check:
@@ -234,10 +269,10 @@ jobs:
   # make (GNU make 3.81). A pull request runs them on Python 3.14 only: GitHub gives few macOS
   # machines, and a job that gets none in about 15 minutes is cancelled and blocks the merge. A run
   # started by hand runs them on 3.9 only, which the pull request leaves out, and a push to main on
-  # both
+  # both. The first two leave them out for a change that can't act otherwise on macOS
   macos:
     needs: changes
-    if: needs.changes.outputs.code == 'true'
+    if: needs.changes.outputs.macos == 'true'
     runs-on: macos-latest
     # about 10 minutes: a test that hangs stops the job, which shows its stack (pytest's
     # faulthandler_timeout), rather than holding it for GitHub's 6 hours
@@ -388,6 +423,7 @@ jobs:
         run: make mesh-test
 
   docs:
+    if: ${{ !inputs.only }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -487,7 +523,7 @@ jobs:
   required:
     # a run started by hand has another name: on a pull request's commit, its result would stand
     # for that of the pull request's own run, which has more jobs
-    name: ${{ github.event_name == 'workflow_dispatch' && 'Checks started by hand' || 'Required checks' }}
+    name: ${{ inputs.only && format('Only the {0} job', inputs.only) || github.event_name == 'workflow_dispatch' && 'Checks started by hand' || 'Required checks' }}
     if: always()
     needs: [changes, check, typecheck, windows, repeat, slow, macos, browser, specs, mesh, docs]
     runs-on: ubuntu-latest
@@ -495,6 +531,7 @@ jobs:
       - name: Verify the required jobs passed
         env:
           RESULTS: ${{ toJSON(needs) }}
+          ONLY: ${{ inputs.only }}
         run: |
           python - <<'PY'
           import json
@@ -503,20 +540,21 @@ jobs:
 
           results = json.loads(os.environ["RESULTS"])
           outputs = results["changes"].get("outputs", {})
-          code, specs, mesh = outputs.get("code"), outputs.get("specs"), outputs.get("mesh")
+          code = outputs.get("code")
           expected = "success" if code == "true" else "skipped"
           passed = (
               results["changes"]["result"] == "success"
-              and results["docs"]["result"] == "success"
+              and results["docs"]["result"] == ("skipped" if os.environ["ONLY"] else "success")
               and code in ("true", "false")
-              and specs in ("true", "false")
-              and mesh in ("true", "false")
+              and all(outputs.get(job) in ("true", "false") for job in ("specs", "mesh", "macos"))
               and all(
                   results[job]["result"] == expected
-                  for job in ("check", "typecheck", "windows", "macos", "browser")
+                  for job in ("check", "typecheck", "windows", "browser")
               )
-              and results["specs"]["result"] == ("success" if specs == "true" else "skipped")
-              and results["mesh"]["result"] == ("success" if mesh == "true" else "skipped")
+              and all(
+                  results[job]["result"] == ("success" if outputs[job] == "true" else "skipped")
+                  for job in ("specs", "mesh", "macos")
+              )
               and all(
                   results[job]["result"]
                   == ("success" if code == "true" and outputs.get("tests") else "skipped")
