@@ -418,6 +418,10 @@ reproducible.
   view around a slider while the user drags its handle, the handle stops following the pointer
   until the user presses it again. The last value reached before is kept. A fix would hold the
   answer until the user releases the handle.
+- **A silent network shows no notice.** On the web, when the network stops but the connection stays
+  open, the browser can report no failure for a long time. The page then waits for the answer to a
+  click without saying so. It can't tell a silent network from a slow callback, which also delays
+  the answer.
 
 ## Stable release (Later)
 
