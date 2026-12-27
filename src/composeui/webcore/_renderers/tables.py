@@ -852,7 +852,8 @@ class WebTableRenderer(WebFilterBarRenderer[TableViewLike]):
             for widget in self._path_widgets()
         )
         return Html(
-            '<div {root_attributes} class="flex flex-col gap-2">'
+            # the table swapped would else move the page: the row clicked could leave the screen
+            '<div {root_attributes} class="flex flex-col gap-2" style="overflow-anchor: none">'
             "{bar_html}"
             '<div class="overflow-x-auto rounded-box border border-base-300"{capped}'
             " data-enlarge-body>"
