@@ -12460,8 +12460,9 @@ def test_a_text_typed_during_a_cut_stays_in_its_form_and_reaches_the_server(
         with _cut(page, failed, status=status):
             dialog.get_by_role("button", name="Cancel").click()
             _eventually(lambda: _assert_in(page.evaluate("1"), _posted_text(failed, "reject")))
+        # swapped, and open again. Its message can still be the first cut's: it tells nothing
+        page.wait_for_function("dialog => !dialog.isConnected", arg=shown, timeout=15000)
         expect(_said(dialog, _NOT_DONE)).to_be_visible(timeout=15000)
-        assert not shown.evaluate("dialog => dialog.isConnected")  # swapped, and open again
         expect(name).to_have_value("hallway")
         with _received(page):
             dialog.get_by_role("button", name="OK").click()
