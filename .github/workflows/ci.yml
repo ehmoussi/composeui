@@ -8,6 +8,12 @@ on:
   pull_request:
   workflow_dispatch:
 
+# a new push to a pull request cancels its run on the older commit, whose result no longer counts.
+# Any other run is alone in its group, so nothing cancels it: main's runs publish the site
+concurrency:
+  group: ci-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: true
+
 jobs:
   # whether the push or pull request changes more than the documentation (docs/ and the
   # Markdown files) and the benchmarks' results (benchmarks/results/, data that no check

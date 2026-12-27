@@ -83,6 +83,9 @@ Python 3.14. A push to `main` runs it on Python 3.9 too. GitHub gives few macOS 
 cancels a job that gets none in about 15 minutes, which blocks the merge: a pull request asks for
 one machine, not two.
 
+A new push to a pull request cancels its run on the older commit. A run on `main`, or one started by
+hand, goes on after a new push.
+
 The `without-extras` job runs the tests on Python 3.9 without any extra, as an app with one backend
 installs ComposeUI. The `specs` job runs `make specs`. It runs only for a change of `specs/`, the
 modules that the specs model, the `Makefile` or `ci.yml`. When the pull request changes
