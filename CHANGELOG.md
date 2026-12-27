@@ -34,6 +34,10 @@ backends' modules included, can change in any release without an entry here.
 - On Qt, on a system in a language that writes "−5" with its own minus sign, such as Swedish, a
   callback of `text_edited` of an `IntInputView` or a `FormIntInputView` read the number from before
   the edit when the user changed a negative number. It now reads the new one.
+- On Textual, keys typed while the app is busy act in the order the user typed them. Before, Tab
+  then "5" typed during a slow callback wrote the "5" in the field that the user left. A
+  paste and a click now wait for the key before them too. A key typed after one that opens a dialog
+  goes to the dialog, except for the file pickers, such as Open's.
 
 ## [0.7.0] - 2026-12-27
 
