@@ -119,6 +119,14 @@ the toolbar's app check and the app's action-renderer check in one module, witho
 `navigation.py` holds the main renderer, router and sidebar. When you move a renderer,
 preserve mount order, worker dispatch, and dialog state.
 
+`textualcore/keyorder.py` works around a defect of Textual
+([issue 6605](https://github.com/Textualize/textual/issues/6605)): keys typed while the app is
+busy can act in another order. `OrderedKeysApp`, a base of `_ComposeUIApp`, gives a key, a paste
+or a click only once the key or paste before it has acted. The module holds the whole workaround.
+Its docstring says what to delete once Textual keeps the order:
+`test_textual_alone_still_mixes_the_keys_up` (`tests/textualcore/test_keyorder.py`) fails on the
+first version of Textual that keeps it.
+
 A renderer (`composeui.core.renderer.Renderer`) binds a view to a toolkit object, its
 rendered object. It syncs them in both directions:
 

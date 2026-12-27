@@ -32,6 +32,7 @@ from composeui.core.view import (
     View,
 )
 from composeui.textualcore._renderers.controls import _BUTTON_VARIANTS
+from composeui.textualcore.keyorder import OrderedKeysApp
 from composeui.textualcore.textualrenderer import (
     SharedKeysApp,
     TextualWidgetRenderer,
@@ -457,7 +458,7 @@ def _register_actions(app: _ComposeUIApp, root: View) -> None:
         views.extend(current.children_views)
 
 
-class _ComposeUIApp(SharedKeysApp):
+class _ComposeUIApp(OrderedKeysApp, SharedKeysApp):
     # A frame of a tone takes its class (see `_TextualLayoutRenderer`): rules of the app, not
     # of a widget, as a row, a column and a grid are other widgets. Textual has no info color.
     CSS = """
