@@ -99,6 +99,7 @@ from composeui.core.view import (
     IntInputView,
     LabelView,
     LineStyle,
+    ListSource,
     ListView,
     LogType,
     MainView,
@@ -123,6 +124,7 @@ from composeui.core.view import (
     Series,
     SidebarView,
     SliderView,
+    SourceTableView,
     SplitterView,
     StatusBar,
     StreamContent,
@@ -471,6 +473,28 @@ def grid_base_url() -> Iterator[str]:
     """Serve an app with views in a grid, for the whole module."""
     with _serve(WebApplication(build_main_view=GridMainView).create_starlette_app()) as url:
         yield url
+
+
+@attrs.frozen
+class _Row:
+    name: str
+
+
+@define_view
+class _RowsMainView(MainView):
+    small: TableView = child(
+        TableView,
+        headers=["Name"],
+        rows=[[f"Row {row}"] for row in range(60)],
+        editable_columns=[0],  # a click on a cell that edits selects its row too
+        selection_mode=SelectionMode.MULTIPLE,
+    )
+    large: SourceTableView = attrs.field(
+        factory=lambda: SourceTableView(
+            source=ListSource(_Row, {"name": "Name"}, [_Row(f"Row {row}") for row in range(60)]),
+            selection_mode=SelectionMode.MULTIPLE,
+        )
+    )
 
 
 class _PlacesApp(WebApplication[EditableTableMainView]):
@@ -17019,6 +17043,41 @@ def test_enter_opens_its_row_in_a_table_selecting_several(browser: Browser) -> N
             page.keyboard.press("Enter")
         expect(page.locator("footer")).to_have_text("Opened Harbour (1)")
         expect(harbour).to_have_attribute("aria-selected", "true")
+
+
+@pytest.mark.parametrize("is_large", [False, True])
+def test_shift_selects_a_range_of_rows_by_click_and_by_key_and_no_text(
+    browser: Browser, *, is_large: bool
+) -> None:
+    app = WebApplication(build_main_view=_RowsMainView).create_starlette_app()
+    with _serve(app) as url, browser.new_context(base_url=url) as context:
+        page = context.new_page()
+        page.goto("/")
+        table = page.get_by_role("table").or_(page.get_by_role("grid")).nth(1 if is_large else 0)
+        rows = table.locator("tr[data-activate]")
+        selected = table.get_by_role("row", selected=True)
+
+        with _posted(page):
+            rows.nth(1).get_by_text("Row 1").click()
+        rows.nth(4).get_by_text("Row 4").hover()
+        page.keyboard.down("Shift")
+        page.mouse.down()
+        assert page.evaluate("getSelection().toString()") == ""  # before the answer's swap
+        with _posted(page):
+            page.mouse.up()
+        page.keyboard.up("Shift")
+        expect(selected).to_have_count(4)
+
+        # the click gave its row the focus, which goes on by key; Shift+Space scrolls nothing
+        expect(rows.nth(4)).to_be_focused()
+        rows.nth(40).focus()
+        scrolls = "[...document.querySelectorAll('*')].map(e => e.scrollTop).filter(top => top > 0)"
+        before = page.evaluate(scrolls)
+        assert len(before) > 0  # the key would scroll up
+        with _posted(page):
+            page.keyboard.press("Shift+Space")
+        expect(selected).to_have_count(40)
+        assert page.evaluate(scrolls) == before
 
 
 @define_view

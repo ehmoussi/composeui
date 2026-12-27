@@ -76,6 +76,31 @@
     if (row.tagName !== "TR") return;
     event.detail.parameters.version =
       /** @type {HTMLElement} */ (row.parentElement).dataset.version;
+    var by = /** @type {CustomEvent | undefined} */ (event.detail.triggeringEvent);
+    if (by?.detail?.extended) event.detail.parameters.extended = "true";
+  });
+  /* in a table that selects several rows (`aria-selected`), Shift+click and Shift+Space select
+     the rows from the one clicked last. The browser would select the text between the two
+     clicks instead: its press is refused, and the row takes the focus that it gives. */
+  document.addEventListener("mousedown", function (event) {
+    if (event.button !== 0 || !event.shiftKey) return;
+    var target = /** @type {Element} */ (event.target);
+    /* the clicks that select a row (see `page.js`), those on a cell that edits included */
+    if (target.closest("input,select,button,[data-cui-link]") !== null) return;
+    var row = /** @type {HTMLElement | null} */ (
+      target.closest("tr[data-activate][aria-selected]")
+    );
+    if (row === null) return;
+    event.preventDefault();
+    row.focus({preventScroll: true});
+  });
+  document.addEventListener("keydown", function (event) {
+    var row = /** @type {Element} */ (event.target);
+    if (event.key !== " " || !event.shiftKey || event.ctrlKey || event.altKey ||
+        event.metaKey || !row.matches("tr[data-activate][aria-selected]")) return;
+    event.preventDefault();  // the page's scroll
+    if (event.repeat) return;
+    row.dispatchEvent(new CustomEvent("activate", {bubbles: true, detail: {extended: true}}));
   });
   /* editing a table cell: the server swaps the table back with a field in the cell (see
      `WebTableRenderer`), posting its text on Enter or when the user leaves it. F2 on a row

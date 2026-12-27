@@ -15,6 +15,7 @@ from composeui.core.view import (
     ListSource,
     MainView,
     RecordTableView,
+    SelectionMode,
     SourceTableView,
     T,
     TableView,
@@ -395,3 +396,139 @@ async def test_a_large_table_hides_the_position_of_its_rows(driver: Driver) -> N
         async with driver.by_code():
             points.shows_row_numbers = False
         assert driver.row_texts(points, 0) == ["8", "0.5"]
+
+
+@attrs.frozen
+class _Trial:
+    name: str
+    load: int
+
+
+#: by load, C, A, D, B, F, E: not the order of their names
+_TRIALS = [_Trial(name, load) for name, load in zip("ABCDEF", (2, 4, 1, 3, 6, 5))]
+
+
+@define_view
+class _TrialsMainView(MainView):
+    small: TableView = attrs.field(
+        factory=lambda: TableView(
+            headers=["Trial", "Load"],
+            rows=[[trial.name, str(trial.load)] for trial in _TRIALS],
+            sortable_columns=[1],
+            filterable_columns=[0],
+            selection_mode=SelectionMode.MULTIPLE,
+        )
+    )
+    large: SourceTableView = attrs.field(
+        factory=lambda: SourceTableView(
+            source=ListSource(_Trial, {"name": "Trial", "load": "Load"}, list(_TRIALS)),
+            selection_mode=SelectionMode.MULTIPLE,
+        )
+    )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("kind", ["small", "large"])
+async def test_shift_and_a_click_select_the_rows_from_the_last_click_or_deselect_them(
+    driver: Driver, kind: str
+) -> None:
+    main_view = _TrialsMainView()
+    table = main_view.small if kind == "small" else main_view.large
+    emitted: list[list[int]] = []
+    table.selection_changed.connect(lambda rows: emitted.append(sorted(rows)))
+    async with driver.open(main_view):
+        await driver.click_row(table, 5)
+        await driver.click_row(table, 1)
+        await driver.click_row(table, 3, extends=True)
+        assert emitted == [[5], [1, 5], [1, 2, 3, 5]]
+        await driver.click_row(table, 2, extends=True)  # selected already: nothing changes
+        assert len(emitted) == 3
+        await driver.click_row(table, 0, extends=True)  # upwards, from the same row
+        assert emitted[3:] == [[0, 1, 2, 3, 5]]
+
+        # a click that deselects its row: the range is deselected, the other rows stay
+        await driver.click_row(table, 3)
+        await driver.click_row(table, 1, extends=True)
+        assert emitted[4:] == [[0, 1, 2, 5], [0, 5]]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("kind", ["small", "large"])
+async def test_shift_and_a_click_select_one_row_in_a_table_that_selects_one(
+    driver: Driver, kind: str
+) -> None:
+    main_view = _TrialsMainView()
+    small, large = main_view.small, main_view.large
+    small.selection_mode = large.selection_mode = SelectionMode.SINGLE
+    async with driver.open(main_view):
+        await driver.click_row(small if kind == "small" else large, 1)
+        await driver.click_row(small if kind == "small" else large, 3, extends=True)
+        assert (small.selected_rows if kind == "small" else large.selected_ids) == [3]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("kind", ["small", "large"])
+async def test_a_range_adds_its_rows_after_code_cleared_the_selection(
+    driver: Driver, kind: str
+) -> None:
+    main_view = _TrialsMainView()
+    small, large = main_view.small, main_view.large
+    async with driver.open(main_view):
+        await driver.click_row(small if kind == "small" else large, 1)
+        async with driver.by_code():
+            small.selected_rows = []
+            large.selected_ids = []
+        await driver.click_row(small if kind == "small" else large, 3, extends=True)
+        selected = small.selected_rows if kind == "small" else large.selected_ids
+        assert selected == [1, 2, 3]
+
+
+@pytest.mark.asyncio
+async def test_a_range_of_a_small_table_follows_the_rows_shown(driver: Driver) -> None:
+    main_view = _TrialsMainView()
+    table = main_view.small
+    async with driver.open(main_view):
+        await driver.click_row(table, 0)  # A
+        async with driver.by_code():
+            table.sort_column = 1
+        await driver.click_row(table, 3, extends=True)  # B: past D, and not C, above A now
+        assert table.selected_rows == [0, 1, 3]
+
+        async with driver.by_code():
+            table.filters = {0: "!=A"}  # the range's first row is hidden: a click
+        await driver.click_row(table, 4, extends=True)  # E
+        assert table.selected_rows == [1, 3, 4]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("kind", ["small", "large"])
+async def test_new_rows_start_no_range(driver: Driver, kind: str) -> None:
+    main_view = _TrialsMainView()
+    small, large = main_view.small, main_view.large
+    async with driver.open(main_view):
+        await driver.click_row(small if kind == "small" else large, 0)
+        async with driver.by_code():
+            small.rows = [["G", "7"], ["H", "8"], ["I", "9"]]
+            source = large.source
+            assert isinstance(source, ListSource)
+            source.records = [_Trial("G", 7), _Trial("H", 8), _Trial("I", 9)]
+        await driver.click_row(small if kind == "small" else large, 2, extends=True)
+        assert (small.selected_rows if kind == "small" else large.selected_ids) == [2]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("kind", ["small", "large"])
+async def test_a_click_before_a_change_of_the_selection_mode_starts_no_range(
+    driver: Driver, kind: str
+) -> None:
+    main_view = _TrialsMainView()
+    table = main_view.small if kind == "small" else main_view.large
+    emitted: list[list[int]] = []
+    table.selection_changed.connect(emitted.append)
+    async with driver.open(main_view):
+        await driver.click_row(table, 1)
+        async with driver.by_code():
+            table.selection_mode = SelectionMode.SINGLE
+            table.selection_mode = SelectionMode.MULTIPLE
+        await driver.click_row(table, 4, extends=True)
+    assert emitted == [[1], [1, 4]]

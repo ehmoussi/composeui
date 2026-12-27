@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from contextlib import contextmanager
 from typing import TYPE_CHECKING, Any, Callable, Final, Optional, Union
 
 from qtpy.QtCore import (
@@ -65,6 +66,8 @@ from composeui.qtcore.widgets.qplaintext import plain_tool_tip
 from composeui.qtcore.widgets.qrowhover import QRowHover
 
 if TYPE_CHECKING:
+    from collections.abc import Iterator
+
     from qtpy.QtCore import QAbstractItemModel
     from qtpy.QtGui import QKeyEvent, QPaintEvent
 
@@ -730,10 +733,18 @@ class QDetailHeader(QHeaderView):
     @override
     def mousePressEvent(self, event: QMouseEvent) -> None:
         row = self._button_at(event.position().toPoint())
-        if row < 0 or event.button() != Qt.MouseButton.LeftButton:
-            super().mousePressEvent(event)
-        else:
+        is_left = event.button() == Qt.MouseButton.LeftButton
+        if row >= 0 and is_left:
             self.detail_clicked.emit(row)
+            return
+        table = self.parent()
+        assert isinstance(table, QTextTableView)
+        row = self.logicalIndexAt(event.position().toPoint())
+        if row >= 0 and is_left and table.extends(event.modifiers()):
+            table.range_requested.emit(row)
+            return
+        with table.toggling():  # the press selects the row, as one on its cells
+            super().mousePressEvent(event)
 
     @override
     def viewportEvent(self, event: QEvent) -> bool:
@@ -755,7 +766,10 @@ class QTextTableView(QTableView):
     left unless there are none. `set_header_groups` puts headers over the columns'.
 
     One row at most by default; with `set_multiple_selection`, each click adds or removes
-    a row, as Qt's `MultiSelection`. `selected_rows_changed` emits the selected rows'
+    a row, as Qt's `MultiSelection`, and a drag the rows that it crosses. `row_toggled` emits
+    the row that a press or Space adds (True) or removes, before `selected_rows_changed`.
+    Shift+click or Shift+Space emits `range_requested` with the row instead: the renderer
+    selects the range. `selected_rows_changed` emits the selected rows'
     indexes, in order, only when the user changes them: setting them or the table from
     code stays silent. The user edits a cell of `set_editable_columns` with a double click
     or F2, and `cell_edited` emits its row, column and new text once the editor has closed.
@@ -789,6 +803,8 @@ class QTextTableView(QTableView):
     """
 
     selected_rows_changed = Signal(list)
+    row_toggled = Signal(int, bool)
+    range_requested = Signal(int)
     row_activated = Signal(int)
     #: the user's gesture opened its row, which new rows moved: the selection says where
     selected_activated = Signal()
@@ -826,6 +842,8 @@ class QTextTableView(QTableView):
         self._has_editor = False
         delegate.editor_created.connect(self._note_editor)
         self._is_setting = False
+        #: a press or Space is handled: the row it changes starts a range, not a drag's rows
+        self._is_toggling = False
         self.verticalHeader().setVisible(False)
         # as tall as its rows, not Qt's default height, which leaves an empty block
         self.setSizeAdjustPolicy(QAbstractScrollArea.SizeAdjustPolicy.AdjustToContents)
@@ -923,8 +941,17 @@ class QTextTableView(QTableView):
     @override
     def mousePressEvent(self, event: QMouseEvent) -> None:
         self._press_version = self._model.version
-        self._press_opens = self._opens(self.indexAt(event.position().toPoint()))
-        super().mousePressEvent(event)
+        place = event.position().toPoint()
+        self._press_opens = self._opens(self.indexAt(place))
+        with self.toggling():
+            super().mousePressEvent(event)
+        index = self.indexAt(place)  # after the press: it can close an editor, which changes rows
+        if (
+            event.button() == Qt.MouseButton.LeftButton
+            and self.extends(event.modifiers())
+            and index.isValid()
+        ):
+            self.range_requested.emit(index.row())
 
     @override
     def mouseReleaseEvent(self, event: QMouseEvent) -> None:
@@ -1012,8 +1039,12 @@ class QTextTableView(QTableView):
             self.activated.emit(index)
             event.ignore()
             return
+        is_space = event.key() == Qt.Key.Key_Space
+        if is_space and index.isValid() and self.extends(event.modifiers()):
+            self.range_requested.emit(index.row())
+            return
         kind = self._model.kind(index.row(), index.column()) if index.isValid() else None
-        if event.key() == Qt.Key.Key_Space and (
+        if is_space and (
             index.isValid() and self._model.style(index.row(), index.column()).is_enabled
         ):
             if kind in (CellKind.BUTTON, CellKind.LINK):
@@ -1022,7 +1053,33 @@ class QTextTableView(QTableView):
             if kind is not None and kind.is_path and index.column() in self._model.editable_columns:
                 self.browse_clicked.emit(index.row(), index.column())
                 return
-        super().keyPressEvent(event)
+        with self.toggling(is_toggling=is_space):  # not the other keys, such as Ctrl+A
+            super().keyPressEvent(event)
+
+    @contextmanager
+    def toggling(self, *, is_toggling: bool = True) -> Iterator[None]:
+        """Take the row whose selection the block's event changes as the one a range starts at."""
+        previous, self._is_toggling = self._is_toggling, is_toggling
+        try:
+            yield
+        finally:
+            self._is_toggling = previous
+
+    def extends(self, modifiers: Qt.KeyboardModifier) -> bool:
+        """Tell whether a gesture with `modifiers` down selects a range of rows."""
+        return self.selectionMode() is QAbstractItemView.SelectionMode.MultiSelection and bool(
+            modifiers & Qt.KeyboardModifier.ShiftModifier
+        )
+
+    @override
+    def selectionCommand(
+        self, index: QModelIndex | QPersistentModelIndex, event: QEvent | None = None
+    ) -> QItemSelectionModel.SelectionFlag:
+        if isinstance(event, QMouseEvent) and self.extends(event.modifiers()):
+            # the range is the renderer's to select: the press would toggle its row alone, and
+            # a move before the release the rows from the press
+            return QItemSelectionModel.SelectionFlag.NoUpdate
+        return super().selectionCommand(index, event)
 
     def set_text(self, row: int, column: int, text: str) -> None:
         """Give a cell the text the user picked, emitted by `cell_edited` if it changed."""
@@ -1317,9 +1374,12 @@ class QTextTableView(QTableView):
             self._is_setting = False
 
     def _emit_selected_rows_changed(
-        self, _selected: QItemSelection, _deselected: QItemSelection
+        self, selected: QItemSelection, deselected: QItemSelection
     ) -> None:
         if not self._is_setting:
+            if self._is_toggling:
+                adds = not selected.isEmpty()
+                self.row_toggled.emit((selected if adds else deselected).first().top(), adds)
             self.selected_rows_changed.emit(self.selected_rows())
 
 

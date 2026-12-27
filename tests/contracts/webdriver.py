@@ -22,7 +22,7 @@ from typing_extensions import override
 
 from composeui.core._views.navigation import address_of
 from composeui.core.renderer import RendererContainer
-from composeui.core.view import Router, StatusZones
+from composeui.core.view import Router, StatusZones, TableView
 from composeui.webcore.webapplication import WebApplication
 from tests.webcore.support import _Browser, _element, _find, _widget_id
 
@@ -351,6 +351,12 @@ class WebDriver:
             if is_toggle == (kind == "toggle"):
                 buttons[labels] = control.attributes
         return buttons
+
+    async def click_row(self, view: View, position: int, *, extends: bool = False) -> None:
+        shown = view.shown_rows[position] if isinstance(view, TableView) else position
+        row = _element(self._page(), f"{_widget_id(view.renderer)}-row-{shown}")
+        form = json.loads(row.attributes["hx-vals"] or "")
+        self._send(view, {**form, "extended": "true"} if extends else form)
 
     async def click_cell(self, view: View, position: int, column: int) -> None:
         assert self._client is not None

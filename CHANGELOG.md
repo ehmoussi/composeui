@@ -9,6 +9,19 @@ backends' modules included, can change in any release without an entry here.
 
 ## [Unreleased]
 
+### Added
+
+- With `SelectionMode.MULTIPLE`, Shift+click selects the rows of a table from the row clicked last,
+  on Qt, Textual and the web. Shift+Space does the same by key. Before, only a `SourceTableView` on
+  Qt and Textual did.
+
+### Changed
+
+- In a `SourceTableView` on Qt and Textual, Shift+click after a click that deselected its row
+  deselects the rows from it. Before, it selected them.
+- On Textual, a `TableView` or a `RecordTableView` with `SelectionMode.MULTIPLE` shows the rows that
+  the app's code selects faster. With 1,000 rows, it takes about 0.05 s instead of 11 s.
+
 ### Fixed
 
 - On the web, Open no longer keeps the whole study file in memory, also while it asks whether to

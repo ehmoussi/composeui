@@ -308,6 +308,13 @@ swaps that the scripts handle.
   (`DRAG_REPORT_DELAY_MS`) after the last move. As the user releases the handle, or moves it with
   a key, it posts without the pause, but still one post at a time for each handle: a key held down
   doesn't fill the line of posts. Each post of a range slider holds both ends.
+- **A range of rows.** A click dispatches `activate` with `extended` in its detail, true when Shift
+  is down. For Shift+Space on a row, `tables.js` dispatches it, once for a key held down, and stops
+  the page's scroll. `tables.js` then adds `extended` to the row's post. The server knows the row
+  clicked last, not the page: a large table's page holds only a window of rows. The press of a
+  Shift+click would select the text between the two clicks. In a table that selects several rows
+  (`aria-selected`), `tables.js` refuses that press, and gives the row the focus that the press
+  would give.
 - **A row opened from an older page.** A click selects its row before `tables.js` posts the row's
   opening, and a selection's callback can give the table new rows meanwhile. The row's index, or its
   position in a large table, then names another row. Each table's `<tbody>` carries the version of

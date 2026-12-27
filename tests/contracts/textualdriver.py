@@ -354,6 +354,14 @@ class TextualDriver:
         assert listed.highlighted == place
         await self._press("enter")
 
+    async def click_row(self, view: View, position: int, *, extends: bool = False) -> None:
+        assert self._pilot is not None
+        widget = _widget(view)
+        assert isinstance(widget, (ComposeFilterTable, ComposeDataFilterTable))
+        # the header's line, then a line per row; past the check marks' column
+        await self._pilot.click(widget.table, offset=(6, position + 1), shift=extends)
+        await self._pilot.pause()
+
     async def click_cell(self, view: View, position: int, column: int) -> None:
         assert self._pilot is not None
         widget = _widget(view)

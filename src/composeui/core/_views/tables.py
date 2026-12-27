@@ -129,6 +129,15 @@ class ClickAction(enum.Enum):
     EXPAND = enum.auto()
 
 
+class _RangeStart(NamedTuple):
+    """The row that the user's last click added or removed: a Shift+click's range starts there."""
+
+    #: its index in `TableMixin.rows`, or its position in a `SourceTableView`'s order
+    row: int
+    #: whether the click added it: the range is then added too, or else removed
+    adds: bool
+
+
 def click_action(*, activates: bool, expands: bool) -> ClickAction:
     """Get what a click on a row does, from the table's `activates_on_click` and expansion."""
     if activates:
@@ -1033,12 +1042,14 @@ class TableMixin:
     Each row has one cell per header. Assign new lists to update the table: changing a
     list in place doesn't reach the renderer. The user selects rows as `selection_mode`
     allows. `selected_rows` holds their indexes, and `selection_changed` emits them when
-    the user changes them. New `rows` keep each selected row selected when they hold it
-    exactly once, wherever it moved, and drop it otherwise. `row_activated` emits a row's
-    index when the user opens it: a double click on a cell that doesn't edit or click, or
-    Enter, which also selects it on Textual and the web. With `activates_on_click`, a
-    click on such a cell selects the row and opens it, and the double click opens it once;
-    a click with Ctrl or Shift only selects.
+    the user changes them. With `SelectionMode.MULTIPLE`, Shift+click or Shift+Space
+    selects the rows shown from the one clicked last, or deselects them if that click
+    deselected it. New `rows` keep each selected row selected when they hold it exactly
+    once, wherever it moved, and drop it otherwise. `row_activated` emits a row's index
+    when the user opens it: a double click on a cell that doesn't edit or click, or Enter,
+    which also selects it on Textual and the web. With `activates_on_click`, a click on
+    such a cell selects the row and opens it, and the double click opens it once; a click
+    with Ctrl or Shift only selects.
 
     The user edits the cells of the columns in `editable_columns` (none by default).
     `cell_edited` emits the row, the column and the new text while `rows` still holds the
@@ -1163,6 +1174,7 @@ class TableMixin:
         self, attribute: attrs.Attribute[Any], mode: SelectionMode
     ) -> SelectionMode:
         """Keep only the first selected row when the table comes to select a single one."""
+        self._range_start = None  # the click before the change starts no range
         if mode is SelectionMode.SINGLE and len(self.selected_rows) > 1:
             self.selected_rows = self.selected_rows[:1]
         return cast("SelectionMode", notify_renderer(cast("View", self), attribute, mode))
@@ -1185,6 +1197,7 @@ class TableMixin:
         menu_cells = [] if menu is None else [(edited[menu], self.rows[menu])]
         # unshown until the rows are: the renderer shows the selection with them
         set_value(self, "selected_rows", [])
+        self._range_start = None  # an index of the old rows
         self._rows_version += 1
         rows = notify_renderer(cast("View", self), attribute, rows)
         set_value(self, "rows", rows)
@@ -1372,6 +1385,29 @@ class TableMixin:
     _rows_version: int = attrs.field(
         default=0, init=False, repr=False, eq=False, metadata={OMIT: True}
     )
+    #: where a range that the user selects starts, in a table that selects several rows
+    _range_start: Optional[_RangeStart] = attrs.field(
+        default=None, init=False, repr=False, eq=False, metadata={OMIT: True}
+    )
+
+    def _start_range(self, row: int, *, adds: bool) -> None:
+        """Start the next range at `row`, which the user's click adds, or else removes."""
+        self._range_start = _RangeStart(row, adds)
+
+    def _extended_rows(self, row: int) -> list[int]:
+        """Get the rows selected once the user extends the selection to `row`, by Shift+click.
+
+        The rows shown from the one clicked last to `row` are added, or removed if that click
+        removed its row. Without such a row shown, `row` alone is, as by a click.
+        """
+        start = self._range_start
+        selected = set(self.selected_rows)
+        if start is None or start.row not in self.shown_rows:
+            self._start_range(row, adds=row not in selected)
+            return sorted(selected ^ {row})
+        first, last = sorted((self.shown_rows.index(start.row), self.shown_rows.index(row)))
+        covered = self.shown_rows[first : last + 1]
+        return sorted(selected.union(covered) if start.adds else selected.difference(covered))
 
     def open_row_menu(self, row: int) -> bool:
         """Open a row's menu as the user does; tell whether to show it.
@@ -2813,7 +2849,7 @@ class SourceTableView(EnlargeMixin, View):
 
     Each backend scrolls the rows, drawing only those around the view. A click on a
     column's header sorts by it (`sort_by`). A click on a row selects it (`select_at`);
-    on Qt and Textual, Shift extends the selection (`extend_to`), and a double click or
+    Shift+click or Shift+Space extends the selection (`extend_to`), and a double click or
     Enter activates the row (`activate_at`). Ctrl+C copies the selected rows to the
     clipboard (`selection_text`). Export CSV writes the rows shown to a file
     (`export_csv`): Qt's button and context menu, Textual's key `e`, the web's link above the
@@ -2973,6 +3009,7 @@ class SourceTableView(EnlargeMixin, View):
         self, attribute: attrs.Attribute[Any], mode: SelectionMode
     ) -> SelectionMode:
         """Keep only the first selected row when the table comes to select a single one."""
+        self._range_start = None  # the click before the change starts no range
         if mode is SelectionMode.SINGLE and len(self.selected_ids) > 1:
             self.selected_ids = self.selected_ids[:1]
         return cast("SelectionMode", notify_renderer(self, attribute, mode))
@@ -3075,8 +3112,8 @@ class SourceTableView(EnlargeMixin, View):
     _selected: set[Any] = attrs.field(factory=set, init=False, repr=False, metadata={OMIT: True})
     #: the number of the source's rows, before any search or filter
     _total: int = attrs.field(default=0, init=False, repr=False, metadata={OMIT: True})
-    #: the position the user selected last, where a range they extend starts
-    _anchor: Optional[int] = attrs.field(
+    #: the position the user clicked last, where a range they extend starts
+    _range_start: Optional[_RangeStart] = attrs.field(
         default=None, init=False, repr=False, metadata={OMIT: True}
     )
     #: the source whose ids `_order` holds
@@ -3310,8 +3347,9 @@ class SourceTableView(EnlargeMixin, View):
         ids = self.ids(position, position + 1)
         if len(ids) == 0:
             return
-        self._anchor = position
         (row_id,) = ids
+        is_single = self.selection_mode is SelectionMode.SINGLE
+        self._range_start = _RangeStart(position, is_single or row_id not in self._selected)
         if self.selection_mode is SelectionMode.SINGLE:
             selected = [row_id]
         elif row_id in self._selected:
@@ -3321,16 +3359,23 @@ class SourceTableView(EnlargeMixin, View):
         self._select(selected)
 
     def extend_to(self, position: int) -> None:
-        """Add the rows from the one selected last to `position`, as a Shift+click does.
+        """Add the rows from the one clicked last to `position`, as a Shift+click does.
 
-        One row at most, or none selected last: as `select_at`.
+        If that click removed its row from the selection, remove them instead. One row at
+        most, or none clicked since the rows' order changed: as `select_at`.
         """
-        if self.selection_mode is SelectionMode.SINGLE or self._anchor is None:
+        start = self._range_start
+        if self.selection_mode is SelectionMode.SINGLE or start is None:
             self.select_at(position)
             return
-        first, last = sorted((self._anchor, position))
-        added = [row_id for row_id in self.ids(first, last + 1) if row_id not in self._selected]
-        self._select([*self.selected_ids, *added])
+        first, last = sorted((start.row, position))
+        ids = self.ids(first, last + 1)
+        if start.adds:
+            added = [row_id for row_id in ids if row_id not in self._selected]
+            self._select([*self.selected_ids, *added])
+        else:
+            removed = set(ids)
+            self._select([row_id for row_id in self.selected_ids if row_id not in removed])
 
     def activate_at(self, position: int) -> None:
         """Emit `row_activated` with the id of the row at `position`, as a double click."""
@@ -3583,7 +3628,7 @@ class SourceTableView(EnlargeMixin, View):
 
     def _refresh_order(self) -> None:
         """Give the renderer the new `row_count`: it shows the rows from their new order."""
-        self._anchor = None  # a position of the old order
+        self._range_start = None  # a position of the old order
         self._rows_version += 1
         source, asked = self.source, self._asked
         settings = (self.sort_column, self.sort_descending, self.search, dict(self.filters))

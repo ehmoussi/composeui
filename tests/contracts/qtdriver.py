@@ -327,6 +327,13 @@ class QtDriver:
         self._qtbot.mouseClick(menu, Qt.MouseButton.LeftButton, pos=place)
         self._qtbot.waitUntil(lambda: not menu.isVisible())
 
+    async def click_row(self, view: View, position: int, *, extends: bool = False) -> None:
+        table = _widget(view).findChild(QTableView)
+        assert isinstance(table, QTableView)
+        held = Qt.KeyboardModifier.ShiftModifier if extends else Qt.KeyboardModifier.NoModifier
+        place = table.visualRect(table.model().index(position, 0)).center()
+        self._qtbot.mouseClick(table.viewport(), Qt.MouseButton.LeftButton, held, place)
+
     async def click_cell(self, view: View, position: int, column: int) -> None:
         table = _widget(view).findChild(QTableView)
         assert isinstance(table, QTableView)

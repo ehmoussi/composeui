@@ -199,6 +199,14 @@ class Driver(Protocol):
         """Pick the entry `text` of the row menu that `view`'s table shows."""
         ...
 
+    async def click_row(self, view: View, position: int, *, extends: bool = False) -> None:
+        """Click a row of `view`'s table to select it, with Shift down if it `extends`.
+
+        The row at `position` among the rows shown, on its first cell, a plain one. Not the row
+        clicked just before: on Textual, two quick clicks are a double click.
+        """
+        ...
+
     async def click_cell(self, view: View, position: int, column: int) -> None:
         """Click the widget of a cell of `view`'s table, such as a link.
 

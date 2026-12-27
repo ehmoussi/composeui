@@ -1476,9 +1476,9 @@
       dispatch(target, "activate");  // then `tables.js` activates a table's row
     }
   }, true);
-  /** @param {EventTarget} target @param {string} type */
-  function dispatch(target, type) {
-    target.dispatchEvent(new CustomEvent(type, { bubbles: true }));
+  /** @param {EventTarget} target @param {string} type @param {object} [detail] */
+  function dispatch(target, type, detail) {
+    target.dispatchEvent(new CustomEvent(type, { bubbles: true, detail: detail }));
   }
   /* a dialog's button closes it first, so the focus returns where it was, then posts its
      answer. A dialog Escape mustn't dismiss stays open: the browser lets its `cancel` be
@@ -1487,7 +1487,7 @@
   document.addEventListener("click", function (event) {
     var target = /** @type {Element} */ (event.target);
     if (target.closest("input,select,button,[data-cui-link]") === null) {
-      dispatch(target, "activate");
+      dispatch(target, "activate", {extended: event.shiftKey});
     }
     var closing = target.closest("[data-close-dialog]");
     if (closing !== null) /** @type {HTMLDialogElement} */ (closing.closest("dialog")).close();

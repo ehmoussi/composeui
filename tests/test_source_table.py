@@ -425,6 +425,12 @@ def test_a_shift_click_adds_the_rows_from_the_one_selected_last(table: SourceTab
     table.extend_to(1)
     assert table.selected_ids[-1] == 1
 
+    table.selected_ids = [3, 1, 9]
+    table.select_at(1)  # removed: so is its range
+    assert table.selected_ids == [3, 9]
+    table.extend_to(4)
+    assert table.selected_ids == [9]
+
     table.selection_mode = SelectionMode.SINGLE
     table.extend_to(7)
     assert table.selected_ids == [7]
