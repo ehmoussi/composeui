@@ -17021,6 +17021,32 @@ def test_enter_opens_its_row_in_a_table_selecting_several(browser: Browser) -> N
         expect(harbour).to_have_attribute("aria-selected", "true")
 
 
+@define_view
+class _LongTableMainView(MainView):
+    table: TableView = child(
+        TableView,
+        headers=["Name"],
+        rows=[[f"Row {row}"] for row in range(60)],
+        selection_mode=SelectionMode.MULTIPLE,
+    )
+
+
+def test_a_click_on_a_row_of_a_long_table_leaves_the_page_where_it_is(browser: Browser) -> None:
+    app = WebApplication(build_main_view=_LongTableMainView).create_starlette_app()
+    with _serve(app) as url, browser.new_context(base_url=url) as context:
+        page = context.new_page()
+        page.goto("/")
+        row = page.get_by_role("row", name="Row 20", exact=True)
+        row.scroll_into_view_if_needed()
+        before = page.evaluate("scrollY")
+        assert before > 0
+
+        with _posted(page):
+            row.click()
+        expect(row).to_have_attribute("aria-selected", "true")
+        assert page.evaluate("scrollY") == before
+
+
 def test_a_large_table_s_row_opens_on_a_double_click_or_enter_once_selected(
     million_page: Page,
 ) -> None:
