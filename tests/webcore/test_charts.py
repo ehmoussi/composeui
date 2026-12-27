@@ -121,14 +121,23 @@ def test_a_chart_keeps_its_version_while_only_its_points_change() -> None:
     assert _chart_version(chart) not in {first, None}
 
 
-def test_a_histogram_s_version_changes_with_its_bins() -> None:
-    chart = ChartView(series=[Series.histogram("Durations", [0, 10, 20], [6, 9])])
+def test_a_histogram_keeps_its_version_until_its_bins_change() -> None:
+    chart = ChartView(
+        series=[Series.histogram("Durations", [0, 10, 20], [6, 9])], y=Axis(scale=Scale.LOG)
+    )
     chart.render(RendererType.WEB)
     first = _chart_version(chart)
 
     chart.series = [Series.histogram("Durations", [0, 10, 20], [6, 12])]
+    # the page takes the new heights in place
+    assert _chart_version(chart) == first
 
-    # the page builds the bins from their points once: they are drawn again
+    chart.series = [Series.histogram("Durations", [0, 10, 30], [6, 12])]
+    # the page draws it again
+    assert _chart_version(chart) not in {first, None}
+
+    # an empty bin isn't sent on a log axis: the ends sent are other ones
+    chart.series = [Series.histogram("Durations", [0, 10, 20], [6, 0])]
     assert _chart_version(chart) not in {first, None}
 
 
@@ -136,7 +145,6 @@ def test_a_histogram_s_version_changes_with_its_bins() -> None:
     "series",
     [
         [Series.line("TE", [0, 1], [8, 4]), Series.line("TM", [0, 1], [2, 3])],
-        # sent with its bins, which the page builds once
         [Series.line("TE", [0, 1], [8, 4]), Series.histogram("TM", [0, 1, 2], [2, 3])],
     ],
 )

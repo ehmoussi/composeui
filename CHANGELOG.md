@@ -115,6 +115,9 @@ backends' modules included, can change in any release without an entry here.
   drag, slanted lines show steps. They are smooth again once the user releases the mesh, except on
   a HiDPI screen, where the steps stay and are smaller. With a graphics card, the mesh is drawn as
   before.
+- On the web, a histogram of a `ChartView` whose bars change height takes the new heights without
+  being drawn again, as a line does. A histogram that is stacked, or whose bins end elsewhere, is
+  still drawn again.
 - On Qt, a `HeatmapView` with many cells moves, zooms and shows the hovered cell without a delay.
   With 240 rows of 240 cells, each takes about 5 ms instead of 300 ms. New values take 40 ms
   instead of 600 ms, and the first display 100 ms instead of 1.7 s. With NumPy installed, the web

@@ -45,9 +45,12 @@ swaps that the scripts handle.
   with `setData`. The chart keeps the user's zoom and cursor, and the page skips the cost of a new
   uPlot chart. The chart follows its element's size, so it takes a new `height`. Another version
   destroys the chart and draws a new one, at the region shown. The points of stacked bars and
-  histograms are in the version: `charts.js` builds their bases and bins from the points once, when
-  it draws them. Each series' `whole` flag is in the version too: a series whose values stop being
-  whole numbers is drawn again.
+  stacked histograms are in the version: `charts.js` reads their bases, which change with the
+  heights, once, when it draws them. For a histogram that is not stacked, the version holds where
+  its bins end, not their heights: the chart takes other heights in place, and bins that end
+  elsewhere draw it again. So does a bin that appears or disappears, such as an empty one on a log
+  axis, which is not sent. Each series' `whole` flag is in the version too: a series whose values
+  stop being whole numbers is drawn again.
 - **A chart's hidden series.** uPlot hides or shows series at a click in its legend, several with
   Ctrl held. `charts.js` then posts what changed, by the series' keys, as the state wanted rather
   than a toggle. The answer always holds the figure, with the hidden series of the view: a figure

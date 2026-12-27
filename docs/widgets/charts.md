@@ -329,8 +329,8 @@ points, give fewer, for example one in three: `Series.scatter("Runs", x[::3], y[
 A new `series` list keeps the user's zoom, and the series that the user hid (see
 [Hide series](chart-interactions.md#hide-series)). On the web, when only the points change, for
 example when a job adds the next point of a residual, the page updates the chart without drawing it
-again. Stacked bars and histograms are the exception: a change of their points draws the chart
-again.
+again. Stacked bars and stacked histograms are the exception: a change of their points draws the
+chart again. So do a histogram's bins that end elsewhere.
 To show the points more often than about 3 times per second, see
 [Show a run sooner on the web](../user-guide/tasks.md#show-a-run-sooner-on-the-web).
 

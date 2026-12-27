@@ -582,14 +582,15 @@ class WebChartRenderer(_WebRegionRenderer[ChartViewLike]):
             # each series by its own x, joined in the browser
             data_key = "pairs"
             data = [[x, [_json_number(v) for v in y]] for x, y in points]
-        # stacked bars and bins: the page builds their shapes from the points once
-        has_shapes = any("bases" in sent or "ends" in sent for sent in spec["series"])
-        if has_shapes:
+        # stacked bars are drawn again when their points change: nearly each change moves their
+        # bases or how far they reach, which the page reads once
+        is_stacked = any("bases" in sent for sent in spec["series"])
+        if is_stacked:
             spec[data_key] = data
         shape = json.dumps(spec, allow_nan=False, separators=(",", ":"))
         version = hashlib.sha256(shape.encode()).hexdigest()[:16]
         has_hidden = _flag_hidden(spec, view)
-        if has_shapes and not has_hidden:
+        if is_stacked and not has_hidden:
             return shape, version
         spec[data_key] = data
         return json.dumps(spec, allow_nan=False, separators=(",", ":")), version
