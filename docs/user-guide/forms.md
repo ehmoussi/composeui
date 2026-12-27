@@ -72,10 +72,10 @@ shows in its place between the rows, as wide as the form. The checks of the form
 rows only.
 
 - **The text fields** emit `text_edited` on each change that the user types, and
-  `editing_finished` when the user is done with the field, for example on Enter, or as a
-  text area loses the focus. `text_changed` also reports a path or a date that the user
-  picks. Text or a value that code sets emits neither signal. A typed change also emits
-  `text_changed`, and each callback gets the text typed. On Qt, an `IntInputView` emits
+  [`editing_finished`](#the-end-of-an-edit) once the user is done with the field.
+  `text_changed` also reports a path or a date that the user picks. Text or a value that code sets
+  emits neither signal. A typed change also emits `text_changed`, and each callback gets the text
+  typed. On Qt, an `IntInputView` emits
   `text_changed` only for text that it takes: a lone `-` emits `text_edited` only. A date
   field's `value` can still hold the last valid date, as the text typed may not be a date
   yet. The order of the two signals differs between the backends: do not rely on it.
@@ -108,6 +108,25 @@ rows only.
 - **The [status bar](main-view.md#the-status-bar)** of the main view shows a short message, for
   example the result of a form. A [notification](main-view.md#notifications) shows an error above
   the page until the user closes it.
+
+### The end of an edit
+
+A text, number, date or path field emits `editing_finished` once after an edit: when the user
+presses Enter, or leaves the field. The rule is the same on every backend:
+
+- **An edit is needed.** A field that the user only visits does not emit it, also when the user
+  presses Enter in it, and when code changed its text. To run a search again on the same text, give
+  the user a button.
+- **Any edit counts,** also a text typed then undone, and on Qt a step of the arrows of an
+  `IntInputView`. A [text that isn't a number](#decimal-numbers) is a case of its own. On Textual,
+  the same text typed over itself is not an edit.
+- **In a text area or a text editor,** Enter starts a new line: only leaving the field ends
+  the edit.
+- **A date or a path picked with the field's button** is not an edit of the text. Connect a check of
+  a date to `value_changed`, and a check of a path to `path_picked` too.
+
+So a required field that the user passes over shows no error yet. Run
+[the form's checks](#check-a-form) before the app acts on its values. A form dialog runs them on OK.
 
 ### Help on a form row
 
@@ -144,8 +163,8 @@ presses Enter or leaves the field, a number typed with a comma shows with a poin
   such as "1e999": `value` keeps the last number read. The app's code can still set `value` to
   `float("nan")` or `float("inf")`. When the user presses Enter or leaves the field on such a text,
   Qt and the web show `value` again. They emit `editing_finished` only if the typing changed
-  `value`, as the 1 of "1e" does. Textual keeps the text, shows the field as invalid, and always
-  emits `editing_finished`.
+  `value`, as the 1 of "1e" does. Textual keeps the text, shows the field as invalid, and emits
+  `editing_finished`.
 - **Another window.** The user can go to another window with a number half typed, such as "7e", and
   finish it once back: the field keeps the text, and emits no `editing_finished` meanwhile. `value`
   already holds the last number read. A `DateInputView` does the same on Textual and the web, and an
@@ -230,7 +249,8 @@ value is good:
 
 - **A row's own check.** `row.set_validator(check, *signals)` runs `check` each time one of
   the signals emits, and shows its message under the row's field. It does not run at once:
-  call `run_validator()` to show the error before the first edit.
+  call `run_validator()` to show the error before the first edit. A check on `editing_finished`
+  runs only [after an edit](#the-end-of-an-edit), so not on a required field left empty.
 - **A check of several rows.** `form.add_validator(check, *signals, rows=(...))` checks the
   values of several rows together. The form shows the messages of the failing checks at its
   end, and marks the fields of `rows` as invalid.

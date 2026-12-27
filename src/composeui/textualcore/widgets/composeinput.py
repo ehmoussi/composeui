@@ -45,9 +45,11 @@ class ComposeInput(Input):
     def __init__(self, *args: Any, **kwargs: Any) -> None:
         super().__init__(*args, **kwargs)
         self.value_changed: Signal[str] = Signal()
-        #: Enter, or the field left: after `value_changed` has reported the last text typed
+        #: Enter, or the field left, once per edit, after `value_changed` has reported the last
+        #: text typed
         self.value_submitted: SignalNoArgs = SignalNoArgs()
         self._known_value = self.value  # the last one reported, or that code set
+        self._is_edited = False  # by the user, since the last `value_submitted`
         #: whether going to another window leaves the edit as it is, until the user is back
         self.waits_for_return = False
         self._is_away = False  # so, the edit not finished yet
@@ -129,12 +131,15 @@ class ComposeInput(Input):
     def _report_value(self) -> None:
         if self.value != self._known_value:  # else already reported, or set by code
             self._known_value = self.value
+            self._is_edited = True
             self.value_changed.emit(self.value)
 
     def _finish(self) -> None:
         # when the app was busy, Textual can handle the blur before the message of the last keys
         self._report_value()
-        self.value_submitted.emit()
+        if self._is_edited:
+            self._is_edited = False
+            self.value_submitted.emit()
 
     def _come_back(self, has_focus: bool) -> None:
         if has_focus and self._is_away:
@@ -146,11 +151,7 @@ class ComposeInput(Input):
                 self.screen.set_focus(None)
 
     def on_blur(self, event: events.Blur) -> None:
-        """Match Qt's `QLineEdit.editingFinished`, which fires on Enter *or* blur.
-
-        `Input.Submitted` alone only covers Enter; without this, tabbing/clicking
-        away from a field (instead of pressing Enter) never fires `editing_finished`.
-        """
+        """Finish the edit as the user leaves the field: `Input.Submitted` only covers Enter."""
         if self.waits_for_return and self.is_attached and self.screen.focused is self:
             return  # back in the terminal before Textual handled the blur
         if self.waits_for_return and not self.app.app_focus:

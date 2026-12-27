@@ -314,6 +314,8 @@ async def test_a_file_path_is_typed_or_picked_in_the_picker_and_reloaded(tmp_pat
     measurements.text_changed.connect(texts.append)
     measurements.text_edited.connect(lambda text: texts.append(f"typed {text}"))
     measurements.path_picked.connect(lambda path: texts.append(f"picked {path}"))
+    finished: list[Path | None] = []
+    measurements.editing_finished.connect(lambda: finished.append(measurements.path))
     reloads: list[None] = []
     measurements.reload_clicked.connect(lambda: reloads.append(None))
 
@@ -343,6 +345,10 @@ async def test_a_file_path_is_typed_or_picked_in_the_picker_and_reloaded(tmp_pat
         # the picked path changes the text, then is reported, but the user didn't type it
         typed, flows = str(tmp_path / "x"), str(tmp_path / "flows.csv")
         assert texts[-4:] == [typed, f"typed {typed}", flows, f"picked {flows}"]
+        app.screen.set_focus(field.input)
+        await pilot.press("enter")
+        await pilot.pause()
+        assert finished == [tmp_path / "x"]  # the typed one alone: a pick is no edit to finish
 
         await pilot.click(field.reload_button)
         await pilot.pause()

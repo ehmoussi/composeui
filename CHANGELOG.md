@@ -144,6 +144,14 @@ backends' modules included, can change in any release without an entry here.
   number too large, such as "1e999", from the user. Before, Textual and the web gave them to the
   app, and Qt gave the last one. The app's code can still set them. An app whose users typed "inf"
   for no limit takes an empty field, whose `value` is `None`, instead.
+- **Breaking:** on Qt and Textual, a text, number, date or path field of one line emits
+  `editing_finished` once, and only after the user edits it, as on the web and as a text area does.
+  Before, a field that the user only passed over with Tab emitted it too, and so did each Enter: a
+  check could mark a required field before the user typed in it. An app that relied on it to show
+  "required" calls `form.check()` before it acts, or `run_validator()` at the start. One that ran a
+  search again at Enter on the same text gives the user a button. A date or a path picked with
+  the field's button no longer emits it as the user leaves the field: connect `value_changed`, or
+  `path_picked`.
 - **Breaking:** a list or a dict in a view's field with `on_setattr=attrs.setters.NO_OP` can no
   longer change in place, as in any other field: `view.items.append(1)` raises `TypeError`. Set a
   new one, for example with `view.items += [1]`. Before, only the first `+=` of a list ran the

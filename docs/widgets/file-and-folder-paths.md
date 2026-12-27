@@ -102,12 +102,12 @@ class StudyForm(cui.FormView):
   `path_picked` emits it. The web copies nothing, so the files beside it stay beside it.
 - **A typed path.** The user can still type any path of the server. On the web, `path` is
   `None` for a path outside the roots, symbolic links followed. Read `path`, not `text`.
-- **The row's message.** When the user leaves the field or picks a path outside the roots, a
-  form row shows `outside_roots_text` under the field. The row's own check (`set_validator`)
-  runs only for a path inside the roots. Without one, the row's message is the roots' alone:
-  the next check clears a message that the app wrote. A form dialog's OK refuses the row
-  while the message shows. A field outside a form, such as a `FilePathInputView`, shows no
-  message: its `path` is `None`.
+- **The row's message.** When the user types a path outside the roots and leaves the field, or picks
+  one, a form row shows `outside_roots_text` under the field. The row's own check (`set_validator`)
+  runs only for a path inside the roots. Without one, the row's message is the roots' alone: the
+  next check clears a message that the app wrote. A form dialog's OK refuses the row while the
+  message shows. A field outside a form, such as a `FilePathInputView`, shows no message: its `path`
+  is `None`.
 - **Qt and Textual** open their dialogs in the first root while the field is empty. The user
   can leave the roots: the app runs on the user's own machine. With `restrict_to_roots`,
   Qt and Textual keep to the roots as the web does, for a path typed or picked. Set it when

@@ -4,11 +4,18 @@ from __future__ import annotations
 
 import contextlib
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, Any, TypeVar, cast
 
 from qtpy.QtCore import QSignalBlocker
 from qtpy.QtGui import QDoubleValidator
-from qtpy.QtWidgets import QAbstractSpinBox, QApplication, QFileDialog, QLineEdit, QSpinBox
+from qtpy.QtWidgets import (
+    QAbstractSpinBox,
+    QApplication,
+    QFileDialog,
+    QLineEdit,
+    QSpinBox,
+    QWidget,
+)
 from typing_extensions import Protocol, override
 
 from composeui.core._views.inputs import date_hint, parse_decimal
@@ -38,11 +45,35 @@ class _InputViewLike(ViewLike, Protocol):
     editing_finished: SignalNoArgs
 
 
+TInputView = TypeVar("TInputView", bound=_InputViewLike)
+TInputWidget = TypeVar("TInputWidget", bound=QWidget)
+
+
+class QtLineRenderer(QtWidgetRenderer[TInputView, TInputWidget]):
+    """A field of one line, which reports the end of an edit once, only after an edit.
+
+    Qt's `editingFinished` also comes at each Enter, as the user leaves a field whose text code
+    set, and each time they leave a spin box.
+    """
+
+    def __init__(self, view: TInputView) -> None:
+        super().__init__(view)
+        self._is_edited = False  # by the user, since the last end of an edit
+
+    def _mark_edited(self) -> None:
+        self._is_edited = True
+
+    def _finish_editing(self) -> None:
+        if self._is_edited:
+            self._is_edited = False
+            self._view.editing_finished.call_callbacks()
+
+
 class InputViewLike(_InputViewLike, Protocol):
     text: str
 
 
-class QtInputRenderer(QtWidgetRenderer[InputViewLike, QLineEdit]):
+class QtInputRenderer(QtLineRenderer[InputViewLike, QLineEdit]):
     _invalid_style = "QLineEdit {{ border: 1px solid {error}; }}"
 
     def __init__(self, view: InputViewLike) -> None:
@@ -66,10 +97,11 @@ class QtInputRenderer(QtWidgetRenderer[InputViewLike, QLineEdit]):
             # Qt reports an edit before the change: the view has the text first
             self._connect(
                 self._rendered_object.textEdited,
+                self._mark_edited,
                 self._update_text,
                 self._view.text_edited.call_callbacks,
             )
-            self._relay(self._view.editing_finished, self._rendered_object.editingFinished)
+            self._connect(self._rendered_object.editingFinished, self._finish_editing)
             self.refresh()
 
     @staticmethod
@@ -264,13 +296,12 @@ class FloatInputViewLike(_InputViewLike, Protocol):
     def shown_text(self, value: float | None, decimals: int | None) -> str: ...
 
 
-class QtFloatInputRenderer(QtWidgetRenderer[FloatInputViewLike, QDecimalEdit]):
+class QtFloatInputRenderer(QtLineRenderer[FloatInputViewLike, QDecimalEdit]):
     _invalid_style = "QLineEdit {{ border: 1px solid {error}; }}"
 
     def __init__(self, view: FloatInputViewLike) -> None:
         super().__init__(view)
-        self._is_edited = False  # by the user, since the last end of an edit
-        self._value_before: float | None = None  # that edit
+        self._value_before: float | None = None  # the edit
         self._refresh_dispatcher.update(
             {
                 "value": self._refresh_value,
@@ -301,7 +332,7 @@ class QtFloatInputRenderer(QtWidgetRenderer[FloatInputViewLike, QDecimalEdit]):
                 self._view.text_edited.call_callbacks,
             )
             self._connect(self._rendered_object.editingFinished, self._finish_editing)
-            self._connect(self._rendered_object.left, self._leave)
+            self._connect(self._rendered_object.left, self._finish_editing)
             self.refresh()
 
     @staticmethod
@@ -364,10 +395,7 @@ class QtFloatInputRenderer(QtWidgetRenderer[FloatInputViewLike, QDecimalEdit]):
         with self.stop_refresh(), contextlib.suppress(ValueError):
             self._view.value = parse_decimal(text) if text != "" else None
 
-    def _leave(self) -> None:
-        if self._is_edited:
-            self._finish_editing()
-
+    @override
     def _finish_editing(self) -> None:
         """Report the end of an edit, a number typed with a comma then shown with a point.
 
@@ -375,21 +403,18 @@ class QtFloatInputRenderer(QtWidgetRenderer[FloatInputViewLike, QDecimalEdit]):
         """
         field = self._rendered_object
         assert field is not None
-        # Qt also takes the texts set below for an edit, which it reports as the field is left;
-        # Enter, in the field, it always reports
-        if field.is_away or not (self._is_edited or field.hasFocus()):
+        if field.is_away or not self._is_edited:
             return
         if not field.hasAcceptableInput():
             if not field.is_menu_opening:  # else the user comes back to it
                 self._put_value_back()
             return
-        self._is_edited = False
         if "," in field.text():
             caret = field.cursorPosition()
             with QSignalBlocker(field):  # not the user's text
                 field.setText(field.text().replace(",", "."))
                 field.setCursorPosition(caret)
-        self._view.editing_finished.call_callbacks()
+        super()._finish_editing()
 
     def _put_value_back(self) -> None:
         """Show the value again in a field left on a text that isn't a number, e.g. "1e".
@@ -435,7 +460,7 @@ class IntInputViewLike(_InputViewLike, Protocol):
 _INT_MINIMUM, _INT_MAXIMUM = -(2**31), 2**31 - 1
 
 
-class QtIntInputRenderer(QtWidgetRenderer[IntInputViewLike, QSpinBox]):
+class QtIntInputRenderer(QtLineRenderer[IntInputViewLike, QSpinBox]):
     """A spin box, keeping its value within `minimum`/`maximum`.
 
     It shows no value while the view's is `None`; once it has one, leaving it emptied
@@ -463,12 +488,15 @@ class QtIntInputRenderer(QtWidgetRenderer[IntInputViewLike, QSpinBox]):
             self._rendered_object.setRange(_INT_MINIMUM, _INT_MAXIMUM)
             # its text only changes once acceptable, so never for a transient "-"
             self._connect(self._rendered_object.valueChanged, self._update_value)
-            self._relay(self._view.editing_finished, self._rendered_object.editingFinished)
+            self._connect(self._rendered_object.editingFinished, self._finish_editing)
             self._relay(self._view.text_changed, self._rendered_object.textChanged)
             line_edit = _line_edit(self._rendered_object)
             # Qt reports an edit before the spin box reads it: the view has the value first
             self._connect(
-                line_edit.textEdited, self._update_edited, self._view.text_edited.call_callbacks
+                line_edit.textEdited,
+                self._mark_edited,
+                self._update_edited,
+                self._view.text_edited.call_callbacks,
             )
             self.refresh()
 
@@ -510,6 +538,9 @@ class QtIntInputRenderer(QtWidgetRenderer[IntInputViewLike, QSpinBox]):
         rendered_object.setAccessibleDescription(value)
 
     def _update_value(self, value: int) -> None:
+        # a step of its arrows is an edit too; Qt also reports the same value again at Enter
+        if value != self._view.value:
+            self._mark_edited()
         with self.stop_refresh():
             self._view.value = value
 
@@ -538,7 +569,7 @@ class DateInputViewLike(_InputViewLike, Protocol):
     value_changed: Signal[datetime.date | None]
 
 
-class QtDateInputRenderer(QtWidgetRenderer[DateInputViewLike, QDateField]):
+class QtDateInputRenderer(QtLineRenderer[DateInputViewLike, QDateField]):
     """A field typing the date as the view's `date_format` says, beside a calendar button.
 
     Its calendar names the months and days in the system's language: Qt's own, as the
@@ -572,10 +603,12 @@ class QtDateInputRenderer(QtWidgetRenderer[DateInputViewLike, QDateField]):
             # first, so the view's callbacks see the new date
             self._connect(self._rendered_object.date_edited, self._update_value)
             line_edit = self._rendered_object.line_edit
-            self._relay(self._view.editing_finished, line_edit.editingFinished)
+            self._connect(line_edit.editingFinished, self._finish_editing)
             # not the line edit's `textChanged`: it also reports the dates set by code
             self._relay(self._view.text_changed, self._rendered_object.text_changed)
-            self._relay(self._view.text_edited, line_edit.textEdited)
+            self._connect(
+                line_edit.textEdited, self._mark_edited, self._view.text_edited.call_callbacks
+            )
             self.refresh()
 
     @staticmethod

@@ -10341,6 +10341,32 @@ def test_enter_then_more_keys_finish_the_edit_with_the_text_entered(browser: Bro
         ]
 
 
+def test_a_field_finishes_an_edit_once_and_tells_nothing_when_only_visited(page: Page) -> None:
+    main_view = _TypedMainView()
+    app = WebApplication(build_main_view=lambda: main_view).create_starlette_app()
+    with _serve(app) as url:
+        page.goto(url)
+        name, note = page.get_by_placeholder("Name"), page.get_by_placeholder("Note")
+
+        def visit() -> None:
+            name.focus()
+            name.press("Enter")
+            name.press("Tab")
+            note.press("Tab")
+
+        visit()
+        name.press_sequentially("a")
+        name.press("Enter")
+        name.press("Enter")
+        name.press("Tab")
+        visit()
+        page.get_by_role("button", name="Use").click()
+        # handled after the posts of the visits, had they sent some
+        _wait_for(page, lambda: ("used", "a") in main_view.heard)
+
+        assert main_view.heard == [("edited", "a"), ("finished", "a"), ("used", "a")]
+
+
 def test_a_field_that_the_app_rewrites_keeps_the_keys_typed_before_the_answer(
     browser: Browser,
 ) -> None:

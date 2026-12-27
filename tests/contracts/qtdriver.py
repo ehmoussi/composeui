@@ -89,6 +89,12 @@ class QtDriver:
                 self._qtbot.keyClick(box, Qt.Key.Key_Return)
             self._qtbot.keyClicks(box, line)
 
+    async def visit(self, view: View) -> None:
+        self._focus(_text_boxes(view)[0])
+
+    async def enter(self, view: View) -> None:
+        self._qtbot.keyClick(_text_boxes(view)[0], Qt.Key.Key_Return)
+
     async def leave(self, view: View) -> None:
         box = next(box for box in _text_boxes(view) if box.hasFocus())
         # a text area's Tab too goes to the next field; a text editor's indents, Escape leaves

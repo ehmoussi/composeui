@@ -49,6 +49,7 @@ not in the package: run them from a clone of the repository (see
   - [Enlarge a view](user-guide/laying-out-views.md#enlarge-a-view)
 - [Forms](user-guide/forms.md)
   - [Forms and their fields](user-guide/forms.md#forms-and-their-fields)
+    - [The end of an edit](user-guide/forms.md#the-end-of-an-edit)
     - [Help on a form row](user-guide/forms.md#help-on-a-form-row)
     - [Decimal numbers](user-guide/forms.md#decimal-numbers)
     - [A number's unit](user-guide/forms.md#a-numbers-unit)

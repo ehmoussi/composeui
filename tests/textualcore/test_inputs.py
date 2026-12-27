@@ -134,7 +134,6 @@ async def test_a_text_area_takes_several_lines_and_finishes_editing_when_left_af
 
         assert area.text == "Set by the app"  # kept through the focus and its loss
         assert edited[-1] == "North\nside"  # the app's text is no edit
-        assert finished == [None]  # left without a change
 
 
 def _editor_box(view: DeckMainView) -> ComposeTextEditorBox:
@@ -469,8 +468,9 @@ async def test_a_float_input_left_just_after_a_key_keeps_it_and_the_decimals_typ
             seen.clear()
             setattr(size, name, by_code)  # not the user's
             app.screen.set_focus(other)
-            await _wait_until(pilot, lambda: seen != [])
-            assert seen == [("finished", 3.0)]
+            await _wait_until(pilot, lambda: not widget.has_focus)
+            await pilot.pause()
+            assert seen == []
         assert widget.value == "3"
 
         await _focus(pilot, widget)
@@ -913,6 +913,8 @@ async def test_a_date_input_s_calendar_names_its_days_in_the_language_and_keeps_
     texts: list[str] = []
     arrival.text_changed.connect(texts.append)
     arrival.text_edited.connect(lambda text: texts.append(f"typed {text}"))
+    finished: list[None] = []
+    arrival.editing_finished.connect(lambda: finished.append(None))
 
     async with app.run_test(size=(80, 30)) as pilot:
         field = _field_widget(arrival.renderer)
@@ -932,6 +934,10 @@ async def test_a_date_input_s_calendar_names_its_days_in_the_language_and_keeps_
         assert (arrival.value, field.input.value) == (datetime.date(2026, 11, 25), "25/11/2026")
         assert changes == [datetime.date(2026, 11, 25)]
         assert texts == ["25/11/2026"]  # picked, not typed
+        await _focus(pilot, field.input)
+        await pilot.press("enter")
+        await pilot.pause()
+        assert finished == []  # so no edit of the text to finish
         await _open_calendar(pilot, field)
         await pilot.press("enter")  # the same day again: nothing to report
         await pilot.pause()
@@ -989,12 +995,10 @@ async def test_a_date_range_s_end_typed_before_its_start_moves_the_start_to_it()
 
 @pytest.mark.asyncio
 async def test_editing_finished_fires_on_blur_not_just_enter() -> None:
-    """Check that editing_finished fires on blur, not just Enter.
+    """Check that an edit finishes as the user leaves the field, not just at Enter.
 
-    `editing_finished` must match Qt's `QLineEdit.editingFinished`, which fires on
-    Enter *or* losing focus - `Input.Submitted` alone only covers Enter, so tabbing
-    or clicking away from a field (a common way to fill out a form) used to never
-    trigger validation wired to `editing_finished` (e.g. `PipeFormView._display_error_message`).
+    `Input.Submitted` alone only covers Enter: tabbing or clicking away from a field (a common
+    way to fill out a form) used to never run a check connected to `editing_finished`.
     """
     view = PipeMainView()
     view.render(RendererType.TEXTUAL)

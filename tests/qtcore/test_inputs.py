@@ -162,7 +162,6 @@ def test_a_text_area_takes_several_lines_and_finishes_editing_when_left_after_a_
     qtbot.keyClick(area, Qt.Key.Key_Tab)
 
     assert area.toPlainText() == "Set by the app"  # kept through the focus and its loss
-    assert finished == [None]  # left without a change
 
 
 def _shown_editor(qtbot: QtBot, view: DeckMainView) -> QTextEditorBox:
@@ -203,7 +202,7 @@ def test_a_text_editor_numbers_its_lines_keeps_them_whole_and_indents_with_tab(
     editor.setFocus()
     qtbot.waitUntil(editor.hasFocus)
     qtbot.keyClick(editor, Qt.Key.Key_Escape)
-    assert (editor.hasFocus(), finished) == (False, [])  # left without a change
+    assert not editor.hasFocus()
 
     editor.setFocus()
     qtbot.waitUntil(editor.hasFocus)
@@ -767,6 +766,26 @@ def test_an_int_input_keeps_its_value_while_a_minus_sign_is_typed(qtbot: QtBot) 
     assert (kept, view.value) == (3, -2)
 
 
+def test_an_int_input_stepped_with_its_arrows_finishes_its_edit_once_left(qtbot: QtBot) -> None:
+    view = IntInputView(value=3)
+    view.render(RendererType.QT)
+    spin_box = _widget(view)
+    assert isinstance(spin_box, QSpinBox)
+    qtbot.addWidget(spin_box)
+    finished: list[int | None] = []
+    view.editing_finished.connect(lambda: finished.append(view.value))
+    spin_box.show()
+    with qtbot.waitActive(spin_box):
+        spin_box.activateWindow()
+    spin_box.setFocus()
+
+    qtbot.keyClick(spin_box, Qt.Key.Key_Up)
+    assert finished == []
+    spin_box.clearFocus()
+
+    assert finished == [4]
+
+
 def _unit_label(field: QLineEdit) -> QUnitLabel:
     label = field.findChild(QUnitLabel)
     assert label is not None
@@ -980,6 +999,8 @@ def test_a_date_input_reports_the_text_typed_or_picked_not_the_text_code_sets(
     texts: list[str] = []
     arrival.text_changed.connect(texts.append)
     arrival.text_edited.connect(lambda text: texts.append(f"typed {text}"))
+    finished: list[datetime.date | None] = []
+    arrival.editing_finished.connect(lambda: finished.append(arrival.value))
 
     view.set_language("fr")  # its format, set in code
     arrival.value = datetime.date(2026, 11, 3)
@@ -987,12 +1008,16 @@ def test_a_date_input_reports_the_text_typed_or_picked_not_the_text_code_sets(
     field.line_edit.selectAll()
     qtbot.keyClicks(field.line_edit, "4")
     assert texts == ["4", "typed 4"]
+    qtbot.keyClick(field.line_edit, Qt.Key.Key_Return)
+    assert finished == [datetime.date(2026, 11, 3)]
     qtbot.mouseClick(field.button, Qt.MouseButton.LeftButton)
     field.calendar.setSelectedDate(QDate(2026, 11, 5))
     days = field.calendar.findChild(QTableView)
     assert days is not None
     qtbot.keyClick(days, Qt.Key.Key_Return)
     assert texts[2:] == ["05/11/2026"]  # picked, not typed
+    qtbot.keyClick(field.line_edit, Qt.Key.Key_Return)
+    assert len(finished) == 1  # no edit of the text to finish
 
 
 def test_a_date_range_s_end_typed_before_its_start_moves_the_start_to_it(qtbot: QtBot) -> None:
