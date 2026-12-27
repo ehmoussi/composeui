@@ -191,7 +191,7 @@ then builds the package. Before it publishes, the workflow
 checks that the build's version is the tag's, and that `CHANGELOG.md` has a dated entry for
 it; the tests check the skill's version. Then it publishes to TestPyPI. On Python 3.9 and
 3.13, it installs the version from there with the `web` extra, takes its dependencies from
-PyPI, imports each module of `composeui.core` and runs `composeui --help`. Only then does it
+PyPI, imports each public module of `composeui.core` and runs `composeui --help`. Only then does it
 publish to PyPI, and create the tag's GitHub release, with the changelog entry as its notes
 and the built files. TestPyPI keeps a version that is already there, so a rerun of the tag
 does not fail on it. TestPyPI can list a new version late: the install waits up to 20 minutes
