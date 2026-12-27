@@ -13738,6 +13738,80 @@ def test_a_chart_whose_points_change_takes_them_in_place(browser: Browser) -> No
 
 
 @define_view
+class _FilteredHistogramMainView(MainView):
+    """A histogram whose bars change height at each step."""
+
+    chart: ChartView = child(
+        ChartView, series=[Series.histogram("Runs", [0, 10, 20, 40], [6, 9, 4])]
+    )
+    step: ButtonView = child(ButtonView, text="Step")
+
+    @override
+    def __attrs_post_init__(self) -> None:
+        super().__attrs_post_init__()
+        self.step.clicked.connect(self._step)
+
+    def _step(self) -> None:
+        (runs,) = self.chart.series
+        heights = [6, 2, 12] if list(runs.y) == [6, 9, 4] else [6, 30, 12]
+        self.chart.series = [Series.histogram("Runs", [0, 10, 20, 40], heights)]
+
+
+def test_a_histogram_whose_heights_change_takes_them_in_place(browser: Browser) -> None:
+    app = WebApplication(build_main_view=_FilteredHistogramMainView).create_starlette_app()
+    with _serve(app) as url, browser.new_context(base_url=url) as context:
+        page = context.new_page()
+        page.goto("/")
+        canvas = page.locator("figure canvas")
+        expect(canvas).to_have_count(1)
+        drawn = canvas.element_handle()
+
+        def step(heights: list[int]) -> None:
+            with _posted(page):
+                page.get_by_role("button", name="Step").click()
+            page.wait_for_function(
+                "heights => { const [chart] = ComposeUI.charts.drawn.values();"
+                " return chart && chart.data[1].join() === heights.join(); }",
+                arg=heights,
+            )
+
+        def is_filled(x: float, y: float) -> bool:
+            """Whether the plot has the color of a bar at a point (off the grid's lines)."""
+            filled: bool = page.evaluate(
+                "([x, y]) => { const [chart] = ComposeUI.charts.drawn.values();"
+                " const at = value => chart.ctx.getImageData("
+                "   Math.round(chart.valToPos(x, 'x', true)),"
+                "   Math.round(chart.valToPos(value, 'y', true)), 1, 1).data.join();"
+                " return at(y) === at(0.7); }",
+                [x, y],
+            )
+            return filled
+
+        assert (is_filled(13, 7.3), is_filled(33, 7.3)) == (True, False)
+        step([6, 2, 12])
+        assert (is_filled(13, 7.3), is_filled(33, 7.3)) == (False, True)
+
+        # zoomed past the start of the bin that grows: the y range follows its top
+        plot = page.locator(".u-over").bounding_box()
+        assert plot is not None
+        middle = plot["y"] + plot["height"] / 2
+        page.mouse.move(plot["x"] + plot["width"] * 0.4, middle)
+        page.mouse.down()
+        page.mouse.move(plot["x"] + plot["width"] * 0.85, middle, steps=5)
+        page.mouse.up()
+        zoomed = _chart_state(page)
+        assert 10 < zoomed["x"][0] < 18
+        assert 12 <= zoomed["y"][1] < 30
+        step([6, 30, 12])
+        shown = _chart_state(page)
+        assert (shown["x"], shown["y"][1] >= 30) == (zoomed["x"], True)
+        assert (is_filled(18, 27.3), is_filled(18, 31.5)) == (True, False)
+
+        assert drawn.evaluate("canvas => canvas.isConnected")
+        expect(page.locator(".uplot")).to_have_count(1)
+
+
+@define_view
 class _RepeatedXMainView(MainView):
     """Charts whose points share an x, which one of them gets while it is shown."""
 
