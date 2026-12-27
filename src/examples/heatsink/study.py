@@ -1,6 +1,6 @@
 # /// script
 # requires-python = ">=3.9"
-# dependencies = ["attrs", "composeui[report,web]>=0.6", "numpy>=1.22", "typing-extensions>=4.12"]
+# dependencies = ["attrs", "composeui[report,web]>=0.7", "numpy>=1.22", "typing-extensions>=4.12"]
 # ///
 """Find the heat sink that keeps an electronic component under 90 °C.
 

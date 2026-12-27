@@ -1,6 +1,6 @@
 # /// script
 # requires-python = ">=3.9"
-# dependencies = ["composeui[web]>=0.6", "polars>=1.36.1", "typing-extensions>=4.12"]
+# dependencies = ["composeui[web]>=0.7", "polars>=1.36.1", "typing-extensions>=4.12"]
 # ///
 """Explore the world's earthquakes of 2025, filtered by magnitude, period, depth and type.
 

@@ -1,7 +1,7 @@
 # /// script
 # requires-python = ">=3.9"
 # dependencies = [
-#     "composeui[report,web]>=0.6", "matplotlib>=3.9", "polars>=1.36.1",
+#     "composeui[report,web]>=0.7", "matplotlib>=3.9", "polars>=1.36.1",
 #     "typing-extensions>=4.12",
 # ]
 # ///
