@@ -1124,13 +1124,15 @@ class WebGridRenderer(_WebLayoutRenderer[GridView]):
     @override
     def to_html(self, *, oob: bool = False) -> Markup:
         column_count = self._view.column_count
+        holds_only_fields = _holds_only_fields(view for view, _ in self._view.positioned_views)
         cells = Markup("").join(
             Html(
-                '<div class="cui-cell {whole_line}min-w-0 has-[>[hidden]]:hidden'
+                '<div class="cui-cell {field}{whole_line}min-w-0 has-[>[hidden]]:hidden'
                 ' @2xl:[grid-area:var(--area)]"'
                 ' style="--area: {value} / {value2} / span {row_span} / span {column_span}">'
                 "{to_html}</div>"
             ).format(
+                field="cui-field-cell " if holds_only_fields else "",
                 whole_line="cui-whole-line " if column_span == column_count else "",
                 value=row + 1,
                 value2=column + 1,
@@ -1142,7 +1144,6 @@ class WebGridRenderer(_WebLayoutRenderer[GridView]):
             if _is_shown(view)
         )
         columns = f"repeat({column_count}, minmax(0, 1fr))"
-        holds_only_fields = _holds_only_fields(view for view, _ in self._view.positioned_views)
         content = Html(
             '<div class="{fields}grid grid-cols-1 items-start gap-6 @2xl:grid-cols-(--columns)"'
             ' data-columns="{column_count}"'

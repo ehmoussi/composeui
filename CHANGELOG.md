@@ -69,6 +69,9 @@ backends' modules included, can change in any release without an entry here.
   a search. With 10,000 rows, a click took 6 s and now takes 2.3 s. With 2,000 rows, it took 0.6 s
   and now takes 0.5 s. A `SourceTableView` still suits a long table better: it sends only the rows
   around those shown.
+- On the web, in Chrome and Edge, a page follows a change faster: the browser no longer computes the
+  style of the whole page again at each element that a change adds or removes. In an app of 1,900
+  elements, a filter that updates four charts and a table takes the browser 90 ms instead of 280 ms.
 - On the web, when the user starts a short job, the page shows its result sooner. It first asks for
   it 0.05 s after the start, then waits longer each time, up to 0.3 s. A job of 0.02 s shows after
   about 0.06 s instead of 0.3 s.

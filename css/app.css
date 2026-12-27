@@ -5,7 +5,8 @@
 /* uPlot 1.6.32's own, for the charts (see `WebChartRenderer`) */
 @import "./uPlot.min.css";
 @source "../src/composeui/webcore";
-@plugin "./vendor/daisyui.mjs" {
+/* its rules, some changed: see the file */
+@plugin "./daisyui.mjs" {
   themes: false;
 }
 
@@ -226,13 +227,14 @@ html {
   }
 }
 /* a grid whose own columns of 11rem all fit, with their gaps: each field in its cell, unless one
-   needs a line of its own */
+   needs a line of its own. `.cui-field-cell`, not `*`: after a `:has()`, Chromium restyles the
+   whole page for a rule that names nothing (see `daisyui.mjs`) */
 @container (23.5rem <= width < 42rem) {
   .cui-field-grid[data-columns="2"]:not(
       :has(> * > [data-cui="row"] > :is([data-cui="date_range_input"], [data-drop-area]):not([hidden]))
     ) {
     grid-template-columns: var(--columns);
-    & > * {
+    & > .cui-field-cell {
       grid-area: var(--area);
     }
   }
@@ -242,7 +244,7 @@ html {
       :has(> * > [data-cui="row"] > :is([data-cui="date_range_input"], [data-drop-area]):not([hidden]))
     ) {
     grid-template-columns: var(--columns);
-    & > * {
+    & > .cui-field-cell {
       grid-area: var(--area);
     }
   }
