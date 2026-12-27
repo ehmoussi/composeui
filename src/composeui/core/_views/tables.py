@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import array
 import contextlib
 import csv
 import datetime
@@ -36,6 +35,7 @@ from typing import (
 import attrs
 from typing_extensions import assert_never, override
 
+from composeui.core._selectedids import SelectedIds, compact_ids
 from composeui.core._views.actions import (
     ActionView,
     Menu,
@@ -2723,8 +2723,9 @@ class _Order(NamedTuple):
     total: Optional[int]
     #: None: the ranges alone were read, the rows keep their order
     ids: Optional[Sequence[Any]]
-    #: the ids selected when the order was asked that it shows
-    shown_selected: frozenset[Any]
+    #: the ids selected when the order was asked, and those of them that it shows
+    asked: SelectedIds
+    shown: SelectedIds
     #: the range each colored column colors by, if read with the order
     ranges: Optional[dict[str, Optional[tuple[float, float]]]] = None
 
@@ -2735,7 +2736,7 @@ def _ordered_ids(
     settings: Optional[tuple[Optional[Sort], str, Mapping[str, Filter]]],
     *,
     is_counting: bool,
-    selected: frozenset[Any],
+    selected: SelectedIds,
     colors: Optional[Mapping[str, ColorScale]] = None,
 ) -> _Order:
     """Ask `source` for its rows' count, if `is_counting`, then the ids of those shown.
@@ -2748,10 +2749,9 @@ def _ordered_ids(
     total = source.count() if is_counting else None
     ranges = None if colors is None else _column_ranges(source, colors)
     if settings is None:
-        return _Order(total, None, frozenset(), ranges)
-    ids = _compact_ids(source.ordered_ids(*settings))
-    shown = frozenset(row_id for row_id in ids if row_id in selected) if selected else frozenset()
-    return _Order(total, ids, shown, ranges)
+        return _Order(total, None, selected, selected, ranges)
+    ids = compact_ids(source.ordered_ids(*settings))
+    return _Order(total, ids, selected, selected.among(ids), ranges)
 
 
 class _RangedSource(Protocol):
@@ -2798,16 +2798,6 @@ def _check_ranges_readable(
             raise TypeError(msg)
 
 
-def _compact_ids(ids: Sequence[Any]) -> Sequence[Any]:
-    """Keep integer ids in an `array` (8 bytes each), any other ids in a list."""
-    if isinstance(ids, array.array) and ids.typecode == "q":
-        return ids  # e.g. `SqliteSource`'s, read into one: no copy
-    if all(isinstance(row_id, int) and not isinstance(row_id, bool) for row_id in ids):
-        with contextlib.suppress(OverflowError):
-            return array.array("q", ids)
-    return list(ids)
-
-
 @attrs.frozen
 class _Asked:
     """What gives the rows of a large table their order, and the first version of them."""
@@ -2838,8 +2828,10 @@ class SourceTableView(EnlargeMixin, View):
     The columns are the source's, by name: `sort_column`, the keys of `filters` and of
     `column_formats`. A filter is the text the user typed (see `parse_filter`), and the
     search looks in the text columns. The user selects rows as `selection_mode` allows:
-    `selected_ids` holds their ids, and `selection_changed` emits them when the user
-    changes them. The ids the app sets are kept as they are. A new order (a search, a
+    `selected_ids` holds their ids in the order they were selected, and `selection_changed`
+    emits them when the user changes them. Read them as a list that never changes. A range
+    of rows is kept as its two ends, whatever its length. ``list(view.selected_ids)`` makes a
+    plain list. The ids the app sets are kept as they are. A new order (a search, a
     filter, the source's `changed`) drops the selected rows it hides, and
     `selection_changed` emits. `row_activated` emits a row's id (a double click, Enter,
     or a click with `activates_on_click`, as on `TableView`).
@@ -2906,20 +2898,21 @@ class SourceTableView(EnlargeMixin, View):
                 leave_out(_FILTER_LEFT_OUT, table, column)
             return kept
         if name == "selected_ids":
-            ids = list(dict.fromkeys(value))
+            ids: Sequence[Any] = list(dict.fromkeys(value))
             if self.selection_mode is SelectionMode.SINGLE:
                 ids = ids[:1]
-            if ids != value:
+            if len(ids) != len(value):  # a study's come in a tuple
                 leave_out(_SELECTION_LEFT_OUT, table, "selected_ids", len(ids), len(value))
             return ids
         return value
 
-    def _check_selected_ids(self, _attribute: attrs.Attribute[Any], ids: list[Any]) -> None:
+    def _check_selected_ids(self, _attribute: attrs.Attribute[Any], ids: Sequence[Any]) -> None:
         name = type(self).__name__
         if self.selection_mode is SelectionMode.SINGLE and len(ids) > 1:
             msg = f"Cannot set {name}.selected_ids to {ids}: the table selects a single row."
             raise ValueError(msg)
-        if len(set(ids)) != len(ids):
+        # the table's own hold no id twice
+        if not isinstance(ids, SelectedIds) and len(set(ids)) != len(ids):
             msg = f"Cannot set {name}.selected_ids to {ids}: a row is selected twice."
             raise ValueError(msg)
 
@@ -3080,19 +3073,20 @@ class SourceTableView(EnlargeMixin, View):
         on_setattr=[attrs.setters.validate, _reorder],
     )
 
-    def _reconcile_selected(self, attribute: attrs.Attribute[Any], ids: list[Any]) -> list[Any]:
-        """Keep the selected ids in a set too, for `is_selected`, and notify the renderer."""
-        object.__setattr__(self, "_selected", set(ids))
-        return cast("list[Any]", notify_renderer(self, attribute, ids))
+    def _reconcile_selected(
+        self, attribute: attrs.Attribute[Any], ids: Sequence[Any]
+    ) -> Sequence[Any]:
+        """Keep the selected ids as `SelectedIds`, and notify the renderer."""
+        return cast("Sequence[Any]", notify_renderer(self, attribute, SelectedIds.of(ids)))
 
     # after the settings: loading saved state selects the rows once in their order
-    selected_ids: list[Any] = attrs.field(
-        factory=list,
+    selected_ids: Sequence[Any] = attrs.field(
+        factory=SelectedIds,
         validator=[_check_selected_ids],
         on_setattr=[attrs.setters.validate, _reconcile_selected],
     )
     # signals
-    selection_changed: Signal[list[Any]] = attrs.Factory(Signal[list[Any]])
+    selection_changed: Signal[Sequence[Any]] = attrs.Factory(Signal[Sequence[Any]])
     row_activated: Signal[Any] = attrs.Factory(Signal[Any])
     #: whether a click opens a row too, instead of a double click: the app's, not a study's
     activates_on_click: bool = attrs.field(default=False, metadata={OMIT: True})
@@ -3108,8 +3102,6 @@ class SourceTableView(EnlargeMixin, View):
     _cache: OrderedDict[Any, Sequence[Any]] = attrs.field(
         factory=OrderedDict, init=False, repr=False, metadata={OMIT: True, _DATA: True}
     )
-    #: `selected_ids`, as a set
-    _selected: set[Any] = attrs.field(factory=set, init=False, repr=False, metadata={OMIT: True})
     #: the number of the source's rows, before any search or filter
     _total: int = attrs.field(default=0, init=False, repr=False, metadata={OMIT: True})
     #: the position the user clicked last, where a range they extend starts
@@ -3170,7 +3162,8 @@ class SourceTableView(EnlargeMixin, View):
     @override
     def __attrs_post_init__(self) -> None:
         super().__attrs_post_init__()
-        self._selected = set(self.selected_ids)
+        # once checked: the validator takes the ids given
+        set_value(self, "selected_ids", SelectedIds.of(self.selected_ids))
         self.source = self.source
 
     @property
@@ -3252,20 +3245,37 @@ class SourceTableView(EnlargeMixin, View):
         as a spreadsheet takes them. A tab or a line break in a cell is a space. The rows
         are read from the source a window at a time, outside the table's cache.
         """
-        if self.source is None or len(self._selected) == 0:
-            return ""
-        selected = self._selected
-        ids = [row_id for row_id in self._order if row_id in selected]
-        columns = self.source.columns
+        return "".join(self._selection_chunks())
+
+    def _selection_chunks(self) -> Iterator[str]:
+        """Get `selection_text` in pieces, a window of rows each, so that it needn't fit in memory.
+
+        The rows selected at the call, in the order shown then, as `csv_chunks`.
+        """
+        source = self.source
+        if source is None or len(self.selected_ids) == 0:
+            return iter(())
+        columns = source.columns
         names = [column.name for column in columns]
-        lines: list[str] = []
-        for start in range(0, len(ids), SOURCE_TABLE_WINDOW):
-            window = ids[start : start + SOURCE_TABLE_WINDOW]
-            values = self.source.cells(window, names)
-            for row_id in window:
-                cells = self._cells(columns, values.get(row_id, ()))
-                lines.append("\t".join(" ".join(cell.split()) for cell in cells))
-        return "\n".join(lines)
+        parts = self._selection.in_order_of(self._order)
+
+        def chunks() -> Iterator[str]:
+            line_break = ""
+            for ids, first, stop in parts:
+                for start in range(first, stop, SOURCE_TABLE_WINDOW):
+                    window = ids[start : min(start + SOURCE_TABLE_WINDOW, stop)]
+                    values = source.cells(window, names)
+                    lines = (
+                        "\t".join(
+                            " ".join(cell.split())
+                            for cell in self._cells(columns, values.get(row_id, ()))
+                        )
+                        for row_id in window
+                    )
+                    yield line_break + "\n".join(lines)
+                    line_break = "\n"
+
+        return chunks()
 
     def csv_chunks(self) -> Iterator[str]:
         """Get the rows shown as CSV, in pieces: the headers, then a window of rows each.
@@ -3337,7 +3347,16 @@ class SourceTableView(EnlargeMixin, View):
 
     def is_selected(self, row_id: Any) -> bool:
         """Tell whether the row `row_id` is selected."""
-        return row_id in self._selected
+        return row_id in self.selected_ids
+
+    @property
+    def _selection(self) -> SelectedIds:
+        """Get `selected_ids` as the table keeps them."""
+        return cast("SelectedIds", self.selected_ids)
+
+    def _is_selected_at(self, position: int) -> bool:
+        """Tell whether the row at `position` is selected, faster than `is_selected` its id."""
+        return position < len(self._order) and self._selection.holds(self._order, position)
 
     def select_at(self, position: int) -> None:
         """Select the row at `position` as the user's click does, and say so if it changed.
@@ -3349,14 +3368,12 @@ class SourceTableView(EnlargeMixin, View):
             return
         (row_id,) = ids
         is_single = self.selection_mode is SelectionMode.SINGLE
-        self._range_start = _RangeStart(position, is_single or row_id not in self._selected)
-        if self.selection_mode is SelectionMode.SINGLE:
-            selected = [row_id]
-        elif row_id in self._selected:
-            selected = [selected_id for selected_id in self.selected_ids if selected_id != row_id]
+        adds = is_single or not self._is_selected_at(position)
+        self._range_start = _RangeStart(position, adds)
+        if is_single:
+            self._select(SelectedIds([row_id]))
         else:
-            selected = [*self.selected_ids, row_id]
-        self._select(selected)
+            self._select_rows(position, position + 1, adds=adds)
 
     def extend_to(self, position: int) -> None:
         """Add the rows from the one clicked last to `position`, as a Shift+click does.
@@ -3368,14 +3385,12 @@ class SourceTableView(EnlargeMixin, View):
         if self.selection_mode is SelectionMode.SINGLE or start is None:
             self.select_at(position)
             return
-        first, last = sorted((start.row, position))
-        ids = self.ids(first, last + 1)
-        if start.adds:
-            added = [row_id for row_id in ids if row_id not in self._selected]
-            self._select([*self.selected_ids, *added])
-        else:
-            removed = set(ids)
-            self._select([row_id for row_id in self.selected_ids if row_id not in removed])
+        first, last = sorted((start.row, max(position, 0)))
+        self._select_rows(first, min(last + 1, len(self._order)), adds=start.adds)
+
+    def _select_rows(self, first: int, stop: int, *, adds: bool) -> None:
+        change = self._selection.with_rows if adds else self._selection.without_rows
+        self._select(change(self._order, first, stop))
 
     def activate_at(self, position: int) -> None:
         """Emit `row_activated` with the id of the row at `position`, as a double click."""
@@ -3393,7 +3408,7 @@ class SourceTableView(EnlargeMixin, View):
         if self.selection_mode is SelectionMode.SINGLE and len(self.selected_ids) == 1:
             self.row_activated.emit(self.selected_ids[0])
 
-    def _select(self, selected: list[Any]) -> None:
+    def _select(self, selected: SelectedIds) -> None:
         if selected != self.selected_ids:
             self.selected_ids = selected
             self.selection_changed.emit(selected)
@@ -3489,7 +3504,7 @@ class SourceTableView(EnlargeMixin, View):
         is_announced, self._selection_cleared = self._selection_cleared, False
         # a selection made while a job ordered the rows was emitted, and is the current one
         if is_announced and len(self.selected_ids) == 0:
-            self.selection_changed.emit([])
+            self.selection_changed.emit(self.selected_ids)
 
     def _drop_selection_of_other_rows(self, source: Optional[TableSource[Any]]) -> bool:
         """Clear the selection if `source`'s ids name other rows, and tell whether it did.
@@ -3540,36 +3555,33 @@ class SourceTableView(EnlargeMixin, View):
         source = self.source
         jobs = self._ordering_jobs()
         if source is None:
-            self._show_order(None, _Order(0, [], frozenset()))
+            self._show_order(None, _Order(0, [], self._selection, SelectedIds()))
         elif jobs is None:
             settings = None if ranges_only else self._order_settings(source)
-            selected = frozenset(self._selected)
             order = _ordered_ids(
                 None,
                 source,
                 settings,
                 is_counting=self._recount,
-                selected=selected,
+                selected=self._selection,
                 colors=self._colors_to_range(),
             )
-            self._show_order(source, order, selected)
+            self._show_order(source, order)
         elif self._ordering:
             self._order_pending = True
         else:
             request = self._order_request
             self._set_ordering(is_ordering=True)
             settings = None if ranges_only else self._order_settings(source)
-            # a copy: the user selects rows of the old order while the job runs
-            selected = frozenset(self._selected)
             job = jobs.start(
                 _ordered_ids,
                 source,
                 settings,
                 is_counting=self._recount,
-                selected=selected,
+                selected=self._selection,
                 colors=self._colors_to_range(),
             )
-            job.finished.connect(lambda order: self._ordered(request, order, selected))
+            job.finished.connect(lambda order: self._ordered(request, order))
             job.failed.connect(lambda _error: self._ordered(request, None))
 
     def _colors_to_range(self) -> Optional[dict[str, ColorScale]]:
@@ -3595,9 +3607,7 @@ class SourceTableView(EnlargeMixin, View):
             self._set_ordering(is_ordering=False)
             self._read_order()
 
-    def _ordered(
-        self, request: int, order: Optional[_Order], selected: frozenset[Any] = frozenset()
-    ) -> None:
+    def _ordered(self, request: int, order: Optional[_Order]) -> None:
         """Show the order a job got for `request`, unless a newer one was asked meanwhile.
 
         A newer request waiting for the job orders now; one answered at once (e.g. the
@@ -3606,7 +3616,7 @@ class SourceTableView(EnlargeMixin, View):
         self._set_ordering(is_ordering=False)
         if request == self._order_request:
             if order is not None:
-                self._show_order(self.source, order, selected)
+                self._show_order(self.source, order)
             else:  # it failed, logged: the old order stays
                 self._announce_cleared_selection()
         elif self._order_pending:
@@ -3686,16 +3696,11 @@ class SourceTableView(EnlargeMixin, View):
                 colors.append(scale.color(value, low=span[0], high=span[1]))
         return colors
 
-    def _show_order(
-        self,
-        source: Optional[TableSource[Any]],
-        order: _Order,
-        asked: frozenset[Any] = frozenset(),
-    ) -> None:
+    def _show_order(self, source: Optional[TableSource[Any]], order: _Order) -> None:
         """Show the rows of `order`, drop the selected ones it hides, emit `ordered`.
 
-        `asked` holds the ids selected when the order was asked, whose shown ones the order
-        found. Only the rows selected since are looked for in the order, on this thread.
+        The order found which ids it shows of those selected when it was asked. Only a
+        selection changed since is looked for in the order here, on this thread.
         """
         if order.total is not None:
             self._total, self._recount = order.total, False
@@ -3708,14 +3713,13 @@ class SourceTableView(EnlargeMixin, View):
         self._refresh_order()
         emit_if_made(self, "ordered")  # most tables' isn't connected: don't make it
         if len(self.selected_ids) > 0:
-            selected_since = self._selected - asked
-            shown = order.shown_selected
-            if selected_since:  # e.g. clicked while a job ordered: a pass over every id
-                shown = shown | {row_id for row_id in order.ids if row_id in selected_since}
-            kept = [row_id for row_id in self.selected_ids if row_id in shown]
-            if kept != self.selected_ids:
-                self.selected_ids = kept
-                self.selection_changed.emit(kept)
+            selected = self._selection
+            # e.g. clicked while a job ordered: a pass over every id
+            shown = order.shown if selected is order.asked else selected.among(order.ids)
+            shown.release_order(order.ids)
+            if len(shown) < len(selected):
+                self.selected_ids = shown
+                self.selection_changed.emit(shown)
         self._announce_cleared_selection()
 
     def _order_settings(

@@ -17,6 +17,13 @@ backends' modules included, can change in any release without an entry here.
 
 ### Changed
 
+- **Breaking:** `SourceTableView.selected_ids` is no longer a `list`, but a sequence that keeps the
+  two ends of a range of rows, not each id. A loop, `len`, `in`, an index, a slice, `+` and `==`
+  with a list work as before. `isinstance(ids, list)` is now false, and the sequence has no `copy`
+  method. For these, and for a function that takes only a list, such as `json.dumps`, write
+  `list(table.selected_ids)`. `selection_changed` emits the same sequence: a callback with type
+  hints takes a `Sequence[int]`, not a `list[int]`. A million rows selected with Shift+click no
+  longer take 70 MB of memory.
 - In a `SourceTableView` on Qt and Textual, Shift+click after a click that deselected its row
   deselects the rows from it. Before, it selected them.
 - On Textual, a `TableView` or a `RecordTableView` with `SelectionMode.MULTIPLE` shows the rows that

@@ -49,7 +49,7 @@ class SourceTableLike(Protocol):
     def row_count(self) -> int: ...
     def rows(self, start: int, stop: int) -> list[tuple[Any, list[str]]]: ...
     def cell_colors(self, row_id: Any) -> list[str | None]: ...
-    def is_selected(self, row_id: Any) -> bool: ...
+    def _is_selected_at(self, position: int) -> bool: ...
 
 
 class ComposeSourceTable(ScrollView, can_focus=True):
@@ -261,7 +261,7 @@ class ComposeSourceTable(ScrollView, can_focus=True):
         row_id, cells = rows[0]
         position = f"{row + 1:,}".rjust(number_width - 1) + " " if number_width > 0 else ""
         style = self.rich_style
-        is_selected = self._table.is_selected(row_id)
+        is_selected = self._table._is_selected_at(row)  # noqa: SLF001 (its renderer's widget)
         if is_selected:
             style += self.get_component_rich_style("data-table--selected")
         elif row % 2 == 1:

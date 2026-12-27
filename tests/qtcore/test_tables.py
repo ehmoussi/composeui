@@ -99,7 +99,7 @@ from tests.tables import (
 )
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Mapping
+    from collections.abc import Callable, Mapping, Sequence
     from pathlib import Path
 
     from pytestqt.qtbot import QtBot
@@ -1878,7 +1878,7 @@ def test_a_job_s_order_keeps_the_selected_rows_it_shows_those_selected_meanwhile
     table.select_at(last - 1)
     table.select_at(5)
     assert table.selected_ids == [3, last, last - 1, 5]
-    emitted: list[list[Any]] = []
+    emitted: list[Sequence[Any]] = []
     table.selection_changed.connect(emitted.append)
     source.gate.set()
     qtbot.waitUntil(lambda: not table.is_ordering)
@@ -1913,7 +1913,7 @@ class _PositionalGatedSource(GatedSource):
 
 def _positional_rows(
     qtbot: QtBot,
-) -> tuple[GatedMainView, _PositionalGatedSource, list[tuple[list[Any], int]]]:
+) -> tuple[GatedMainView, _PositionalGatedSource, list[tuple[Sequence[Any], int]]]:
     """Get a table ordering in a job, a row selected, and what each emission of it could read."""
     view = GatedMainView()
     view.render(RendererType.QT)
@@ -1923,9 +1923,9 @@ def _positional_rows(
     view.table.source = source
     qtbot.waitUntil(lambda: not view.table.is_ordering)
     view.table.selected_ids = [3]
-    emitted: list[tuple[list[Any], int]] = []
+    emitted: list[tuple[Sequence[Any], int]] = []
 
-    def record(selected: list[Any]) -> None:
+    def record(selected: Sequence[Any]) -> None:
         emitted.append((selected, view.table.total))
 
     view.table.selection_changed.connect(record)

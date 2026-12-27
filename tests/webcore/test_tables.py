@@ -67,7 +67,7 @@ from tests.tables import (
 )
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Iterator
+    from collections.abc import Callable, Iterator, Sequence
 
     if sys.version_info >= (3, 11):
         import httpx2 as httpx
@@ -1877,7 +1877,7 @@ def test_a_click_on_a_large_table_s_older_page_selects_the_row_that_the_page_sho
     table_id = _widget_id(table.renderer)
     version = _version(page, f"{table_id}-rows")
     kitchen, hall, _bedroom = table.ids(0, 3)
-    emitted: list[list[object]] = []
+    emitted: list[Sequence[object]] = []
     table.selection_changed.connect(emitted.append)
 
     table.sort_by("name")  # Bedroom, Hall, Kitchen: the page doesn't show them yet
@@ -1906,7 +1906,7 @@ def test_a_click_on_a_large_table_s_older_page_selects_no_row_of_another_source(
     version = _version(page, f"{table_id}-rows")
 
     table.source = ListSource(Room, {"name": "Room"}, [Room("Attic", 15.0), Room("Cellar", 12.0)])
-    emitted: list[list[object]] = []
+    emitted: list[Sequence[object]] = []
     table.selection_changed.connect(emitted.append)
     answer = _click_as_drawn(rooms_data_client, table_id, "0", version)
     assert len(_window(answer, table_id)) == 2

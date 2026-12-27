@@ -47,7 +47,7 @@ class SourceTableLike(Protocol):
     def row_count(self) -> int: ...
     def rows(self, start: int, stop: int) -> list[tuple[Any, list[str]]]: ...
     def cell_colors(self, row_id: Any) -> list[str | None]: ...
-    def is_selected(self, row_id: Any) -> bool: ...
+    def _is_selected_at(self, position: int) -> bool: ...
 
 
 class QSourceTableModel(QAbstractTableModel):
@@ -113,10 +113,10 @@ class QSourceTableModel(QAbstractTableModel):
                 return None  # pragma: no cover
             row_id, cells = rows[0]
             self._row = (index.row(), row_id, cells, self._table.cell_colors(row_id))
-        _position, row_id, cells, colors = self._row
+        position, _row_id, cells, colors = self._row
         column = index.column()
         if role in looks:
-            if self._table.is_selected(row_id):
+            if self._table._is_selected_at(position):  # noqa: SLF001 (its renderer's widget)
                 return QApplication.palette().brush(looks[role])
             background = colors[column] if column < len(colors) else None
             if background is None:

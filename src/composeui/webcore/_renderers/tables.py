@@ -15,11 +15,11 @@ import attrs
 from markupsafe import Markup, escape
 from typing_extensions import Protocol, assert_never, override
 
+from composeui.core._selectedids import compact_ids
 from composeui.core._views.tables import (
     PLAIN_CELL,
     ClickAction,
     SourceTableByPosition,
-    _compact_ids,
     click_action,
     split_pattern,
 )
@@ -1997,8 +1997,8 @@ class SourceTableViewLike(ViewLike, Protocol):
     filters: dict[str, str]
     filterable_columns: list[str]
     filter_texts: dict[str, str]
-    selected_ids: list[Any]
-    selection_changed: Signal[list[Any]]
+    selected_ids: Sequence[Any]
+    selection_changed: Signal[Sequence[Any]]
     _rows_version: int
     _row_ids_scope: object | None
 
@@ -2016,7 +2016,7 @@ class SourceTableViewLike(ViewLike, Protocol):
     def rows(self, start: int, stop: int) -> list[tuple[Any, list[str]]]: ...
     def cell_colors(self, row_id: Any) -> list[str | None]: ...
     def sort_by(self, column: str) -> None: ...
-    def is_selected(self, row_id: Any) -> bool: ...
+    def _is_selected_at(self, position: int) -> bool: ...
     def select_at(self, position: int) -> None: ...
     def extend_to(self, position: int) -> None: ...
     def activate_at(self, position: int) -> None: ...
@@ -2297,7 +2297,7 @@ class WebSourceTableRenderer(WebFilterBarRenderer[SourceTableViewLike]):
             self._drawn.clear()
             self._drawn_scope = scope
         window = str(self._version), start
-        self._drawn[window] = _compact_ids(ids)
+        self._drawn[window] = compact_ids(ids)
         self._drawn.move_to_end(window)
         if len(self._drawn) > _DRAWN_WINDOWS:
             self._drawn.popitem(last=False)
@@ -2408,7 +2408,7 @@ class WebSourceTableRenderer(WebFilterBarRenderer[SourceTableViewLike]):
         self, position: int, row_id: Any, cells: list[str], *, is_focused: bool
     ) -> Markup:
         """Render a row: its position, then its cells; a click or Enter selects it."""
-        is_selected = self._view.is_selected(row_id)
+        is_selected = self._view._is_selected_at(position)  # noqa: SLF001 (its renderer)
         if self._view.selection_mode is SelectionMode.MULTIPLE:
             selected: Markup = Html(' aria-selected="{}"').format(
                 "true" if is_selected else "false"

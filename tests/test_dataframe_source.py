@@ -57,7 +57,7 @@ from composeui.core.view import (
 from tests.growth import growth
 
 if TYPE_CHECKING:
-    from collections.abc import Hashable, Iterator
+    from collections.abc import Hashable, Iterator, Sequence
     from pathlib import Path
 
     from narwhals.stable.v2.typing import IntoDataFrame, IntoFrame
@@ -807,7 +807,7 @@ def test_new_rows_clear_the_selection_of_positions_and_emit_it(
 ) -> None:
     table = SourceTableView(source=DataFrameSource(_FIRST_ROWS))
     table.selected_ids = [1]
-    emitted: list[list[Any]] = []
+    emitted: list[Sequence[Any]] = []
     table.selection_changed.connect(emitted.append)
 
     replace(table)
@@ -829,7 +829,7 @@ def test_new_rows_with_ids_keep_the_selection_of_the_rows_still_there() -> None:
     source = DataFrameSource(_FIRST_ROWS, id_column="id")
     table = SourceTableView(source=source)
     table.selected_ids = [11]
-    emitted: list[list[Any]] = []
+    emitted: list[Sequence[Any]] = []
     table.selection_changed.connect(emitted.append)
 
     source.frame = pl.DataFrame({"id": [11, 13], "name": ["new b", "d"]})

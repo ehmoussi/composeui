@@ -523,7 +523,7 @@ async def test_a_click_before_a_change_of_the_selection_mode_starts_no_range(
 ) -> None:
     main_view = _TrialsMainView()
     table = main_view.small if kind == "small" else main_view.large
-    emitted: list[list[int]] = []
+    emitted: list[Sequence[int]] = []
     table.selection_changed.connect(emitted.append)
     async with driver.open(main_view):
         await driver.click_row(table, 1)
