@@ -4,10 +4,13 @@ from __future__ import annotations
 
 import asyncio
 import errno
+import json
+import os
 import shutil
 import sys
 import tempfile
 import threading
+import tracemalloc
 import types
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -28,16 +31,28 @@ from hypothesis.stateful import (
     precondition,
     rule,
 )
+from starlette.applications import Starlette
 from starlette.requests import Request
 
 from composeui.core.application import WebSettings
 from composeui.core.client import ClientCapabilities
+from composeui.core.sqlitemodel import (
+    DatabaseModel,
+    SqliteDatabase,
+    SqliteTable,
+    per_session,
+    table,
+)
+from composeui.core.study import save_study
 from composeui.core.view import (
+    FileMenu,
     FilePathInputView,
+    InputView,
     MainView,
     child,
     define_view,
 )
+from composeui.webcore import session as websession
 from composeui.webcore.limits import MAX_BODY_SIZE, MAX_FORM_FIELDS
 from composeui.webcore.session import SessionEndedError, SessionStore, WebSession
 from composeui.webcore.uploads import (
@@ -48,7 +63,7 @@ from composeui.webcore.uploads import (
     UploadRefusal,
     receive_upload,
 )
-from composeui.webcore.webapplication import WebApplication
+from composeui.webcore.webapplication import WebApplication, WebModelApplication
 from tests.datafiles import DataFileMainView
 from tests.hello import HelloMainView
 
@@ -72,6 +87,7 @@ from tests.webcore.support import (
     _field_id,
     _part,
     _pick_file,
+    _session_of,
     _swapped,
     _type_name,
     _widget_id,
@@ -919,6 +935,199 @@ def test_open_takes_a_study_over_the_default_size_through_each_layer(
         )
         assert saved.status_code == 200
         assert main_view.notification.message == ""
+
+
+def _close_session(client: TestClient) -> None:
+    app = client.app
+    assert isinstance(app, Starlette)
+    _session_of(app, client).close()
+
+
+def _post_study(
+    client: TestClient, main_view: HelloMainView, name: str, *, filename: str = "study.hello"
+) -> str:
+    """Post a study of a user called `name` with Open's action; get the answer."""
+    study = json.dumps({"form": {"name": {"text": name}}}).encode()
+    response: httpx.Response = client.post(
+        "/_composeui/state",
+        files={"file": (filename, study)},
+        data={"trigger": _action_id(main_view.file_menu.open_file)},
+    )
+    return response.text
+
+
+@pytest.fixture
+def temporary(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Path:
+    """Get the system's temporary folder, empty."""
+    monkeypatch.setattr(tempfile, "tempdir", str(tmp_path))
+    return tmp_path
+
+
+@pytest.mark.parametrize("end", ["discard", "cancel", "escape", "session"])
+def test_a_study_that_open_received_stays_on_the_disk_until_the_question_ends(
+    main_view: HelloMainView, client: TestClient, temporary: Path, end: str
+) -> None:
+    _type_name(client, main_view, "Bob")
+    _post_study(client, main_view, "Ada")
+    assert main_view.discard_changes.is_visible
+    assert len([path for path in _files_in(temporary) if path.is_file()]) == 1
+
+    if end == "session":
+        _close_session(client)
+    else:
+        event = {"discard": "accept", "cancel": "reject", "escape": "dismiss"}[end]
+        question = f"/_composeui/widget/{_widget_id(main_view.discard_changes.renderer)}"
+        assert client.post(question, data={"event": event}).status_code == 200
+
+    assert _files_in(temporary) == []
+    assert main_view.form.name.text == ("Ada" if end == "discard" else "Bob")
+
+
+def test_another_open_replaces_the_study_that_waits_unless_it_is_refused(
+    main_view: HelloMainView, client: TestClient, temporary: Path
+) -> None:
+    def waiting() -> list[Path]:
+        return [path for path in _files_in(temporary) if path.is_file()]
+
+    _type_name(client, main_view, "Bob")
+    _post_study(client, main_view, "Ada")
+    first = waiting()
+
+    _post_study(client, main_view, "Eve", filename="study.pipe")
+    assert waiting() == first
+    _post_study(client, main_view, "Zoe")
+    (second,) = waiting()
+    assert [second] != first
+
+    main_view.discard_changes.accept()
+    assert main_view.form.name.text == "Zoe"
+    assert _files_in(temporary) == []
+
+
+@pytest.mark.parametrize("study", ["opened", "damaged", "callback-fails"])
+def test_a_study_opened_without_a_question_leaves_no_file(
+    main_view: HelloMainView, client: TestClient, temporary: Path, study: str
+) -> None:
+    held: list[Path] = []
+
+    def on_loaded() -> None:
+        held.extend(path for path in _files_in(temporary) if path.is_file())
+        if study == "callback-fails":
+            msg = "the app's own"
+            raise ValueError(msg)
+
+    main_view.loaded.connect(on_loaded)
+
+    if study == "damaged":
+        files = {"file": ("study.hello", b"{")}
+        trigger = {"trigger": _action_id(main_view.file_menu.open_file)}
+        answer = client.post("/_composeui/state", files=files, data=trigger).text
+        assert "Can&#39;t open" in answer
+    elif study == "callback-fails":
+        # the error kept: its traceback holds the call that opened the study
+        with pytest.raises(ValueError, match="the app's own") as failure:
+            _post_study(client, main_view, "Ada")
+        assert _files_in(temporary) == []
+        assert failure.value.__traceback__ is not None
+    else:
+        _post_study(client, main_view, "Ada")
+
+    assert _files_in(temporary) == []
+    assert len(held) == (0 if study == "damaged" else 1)  # one copy of the file, not two
+
+
+def test_open_says_when_the_disk_has_no_room_to_keep_the_study(
+    main_view: HelloMainView, client: TestClient, monkeypatch: pytest.MonkeyPatch, temporary: Path
+) -> None:
+    monkeypatch.setattr(websession, "scratch_directory", lambda: temporary / "missing")
+
+    answer = _post_study(client, main_view, "Ada")
+
+    assert "the server has no room for it right now" in answer
+    assert main_view.form.name.text != "Ada"
+    assert _files_in(temporary) == []
+
+
+def test_a_study_that_open_can_t_keep_leaves_the_one_that_waits_to_the_session(
+    main_view: HelloMainView, client: TestClient, monkeypatch: pytest.MonkeyPatch, temporary: Path
+) -> None:
+    _type_name(client, main_view, "Bob")
+    _post_study(client, main_view, "Ada")
+    waiting = _files_in(temporary)
+
+    def refuse(_source: str, _target: str) -> None:
+        raise OSError(errno.ENOSPC, "full")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(shutil, "move", refuse)
+        answer = _post_study(client, main_view, "Zoe")
+    assert "the server has no room for it right now" in answer
+    assert _files_in(temporary) == waiting
+
+    _close_session(client)
+    assert _files_in(temporary) == []
+
+
+class _Blobs(SqliteTable):
+    create = "CREATE TABLE blob(data BLOB);"
+
+    def add(self, data: bytes) -> None:
+        with self.connection() as db:
+            db.execute("INSERT INTO blob VALUES (?)", (data,))
+
+    def size(self) -> int:
+        return sum(self.fetch_column("SELECT length(data) FROM blob"))
+
+
+class _BlobDatabase(SqliteDatabase):
+    blobs = table(_Blobs)
+
+
+class _BlobModel(DatabaseModel):
+    study = per_session(_BlobDatabase)
+
+
+@define_view
+class _BlobMainView(MainView):
+    extension = ".blobs"
+
+    file_menu: FileMenu = child(FileMenu)
+    note: InputView = child(InputView)
+
+
+def test_open_keeps_no_study_with_a_database_in_memory(tmp_path: Path) -> None:
+    size = 32 * 1024 * 1024
+    saved = _BlobModel()
+    saved.study.blobs.add(os.urandom(size))  # which the archive can't compress
+    received = tmp_path / "received"
+    save_study(_BlobMainView(), saved, received)
+    saved.close()
+    app = WebModelApplication(
+        build_main_view=_BlobMainView,
+        build_model=_BlobModel,
+        setup_model=lambda _view, _model: None,
+    ).create_starlette_app()
+    with _Browser(app) as client:
+        client.get("/")
+        session = _session_of(app, client)
+        main_view, model = session.main_view, session.model
+        assert isinstance(main_view, _BlobMainView)
+        assert isinstance(model, _BlobModel)
+        main_view.note.text = "not saved"
+
+        # not through the client, which keeps the file that it posts in memory
+        tracemalloc.start()
+        try:
+            session.load_state(_action_id(main_view.file_menu.open_file), "a.blobs", received)
+            assert main_view.discard_changes.is_visible
+            main_view.discard_changes.accept()
+            peak = tracemalloc.get_traced_memory()[1]
+        finally:
+            tracemalloc.stop()
+
+        assert model.study.blobs.size() == size
+    # Python copies files by blocks of 1 MiB on Windows, a few at once, whatever the study's size
+    assert peak < size / 2
 
 
 @pytest.mark.parametrize(

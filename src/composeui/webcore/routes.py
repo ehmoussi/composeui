@@ -80,6 +80,7 @@ from composeui.webcore.webrenderer import UnsupportedEventError, is_index
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping
     from contextlib import AbstractContextManager
+    from pathlib import Path
 
     from markupsafe import Markup
     from starlette.requests import Request
@@ -1157,26 +1158,25 @@ async def state_upload(request: Request) -> Response:
     limit, free_disk = study_limit(session.main_view), study_free_disk(session.main_view)
     with session.held(), _answering(request):
         async with receive_upload(request, limit, free_disk) as (upload, fields):
-            content: bytes | UploadRefusal
+            received: Path | UploadRefusal
             if upload is None:
                 if "too_large" not in fields:
                     return PlainTextResponse("No file uploaded", status_code=400)
-                filename, content = fields["too_large"], UploadRefusal.TOO_LARGE
+                filename, received = fields["too_large"], UploadRefusal.TOO_LARGE
             elif len(upload.files) > 1:
                 return PlainTextResponse("Open takes one file", status_code=400)
             else:
-                filename = upload.files[0].filename
-                if upload.refusal is None:
-                    content = await run_in_threadpool(upload.files[0].path.read_bytes)
-                else:
-                    content = upload.refusal  # the file is cut
-        try:
-            async with session.post_order.turn(request.headers):
-                answer = await run_in_threadpool(
-                    session.load_state, fields.get("trigger"), filename, content
-                )
-        except UnsupportedEventError as e:  # e.g. Open disabled since the page showed it
-            return PlainTextResponse(str(e), status_code=400)
+                file = upload.files[0]
+                filename = file.filename
+                # refused, the file is cut
+                received = file.path if upload.refusal is None else upload.refusal
+            try:
+                async with session.post_order.turn(request.headers):
+                    answer = await run_in_threadpool(
+                        session.load_state, fields.get("trigger"), filename, received
+                    )
+            except UnsupportedEventError as e:  # e.g. Open disabled since the page showed it
+                return PlainTextResponse(str(e), status_code=400)
         return await _widget_response(request, session, answer)
 
 

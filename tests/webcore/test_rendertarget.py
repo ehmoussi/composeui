@@ -166,13 +166,23 @@ class _Import:
 class _Bench:
     """The sessions and the events of a test, ended after it even if it fails."""
 
-    def __init__(self) -> None:
+    def __init__(self, folder: Path) -> None:
+        self._folder = folder
         self._sessions: list[WebSession] = []
         self._events: list[threading.Event] = []
 
     def session(self, model: DatabaseModel) -> WebSession:
         self._sessions.append(WebSession(_PipeMainView(), model))
         return self._sessions[-1]
+
+    def received_study(self, pipe: str) -> tuple[str, Path]:
+        """Get the name and the file of a study with `pipe`, as Open receives them."""
+        model = _PipeModel()
+        model.study.pipes.add(pipe)
+        name, study, _type = self.session(model).save_state()
+        received = self._folder / "received"
+        received.write_bytes(study)
+        return name, received
 
     def event(self) -> threading.Event:
         """Get an event that the end of the test sets."""
@@ -194,8 +204,8 @@ class _Bench:
 
 
 @pytest.fixture
-def bench() -> Iterator[_Bench]:
-    bench = _Bench()
+def bench(tmp_path_factory: pytest.TempPathFactory) -> Iterator[_Bench]:
+    bench = _Bench(tmp_path_factory.mktemp("bench"))
     yield bench
     bench.end()
 
@@ -777,9 +787,7 @@ def test_new_and_open_wait_for_the_transaction_of_a_job_that_waits_for_the_page(
     is_replaced: bool,
 ) -> None:
     importing, session = served.importing, served.session
-    saved_model = _PipeModel()
-    saved_model.study.pipes.add("saved")
-    name, study, _type = bench.session(saved_model).save_state()
+    name, received = bench.received_study("saved")
     importing.writes_again = True
     if is_replaced:
         importing.replace()
@@ -801,7 +809,7 @@ def test_new_and_open_wait_for_the_transaction_of_a_job_that_waits_for_the_page(
         importing.may_report.set()
         _wait_for_the_page_wait()
         if opens:
-            session.load_state(_action_id(menu.open_file), name, study)
+            session.load_state(_action_id(menu.open_file), name, received)
         else:
             session.handle_event(_action_id(menu.new), "triggered", {})
 
@@ -836,9 +844,7 @@ def test_new_and_open_drop_a_job_that_the_end_of_another_starts(
     served: _Served, bench: _Bench, opens: bool
 ) -> None:
     importing, view, session = served.importing, served.importing.view, served.session
-    saved_model = _PipeModel()
-    saved_model.study.pipes.add("saved")
-    name, study, _type = bench.session(saved_model).save_state()
+    name, received = bench.received_study("saved")
     ended: list[object] = []
     running: list[bool] = []
     unsaved: list[bool] = []
@@ -861,7 +867,7 @@ def test_new_and_open_drop_a_job_that_the_end_of_another_starts(
         importing.may_report.set()
         _wait_for_the_page_wait()
         if opens:
-            session.load_state(_action_id(view.file_menu.open_file), name, study)
+            session.load_state(_action_id(view.file_menu.open_file), name, received)
         else:
             session.handle_event(_action_id(view.file_menu.new), "triggered", {})
 
@@ -907,9 +913,7 @@ def test_a_callback_that_fails_once_the_study_is_open_does_not_tell_that_the_fil
     served: _Served, bench: _Bench
 ) -> None:
     importing, view, session = served.importing, served.importing.view, served.session
-    saved_model = _PipeModel()
-    saved_model.study.pipes.add("saved")
-    name, study, _type = bench.session(saved_model).save_state()
+    name, received = bench.received_study("saved")
     running: list[bool] = []
 
     def fail_once_open(is_running: bool) -> None:
@@ -926,7 +930,7 @@ def test_a_callback_that_fails_once_the_study_is_open_does_not_tell_that_the_fil
         importing.may_report.set()
         _wait_for_the_page_wait()
         with pytest.raises(RuntimeError, match="with the study open") as failure:
-            session.load_state(_action_id(view.file_menu.open_file), name, study)
+            session.load_state(_action_id(view.file_menu.open_file), name, received)
 
     assert isinstance(failure.value.__cause__, InvalidStateError)
     assert running == [False, True, False]

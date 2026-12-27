@@ -87,14 +87,19 @@ request order and session lifetime, see [Sessions on the web](web-sessions.md).
   file never half-loads. Responses send `Cache-Control: no-store` and controls set
   `autocomplete="off"`, so a reload always shows the server's state.
 - **Open over unsaved changes or a calculation.** The browser's picker sends the file at once, so
-  the question comes after the upload: `WebSession.load_state` keeps the file's bytes in the
-  dialog's pending call (at most `max_study_size`) until the answer, a post of its own. A second
-  upload replaces them. A session that asks doesn't hibernate (an open dialog), so the bytes never
-  need saving. A file of another type, or too large, is refused before the question. `page.js`
-  keeps a study over the limit (`data-max-study`) and posts its name alone, as `too_large`: the
-  server would answer 413 to its body, which shows nothing. Open leaves `min_free_disk` free, also
-  once the archive is unpacked, only when the app raised `max_study_size` (`study_free_disk`). A
-  small study opens on a small disk too, and a server of one user fills the user's own disk.
+  the question comes after the upload: `WebSession.load_state` moves the file to a scratch folder of
+  its own (at most `max_study_size`) until the answer, a post of its own. The file belongs to the
+  dialog's pending call. The dialog doesn't tell when a question is canceled or replaced, but it
+  lets go of the call, and a finalizer (`weakref.finalize`) then removes the file. An app that
+  overrides `ask_discard_changes` and keeps the call keeps the file for as long. The end of the
+  opening and the end of the session remove the file at once. A second upload replaces the first
+  one, unless it is refused: the question then stays, with its file. A session that asks doesn't
+  hibernate (an open dialog), so the file never needs saving. A file of another type, or too large,
+  is refused before the question. `page.js` keeps a study over the limit (`data-max-study`) and
+  posts its name alone, as `too_large`: the server would answer 413 to its body, which shows
+  nothing. Open leaves `min_free_disk` free, also once the archive is unpacked, only when the app
+  raised `max_study_size` (`study_free_disk`). A small study opens on a small disk too, and a server
+  of one user fills the user's own disk.
 - **The action's own `triggered`.** Open and Save fire it first, as the other backends do.
   Their post names the action (`trigger`), which must be an Open or a Save action that the
   page lets act. Otherwise, Open answers 400 and loads nothing. Save answers 204 without the
