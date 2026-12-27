@@ -27,6 +27,9 @@ backends' modules included, can change in any release without an entry here.
   Enter, the last number came back too, in the field and in `value`: the field now stays empty. A
   first step of the arrows in an empty field shows its last number, or one in its range, and gives
   it to `value`, which could stay `None`.
+- On Qt, on a system in a language that writes "−5" with its own minus sign, such as Swedish, a
+  callback of `text_edited` of an `IntInputView` or a `FormIntInputView` read the number from before
+  the edit when the user changed a negative number. It now reads the new one.
 
 ## [0.7.0] - 2026-12-27
 
