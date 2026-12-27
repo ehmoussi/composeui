@@ -471,6 +471,8 @@ class QtIntInputRenderer(QtLineRenderer[IntInputViewLike, QSpinBox]):
 
     def __init__(self, view: IntInputViewLike) -> None:
         super().__init__(view)
+        #: the last value that `text_changed` reported, or that code set
+        self._reported_value: int | None = None
         self._refresh_dispatcher.update(
             {
                 "value": self._refresh_value,
@@ -486,10 +488,9 @@ class QtIntInputRenderer(QtLineRenderer[IntInputViewLike, QSpinBox]):
         if self._rendered_object is None:
             self._rendered_object = QUnitSpinBox()
             self._rendered_object.setRange(_INT_MINIMUM, _INT_MAXIMUM)
-            # its text only changes once acceptable, so never for a transient "-"
-            self._connect(self._rendered_object.valueChanged, self._update_value)
+            # not its `textChanged`: it comes before the value, and at each Enter
+            self._connect(self._rendered_object.valueChanged, self._take_value)
             self._connect(self._rendered_object.editingFinished, self._finish_editing)
-            self._relay(self._view.text_changed, self._rendered_object.textChanged)
             line_edit = _line_edit(self._rendered_object)
             # Qt reports an edit before the spin box reads it: the view has the value first
             self._connect(
@@ -497,13 +498,14 @@ class QtIntInputRenderer(QtLineRenderer[IntInputViewLike, QSpinBox]):
                 self._mark_edited,
                 self._update_edited,
                 self._view.text_edited.call_callbacks,
+                self._report_change,
             )
             self.refresh()
 
-    @staticmethod
     def _refresh_value(
-        _view: IntInputViewLike, rendered_object: QSpinBox, value: int | None
+        self, _view: IntInputViewLike, rendered_object: QSpinBox, value: int | None
     ) -> None:
+        self._reported_value = value
         if value is None:
             rendered_object.clear()
         else:
@@ -515,20 +517,18 @@ class QtIntInputRenderer(QtLineRenderer[IntInputViewLike, QSpinBox]):
     ) -> None:
         _line_edit(rendered_object).setPlaceholderText(value)
 
-    @staticmethod
     def _refresh_minimum(
-        view: IntInputViewLike, rendered_object: QSpinBox, value: int | None
+        self, view: IntInputViewLike, rendered_object: QSpinBox, value: int | None
     ) -> None:
         rendered_object.setMinimum(_INT_MINIMUM if value is None else value)
         # a new range shows a value even while the view has none
-        QtIntInputRenderer._refresh_value(view, rendered_object, view.value)
+        self._refresh_value(view, rendered_object, view.value)
 
-    @staticmethod
     def _refresh_maximum(
-        view: IntInputViewLike, rendered_object: QSpinBox, value: int | None
+        self, view: IntInputViewLike, rendered_object: QSpinBox, value: int | None
     ) -> None:
         rendered_object.setMaximum(_INT_MAXIMUM if value is None else value)
-        QtIntInputRenderer._refresh_value(view, rendered_object, view.value)
+        self._refresh_value(view, rendered_object, view.value)
 
     @staticmethod
     def _refresh_unit(_view: IntInputViewLike, rendered_object: QSpinBox, value: str) -> None:
@@ -537,12 +537,56 @@ class QtIntInputRenderer(QtLineRenderer[IntInputViewLike, QSpinBox]):
         # the spin box's, not its field's: a screen reader doesn't see that one
         rendered_object.setAccessibleDescription(value)
 
+    def _take_value(self, value: int) -> None:
+        """Give the view the spin box's new value, unless a callback replaced the text typed."""
+        box = self._rendered_object
+        assert box is not None
+        text = box.cleanText()
+        if text == "" or box.valueFromText(text) != value:
+            # Qt read the text typed after a callback of it set the view's value, which is shown
+            with QSignalBlocker(box):
+                self._refresh_value(self._view, box, self._view.value)
+            return
+        self._update_value(value)
+        self._report_change(text)
+
     def _update_value(self, value: int) -> None:
         # a step of its arrows is an edit too; Qt also reports the same value again at Enter
         if value != self._view.value:
             self._mark_edited()
         with self.stop_refresh():
             self._view.value = value
+
+    def _report_change(self, text: str) -> None:
+        """Report `text`, unless the view's value was already reported or set by code.
+
+        So never for a transient "-", nor for the same value that Qt reports at Enter.
+        """
+        if self._view.value != self._reported_value:
+            self._reported_value = self._view.value
+            self._view.text_changed.call_callbacks(text)
+
+    @override
+    def _finish_editing(self) -> None:
+        box = self._rendered_object
+        assert box is not None
+        if self._is_edited and box.cleanText() != "":
+            # a callback of the text typed took the focus: Qt had not read that text yet
+            value = self._view.value
+            if value is not None and value != box.value():
+                with QSignalBlocker(box):
+                    box.setValue(value)
+            # over a text that is no number, e.g. a "-" typed in an emptied field, Qt puts its
+            # last number back without a signal
+            self._take_value(box.value())
+        super()._finish_editing()
+
+    @override
+    def refresh_attribute(self, attr_name: str, value: Any) -> None:
+        super().refresh_attribute(attr_name, value)
+        # a field that code disables or hides loses the focus while its signals are blocked
+        if attr_name in ("is_enabled", "is_visible"):
+            self._finish_editing()
 
     def _update_edited(self, _text: str) -> None:
         """Give the view the value edited, a whole number in range, before the spin box does."""

@@ -15,6 +15,13 @@ backends' modules included, can change in any release without an entry here.
   discard the unsaved changes. A study of 300 MiB whose data is in the model's database took 300 MiB
   of memory, and now takes about 2 MiB. Before, a study of several GiB could stop the app, and the
   unsaved changes were lost.
+- On Qt, an `IntInputView` or a `FormIntInputView` emitted `text_changed` each time the user pressed
+  Enter in it, also when the text didn't change. The field now emits the signal only when its
+  `value` changes, also to `None` as the user empties it. After a step of the arrows, a callback of
+  the signal reads the new `value`, not the one from before.
+- On Qt, when a callback of `text_edited` replaced the number that the user typed in an
+  `IntInputView` or a `FormIntInputView`, such as to limit it, the field showed the callback's
+  number while its `value` was the typed one. Both are now the callback's.
 
 ## [0.7.0] - 2026-12-27
 
