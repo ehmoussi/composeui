@@ -490,6 +490,19 @@ def test_a_page_script_keeps_its_names_in_a_closure_and_shares_only_compose_ui(
     assert set(re.findall(r"\bwindow\.(\w+)\s*(?:\.\w+\s*)*=(?!=)", code)) <= {"ComposeUI"}
 
 
+#: the direct calls of `fetch`: the page's own function, and the map's images from another site
+DIRECT_FETCHES = {"page.js": 1, "maps.js": 1}
+
+
+@pytest.mark.parametrize("script", PAGE_SCRIPTS, ids=lambda script: script.name)
+def test_a_page_script_asks_the_server_with_the_page_s_own_fetch(script: Path) -> None:
+    calls = re.findall(r"(?<![\w.])(?:window\.)?fetch\(", script.read_text(encoding="utf-8"))
+    assert len(calls) == DIRECT_FETCHES.get(script.name, 0), (
+        f"{script.name} calls `fetch` itself: call `window.ComposeUI.fetch`, which reloads a page"
+        " of an older version and names the page's tab"
+    )
+
+
 def _local_names(function: ast.FunctionDef | ast.AsyncFunctionDef) -> set[str]:
     """Give the names that `function` binds: its parameters and what it assigns."""
     arguments = function.args
