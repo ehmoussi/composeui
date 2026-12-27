@@ -694,7 +694,9 @@ body:has(.cui-sidebar[hidden]) [data-sidebar-toggle] {
 .cui-list > div > .collapse {
   border-radius: 0;
 }
-.cui-list > div + div > .collapse {
+/* not `div + div`, for which Chromium restyles each `div` of the page's column at each view added
+   to it (see `daisyui.mjs`) */
+.cui-list > div:where(:not(:first-child)) > .collapse {
   border-top-width: 0;
 }
 .cui-list > div:first-child > .collapse {
@@ -1234,7 +1236,8 @@ body:has(.cui-sidebar[hidden]) [data-sidebar-toggle] {
 .cui-markdown {
   line-height: 1.6;
 }
-.cui-markdown > * + * {
+/* not `* + *`: see `.cui-list` */
+.cui-markdown > :where(:not(:first-child)) {
   margin-top: 0.75rem;
 }
 .cui-markdown h1,

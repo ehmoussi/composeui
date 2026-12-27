@@ -40,7 +40,7 @@ make js-check  # the page's scripts against their JSDoc types (TypeScript's comp
 make specs  # the TLA+ specs of specs/, and the code's runs against them, in everystate (no Java)
 make check   # lint + mypy + translations + js-check
 make all     # clean + check + test
-make css     # rebuild webcore/static/app.css after changing classes in webcore (commit it)
+make css     # rebuild webcore/static/app.css after changing css/ or classes in webcore (commit it)
 make web-deps  # htmx, uPlot, Cally, deck.gl and vtk.js from npm at pinned versions and SHA-256 (commit them)
 make docs    # Sphinx + MyST site in docs/_build/html, warnings as errors (needs `--group docs`)
 make screenshots   # docs/images/<example>-<backend>.png for the docs and README (Chromium)

@@ -38,7 +38,7 @@ make js-check      # the page's scripts against their JSDoc types (TypeScript's 
 make specs         # the TLA+ specs of specs/, and the code's runs against them, in everystate
 make check         # lint + mypy + translations + js-check
 make all           # clean + check + test
-make css           # rebuild webcore/static/app.css after changing classes in webcore
+make css           # rebuild webcore/static/app.css after changing css/ or classes in webcore
 make web-deps      # download htmx, uPlot, Cally, deck.gl and vtk.js at pinned versions (commit them)
 make docs          # build the documentation site into docs/_build/html
 make screenshots   # the screenshots of the examples guide, on every backend
@@ -250,8 +250,8 @@ A model checker finds an order of events that no test tries.
 ## Styles of the web backend
 
 `webcore/static/app.css` is built from `css/` with Tailwind and daisyUI. When you change
-the classes used in `webcore`, run `make css`, and commit the built file. `make css`
-downloads the Tailwind CLI and the daisyUI files once, into `css/vendor/`, which is not
+the classes used in `webcore`, or a file of `css/`, run `make css`, and commit the built file.
+`make css` downloads the Tailwind CLI and the daisyUI files once, into `css/vendor/`, which is not
 committed. It needs no Node or npm. It checks the SHA-256 of each file against the one in the
 `Makefile` and `make.ps1`, and fails when they differ. When you change `TAILWIND_VERSION` or
 `DAISYUI_VERSION`, change the SHA-256 values in both files, and delete `css/vendor/`. A new
@@ -259,15 +259,29 @@ daisyUI version also needs `make web-deps`, which downloads its license.
 
 Some style rules make Chromium compute the style of the whole page again each time the page adds or
 removes an element. Such a rule has `:has()`, then a descendant without a class, an id, an attribute
-or a tag, such as `.grid:not(:has(.wide)) > *`. The same is true of a rule that has `:has()` and
+or a tag, such as `.grid:not(:has(.wide)) > *`. A `div` or a `span` names too little: most of a page
+is made of them. The same is true of a rule that has `:has()` and
 `::placeholder`. Chromium keeps one list of what to restyle for all the `:has()` rules of a page:
-one such rule adds everything to it. On a page of 1,900 elements, eight of them slowed a filter that
+one such rule adds everything to it. On a page of 1,900 elements, such rules slowed a filter that
 updates four charts and a table: 280 ms in the browser instead of 90 ms.
 
-Name the element in the rule, as in `> .cui-field-cell`. `css/daisyui.mjs` changes the rules of this
+Name the element in the rule, as in `> .cui-field-cell`, by its class rather than its tag. Chromium
+restyles each element of the page that has the name: `input` is such a name today, so each change
+still restyles all the fields of the page. `css/daisyui.mjs` changes the rules of this
 kind that daisyUI has, as `make css` builds the file: a rule written over them would leave them in
 the page. `tests/test_stylesheet.py` reads the built file, and fails on such a rule, also one that a
 new version of daisyUI brings.
+
+A rule for an element after another, such as `li + ::before` or `* + *`, has a similar cost. When
+the element before has no class, id or attribute, and the one after has no name either, Chromium
+restyles all that is in the parent of each element added or removed. Most views of a page have the
+same parent. `div + div > .item` costs almost as much, as it names each `div`. Write
+`li + li::before`, or `:not(:first-child)` for `* + *`. The same test fails on such a rule.
+
+`test_an_action_restyles_what_it_changes_whatever_the_size_of_the_page`, in `tests/test_browser.py`,
+counts the elements that Chromium restyles when the user checks a box, types, sorts a table or
+filters a chart. It fails when the count grows with the page for the same action, also when a
+script of the page is the cause.
 
 The page's scripts are committed in `webcore/static/`: htmx, uPlot, Cally, deck.gl, and
 vtk.js. uPlot's stylesheet, `css/uPlot.min.css`, is committed too. The package then needs no
