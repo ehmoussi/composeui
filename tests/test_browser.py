@@ -13839,6 +13839,43 @@ def test_the_y_axis_fits_the_histograms_that_the_legend_leaves_shown(browser: Br
 
 
 @define_view
+class _HighLoopMainView(MainView):
+    """A line that turns back, much higher than the dots beside it."""
+
+    chart: ChartView = child(
+        ChartView,
+        series=[
+            Series.line("Loop", [0, 2, 1], [100, 80, 90]),
+            Series.scatter("Run", [0, 1, 2], [9, 4, 6]),
+        ],
+    )
+
+
+def test_the_y_axis_leaves_out_a_hidden_loop_before_the_server_answers(
+    browser: Browser,
+) -> None:
+    app = WebApplication(build_main_view=_HighLoopMainView).create_starlette_app()
+    with _serve(app) as url, browser.new_context(base_url=url) as context:
+        page = context.new_page()
+        page.goto("/")
+        expect(page.locator("figure canvas")).to_have_count(1)
+        assert _chart_state(page)["y"][1] >= 100
+        held: list[Route] = []
+
+        def hold(route: Route) -> None:
+            held.append(route)
+
+        page.route("**/_composeui/widget/**", hold)
+
+        page.locator(".u-legend .u-series").filter(has_text="Loop").click()
+
+        assert 9 <= _chart_state(page)["y"][1] < 20
+        _wait_requested(page, lambda: len(held) == 1)
+        with _posted(page):
+            held[0].continue_()
+
+
+@define_view
 class _RepeatedXMainView(MainView):
     """Charts whose points share an x, which one of them gets while it is shown."""
 

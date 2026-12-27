@@ -1486,7 +1486,9 @@
         lines.forEach(function (index) {
           var order = orderOf(spec, index + 1);
           var series = /** @type {ChartSeriesSpec} */ (spec.series[index]);
-          if (series.hidden || yScale(series) !== key) return;
+          // not `series.hidden`, which a click in the legend sets after this
+          var drawn = /** @type {uPlot.Series} */ (chart.series[index + 1]);
+          if (yScale(series) !== key || !drawn.show) return;
           var ys = /** @type {(number | null)[]} */ (chart.data[index + 1]);
           /** @param {number} from @param {number} to */
           function takeIn(from, to) {
