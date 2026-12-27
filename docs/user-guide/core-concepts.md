@@ -90,7 +90,8 @@ view.points += [point]  # the same: it sets a new list
 A change in place, such as `view.points.append(point)`, would reach no renderer, so it
 raises a `TypeError` that names the attribute. The lists inside the list, such as each row
 of `rows`, are the same. A copy, such as `list(view.points)`, is a plain list that you can
-change.
+change. A large table's `selected_ids` is a sequence with no method that changes it (see
+[Cells, selection, copy, and export](../widgets/large-tables.md#cells-selection-copy-and-export)).
 
 A dict that a view holds, such as a table's `filters`, is the same. Set a new dict:
 

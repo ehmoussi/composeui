@@ -173,7 +173,7 @@ def test_new_records_clear_a_selection_of_positions_and_keep_one_of_ids(
     source = ListSource(Sample, {"value": "Value"}, _samples(3), id_field=id_field)
     table = SourceTableView(source=source, selection_mode=SelectionMode.MULTIPLE)
     table.selected_ids = [selected]
-    emitted: list[list[Any]] = []
+    emitted: list[Sequence[Any]] = []
     table.selection_changed.connect(emitted.append)
 
     source.records = _samples(3)
@@ -183,7 +183,7 @@ def test_new_records_clear_a_selection_of_positions_and_keep_one_of_ids(
 
 
 def test_a_study_s_selection_survives_rows_that_replace_a_source_without_rows(
-    tmp_path: Path,
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
 ) -> None:
     main_view = SamplesMainView()
     main_view.samples.source = CountingSource(_samples(20))
@@ -195,12 +195,13 @@ def test_a_study_s_selection_survives_rows_that_replace_a_source_without_rows(
     reopened = SamplesMainView()
     reopened.samples.source = placeholder
     reopened.load_state(path)
-    emitted: list[list[Any]] = []
+    emitted: list[Sequence[Any]] = []
     reopened.samples.selection_changed.connect(emitted.append)
     placeholder.records = _samples(20)
 
     assert reopened.samples.selected_ids == [2, 5]
     assert emitted == []
+    assert caplog.records == []  # nothing was left out
 
 
 def test_a_source_of_its_own_clears_the_selection_with_a_new_row_ids_scope() -> None:
@@ -370,7 +371,7 @@ def test_a_row_gone_from_the_source_shows_empty_cells_until_its_change(
 
 
 def test_a_new_order_drops_the_selected_rows_it_hides(table: SourceTableView) -> None:
-    emitted: list[list[Any]] = []
+    emitted: list[Sequence[Any]] = []
     table.selection_changed.connect(emitted.append)
     table.selection_mode = SelectionMode.MULTIPLE
     table.selected_ids = [5, 1]
@@ -392,7 +393,7 @@ def test_a_new_order_drops_the_selected_rows_it_hides(table: SourceTableView) ->
 def test_the_user_s_clicks_select_a_row_or_toggle_rows_saying_so(
     table: SourceTableView,
 ) -> None:
-    emitted: list[list[Any]] = []
+    emitted: list[Sequence[Any]] = []
     table.selection_changed.connect(emitted.append)
     table.sort_column, table.sort_descending = "value", True
 
@@ -434,6 +435,74 @@ def test_a_shift_click_adds_the_rows_from_the_one_selected_last(table: SourceTab
     table.selection_mode = SelectionMode.SINGLE
     table.extend_to(7)
     assert table.selected_ids == [7]
+
+
+def test_a_table_made_with_a_row_selected_twice_is_refused() -> None:
+    with pytest.raises(ValueError, match="a row is selected twice"):
+        SourceTableView(selection_mode=SelectionMode.MULTIPLE, selected_ids=[1, 1, 2])
+
+
+def test_a_range_to_a_position_before_the_first_row_stops_at_it(table: SourceTableView) -> None:
+    table.selection_mode = SelectionMode.MULTIPLE
+    table.select_at(2)
+    table.extend_to(-3)
+    assert list(table.selected_ids) == [2, 0, 1]
+    assert len(table.selected_ids) == 3
+
+
+def test_a_selection_of_a_million_rows_keeps_its_ends_and_reads_as_a_list() -> None:
+    table = SourceTableView(selection_mode=SelectionMode.MULTIPLE)
+    table.source = MillionSource()
+    emitted: list[Sequence[Any]] = []
+    table.selection_changed.connect(emitted.append)
+    table.select_at(0)
+
+    # an id each, in a list and a set, took 70 MB
+    assert _kept_while(lambda: table.extend_to(999_999)) < 100_000
+
+    assert emitted[-1] is table.selected_ids
+    assert (len(table.selected_ids), sum(table.selected_ids)) == (1_000_000, 499_999_500_000)
+    assert 999_999 in table.selected_ids
+    assert 1_000_000 not in table.selected_ids
+
+
+def test_a_selection_kept_by_a_new_order_frees_the_order_before() -> None:
+    table = SourceTableView(selection_mode=SelectionMode.MULTIPLE)
+    source = MillionSource()
+    source.size = 200_000
+    table.source = source
+    table.select_at(3)
+    table.extend_to(150_000)
+    selected = table.selected_ids
+    before = weakref.ref(cast("Any", table)._order)  # noqa: SLF001 (what the memory holds)
+    assert 7 in selected
+
+    table.sort_column = "value"
+    gc.collect()
+
+    assert table.selected_ids is selected
+    assert before() is None
+
+
+@pytest.mark.parametrize("left", [0, 80_000])
+def test_an_order_whose_rows_were_deselected_is_freed(left: int) -> None:
+    """The table marks its rows, for a large selection that the app set."""
+    table = SourceTableView(selection_mode=SelectionMode.MULTIPLE)
+    source = MillionSource()
+    source.size = 200_000
+    table.source = source
+    table.selected_ids = list(range(150_000))
+    positions = cast("Any", table)
+    assert positions._is_selected_at(9)  # noqa: SLF001 (as a renderer shows the row)
+    table.select_at(left)
+    table.extend_to(149_999)
+    assert len(table.selected_ids) == left
+    before = weakref.ref(positions._order)  # noqa: SLF001 (what the memory holds)
+
+    table.sort_column = "value"
+    gc.collect()
+
+    assert before() is None
 
 
 def test_ctrl_c_copies_the_selected_rows_as_shown_tab_separated(

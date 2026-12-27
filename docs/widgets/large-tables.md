@@ -126,16 +126,20 @@ filters.
 - **The cells** show the values in the format that `column_formats` gives, such as `".2f"`
   or `".0%"`. A date or a time takes the codes of `strftime`, such as `"%Y-%m-%d %H:%M"`. The
   export keeps the full value. A cell of `None` is empty. An enum shows its text.
-- **The selection** is a list of ids: `selected_ids`. A new order keeps the selected rows
-  that it still shows. A click on a row selects it. With `SelectionMode.MULTIPLE`, the
-  click adds the row, or removes it if it is selected. Shift+click selects the rows from the row
-  clicked last, and so does Shift+Space on the row that has the keyboard's focus. If that click
-  deselected its row, the two gestures deselect the rows instead. After a new order, such as a sort,
-  a search or a filter, each one acts as a click. `selection_changed` emits the ids.
-  A range can hold every row shown: in a table of a million rows, it can then emit a million ids.
-  A double click, or Enter, emits the id of the row with `row_activated`. With
-  `activates_on_click`, a click without Ctrl or Shift emits it too, as on any table (see
-  [A table of records](tables.md#a-table-of-records)).
+- **The selection** is the ids of the rows, in the order they were selected: `selected_ids`. A new
+  order keeps the selected rows that it still shows. A click on a row selects it. With
+  `SelectionMode.MULTIPLE`, the click adds the row, or removes it if it is selected. Shift+click
+  selects the rows from the row clicked last, and so does Shift+Space on the row that has the
+  keyboard's focus. If that click deselected its row, the two gestures deselect the rows instead.
+  After a new order, such as a sort, a search or a filter, each one acts as a click.
+  `selection_changed` emits the ids. A range can hold every row shown, a million in a large table.
+  `selected_ids` keeps the two ends of a range, not each id, so such a range takes almost no memory.
+  If the app searches many ids with `in`, integer ids then take 8 bytes each, and other ids about
+  35. Read it as a list that never changes: loop over it, or use `len`, `in` and an index. Some
+  functions take only a real list, such as `json.dumps`: give them `list(table.selected_ids)`, which
+  takes about 35 MB for a million ids. A double click, or Enter, emits the id of the row with
+  `row_activated`. With `activates_on_click`, a click without Ctrl or Shift emits it too, as on any
+  table (see [A table of records](tables.md#a-table-of-records)).
 - **Ctrl+C** copies the selected rows, in their order, as tab-separated text that a
   spreadsheet takes. Each row is a line, with its cells as shown, and without the headers
   (`selection_text`). The view reads the rows from the source a window at a time.
