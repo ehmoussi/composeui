@@ -131,6 +131,8 @@ _UNPACKED_TIMES = 20
 _MAX_FILE_NAME_LENGTH = 200
 #: the file of a saved session that names the directory of its uploads
 _UPLOADS_NAME = "uploads"
+#: the file of a study that Open received, in a directory of its own
+_STUDY_NAME = "study"
 #: the suffix of a session's directory being saved, renamed without it once complete
 _PARTIAL_SUFFIX = ".partial"
 
@@ -519,6 +521,9 @@ class WebSession(RenderTarget):
         #: those (`_cell_upload_directory`). A table's folder may hold others, of the session
         #: before a wake or a ``--reload``, made by a table whose id another table took since
         self._cell_uploads: set[Path] = set()
+        #: removes the study that Open received last, if it's still there: it waits for the
+        #: answer to Open's question
+        self._remove_study: Callable[[], object] | None = None
         #: the jobs that the last Log out's `on_log_out` started: while one runs, Log out is
         #: under way, and another click on it does nothing
         self._log_out_jobs: set[Job[Any, Any]] = set()
@@ -679,9 +684,14 @@ class WebSession(RenderTarget):
             )
 
     def suspend(self) -> None:
-        """Release the session's model, keeping its uploads: `save_to` saved it, to wake."""
+        """Release the session's model, keeping its uploads: `save_to` saved it, to wake.
+
+        It removes the study that waits for the answer to Open's question: none comes any more.
+        """
         with self.lock:
             self.has_ended = True
+            if self._remove_study is not None:
+                self._remove_study()
             # weak references would free them too, but only once collected
             stop_reactions(self.main_view)
             # not `drop`, nor `cancel`, which stops the repeating tasks: their signals would run
@@ -1731,17 +1741,17 @@ class WebSession(RenderTarget):
         return message.format(name=repr(name), size=f"{shown:g}", limit=f"{limit / 1024**2:g}")
 
     def load_state(
-        self, trigger: str | None, filename: str, content: bytes | UploadRefusal
+        self, trigger: str | None, filename: str, received: Path | UploadRefusal
     ) -> Answer:
         """Fire Open's own `triggered`, then load an uploaded state file.
 
-        `content` is the file's bytes, or why they weren't kept: too large, or a full disk.
-        Returns what `handle_event` does: the views that the study and the action changed,
-        without a reload of the page. On failure, a notification says why. A study with
-        unsaved changes, or a run that asks, is replaced once the user agrees
-        (`MainView.ask_discard_changes`): the fragments show the question, and its answer, a
-        post of its own, loads the file. The file is uploaded first, as the browser's picker
-        sends it at once; one of another type, or too large, is refused before the question.
+        `received` is the path of the file, which the session moves to keep it, or why the file
+        wasn't kept: too large, or a full disk. Returns what `handle_event` does: the views that the
+        study and the action changed, without a reload of the page. On failure, a notification says
+        why. A study with unsaved changes, or a run that asks, is replaced once the user agrees
+        (`MainView.ask_discard_changes`): the fragments show the question, and its answer, a post of
+        its own, loads the file. The file is uploaded first, as the browser's picker sends it at
+        once; one of another type, or too large, is refused before the question.
         """
         with self.lock:
             self._check_not_ended()
@@ -1750,35 +1760,46 @@ class WebSession(RenderTarget):
 
             def apply() -> None:
                 action.dispatch("triggered", {})
-                self._load_upload(filename, content)
+                self._load_upload(filename, received)
 
             with collect_dirty() as dirty:
                 self._apply(apply)
                 return self._answer(dirty)
 
-    def _load_upload(self, filename: str, content: bytes | UploadRefusal) -> None:
+    def _load_upload(self, filename: str, received: Path | UploadRefusal) -> None:
         """Open an uploaded study, ask first, or refuse it, as `load_state` says."""
         main_view = self.main_view
         extension = main_view.extension
         if Path(filename).suffix != extension:
             self._refuse_upload(filename, self._expected([extension]))
-        elif content is UploadRefusal.NO_ROOM:
+        elif received is UploadRefusal.NO_ROOM:
             self._refuse_upload(filename, self._no_room(1))
-        elif isinstance(content, UploadRefusal):
+        elif isinstance(received, UploadRefusal):
             error = main_view.tr("the file is larger than {size} MiB")
             size = f"{main_view.max_study_size / 1024**2:g}"
             self._refuse_upload(filename, error.format(size=size))
         else:
-            # if it asks, kept until the answer, at most `study_limit` bytes; a session
-            # asking doesn't hibernate (`can_hibernate`), so it never needs saving
-            main_view.ask_discard_changes(functools.partial(self._open_upload, filename, content))
+            try:
+                directory = Path(tempfile.mkdtemp(prefix="composeui-", dir=scratch_directory()))
+                # The file belongs to the call that opens it, which waits for the answer if the
+                # study asks. Nothing tells that a question was canceled or replaced: its dialog
+                # lets go of the call, and the file goes with it. A session asking doesn't
+                # hibernate (`can_hibernate`), so the file never needs saving.
+                open_study = functools.partial(self._open_upload, filename, directory)
+                remove = weakref.finalize(open_study, shutil.rmtree, directory, ignore_errors=True)
+                shutil.move(str(received), str(directory / _STUDY_NAME))
+                # only now: a move that fails leaves the question about another study
+                self._remove_study = remove
+            except OSError:
+                self._refuse_upload(filename, self._no_room(1))
+                return
+            main_view.ask_discard_changes(open_study)
 
-    def _open_upload(self, filename: str, content: bytes) -> None:
-        """Open an uploaded study, or say in a notification why it can't."""
+    def _open_upload(self, filename: str, directory: Path) -> None:
+        """Open the study uploaded to `directory`, or say in a notification why it can't."""
         limit = study_limit(self.main_view)
-        with tempfile.TemporaryDirectory(prefix="composeui-", dir=scratch_directory()) as directory:
-            path = Path(directory, "study")
-            path.write_bytes(content)
+        path = directory / _STUDY_NAME
+        try:
             # its data goes to the disk too, up to 20 times the file's size limit
             free = shutil.disk_usage(directory).free - unpacked_size(path)
             if free < study_free_disk(self.main_view):
@@ -1802,6 +1823,9 @@ class WebSession(RenderTarget):
                         if self.main_view.state_filepath == path:
                             self.main_view.state_filepath = Path(Path(filename).name)
                         self._note_loaded_sources()
+        finally:
+            # now: an error's traceback would keep the call, and the file with it
+            shutil.rmtree(directory, ignore_errors=True)
 
     def _refuse_upload(self, filename: str, error: str) -> None:
         message = self.main_view.tr("Can't open {name}: {error}.")

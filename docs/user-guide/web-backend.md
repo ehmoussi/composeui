@@ -66,11 +66,14 @@ for a server that you start yourself, such as `uvicorn examples.velib:create_app
   size and the limit. The study doesn't count as saved: its changes stay unsaved, and the main view
   doesn't emit `saved`. A server of one user (`--local`) takes a study of any size.
 - **A large study costs memory on the server.** The table rows that the views hold take the most:
-  a study of 55 MiB of them took 800 MiB and 10 seconds to open. The server also keeps the study's
-  file in memory until the user answers Open's question. To open large studies, keep the rows in
-  the model's database (see [A SQLite model](sqlite-model.md)), then raise `max_study_size`. Raise
-  the proxy's limit too (see
-  [Deploy behind nginx](../deploying/deploying-behind-a-proxy.md#deploy-behind-nginx)).
+  a study of 55 MiB of them took 800 MiB and 10 seconds to open. To open large studies, keep the
+  rows in the model's database (see [A SQLite model](sqlite-model.md)), then raise `max_study_size`.
+  Raise the proxy's limit too (see
+  [Deploy behind nginx](../deploying/deploying-behind-a-proxy.md#deploy-behind-nginx)). The model's
+  data goes from the study's file to the database without staying in memory. The file is in the
+  system's temporary folder until the study is open. While Open asks whether to discard the unsaved
+  changes, the file stays there. On some systems, this folder is itself in memory (`tmpfs`): set
+  `TMPDIR` to a folder on a disk.
 - **Uploads have a limit that the app sets.** A user can upload a file of at most 5 MiB by
   default. The limit applies to a `PickFileAction`, a file path input, a table's file path
   cell, and a file upload. For an upload of several files, it limits their size together. A
