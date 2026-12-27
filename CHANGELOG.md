@@ -461,9 +461,10 @@ backends' modules included, can change in any release without an entry here.
   but stayed open for the app. The button that opens the dialog then did nothing until the user
   loaded the page again. A check box, a drop-down list, or a tab went on showing a change that the
   app never got. Now, once the network is back, the dialog opens again, and these views show what
-  the app has. Meanwhile, the page says that the server doesn't answer. If an action never reached
-  the app, the page then says so. The page doesn't send the click again by itself: the user does it
-  again, or not. A text typed in the dialog's form stays.
+  the app has. Meanwhile, once the request fails or a proxy answers it with an error, the page says
+  that the server doesn't answer. If an action never reached the app, the page then says so. The
+  page doesn't send the click again by itself: the user does it again, or not. A text typed in the
+  dialog's form stays.
 - On the web, a `MeshView` keeps its last image until the next one is whole, when its field, its
   deformation or its mesh changes, such as at each step of a computation. It showed the mesh in its
   plain color, and undeformed, for a moment at each change: a quick move through the steps

@@ -100,7 +100,9 @@ address names.
   server doesn't answer (`connection_notice`). It goes at the next answer. If the server says that a
   post never came, the toast says so. It stays until the server answers a post sent later, or the
   user closes it. The toast is in the dialog on top, if any: the rest of the page is inert. The
-  delay hides the requests that fail as the user leaves the page.
+  delay hides the requests that fail as the user leaves the page. A post without an answer that the
+  browser doesn't report as failed shows no toast: the page can't tell a silent network from a slow
+  callback.
 - **A small change shows at once.** A click must not wait for the thousands of rows of the click
   before it. So the page also shows an answer of at most `EARLY_LENGTH` (20,000 characters) as it
   comes, then again in its turn, over the earlier ones. It does so only when each part replaces a
