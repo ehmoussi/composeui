@@ -7886,6 +7886,171 @@ def test_an_answer_swaps_its_labels_in_a_time_that_grows_as_their_count(
     context.close()
 
 
+#: how many rows of the smaller page of `_ActionsMainView`: its larger page has 16 times as many
+_FEW_OTHER_ROWS = 20
+
+
+@define_view
+class _OtherRow(HorizontalView):
+    """Texts only: a change still restyles the page's fields, for the state of one of them."""
+
+    name: LabelView = child(LabelView)
+    value: LabelView = child(LabelView)
+
+
+@define_view
+class _OtherRows(ListView[int]):
+    """What a page shows beside what the user acts on."""
+
+    @override
+    def build_item(self, item: int) -> View:
+        row = _OtherRow()
+        row.name.text = f"Row {item}"
+        row.value.text = f"{item} bar"
+        return row
+
+
+@define_view
+class _ActionsSidebar(SidebarView):
+    help: LabelView = child(LabelView, text="Help")
+
+
+@define_view
+class _ActionsMainView(MainView):
+    """What a user often acts on, each showing its change, above rows that never change.
+
+    With a sidebar: the rule that hides its button is one of the few whose `:has()` Chromium
+    looks at for the whole page, which a rule at fault needs to cost anything.
+    """
+
+    app_title = "Actions"
+    extension = ".actions"
+
+    box: CheckBoxView = child(CheckBoxView, text="Dry run")
+    name: InputView = child(InputView, placeholder="Name")
+    highest: SliderView = child(SliderView, maximum=50, value=50)
+    shown: LabelView = child(LabelView, text="Ready")
+    chart: ChartView = child(ChartView, title="Pressures")
+    table: TableView = child(TableView, headers=["Pipe"], sortable_columns=[0])
+    others: _OtherRows = child(_OtherRows)
+    side: _ActionsSidebar = child(_ActionsSidebar)
+
+    @override
+    def __attrs_post_init__(self) -> None:
+        super().__attrs_post_init__()
+        self.table.rows = [["b"], ["c"], ["a"]]
+        self._show_up_to(50)
+        self.box.toggled.connect(self._show_box)
+        self.name.text_edited.connect(self._show_name)
+        self.highest.value_changed.connect(self._show_highest)
+
+    def _show_box(self, is_checked: bool) -> None:
+        self.shown.text = f"Dry run: {is_checked}"
+
+    def _show_name(self, text: str) -> None:
+        self.shown.text = f"Name: {text}"
+
+    def _show_highest(self, value: int) -> None:
+        self.shown.text = f"Up to {value}"
+        self._show_up_to(value)
+
+    def _show_up_to(self, value: int) -> None:
+        self.chart.series = [
+            Series.line("Pressure", x=range(value), y=[x % 7 for x in range(value)])
+        ]
+
+
+def _restyled(page: Page, act: Callable[[], None]) -> int:
+    """Count the elements whose style the browser computes while `act` runs.
+
+    One computed twice counts twice: what the browser does, whatever its speed.
+    """
+    browser = page.context.browser
+    assert browser is not None
+    next_frames = "new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)))"
+    page.evaluate(next_frames)  # what came before `act` leaves them
+    browser.start_tracing(page=page, categories=["devtools.timeline"])
+    try:
+        act()
+        page.evaluate(next_frames)  # what the change left to them, such as a chart's drawing
+    finally:
+        recorded = browser.stop_tracing()
+    trace = json.loads(recorded)
+    count = sum(
+        # a step that the recording's start or end cut has no count
+        event["args"].get("elementCount", 0)
+        for event in trace["traceEvents"]
+        if event["name"] == "UpdateLayoutTree"
+    )
+    assert count  # else Chromium names its work otherwise, and nothing is counted
+    return int(count)
+
+
+def _restyled_by_action(browser: Browser, row_count: int) -> tuple[dict[str, int], int]:
+    """Count what each common action restyles on a page of `row_count` rows, and its elements."""
+
+    def build_main_view() -> _ActionsMainView:
+        main_view = _ActionsMainView()
+        main_view.others.items = range(row_count)
+        return main_view
+
+    app = WebApplication(build_main_view=build_main_view).create_starlette_app()
+    with (
+        _serve(app) as url,
+        browser.new_context(base_url=url, reduced_motion="reduce") as context,
+    ):
+        page = context.new_page()
+        page.goto("/")
+        # the chart's first drawing isn't the first action's work
+        expect(page.locator(".uplot")).to_have_count(1)
+
+        def check() -> None:
+            page.get_by_label("Dry run").click()
+            expect(page.get_by_text("Dry run: True")).to_be_visible()
+
+        def type_text() -> None:
+            # one key: the posts of several depend on the time between them
+            page.get_by_placeholder("Name").press("a")
+            expect(page.get_by_text("Name: a")).to_be_visible()
+
+        def sort() -> None:
+            with _posted(page):
+                page.locator("th").get_by_role("button").click()
+            cells = page.get_by_role("cell", name=re.compile("^[abc]$"))
+            expect(cells).to_have_text(["a", "b", "c"])
+
+        def filter_chart() -> None:
+            page.get_by_role("slider").press("ArrowLeft")
+            expect(page.get_by_text("Up to 49")).to_be_visible()
+
+        actions = {
+            "check a box": check,
+            "type in a field": type_text,
+            "sort a table": sort,
+            "filter a chart": filter_chart,
+        }
+        counts = {name: _restyled(page, act) for name, act in actions.items()}
+        return counts, page.locator("*").count()
+
+
+def test_an_action_restyles_what_it_changes_whatever_the_size_of_the_page(
+    browser: Browser,
+) -> None:
+    """The browser computes the same styles again for the same change on a larger page.
+
+    A style rule or a script can make it compute the whole page's at each change of any part: on
+    a page of 1,900 elements, a filter took 280 ms rather than 90 ms. `test_stylesheet.py` names
+    such a rule of `app.css`, and this test sees what the page does, for its scripts too.
+    """
+    few, few_elements = _restyled_by_action(browser, _FEW_OTHER_ROWS)
+    many, many_elements = _restyled_by_action(browser, 16 * _FEW_OTHER_ROWS)
+
+    # one element more restyled per row that the larger page adds is a cost that grows: 300 here
+    grown = {name: (few[name], many[name]) for name in few if many[name] > few[name] + 150}
+    assert many_elements > few_elements + 1000
+    assert grown == {}
+
+
 #: counts what a swap does for each element of its fragment: the searches by id in the page, and
 #: the changes of a row's look once it is in the page
 _COUNT_SWAP_WORK = """

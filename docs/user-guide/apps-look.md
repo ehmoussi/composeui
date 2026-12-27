@@ -222,10 +222,13 @@ if __name__ == "__main__":
 - **The parts to select.** Select a part of the page by its `data-cui` attribute, such as
   `[data-cui="header"] { border-bottom-width: 4px; }`. ComposeUI keeps these attributes. Its
   classes and the rest of its markup are not part of the API.
-- **The speed of the page.** After `:has()`, name what the rule styles: a class, a tag, or an
-  attribute. In Chrome and Edge, a rule such as `.panel:has(.open) > *` makes the browser compute
-  the style of the whole page again at each change. Write `.panel:has(.open) > [data-cui="chart"]`
-  instead. A rule that has `:has()` and `::placeholder` slows the page in the same way.
+- **The speed of the page.** After `:has()`, name the part that the rule styles, by its `data-cui`
+  or another attribute. In Chrome and Edge, a rule such as `[data-cui="card"]:has(:checked) *` makes
+  the browser compute the style of the whole page again each time the page adds or removes an
+  element. Write `[data-cui="card"]:has(:checked) [data-cui="chart"]` instead. A `div` or a `span`
+  names too little: most of the page is made of them. A rule that has `:has()` and `::placeholder`
+  slows the page in the same way. With a rule such as `* + *`, the browser computes the style of
+  all that is around the element: write `:not(:first-child)` instead.
 
 These are the parts that carry a `data-cui`:
 

@@ -13,8 +13,12 @@ _STYLESHEET = Path(__file__).parents[1] / "src/composeui/webcore/static/app.css"
 #: the whole page also when it names the element
 _INNER_PARTS = re.compile(r"::(?:placeholder|file-selector-button|details-content)")
 _COMBINATORS = " >+~"
-#: a class, an id, an attribute or a tag
-_NAME = re.compile(r"[.#\[a-z]")
+#: a class, an id or an attribute
+_MARK = re.compile(r"[.#\[]")
+#: the tags of most of a page's elements: to name one is close to naming nothing
+_COMMON_TAG = re.compile(r"^(?:div|span)$")
+#: a class, an id, an attribute or another tag
+_NAME = re.compile(rf"{_MARK.pattern}|(?!{_COMMON_TAG.pattern})^[a-z]")
 
 
 def _split(text: str, separators: str) -> list[str]:
@@ -46,11 +50,11 @@ def _arguments(compound: str, functions: str) -> list[str]:
     ]
 
 
-def _names_an_element(compound: str) -> bool:
-    """Whether `compound` says a class, an id, an attribute or a tag of what it matches."""
-    names, *pseudo_classes = _split(compound, ":")
-    return bool(_NAME.search(names)) or any(
-        all(_names_an_element(_compounds(choice)[-1]) for choice in _arguments(part, "is|where"))
+def _has(name: re.Pattern[str], compound: str) -> bool:
+    """Whether `compound` says a `name` of each element that it matches."""
+    names, *pseudo_classes = _split(compound.lstrip(_COMBINATORS), ":")
+    return bool(name.search(names)) or any(
+        all(_has(name, _compounds(choice)[-1]) for choice in _arguments(part, "is|where"))
         for part in pseudo_classes
         if part.startswith((":is(", ":where("))
     )
@@ -62,27 +66,43 @@ def _compounds(selector: str) -> list[str]:
     return _split(tight, _COMBINATORS)
 
 
-def _restyles_the_page(selector: str) -> bool:
-    """Whether Chromium restyles the whole page for `selector` at each element added or removed.
+def _restyles_more_than_changes(selector: str) -> bool:
+    """Whether `selector` makes Chromium restyle what no change touched, at each element added.
 
-    Chromium keeps one list, for all the `:has()` rules of a page, of what to restyle, by name. A
-    descendant after a `:has()` that has no name adds everything to it. Each form was counted in
-    Chromium 148, beside a harmless `:has()` rule.
+    Chromium keeps a list, for all the `:has()` rules of a page, of what to restyle, by name. A
+    descendant after a `:has()` that has no name adds the whole page to it. It keeps another
+    list for the elements after one added. A rule such as `li + ::before` adds to it all that is
+    in the parent, also when no `li` is added: Chromium looks for no tag there. Each form was
+    counted in Chromium 148.
     """
+    compounds = _compounds(selector)
+    inside = [choice for compound in compounds for choice in _arguments(compound, "is|where|not")]
+    return (
+        _names_nothing_after_has(selector, compounds)
+        or _names_nothing_after_a_sibling(compounds)
+        or any(_restyles_more_than_changes(choice) for choice in inside)
+    )
+
+
+def _names_nothing_after_has(selector: str, compounds: list[str]) -> bool:
     if ":has(" not in selector:
         return False
     if _INNER_PARTS.search(selector):
         return True
-    compounds = _compounds(selector)
     first = next(index for index, compound in enumerate(compounds) if ":has(" in compound)
     has_descendant = any(compound[0] in " >" for compound in compounds[first + 1 :])
-    if has_descendant and not _names_an_element(compounds[-1]):
-        return True
-    return any(
-        _restyles_the_page(inside)
-        for compound in compounds
-        for inside in _arguments(compound, "is|where|not")
-    )
+    return has_descendant and not _has(_NAME, compounds[-1])
+
+
+def _names_nothing_after_a_sibling(compounds: list[str]) -> bool:
+    is_unmarked = False  # whether one of the siblings before has no class, no id, ...
+    for index, compound in enumerate(compounds):
+        is_sibling = compound[0] in "+~"
+        is_unmarked = is_sibling and (is_unmarked or not _has(_MARK, compounds[index - 1]))
+        # also before a named descendant, such as `* + * .item`: it restyles each `.item` around
+        if is_unmarked and not _has(_NAME, compound):
+            return True
+    return False
 
 
 @pytest.mark.parametrize(
@@ -96,6 +116,13 @@ def _restyles_the_page(selector: str) -> bool:
         (".menu:has(.open) :is(.item, :checked)", True),
         (":is(.menu:has(.open), .list) .item > *", True),
         (".item:is(.menu:has(.open) *)", True),
+        (".menu:has(.open) div", True),
+        (".text > * + *", True),
+        (".steps > li + ::before", True),
+        (":hover ~ :not(.item)", True),
+        (".item + b + *", True),
+        (".list > div + div > .item", True),
+        ("li + * .item", True),
         (".grid:not(:has(> .wide, .tall)) > .cell", False),
         (".toggle:has(> input:checked)::before", False),
         (".menu:has(.open) .item:nth-child(2)", False),
@@ -103,17 +130,21 @@ def _restyles_the_page(selector: str) -> bool:
         (".menu:has(> *) + *", False),
         (".menu > :has(.open)", False),
         (".menu > *", False),
+        (".item + *", False),
+        (".steps > li + li::before", False),
+        (".steps > li + :where(li)::before", False),
+        (".text > :where(:not(:first-child))", False),
     ],
 )
-def test_the_check_refuses_what_chromium_restyles_the_page_for(
+def test_the_check_refuses_what_makes_chromium_restyle_more_than_changes(
     selector: str, *, is_refused: bool
 ) -> None:
     """Each form as counted in Chromium: a check that reads one wrong would pass any rule."""
-    assert _restyles_the_page(selector) is is_refused
+    assert _restyles_more_than_changes(selector) is is_refused
 
 
-def test_no_rule_restyles_the_whole_page_at_each_element_added() -> None:
-    """One such rule slows each change of every page, such as one that daisyUI's update brings.
+def test_no_rule_restyles_what_a_change_does_not_touch() -> None:
+    """One such rule slows each change of every page, such as one of a new version of daisyUI.
 
     A filter that updates 4 charts and a table took the browser 280 ms rather than 90 ms, on a
     page of 1,900 elements. See `css/daisyui.mjs` to change a rule of daisyUI's.
@@ -127,4 +158,4 @@ def test_no_rule_restyles_the_whole_page_at_each_element_added() -> None:
     ]
 
     assert any(":has(" in selector for selector in selectors)
-    assert [selector for selector in selectors if _restyles_the_page(selector)] == []
+    assert [selector for selector in selectors if _restyles_more_than_changes(selector)] == []

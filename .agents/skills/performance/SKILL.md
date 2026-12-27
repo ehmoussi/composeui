@@ -90,6 +90,13 @@ Ask of each piece of code: how many times does it run, and on how much data?
   table or a list sends its window, not all its rows. The page's scripts in
   `webcore/static/` run in the browser: a loop over the DOM at each event is as costly there.
 
+- **Let a change restyle only what it touches.** On each element added or removed, the browser
+  computes styles again. A style rule can make it compute the whole page's: one with `:has()`, then
+  a descendant without a name (`.grid:has(.wide) > *`), or a sibling without a name (`* + *`). A
+  script can too, such as one that writes the page's `lang` at each change, even the same value. The
+  cost is in no function of ours, so a profile of the server or of the script doesn't show it. See
+  [Styles of the web backend](../../../docs/technical-guide/development.md#styles-of-the-web-backend).
+
 ### Threads and jobs
 
 - **Keep the app's thread free.** Work that takes more than about 100 ms goes in a job
@@ -161,16 +168,31 @@ Ask of each piece of code: how many times does it run, and on how much data?
    page that updates all the time, count the updates a second that the page shows, not only
    the server's response time: the browser's work, such as drawing a chart again, can cost
    more.
-5. **For an app's speed,** use `benchmarks/` (see its README). The roadmap's budgets are
+5. **For the browser's work, count elements before you time it.** `_restyled`
+   (`tests/test_browser.py`) counts the elements whose style Chromium computes during an action,
+   the same on each machine. Compare a small page with one 16 times as large: the count must not
+   grow with the page for the same change. To find the cause, record the trace category
+   `disabled-by-default-devtools.timeline.invalidationTracking` too: it gives the reason and the
+   rules of each restyle.
+6. **For an app's speed,** use `benchmarks/` (see its README). The roadmap's budgets are
    measured there, and each result names its commit in `benchmarks/results/`.
-6. **With the oldest and the newest locked version of the library that does the work,** such as
+7. **With the oldest and the newest locked version of the library that does the work,** such as
    NumPy or VTK. `uv.lock` holds several, one per range of Python versions, and the default
    environment, Python 3.9, gets the oldest. A function can change its algorithm between two
    versions: a gain on one can be a loss on the other. `np.unique` on 386,000
    sorted integers takes 5 ms with NumPy 2.0 and 107 ms with 2.5, which the default environment
    never shows.
-7. **Report the numbers** in the pull request: before, after, the size, the machine, the
+8. **Report the numbers** in the pull request: before, after, the size, the machine, the
    library's versions.
+
+## Report a slowness noticed in passing
+
+A slowness that you notice while you work on something else, and that your change doesn't cause, is
+a finding. Propose an issue to the user with the label `performance`, the action that is slow, its
+time, the size of the page or of the data, and the cause if you know it. Don't leave it as a
+remark in a report or a pull request: "any swap costs about 8 ms of style for the whole page" was
+noted on 2026-12-06, and nobody looked for its cause until a benchmark measured it three weeks
+later.
 
 ## Test
 
