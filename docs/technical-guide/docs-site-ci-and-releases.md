@@ -164,8 +164,11 @@ To release a version, for example 0.3.0:
    annotations, not how far an `Any` reaches. The command does not list the attributes
    without an annotation, such as `self.low = 0`: the type checkers infer their types.
 2. On `main`, give the version's entry in `CHANGELOG.md` its date
-   (`## [0.3.0] - 2026-11-20`), and set the `composeui-version` of the agent skill and its
-   text to the minor version (`0.3`).
+   (`## [0.3.0] - 2026-11-20`), under an empty `## [Unreleased]`, and update the links at the end
+   of the file. Set the `composeui-version` of the agent skill and its text to the minor version
+   (`0.3`). Change the versions given as examples in the skill,
+   [Using a coding agent](../user-guide/coding-agents.md) and
+   [Extend ComposeUI](extending.md).
 3. Tag `main`'s commit, and push the tag. Name the commit: a pull request's merge makes a new
    commit, so its branch's commit is not in `main`'s history, and a tag on it would leave the
    next development versions counting from the previous tag.

@@ -172,7 +172,7 @@ The backends then find the view's renderer:
   a value of which only the last one counts, such as a search.
 - **One minor version.** The renderers' base classes, such as `QtWidgetRenderer` and
   `WebRenderer`, are not in the API and can change in any release. Pin ComposeUI to one minor
-  version, such as `composeui>=0.6,<0.7`.
+  version, such as `composeui>=0.7,<0.8`.
 
 ## Add a backend
 

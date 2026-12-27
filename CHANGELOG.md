@@ -9,6 +9,8 @@ backends' modules included, can change in any release without an entry here.
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-27
+
 ### Added
 
 - `Job.call_in_process(function, *args)` calls a Python function in another process, so that a long
@@ -31,7 +33,8 @@ backends' modules included, can change in any release without an entry here.
   [What the user clicks](https://ehmoussi.github.io/composeui/widgets/meshes.html#what-the-user-clicks).
 - A mesh shows a text where the mouse rests, on Qt and the web: the number of the cell, that of the
   nearest point, and the value of the field shown, with all its digits. `MeshView.hover_texts` sets
-  its lines, and `hover_texts={}` turns it off. See
+  its lines, and `hover_texts={}` turns it off. An app translated into a language other than
+  French adds these texts to its catalog, or they show in English. See
   [The text at the mouse](https://ehmoussi.github.io/composeui/widgets/meshes.html#the-text-at-the-mouse).
 - `Mesh.with_fields(fields)` makes a mesh with other fields that shares the points, cells and groups
   of the first one. Use it in an app that shows a field for each step of a computation, or that
@@ -83,8 +86,8 @@ backends' modules included, can change in any release without an entry here.
   once per message, to mark those in error. In a form of 990 fields, this takes 1 ms instead of
   60 ms at each change.
 - On the web, a `LogView` that the app puts right after a check box, a check list, a radio group, a
-  slider or a path field no longer turns the field red while it shows an error. A form's row still
-  does.
+  slider or a path field no longer turns the field red while it shows an error. Use a form row,
+  which still does.
 - On the web, when the user starts a short job, the page shows its result sooner. It first asks for
   it 0.05 s after the start, then waits longer each time, up to 0.3 s. A job of 0.02 s shows after
   about 0.06 s instead of 0.3 s.
@@ -149,22 +152,24 @@ backends' modules included, can change in any release without an entry here.
 - A `ListSource` filters a column of numbers, dates, durations or booleans about twice as fast.
   `Filter.matches` can now take a cell's value without its text: the filter then writes the text
   itself, only when its operator reads it.
-- **Breaking:** a `FloatInputView` or a `FormFloatInputView` no longer takes "nan", "inf" or a
-  number too large, such as "1e999", from the user. Before, Textual and the web gave them to the
-  app, and Qt gave the last one. The app's code can still set them. An app whose users typed "inf"
-  for no limit takes an empty field, whose `value` is `None`, instead.
+- **Breaking:** a `FloatInputView` or a `FormFloatInputView` no longer takes "nan", "inf", a number
+  with underscores, such as "1_000", or a number too large, such as "1e999", from the user. Before,
+  Textual and the web gave them to the app, and Qt gave the last one. The app's code can still set
+  `math.nan` and `math.inf`. An app whose users typed "inf" for no limit takes an empty field, whose
+  `value` is `None`, instead.
 - **Breaking:** on Qt and Textual, a text, number, date or path field of one line emits
   `editing_finished` once, and only after the user edits it, as on the web and as a text area does.
-  Before, a field that the user only passed over with Tab emitted it too, and so did each Enter: a
-  check could mark a required field before the user typed in it. An app that relied on it to show
+  Before, most fields that the user only passed over with Tab emitted it too, and so did each Enter:
+  a check could mark a required field before the user typed in it. An app that relied on it to show
   "required" calls `form.check()` before it acts, or `run_validator()` at the start. One that ran a
-  search again at Enter on the same text gives the user a button. A date or a path picked with
-  the field's button no longer emits it as the user leaves the field: connect `value_changed`, or
+  search again at Enter on the same text gives the user a button. A date or a path picked with the
+  field's button no longer emits it as the user leaves the field: connect `value_changed`, or
   `path_picked`.
-- **Breaking:** a list or a dict in a view's field with `on_setattr=attrs.setters.NO_OP` can no
-  longer change in place, as in any other field: `view.items.append(1)` raises `TypeError`. Set a
-  new one, for example with `view.items += [1]`. Before, only the first `+=` of a list ran the
-  reactive methods that read it.
+- **Breaking:** a list or a dict that the app sets in a view's field with
+  `on_setattr=attrs.setters.NO_OP` can no longer change in place, like the one that the view starts
+  with: after `view.items = [1]`, `view.items.append(2)` raises `TypeError`. Set a new one, for
+  example with `view.items += [2]`. Before, only the first `+=` of a list ran the reactive methods
+  that read it.
 - **Breaking:** on the web, a line of a `ChartView` joins its points in the order of its data, as on
   Qt and Textual. It joined them by increasing x: a circle, a spiral or a hysteresis loop became a
   zigzag. A step line whose x decrease held the wrong values. A line whose x are out of order by
@@ -178,6 +183,12 @@ backends' modules included, can change in any release without an entry here.
   parts of a date, such as `{value:.1f}` for `{value:.3f}`. It also checks the
   placeholders in double braces of a text formatted twice, such as `{what}: {{n}}`, and their
   formats. Before, the check passed such a translation.
+- **Breaking:** `tr` translates a formatted or joined text, such as
+  `self.tr(T("{n} rooms").format(n=3))`, from the text of the code, `"{n} rooms"`. Before, it looked
+  for the formatted text, `"3 rooms"`, in the catalog, and the translation check asked for that
+  entry. That entry no longer counts: translate the text of the code instead.
+- The `tui` extra now needs plotext 5.3.2 or later, and below 5.4. Before, it took any version that
+  textual-plotext takes.
 - The `dataframe` extra is gone. It installed nothing since 0.4.0, as ComposeUI installs Narwhals
   itself: write `composeui` instead of `composeui[dataframe]`.
 
@@ -188,16 +199,14 @@ backends' modules included, can change in any release without an entry here.
   code, and the log names the translation.
 - A change of language raised `KeyError` once a view showed a translated text formatted twice, such
   as `T("{what}: {{n}}").format(what=name).format(n=3)`. The text now follows the language.
-- `tr` didn't translate a formatted or joined text, such as `self.tr(T("{n} rooms").format(n=3))`,
-  in any language. It now does, from the text of the code: an entry of the catalog for `"3 rooms"`
-  itself no longer counts, and the translation check no longer asks for one.
 - On the web, a page stopped showing what a job does, until the user's next action, when one of its
   requests failed, such as during a short network cut or on an error of the server. It now asks
   again after 2 s at most.
 - After New or Open, a run that `Task.start_latest` had replaced, or the run of a list's row since
   removed, could still write into the new study's database. So could a job that a callback started
   as New, Open or a restore stopped the others. The database now refuses their writes, as it does
-  those of the other jobs.
+  those of the other jobs. Such a job ends too: the `running_changed` and `Task.changed` that tell
+  its end now come after `loaded`.
 - An app killed while it upgraded the file of a `shared` database, or one whose migration failed,
   left a file that no version of the app could open. Two apps that opened an older file at once both
   ran its migrations, and one failed. The file now upgrades whole or stays as it was, and only one
@@ -296,9 +305,10 @@ backends' modules included, can change in any release without an entry here.
   French, "1.5" gave 15 and "1,5" gave 1. A comma never separates thousands: "1,500" gives 1.5.
 - On Qt, a `FloatInputView` or a `FormFloatInputView` raises no error while the user types a number
   such as "-3" or "1e5". Left on a text that isn't a number, it shows its value again, as on the
-  web. Left empty or on a number out of its range, or disabled while the user types, it now emits
-  `editing_finished`: a check of the row that runs on this signal didn't run. A value that a
-  `text_edited` callback sets stays: the number typed replaced it in the view, not in the field.
+  web. Emptied by the user, left on a number typed out of its range, or disabled while the user
+  types, it now emits `editing_finished`: a check of the row that runs on this signal didn't run. A
+  value that a `text_edited` callback sets stays: the number typed replaced it in the view, not in
+  the field.
 - On the web, a number field left on a text that isn't a number, such as "4a", now emits
   `editing_finished` when the typing changed its value, here to 4. A check of the row that runs on
   this signal didn't run on the new value. On Qt, a decimal field does the same.
@@ -353,8 +363,6 @@ backends' modules included, can change in any release without an entry here.
   lost too, and all of them when the series was alone.
 - On the web, the y axis of a `ChartView` fits the histograms that the legend leaves shown. A hidden
   one still counted: once the user hid the highest one, the bars of the others stayed tiny.
-- On the web, the y axis of a `ChartView` fits at once when the user hides a line whose x are out
-  of order, or a step line with a gap. It waited for the server's answer.
 - On the web, the bins of a histogram on a log y axis of a `ChartView` end at their own height. They
   were drawn too high, such as a bin of 100 up to 200 on an axis that starts at 100.
 - On a log y axis of a `ChartView`, the lowest bar shows, unless the app or a zoom starts the axis
@@ -434,9 +442,9 @@ backends' modules included, can change in any release without an entry here.
 - On the web, a `MeshView` whose size changed while the user turned the mesh, such as when a panel
   opened beside it, showed no mesh for one frame. It now shows the mesh at its new size
   at once.
-- On the web, Save Image of a `MeshView` could save the page's colors, such as a dark background,
-  when the view changed just after the click while the user held the mesh, or just after a turn of
-  the wheel.
+- On the web, Save Image of a `MeshView` always saves the image on a light background, as the mesh
+  was at the click. It could save the page's colors, such as a dark background, when the view
+  changed just after the click while the user held the mesh, or just after a turn of the wheel.
 - On the web, a `MeshView` shows again after the browser took its graphics back, such as while the
   computer slept. It stayed empty until the user loaded the page again.
 - On the web, an answer of the server that arrives late no longer shows older content over newer
@@ -2628,7 +2636,8 @@ The first release on PyPI.
 - A skill for coding agents that write a ComposeUI app.
 - `composeui.__version__`, the version of the installed package.
 
-[Unreleased]: https://github.com/ehmoussi/composeui/compare/v0.6.0...HEAD
+[Unreleased]: https://github.com/ehmoussi/composeui/compare/v0.7.0...HEAD
+[0.7.0]: https://github.com/ehmoussi/composeui/compare/v0.6.0...v0.7.0
 [0.6.0]: https://github.com/ehmoussi/composeui/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/ehmoussi/composeui/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/ehmoussi/composeui/compare/v0.3.0...v0.4.0
