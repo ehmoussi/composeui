@@ -43,6 +43,9 @@ backends' modules included, can change in any release without an entry here.
   what the app does after a save. `file_menu.save.triggered` says that the user chose Save, also
   when the study isn't saved, such as when the disk is full. See
   [React to a save](https://ehmoussi.github.io/composeui/user-guide/saving-and-loading-state.html#react-to-a-save).
+- `MainView.max_study_size` sets the largest study file that Open takes on the web, 5 MiB by
+  default. Before, an app couldn't change this limit. See
+  [How the web differs from a window](https://ehmoussi.github.io/composeui/user-guide/web-backend.html#how-the-web-differs-from-a-window).
 
 ### Changed
 
@@ -132,6 +135,8 @@ backends' modules included, can change in any release without an entry here.
   `"21"`. They can still skip one: while an answer is on its way, only the last text follows.
   After an answer that takes more than 100 ms, the field waits until the user stops typing for 300
   ms, as before. Text areas, text editors, date fields and path fields still wait for that pause.
+- On the web with `--local`, Open takes a study of any size, as uploads do. Before, it took at most
+  5 MiB.
 - A `ListSource` filters a column of numbers, dates, durations or booleans about twice as fast.
   `Filter.matches` can now take a cell's value without its text: the filter then writes the text
   itself, only when its operator reads it.
@@ -204,6 +209,12 @@ backends' modules included, can change in any release without an entry here.
   with an older text of the field: a shortcut pressed less than 300 ms after the last key, or a
   click while the server or the network was slow. The text typed now always reaches the app first,
   also when the network lost the field's first request.
+- On the web, Save gave no warning for a study that Open then refused, because its file is larger
+  than 5 MiB or its data unpacks into more than 100 MiB. New then erased the study without a
+  question. Save still downloads such a study, but now warns the user with the size and the limit.
+  The study doesn't count as saved, so New, Open and Exit ask first when it has changes.
+- On the web, Open did nothing, without a message, when the study file was larger than 6 MiB. It now
+  says that the file is too large, and gives the limit.
 - On the web, when Exit in another tab ended the session, Save, Open and Log out could still run on
   a model already closed, and fail. Now they do nothing, nor does an upload, whose error didn't say
   why. The page of Open or of an upload reloads and says that its session ended. Save says that the

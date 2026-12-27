@@ -25,6 +25,7 @@ from composeui.core.view import (
     ActionView,
     ColorScheme,
     FileMenu,
+    LogType,
     MainView,
     Menu,
     PageView,
@@ -205,7 +206,7 @@ def test_what_a_session_s_start_jobs_give_is_no_unsaved_change() -> None:
         ("study.hello", b"{not json", "isn&#39;t a valid .hello file"),
         ("study.hello", b"[1, 2]", "isn&#39;t a valid .hello file"),
         ("study.hello", b"[" * 100_000, "isn&#39;t a valid .hello file"),
-        ("study.hello", b" " * (5 * 1024 * 1024 + 1), "the file is too large"),
+        ("study.hello", b" " * (5 * 1024 * 1024 + 1), "the file is larger than 5 MiB"),
         # fails halfway: the valid name must not be applied before the bad age fails
         (
             "study.hello",
@@ -450,6 +451,49 @@ def test_a_callback_of_saved_that_fails_still_sends_the_study(
     assert "reacting to `saved` failed" in caplog.text
     assert "Set by the callback" in client.get("/_composeui/jobs").text
     assert main_view.has_unsaved_changes()  # what the callback set isn't in the file
+
+
+def test_save_warns_of_a_study_that_open_would_refuse_and_keeps_its_changes_unsaved(
+    main_view: HelloMainView, client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    saves: list[str] = []
+    main_view.saved.connect(lambda: saves.append("saved"))
+    save = {"trigger": _action_id(main_view.file_menu.save)}
+    _type_name(client, main_view, "Bob")
+    size = len(client.get("/_composeui/state").content)
+    monkeypatch.setattr(HelloMainView, "max_study_size", size - 1)
+
+    refused = client.post("/_composeui/state/download", data=save)
+
+    # downloaded all the same: the user may have no other copy
+    assert json.loads(refused.text)["views"]["form"]["name"]["text"] == "Bob"
+    shown = _swapped(
+        client.get("/_composeui/jobs").text, _widget_id(main_view.notification.renderer)
+    )
+    assert "'hello-composeui.hello' is downloaded, but this app can't open it again" in shown.text
+    assert "it takes 0.1 MiB" in shown.text  # rounded up, never to a size that would fit
+    assert main_view.notification.kind is LogType.WARNING  # stays until the user closes it
+    assert saves == []
+    assert main_view.has_unsaved_changes()
+    client.post(
+        f"/_composeui/widget/{_action_id(main_view.file_menu.new)}", data={"event": "triggered"}
+    )
+    assert main_view.form.name.text == "Bob"  # New asks before it loses them
+    assert main_view.discard_changes.is_visible
+    main_view.discard_changes.reject()
+    answer = _open_study(client, main_view, "study.hello", refused.content)
+    assert "the file is larger than" in answer.text
+
+    # one byte more, and Save and Open both take it
+    monkeypatch.setattr(HelloMainView, "max_study_size", size)
+    saved = client.post("/_composeui/state/download", data=save)
+
+    assert saves == ["saved"]
+    assert not main_view.has_unsaved_changes()
+    main_view.form.name.text = "Eve"
+    main_view._mark_saved()  # noqa: SLF001 (opened without asking to discard Eve)
+    _open_study(client, main_view, "study.hello", saved.content)
+    assert main_view.form.name.text == "Bob"
 
 
 @pytest.mark.parametrize("asks", ["jobs", "fragment"])
@@ -894,6 +938,32 @@ def test_open_says_when_the_disk_has_no_room_for_the_study(
 
     assert "the server has no room for it right now" in response.text
     assert main_view.state_filepath is None
+
+
+def test_open_names_the_app_s_own_limit(
+    main_view: HelloMainView, client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(HelloMainView, "max_study_size", 1024)
+
+    response = _open_study(client, main_view, "study.hello", b" " * 1025)
+
+    assert "the file is larger than 0.000976562 MiB" in response.text
+
+
+@pytest.mark.parametrize("is_raised", [False, True], ids=["default", "raised"])
+def test_open_keeps_the_disk_s_room_once_the_app_takes_larger_studies(
+    main_view: HelloMainView, client: TestClient, monkeypatch: pytest.MonkeyPatch, is_raised: bool
+) -> None:
+    """At the default size, a study opens on a disk smaller than the room that uploads leave."""
+    monkeypatch.setattr(HelloMainView, "min_free_disk", 2**80)
+    if is_raised:
+        monkeypatch.setattr(HelloMainView, "max_study_size", 2 * MainView.max_study_size)
+    study = json.dumps({"form": {"name": {"text": "Zoe"}}}).encode()
+
+    response = _open_study(client, main_view, "study.hello", study)
+
+    assert ("the server has no room for it right now" in response.text) is is_raised
+    assert (main_view.form.name.text == "Zoe") is not is_raised
 
 
 def test_a_state_link_downloads_without_firing_save(

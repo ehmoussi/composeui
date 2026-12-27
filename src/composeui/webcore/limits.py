@@ -1,6 +1,6 @@
 """Refuse a request body larger than any upload the app accepts, or a form of too many fields.
 
-A route reads a file only up to its limit (`MAX_STATE_SIZE`, `MainView.max_upload_size`), but
+A route reads a file only up to its limit (`MainView.max_study_size`, `max_upload_size`), but
 it still reads the whole body, and Starlette's form parser spools files with no limit. An upload
 of many gigabytes would fill the disk, or keep the server busy, before the route could answer.
 
@@ -19,8 +19,6 @@ from starlette.datastructures import Headers
 from starlette.exceptions import HTTPException
 from starlette.responses import PlainTextResponse
 
-from composeui.webcore.session import MAX_STATE_SIZE
-
 if TYPE_CHECKING:
     from starlette.requests import Request
     from starlette.types import ASGIApp, Message, Receive, Scope, Send
@@ -29,20 +27,18 @@ if TYPE_CHECKING:
 #: room around a file for the form's other fields, so a file just too large still gets the
 #: route's own message
 _FORM_ROOM = 1024 * 1024
-#: largest request body accepted outside the route of file uploads, in bytes: a study
-MAX_BODY_SIZE = MAX_STATE_SIZE + _FORM_ROOM
+#: largest request body accepted outside the routes that take a file, in bytes
+MAX_BODY_SIZE = 6 * 1024 * 1024
 #: the most fields of a form that `read_fields` reads: Starlette's own limit, where it has one
 MAX_FORM_FIELDS = 1000
-#: the route of file uploads, the only one that writes a body to a file under the app's limits
+#: the routes that write a body to a file under the app's limits: file uploads, and Open
 _UPLOAD_ROUTE = re.compile(r"/_composeui/widget/[^/]+/file")
+_STUDY_ROUTE = "/_composeui/state"
 
 
-def max_upload_body_size(max_upload_size: int | None) -> int | None:
-    """Get the largest request body that the route of file uploads accepts, in bytes.
-
-    None, for no limit, when `max_upload_size` is None (`upload_limit`).
-    """
-    return None if max_upload_size is None else max_upload_size + _FORM_ROOM
+def _with_form(max_file_size: int | None) -> int | None:
+    """Get the largest request body for a file of at most `max_file_size` bytes; None: no limit."""
+    return None if max_file_size is None else max_file_size + _FORM_ROOM
 
 
 async def read_fields(request: Request) -> dict[str, str]:
@@ -64,26 +60,34 @@ async def read_fields(request: Request) -> dict[str, str]:
 
 
 class BodySizeLimitMiddleware:
-    """Answer 413 to a body over `MAX_BODY_SIZE`, or `max_upload_size` for the upload route.
+    """Answer 413 to a body over `MAX_BODY_SIZE`, or over the app's limit where a file goes.
 
-    A `max_upload_size` of None takes an upload of any size (`upload_limit`).
+    `max_upload_size` is the limit of the upload route, and `max_study_size` the one of Open:
+    None takes a file of any size (`upload_limit`, `study_limit`).
 
-    The app's larger limit reaches no other route: their form parser would spool the body, or
+    The app's larger limits reach no other route: their form parser would spool the body, or
     keep it in memory, under no limit of the disk.
     """
 
-    def __init__(self, app: ASGIApp, max_upload_size: int | None) -> None:
+    def __init__(
+        self, app: ASGIApp, max_upload_size: int | None, max_study_size: int | None
+    ) -> None:
         self.app = app
-        self.max_upload_body_size = max_upload_body_size(max_upload_size)
+        self.max_upload_body_size = _with_form(max_upload_size)
+        self.max_study_body_size = _with_form(max_study_size)
+
+    def _max_size(self, path: str) -> int | None:
+        if _UPLOAD_ROUTE.fullmatch(path) is not None:
+            return self.max_upload_body_size
+        return self.max_study_body_size if path == _STUDY_ROUTE else MAX_BODY_SIZE
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         if scope["type"] != "http":
             await self.app(scope, receive, send)
             return
-        is_upload = _UPLOAD_ROUTE.fullmatch(scope["path"]) is not None
-        max_size = self.max_upload_body_size if is_upload else MAX_BODY_SIZE
+        max_size = self._max_size(scope["path"])
         if max_size is None:
-            # a server of one user: the disk's check of the upload's route still applies
+            # a server of one user: only the disk's room limits the file
             await self.app(scope, receive, send)
             return
         try:

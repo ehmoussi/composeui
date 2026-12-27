@@ -882,20 +882,58 @@ def test_a_text_may_hold_more_separators_than_a_form_has_fields(
     assert main_view.form.name.text == text
 
 
+@pytest.mark.parametrize("is_local", [False, True], ids=["raised", "local"])
+def test_open_takes_a_study_over_the_default_size_through_each_layer(
+    monkeypatch: pytest.MonkeyPatch, is_local: bool
+) -> None:
+    """The body's middleware, the route and the page take it: by the app's limit, or none."""
+    monkeypatch.setattr("composeui.core.client._Current.capabilities", None)  # restored after
+    # nor does Open keep the room of the disk that belongs to its one user
+    monkeypatch.setattr(HelloMainView, "min_free_disk", 2**80 if is_local else 0)
+    limit = 8 * 1024 * 1024
+    # on a server of one user, Open and Save leave the app's limit out, however small
+    monkeypatch.setattr(HelloMainView, "max_study_size", 1 if is_local else limit)
+    views: list[HelloMainView] = []
+
+    class HelloApp(WebApplication[HelloMainView]):
+        @override
+        def setup_session(self, main_view: HelloMainView) -> None:
+            views.append(main_view)
+
+    client_of = ClientCapabilities.local if is_local else ClientCapabilities.served
+    app = HelloApp(build_main_view=HelloMainView, settings=WebSettings(client=client_of()))
+    with _Browser(app.create_starlette_app()) as client:
+        page = client.get("/").text
+        (main_view,) = views
+        assert ("data-max-study" in page) is not is_local
+        assert (f'data-max-study="{limit}"' in page) is not is_local
+        study = b'{"form": {"name": {"text": "Zoe"}}}'.ljust(limit)
+        trigger = {"trigger": _widget_id(main_view.file_menu.open_file.renderer)}
+
+        client.post("/_composeui/state", files={"file": ("a.hello", study)}, data=trigger)
+
+        assert main_view.form.name.text == "Zoe"
+        saved = client.post(
+            "/_composeui/state/download",
+            data={"trigger": _widget_id(main_view.file_menu.save.renderer)},
+        )
+        assert saved.status_code == 200
+        assert main_view.notification.message == ""
+
+
 @pytest.mark.parametrize(
     "capabilities",
     [ClientCapabilities.served(), ClientCapabilities.local()],
     ids=["served", "local"],
 )
-@pytest.mark.parametrize(
-    "path", ["/_composeui/state", "/_composeui/widget/{}", "/_composeui/state/download"]
-)
-def test_the_app_s_upload_limit_reaches_no_other_route(
+@pytest.mark.parametrize("path", ["/_composeui/widget/{}", "/_composeui/state/download"])
+def test_the_app_s_file_limits_reach_no_other_route(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, path: str, capabilities: ClientCapabilities
 ) -> None:
     """Their form parser would keep the body, under no limit of the disk: none lifted either."""
     monkeypatch.setattr("composeui.core.client._Current.capabilities", None)  # restored after
     monkeypatch.setattr(HelloMainView, "max_upload_size", 100 * 1024 * 1024)
+    monkeypatch.setattr(HelloMainView, "max_study_size", 100 * 1024 * 1024)
     monkeypatch.setattr(tempfile, "tempdir", str(tmp_path))
     views: list[HelloMainView] = []
 

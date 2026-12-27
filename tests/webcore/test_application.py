@@ -5,9 +5,11 @@ from __future__ import annotations
 import contextlib
 import json
 import logging
+import shutil
 import sqlite3
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 from pathlib import Path
@@ -46,7 +48,7 @@ from tests.translated import Size, TranslatedMainView
 
 if TYPE_CHECKING:
     import argparse
-    from collections.abc import Iterator
+    from collections.abc import Generator, Iterator
 
     from starlette.applications import Starlette
     from starlette.testclient import TestClient
@@ -212,6 +214,112 @@ def test_a_saved_study_brings_its_database_to_another_browser() -> None:
         assert "isn&#39;t a valid .hello file" in response.text
         sign_as(bob, bob_view, "Eve")
         assert bob_view.summary.text == "Alice, Ada, Bob, Eve"
+
+
+class _SigningBrowser:
+    """A browser on an app whose name field signs a guestbook with 1000 times its text.
+
+    Such a database compresses well: its study's file stays far below 128 KiB.
+    """
+
+    def __init__(self, browser: _Browser, view: HelloMainView) -> None:
+        self.view = view
+        self._browser = browser
+
+    def sign_and_save(self, text: str) -> bytes:
+        field = f"/_composeui/widget/{_field_id(self.view.form.name)}"
+        self._browser.post(field, data={"value": text, "event": "change"})
+        save = {"trigger": _widget_id(self.view.file_menu.save.renderer)}
+        response = self._browser.post("/_composeui/state/download", data=save)
+        content: bytes = response.content
+        assert len(content) < 128 * 1024
+        return content
+
+    def open_in_place(self, study: bytes) -> str:
+        """Open `study` over the study shown, saved or not; get the notification."""
+        self.view._mark_saved()  # noqa: SLF001 (opened without asking to discard the signatures)
+        open_file = {"trigger": _widget_id(self.view.file_menu.open_file.renderer)}
+        files = {"file": ("s.hello", study)}
+        self._browser.post("/_composeui/state", files=files, data=open_file)
+        return self.view.notification.message
+
+
+@contextlib.contextmanager
+def _signing_browser(settings: WebSettings | None = None) -> Generator[_SigningBrowser, None, None]:
+    views: list[HelloMainView] = []
+
+    class GuestbookApp(WebModelApplication[HelloMainView, _SignedGuestbook]):
+        @override
+        def setup_session(self, main_view: HelloMainView) -> None:
+            views.append(main_view)
+
+    app = GuestbookApp(
+        build_main_view=HelloMainView, build_model=_SignedGuestbook, settings=settings
+    )
+    name = app.main_view.form.name
+
+    @app.connect(view=name, signals=[name.editing_finished])
+    def sign(*, view: NameRowView, model: _SignedGuestbook) -> None:
+        model.study.signatures.sign(view.text * 1000)
+
+    with _Browser(app.create_starlette_app()) as browser:
+        browser.get("/")
+        yield _SigningBrowser(browser, views[0])
+
+
+def test_save_warns_of_data_that_unpacks_into_more_than_open_takes(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(HelloMainView, "max_study_size", 128 * 1024)
+    with _signing_browser() as signing:
+        view = signing.view
+        small = signing.sign_and_save("a" * 1000)
+        assert not view.has_unsaved_changes()
+        assert signing.open_in_place(small) == ""
+
+        large = signing.sign_and_save("a" * 2000)
+        assert "its data takes 2.9 MiB once unpacked, and the limit is 2.5 MiB" in (
+            view.notification.message
+        )
+        assert view.has_unsaved_changes()
+        assert signing.open_in_place(large) == (
+            "Can't open 's.hello': its data takes more than 2.5 MiB once unpacked."
+        )
+
+
+def test_a_server_of_one_user_opens_again_data_of_any_size(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr("composeui.core.client._Current.capabilities", None)  # restored after
+    monkeypatch.setattr(HelloMainView, "max_study_size", 1)
+    with _signing_browser(WebSettings(client=ClientCapabilities.local())) as signing:
+        study = signing.sign_and_save("a" * 1000)
+        assert not signing.view.has_unsaved_changes()
+        assert signing.view.notification.message == ""
+        signing.view.form.name.text = "Eve"
+
+        assert signing.open_in_place(study) == ""
+        assert signing.view.form.name.text == "a" * 1000
+
+
+def test_open_leaves_the_disk_s_room_once_the_data_is_unpacked(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The file itself fits: only its data, about 1 MiB, passes the room left."""
+    monkeypatch.setattr(HelloMainView, "max_study_size", 2 * MainView.max_study_size)
+    with _signing_browser() as signing:
+        study = signing.sign_and_save("a" * 1000)
+        signing.view.form.name.text = "Eve"
+        usage = shutil.disk_usage(tempfile.gettempdir())
+        free = HelloMainView.min_free_disk + 512 * 1024
+        monkeypatch.setattr(shutil, "disk_usage", lambda _path: usage._replace(free=free))
+
+        assert signing.open_in_place(study) == (
+            "Can't open 's.hello': the server has no room for it right now."
+        )
+        assert signing.view.form.name.text == "Eve"
+
+        free = HelloMainView.min_free_disk + 4 * 1024 * 1024
+        signing.open_in_place(study)
+        assert signing.view.form.name.text == "a" * 1000
 
 
 def test_an_upload_that_leaves_values_out_names_the_user_s_file(app: _HelloApp) -> None:

@@ -22,13 +22,12 @@ from starlette.concurrency import run_in_threadpool
 from starlette.exceptions import HTTPException
 
 from composeui.core._files import scratch_directory
+from composeui.core.view import MainView
 
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator
 
     from starlette.requests import Request
-
-    from composeui.core.view import MainView
 
 #: the most text fields a form may hold, and the largest one, in bytes: the body's limit
 #: leaves room for a whole file, which a field would keep in memory
@@ -50,6 +49,26 @@ def upload_limit(main_view: MainView) -> int | None:
     ``--local``): the files are theirs, and Qt and Textual read files of any size too.
     """
     return None if not main_view.client.multi_user else main_view.max_upload_size
+
+
+def study_limit(main_view: MainView) -> int | None:
+    """Get the largest study file that Open takes in `main_view`, in bytes: None for no limit.
+
+    `MainView.max_study_size`, unless the server serves one user, as for `upload_limit`.
+    """
+    return None if not main_view.client.multi_user else main_view.max_study_size
+
+
+def study_free_disk(main_view: MainView) -> int:
+    """Get the bytes that Open leaves free on the disk.
+
+    `MainView.min_free_disk` once the app takes larger studies than by default, as for its
+    uploads, else 0: a small study opens on a small disk too, and a server of one user fills the
+    user's own.
+    """
+    limit = study_limit(main_view)
+    is_raised = limit is not None and limit > MainView.max_study_size
+    return main_view.min_free_disk if is_raised else 0
 
 
 class UploadRefusal(enum.Enum):

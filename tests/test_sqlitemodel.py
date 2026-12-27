@@ -1545,7 +1545,7 @@ def test_a_study_larger_than_its_limit_is_refused_before_it_is_unpacked(
     path = tmp_path / "study.hello"
     _save(app, path)
 
-    with pytest.raises(InvalidStateError, match="the file is too large"):
+    with pytest.raises(InvalidStateError, match="its data takes more than"):
         open_study(app.main_view, app.model, path, max_size=10)  # e.g. the web's limit
 
 

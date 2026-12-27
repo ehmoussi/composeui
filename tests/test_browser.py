@@ -6921,6 +6921,21 @@ def test_a_picked_file_is_uploaded_and_shown(help_page: Page, tmp_path: Path) ->
     expect(markdown.get_by_role("heading", name="Notes again")).to_be_visible()
 
 
+def test_open_says_that_a_study_is_too_large_whatever_its_size(page: Page, tmp_path: Path) -> None:
+    """Past the body's limit too: the server would answer 413, which shows nothing."""
+    huge = tmp_path / "huge.hello"
+    with huge.open("wb") as file:
+        file.truncate(2 * MainView.max_study_size)
+    page.goto("/")
+    picker = page.get_by_label("Open")
+
+    picker.set_input_files(huge)
+
+    expect(page.get_by_role("alert")).to_contain_text(
+        "'huge.hello': the file is larger than 5 MiB."
+    )
+
+
 def _main_view_sharing_a_shortcut() -> RibbonMainView:
     """Build a ribbon whose Run has the shortcut of Mesh, in a hidden group before it."""
     main_view = RibbonMainView()

@@ -148,8 +148,8 @@ The server refuses the requests that could harm it, or that another site makes. 
 tell the browser what the page may do. When users open the app at a name, set `allowed_hosts`.
 
 - **Requests have a size limit.** The server refuses a request body larger than 6 MiB (413) before
-  it reads it. A file upload's request can be `max_upload_size` plus 1 MiB, of any size on a
-  server of one user (`--local`).
+  it reads it. A file upload's request can be `max_upload_size` plus 1 MiB, and Open's
+  `max_study_size` plus 1 MiB. Both can be of any size on a server of one user (`--local`).
 - **A crafted regular expression can stop the server for a long time.** A table's filter accepts
   regular expressions, and Python can take minutes or more on a crafted one. All the sessions
   wait until it ends. To refuse them, set `WebSettings(filter_patterns=False)`, or set the

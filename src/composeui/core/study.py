@@ -128,6 +128,15 @@ def _archive(file: IO[bytes], invalid: str) -> zipfile.ZipFile:
         raise InvalidStateError(invalid) from error
 
 
+def unpacked_size(path: Path) -> int:
+    """Get the bytes that the study in `path` says that it unpacks to; 0 if it isn't an archive."""
+    try:
+        with path.open("rb") as file, _archive(file, "") as archive:
+            return sum(member.file_size for member in archive.infolist())
+    except InvalidStateError:
+        return 0
+
+
 def open_study(
     main_view: MainView, model: Model | None, path: Path, *, max_size: int | None = None
 ) -> None:
@@ -183,8 +192,8 @@ def open_named_study(  # noqa: PLR0913
             # The sizes the archive declares, which it may lie about: a member that unpacks
             # into more is cut there, and then fails its CRC (`BadZipFile`).
             if max_size is not None and sum(member.file_size for member in members) > max_size:
-                msg = "the file is too large"
-                raise InvalidStateError(msg)
+                msg = main_view.tr("its data takes more than {size} MiB once unpacked")
+                raise InvalidStateError(msg.format(size=f"{max_size / 1024**2:g}"))
             views = archive.getinfo(VIEWS_NAME)
             try:
                 # not `archive.read`: it unpacks the whole member before cutting it

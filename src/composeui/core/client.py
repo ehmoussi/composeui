@@ -51,9 +51,9 @@ class ClientCapabilities:
     #: file manager or the file's app.
     can_open_on_desktop: bool
     #: Whether several people may use this process at once, as on a web server. It says
-    #: how the app is deployed, not who the user is. A web server of one user takes uploads of
-    #: any size (`MainView.max_upload_size`), and refuses to start with a ``--host`` that
-    #: other computers reach.
+    #: how the app is deployed, not who the user is. A web server of one user takes uploads
+    #: and studies of any size (`MainView.max_upload_size`, `MainView.max_study_size`), and
+    #: refuses to start with a ``--host`` that other computers reach.
     multi_user: bool
 
     @classmethod

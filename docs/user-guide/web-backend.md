@@ -52,9 +52,22 @@ for a server that you start yourself, such as `uvicorn examples.velib:create_app
   own requests return, so the other browsers would show stale views.
 - **Save and Open** download the state as a file and upload a file. The File menu is in the
   page header. Its shortcuts use Alt+Shift (Alt+Shift+S saves), because browsers keep the
-  Ctrl shortcuts for themselves. A study can be at most 5 MiB, and a notification says when a
-  file is too large. Open uploads the file, then asks before it loses the unsaved changes or
-  stops a calculation (see [Unsaved changes](saving-and-loading-state.md#unsaved-changes)).
+  Ctrl shortcuts for themselves. Open uploads the file, then asks before it loses the unsaved
+  changes or stops a calculation (see
+  [Unsaved changes](saving-and-loading-state.md#unsaved-changes)).
+- **Open has a limit that the app sets.** Open takes a study file of at most 5 MiB by default.
+  A main view sets another limit in `max_study_size`, in bytes, such as
+  `max_study_size = 50 * 1024 * 1024`. The model's data can take 20 times this limit once
+  unpacked, because a study file compresses it. Open says in a notification when a study is too
+  large. Save still downloads such a study, which Qt and Textual can open. A warning then gives its
+  size and the limit. The study doesn't count as saved: its changes stay unsaved, and the main view
+  doesn't emit `saved`. A server of one user (`--local`) takes a study of any size.
+- **A large study costs memory on the server.** The table rows that the views hold take the most:
+  a study of 55 MiB of them took 800 MiB and 10 seconds to open. The server also keeps the study's
+  file in memory until the user answers Open's question. To open large studies, keep the rows in
+  the model's database (see [A SQLite model](sqlite-model.md)), then raise `max_study_size`. Raise
+  the proxy's limit too (see
+  [Deploy behind nginx](../deploying/deploying-behind-a-proxy.md#deploy-behind-nginx)).
 - **Uploads have a limit that the app sets.** A user can upload a file of at most 5 MiB by
   default. The limit applies to a `PickFileAction`, a file path input, a table's file path
   cell, and a file upload. For an upload of several files, it limits their size together. A
@@ -74,7 +87,8 @@ for a server that you start yourself, such as `uvicorn examples.velib:create_app
   a lower value, or the server refuses every upload. The server checks the free space, not what
   each user holds: one user can take the room down to this limit, and block the uploads of the
   others until that user's session ends. To keep uploads away from other data, point `TMPDIR` at
-  a disk of its own. A full disk gives the same message. Open does not check it: a study is small.
+  a disk of its own. A full disk gives the same message. Open checks this limit only when
+  `max_study_size` is above its default.
 - **`--reload` restarts the server when a Python file under the current folder
   changes.** Use it for development. The new server process runs the program again (the
   script, or the `-m` module) with the same command line, to build its app again. The

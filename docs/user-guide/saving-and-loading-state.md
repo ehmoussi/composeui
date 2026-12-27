@@ -209,7 +209,8 @@ if __name__ == "__main__":
   disk can be full. On the web, a job can hold the database. The main view emits `saved` only when
   the study is saved.
 - **On the web,** the study is saved once its file is ready to download. The server can't know
-  whether the browser kept the file.
+  whether the browser kept the file. A study larger than Open takes is downloaded, but not saved
+  (see [How the web differs from a window](web-backend.md#how-the-web-differs-from-a-window)).
 - **What saves without the signal.** The [autosave](#autosave), a
   [reload](running-the-app.md#reloading-the-app-on-a-change), a web session that the server saves to
   disk, and a call of `save_study` or `MainView.save_state` by the app's code don't emit `saved`.

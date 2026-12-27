@@ -48,7 +48,7 @@ from composeui.webcore.page import (
     ReloadReason,
 )
 from composeui.webcore.rendertarget import SESSION_QUERY, TAB_QUERY
-from composeui.webcore.session import MAX_STATE_SIZE, SessionEndedError, answering
+from composeui.webcore.session import SessionEndedError, answering
 from composeui.webcore.stale import (
     BUSY_HEADING,
     BUSY_MESSAGE,
@@ -68,7 +68,13 @@ from composeui.webcore.timezone import (
     ask_time_zone,
     browser_time_zone,
 )
-from composeui.webcore.uploads import UploadRefusal, receive_upload, upload_limit
+from composeui.webcore.uploads import (
+    UploadRefusal,
+    receive_upload,
+    study_free_disk,
+    study_limit,
+    upload_limit,
+)
 from composeui.webcore.webrenderer import UnsupportedEventError, is_index
 
 if TYPE_CHECKING:
@@ -1142,27 +1148,32 @@ async def state_upload(request: Request) -> Response:
     The answer swaps the views that the study and Open's own `triggered` changed, such as the
     page shown, as an event's does: the page doesn't reload. A rejected file leaves the state
     alone and says why in the status bar. A study with unsaved changes, or a run that asks,
-    first asks the user: the fragments show the question.
+    first asks the user: the fragments show the question. The page keeps a file over the limit,
+    and sends its name alone, as `too_large`: a refused body would show nothing.
     """
     session = await _session_off_loop(request)
     if session is None:
         return _gone_reload(request)
+    limit, free_disk = study_limit(session.main_view), study_free_disk(session.main_view)
     with session.held(), _answering(request):
-        async with receive_upload(request, MAX_STATE_SIZE) as (upload, fields):
-            if upload is None:
-                return PlainTextResponse("No file uploaded", status_code=400)
-            if len(upload.files) > 1:
-                return PlainTextResponse("Open takes one file", status_code=400)
-            file = upload.files[0]
+        async with receive_upload(request, limit, free_disk) as (upload, fields):
             content: bytes | UploadRefusal
-            if upload.refusal is None:
-                content = await run_in_threadpool(file.path.read_bytes)
+            if upload is None:
+                if "too_large" not in fields:
+                    return PlainTextResponse("No file uploaded", status_code=400)
+                filename, content = fields["too_large"], UploadRefusal.TOO_LARGE
+            elif len(upload.files) > 1:
+                return PlainTextResponse("Open takes one file", status_code=400)
             else:
-                content = upload.refusal  # the file is cut
+                filename = upload.files[0].filename
+                if upload.refusal is None:
+                    content = await run_in_threadpool(upload.files[0].path.read_bytes)
+                else:
+                    content = upload.refusal  # the file is cut
         try:
             async with session.post_order.turn(request.headers):
                 answer = await run_in_threadpool(
-                    session.load_state, fields.get("trigger"), file.filename, content
+                    session.load_state, fields.get("trigger"), filename, content
                 )
         except UnsupportedEventError as e:  # e.g. Open disabled since the page showed it
             return PlainTextResponse(str(e), status_code=400)

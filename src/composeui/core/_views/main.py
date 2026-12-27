@@ -644,11 +644,17 @@ class MainView(View):
     #: its views would lose an older study's state, and upgrades the state in `migrate_state`
     state_version: ClassVar[int] = 1
     #: the largest file, in bytes, that a user can upload to the web app, 5 MiB by default, or
-    #: the files of one choice together; not a study (Open has its own limit). A subclass sets it:
+    #: the files of one choice together; not a study (`max_study_size`). A subclass sets it:
     #: ``max_upload_size = 200 * 1024 * 1024``. A server of one user (``--local``, or a
     #: `ClientCapabilities` whose `multi_user` is False) takes files of any size, as Qt and
     #: Textual do
     max_upload_size: ClassVar[int] = 5 * 1024 * 1024
+    #: the largest study file, in bytes, that Open takes on the web, 5 MiB by default. The data
+    #: of a `Model` may take 20 times that size once unpacked. Save still downloads a larger
+    #: study, warns the user, and doesn't count it as saved. A subclass sets it:
+    #: ``max_study_size = 50 * 1024 * 1024``. A server of one user takes a study of any size, as
+    #: for `max_upload_size`
+    max_study_size: ClassVar[int] = 5 * 1024 * 1024
     #: the bytes that an upload to the web app leaves free on the disk, 1 GiB by default: the
     #: app refuses a file that goes below it. 0 refuses only when the disk is full.
     #: A subclass sets it, e.g. for a small container: ``min_free_disk = 100 * 1024 * 1024``
@@ -715,7 +721,8 @@ class MainView(View):
     session_restored: SignalNoArgs = attrs.Factory(SignalNoArgs)
     #: emitted once the user saved the study, with Save or Save As: its file is written, or on
     #: the web ready to download. Never when the study isn't saved, unlike `triggered` of these
-    #: actions, nor when code saves it (`save_state`, `save_study`) or the autosave does
+    #: actions, nor when code saves it (`save_state`, `save_study`) or the autosave does, nor on
+    #: the web for a study that Open would refuse (`max_study_size`)
     saved: SignalNoArgs = attrs.Factory(SignalNoArgs)
     #: the study file last opened or saved, and its modification time then (``st_mtime_ns``):
     #: Save asks before it writes over a file changed on disk since. None: not known
