@@ -26,10 +26,12 @@ from server import get_processes
 
 if TYPE_CHECKING:
     from film import Point
+    from playwright.sync_api import ElementHandle, Locator
 
 #: the runs of these pages, that the measured page does not show
 FINS = 17
 RATE = 60
+WIDTH, HEIGHT = 1440, 900
 
 
 class Worker(threading.Thread):
@@ -49,11 +51,12 @@ class Worker(threading.Thread):
         for run in draw.sample(runs, 40):
             x, y = scale.place(campaign, MASS, run)
             self.marks.append((box["x"] + x, box["y"] + y))
-        cell = app.table().evaluate_handle(ROW, 1 + number % 4).as_element()
-        assert cell is not None
-        place = cell.bounding_box()
-        assert place is not None
-        self.row = (place["x"] + place["width"] / 2, place["y"] + place["height"] / 2)
+        table = app.table()
+        self.rows = [
+            find_middle(table.evaluate_handle(ROW, (number + further) % 4).as_element())
+            for further in range(4)  # a table can show no more than four rows
+        ]
+        self.buttons = [find_middle(app.look_for_button(name)) for name in ("Keep", "Reject")]
         self.late = draw.random() * 9
         self.stopped = threading.Event()
 
@@ -85,13 +88,22 @@ class Worker(threading.Thread):
         self.tools.move((2, 2))
 
     def _decide(self) -> None:
-        self.tools.click(self.row)
-        self.stopped.wait(0.5)
-        for _ in range(4):
-            self.tools.key("ArrowDown")
+        """Decide on four runs with the buttons: an app without the keys has the same work to do."""
+        for row in self.rows:
+            self.tools.click(row)
             self.stopped.wait(0.2)
-            self.tools.key("r" if self.rounds % 2 else "k")
+            self.tools.click(self.buttons[self.rounds % 2])
             self.stopped.wait(0.2)
+
+
+def find_middle(element: Locator | ElementHandle | None) -> Point:
+    assert element is not None
+    place = element.bounding_box()
+    assert place is not None
+    x, y = place["x"] + place["width"] / 2, place["y"] + place["height"] / 2
+    assert 0 < x < WIDTH, f"{x} is out of the window"
+    assert 0 < y < HEIGHT, f"{y} is out of the window"
+    return x, y
 
 
 #: the second cell of a row of the table, by its place among those that hold a run
@@ -137,7 +149,9 @@ def main() -> None:
                     os.sched_setaffinity(int(task.name), range((os.cpu_count() or 4) * 5 // 8))
         workers = []
         for number, relay in enumerate(relays):
-            context = browser.new_context(viewport={"width": 1440, "height": 900}, locale="en-US")
+            context = browser.new_context(
+                viewport={"width": WIDTH, "height": HEIGHT}, locale="en-US"
+            )
             context.add_init_script(BLIND)
             app = Explorer(context, relay.url)
             app.wait_for_count(5000, timeout=LOAD)

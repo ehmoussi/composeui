@@ -313,10 +313,12 @@ class Explorer(AppPage):
                 if shown := self.shown(self.page.get_by_role(role, name="Runs", exact=True)):
                     return shown[0]
             for box in self.shown(self.page.get_by_label("Runs", exact=True)):
-                if box.evaluate(
-                    "(box, rows) => box.querySelector(rows) !== null", "[role=row], tr"
-                ):
+                if holds_rows(box):
                     return box
+            # a box named another way than by a label, such as a `<fieldset>` by its `<legend>`
+            boxes = [self.page.get_by_role(role, name="Runs", exact=True) for role in PLACES]
+            if named := [box for one in boxes for box in self.shown(one) if holds_rows(box)]:
+                return named[0]
             for role in ("grid", "table", "treegrid"):
                 if shown := self.shown(self.page.get_by_role(role)):
                     return max(shown, key=lambda one: one.locator("[role=row], tr").count())
@@ -394,6 +396,10 @@ def find_changes(before: Pixels, after: Pixels) -> NDArray[np.bool_]:
         return np.ones(after.shape[:2], dtype=bool)
     changed: NDArray[np.bool_] = np.abs(before - after).max(axis=2) > CHANGED
     return changed
+
+
+def holds_rows(box: Locator) -> bool:
+    return bool(box.evaluate("box => box.querySelector('[role=row], tr') !== null"))
 
 
 def find_mark(before: Pixels, after: Pixels, what: str) -> Point:
@@ -985,7 +991,8 @@ def check_cut(
     relay.cut(off=True)
     end = time.monotonic() + 10
     says = False
-    app.press("k", "ArrowDown", "k")
+    # the button, which each app has: the keys are a feature of their own
+    app.click_often("Keep", 1)
     while time.monotonic() < end:
         now = {one.text_content() for one in app.shown(app.page.get_by_text(LOST))}
         says = says or bool(now - known)
@@ -993,7 +1000,7 @@ def check_cut(
     relay.cut(off=False)
     arrived = True
     try:
-        other.wait_for_decisions(2, 0, 20)
+        other.wait_for_decisions(1, 0, 20)
     except CheckError:
         arrived = False
     state = "present" if says and arrived else "absent"
@@ -1149,7 +1156,8 @@ def check_folder(browser: Browser, options: argparse.Namespace, report: Report) 
                 with report.check("Decision before a restart", app):
                     runs = show_few(app, load(SMALL))
                     app.click_row(runs[1])
-                    app.press("k")
+                    # the button, not the key: this check is about what a restart keeps
+                    app.click("Keep")
                     app.wait_for_decisions(1, 0)
                     app.pause(1)
             except BaseException:

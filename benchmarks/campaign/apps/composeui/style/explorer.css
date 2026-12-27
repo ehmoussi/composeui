@@ -1,0 +1,130 @@
+/* the two handles of a LiveRangeView, on one track */
+[data-cui="live_range"] {
+  position: relative;
+  height: 1.25rem;
+}
+
+[data-cui="live_range"]::before {
+  position: absolute;
+  inset: 0.5rem 0;
+  border-radius: 0.125rem;
+  background: #94a3b8;
+  content: "";
+}
+
+/* the inputs lie one over the other: only their handles take the mouse */
+[data-cui="live_range"] input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  appearance: none;
+  background: none;
+  pointer-events: none;
+}
+
+[data-cui="live_range"] input::-webkit-slider-thumb {
+  width: 1rem;
+  height: 1rem;
+  border: 2px solid white;
+  border-radius: 50%;
+  appearance: none;
+  background: #1d4ed8;
+  cursor: grab;
+  pointer-events: auto;
+}
+
+[data-cui="live_range"] input::-moz-range-thumb {
+  width: 0.75rem;
+  height: 0.75rem;
+  border: 2px solid white;
+  border-radius: 50%;
+  background: #1d4ed8;
+  cursor: grab;
+  pointer-events: auto;
+}
+
+[data-cui="each_click_button"] {
+  height: 2.5rem;
+  padding: 0 1rem;
+  border: 1px solid #94a3b8;
+  border-radius: 0.5rem;
+  font-size: 0.875rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+[data-cui="each_click_button"]:hover {
+  background: #94a3b833;
+}
+
+/* the app has one page: its tab says nothing */
+[data-cui="page_tabs"] {
+  display: none;
+}
+
+/* everything shows together in 1440 x 900 */
+[data-cui="content"] {
+  padding: 0.25rem 0.5rem;
+}
+
+[data-cui="card"] > * {
+  padding: 0;
+}
+
+[data-cui="vertical"],
+[data-cui-frame] > *,
+[data-cui="horizontal"],
+[data-cui="horizontal"] > * {
+  gap: 0.375rem;
+}
+
+[data-cui="live_range"] {
+  margin-top: -0.375rem;
+}
+
+[data-cui="chart"] {
+  min-height: 14.75rem;
+  padding: 0.25rem;
+}
+
+/* a chart drawn again has no legend for some 60 ms: without its place kept, the table would
+   jump up, and a click there would pick another run; the charts of points come first */
+[data-cui="horizontal"]:has(+ [data-cui="horizontal"]) [data-cui="chart"] {
+  /* the outline of the dots: in the color of the page, close dots would hide each other */
+  --color-base-100: transparent;
+
+  min-height: 20rem;
+}
+
+/* the legends of the charts, on two lines at most with 50,000 runs, and the twelve columns of the table */
+[data-cui="chart"] :is(th, td, th *) {
+  padding: 0 0.125rem;
+  font-size: 0.625rem;
+}
+
+[data-cui="chart"] tr {
+  margin: 0;
+}
+
+[data-cui="source_table"] {
+  gap: 0;
+}
+
+[data-cui="source_table"] :is(td, th button) {
+  height: auto;
+  padding: 0.25rem 0.375rem;
+  font-size: 0.6875rem;
+}
+
+/* the chart has a border already */
+[data-cui-frame] {
+  padding: 0;
+  border: 0;
+}
+
+/* the app writes nothing in the status bar */
+[data-cui="status_bar"] {
+  display: none;
+}

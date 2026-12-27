@@ -1,0 +1,13 @@
+[build-system]
+requires = ["hatchling==1.32.0"]
+build-backend = "hatchling.build"
+
+[project]
+name = "live-controls"
+version = "1.0"
+description = "ComposeUI controls that report each move of a drag, and each of several quick clicks"
+requires-python = ">=3.12"
+dependencies = ["composeui[web]"]
+
+[project.entry-points."composeui.renderers"]
+web = "live_controls.web:RENDERERS"

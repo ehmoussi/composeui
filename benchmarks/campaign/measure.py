@@ -518,11 +518,11 @@ class Subject:
         self.app.leave_charts()
         self.settle()
 
-    def next_runs(self, run: int, count: int) -> list[int]:
-        """Get the runs of the next rows: those shown, in their order."""
+    def next_runs(self, run: int, count: int, least: int) -> list[int]:
+        """Get the runs of the next rows: those shown, in their order, `count` at most."""
         shown = [int(row[0]) for row in self.app.rows()]
         after = shown[shown.index(run) + 1 :]
-        expect(len(after) >= count, f"the table shows {len(after)} rows below the run {run}")
+        expect(len(after) >= least, f"the table shows {len(after)} rows below the run {run}")
         return after[:count]
 
     def key(self, name: str, wait: Callable[[], object], *, ctrl: bool = False) -> float | None:
@@ -596,16 +596,19 @@ class Subject:
         return {"burst_ms": late, "burst_wrong": wrong}
 
     def measure_team(self, times: int, runs: list[int], other: Subject) -> list[float | None]:
-        """Decide on another page, and time this one from the key."""
+        """Decide on another page with its button, and time this one from the click."""
         found = []
         self.go_to(runs[0])
         for run in runs[1 : times + 1]:
             other.go_to(run)
+            button = other.app.look_for_button("Keep")
+            expect(button, 'the page has no button "Keep"')
+            x, y = button.evaluate(MIDDLE)  # type: ignore[union-attr]
 
-            def act(_: Tools) -> float:
+            def act(_: Tools, place: Point = (x, y)) -> float:
                 tools = other.tools()
                 start = time.time()
-                tools.key("k")
+                tools.click(place)
                 time.sleep(0.05)
                 tools.close()
                 return start
@@ -613,7 +616,7 @@ class Subject:
             found += self.time(["Runs"], act, lambda run=run: self.wait_for_decision(run, "Kept"))
         for run in runs[1 : times + 1]:
             other.app.click_row(run)
-            other.app.press("u", pause=0.2)
+            other.app.click("Clear")
         self.app.wait_for_decisions(0, 0, LOAD)
         return found
 
@@ -891,7 +894,7 @@ def measure_page(session: Session) -> dict[str, Any]:  # noqa: PLR0915 (a line p
         def open_other() -> dict[str, Any]:
             others.append(session.open())
             subject.reset()
-            runs.extend(subject.next_runs(1, 6))
+            runs.extend(subject.next_runs(1, 6, 3))
             return {}
 
         try_to("other page", open_other)

@@ -1,0 +1,16 @@
+/* less room above and under the page, for a 3D view 600 pixels high in a window of 900 */
+[data-cui="content"] {
+  padding-block: 1rem 3.5rem;
+}
+
+/* The server does not know when the browser has drawn a new mesh: the 3D view says it, as busy.
+   Meanwhile, "Loading" shows in place of "Shown". */
+[data-cui="status_zones"] > :first-child,
+body:has([role="region"][aria-label="Pipe"]:not([aria-busy="false"]))
+  [data-cui="status_zones"] > :last-child {
+  display: none;
+}
+body:has([role="region"][aria-label="Pipe"]:not([aria-busy="false"]))
+  [data-cui="status_zones"] > :first-child {
+  display: revert;
+}
