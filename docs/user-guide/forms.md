@@ -159,12 +159,12 @@ presses Enter or leaves the field, a number typed with a comma shows with a poin
 
 - **Thousands.** The field takes no separator of thousands: "1,500" gives 1.5, not 1500.
 - **Exponents.** "2e-3" gives 0.002.
-- **Text that isn't a number.** The field never gives the app "nan", "inf" or a number too large,
-  such as "1e999": `value` keeps the last number read. The app's code can still set `value` to
-  `float("nan")` or `float("inf")`. When the user presses Enter or leaves the field on such a text,
-  Qt and the web show `value` again. They emit `editing_finished` only if the typing changed
-  `value`, as the 1 of "1e" does. Textual keeps the text, shows the field as invalid, and emits
-  `editing_finished`.
+- **Text that isn't a number.** The field never gives the app "nan", "inf", a number with
+  underscores, such as "1_000", or a number too large, such as "1e999": `value` keeps the last
+  number read. The app's code can still set `value` to `float("nan")` or `float("inf")`. When the
+  user presses Enter or leaves the field on such a text, Qt and the web show `value` again. They
+  emit `editing_finished` only if the typing changed `value`, as the 1 of "1e" does. Textual keeps
+  the text, shows the field as invalid, and emits `editing_finished`.
 - **Another window.** The user can go to another window with a number half typed, such as "7e", and
   finish it once back: the field keeps the text, and emits no `editing_finished` meanwhile. `value`
   already holds the last number read. A `DateInputView` does the same on Textual and the web, and an
