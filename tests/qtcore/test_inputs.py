@@ -767,6 +767,26 @@ def test_an_int_input_keeps_its_value_while_a_minus_sign_is_typed(qtbot: QtBot) 
     assert (kept, view.value) == (3, -2)
 
 
+def test_an_int_input_reads_the_minus_sign_that_qt_writes_in_the_system_s_language(
+    qtbot: QtBot,
+) -> None:
+    view = IntInputView(value=3)
+    view.render(RendererType.QT)
+    spin_box = _widget(view)
+    assert isinstance(spin_box, QSpinBox)
+    qtbot.addWidget(spin_box)
+    spin_box.setLocale(QLocale("sv_SE"))
+    view.value = -1
+    assert spin_box.text() == "\N{MINUS SIGN}1"
+    edited: list[int | None] = []
+    view.text_edited.connect(lambda _text: edited.append(view.value))
+
+    qtbot.keyClick(spin_box, Qt.Key.Key_End)
+    qtbot.keyClicks(spin_box, "2")
+
+    assert edited == [-12]
+
+
 def test_an_int_input_stepped_with_its_arrows_reports_its_value_and_finishes_once_left(
     qtbot: QtBot,
 ) -> None:

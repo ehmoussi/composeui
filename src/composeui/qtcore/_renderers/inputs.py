@@ -600,7 +600,8 @@ class QtIntInputRenderer(QtLineRenderer[IntInputViewLike, QUnitSpinBox]):
                 self._view.value = None
             return
         try:
-            value = int(text)
+            # Qt writes this minus sign on a system in Swedish or Finnish, which `int` refuses
+            value = int(text.replace("\N{MINUS SIGN}", "-"))
         except ValueError:
             return  # transient text, e.g. "-": the spin box keeps its value
         if self._rendered_object.minimum() <= value <= self._rendered_object.maximum():
