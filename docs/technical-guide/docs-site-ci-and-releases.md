@@ -79,9 +79,9 @@ uv sync --group dev --group docs --all-extras
 the lint, `make mypy`, `make translations`, and `make test` on Python 3.9 to 3.14, and
 `make js-check`, `make browser-test` and `make docs` on Python 3.13. On Windows, it runs
 `.\make.ps1 translations test` on Python 3.9 and 3.14. On macOS, it runs `make translations test` on
-Python 3.14. A push to `main` and a run started by hand run it on Python 3.9 too. GitHub gives few
-macOS machines, and cancels a job that gets none in about 15 minutes, which blocks the merge: a pull
-request asks for one machine, not two.
+Python 3.14. A push to `main` runs it on Python 3.9 too. GitHub gives few macOS machines, and
+cancels a job that gets none in about 15 minutes, which blocks the merge: a pull request asks for
+one machine, not two.
 
 The `without-extras` job runs the tests on Python 3.9 without any extra, as an app with one backend
 installs ComposeUI. The `specs` job runs `make specs`. It runs only for a change of `specs/`, the
@@ -89,10 +89,13 @@ modules that the specs model, the `Makefile` or `ci.yml`. When the pull request 
 `EVERYSTATE_VERSION` or its SHA-256, the job also checks the specs with TLC, on the runner's Java.
 When it runs, the "Required checks" job needs it to pass. Run `make check test` before you commit.
 
-To check a pushed branch on macOS with Python 3.9 before it merges, start the workflow by hand:
+To check a pushed branch before its pull request, start the workflow by hand:
 `gh workflow run ci.yml --ref <branch>`. It runs every check, whatever the branch changes, except
-`repeat` and `slow`, which need a pull request. Its last job is "Checks started by hand", not
-"Required checks": it doesn't count for the merge.
+`repeat` and `slow`, which need a pull request. It tests fewer versions of Python than a pull
+request, to leave machines to the other runs: 3.9 and 3.14 on Linux, and 3.9 on Windows and macOS.
+A pull request leaves out Python 3.9 on macOS, so this run is the only one to test it before the
+merge. Its last job is "Checks started by hand", not "Required checks": it doesn't count for the
+merge.
 
 On a pull request, the `repeat` job runs each test module that the pull request adds or
 changes on Windows with Python 3.9, the slowest runner. It runs each module 20 times, and

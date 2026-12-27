@@ -92,8 +92,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # every version the classifiers in pyproject.toml promise
-        python-version: ["3.9", "3.10", "3.11", "3.12", "3.13", "3.14"]
+        # every version the classifiers in pyproject.toml promise. A run started by hand, which
+        # checks a branch before its pull request, runs only the oldest and the newest: they find
+        # most failures, and the pull request runs them all
+        python-version: ${{ fromJSON(github.event_name == 'workflow_dispatch' && '["3.9", "3.14"]' || '["3.9", "3.10", "3.11", "3.12", "3.13", "3.14"]') }}
     env:
       QT_QPA_PLATFORM: offscreen
     steps:
@@ -152,7 +154,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        python-version: ["3.9", "3.14"]
+        # a run started by hand: Python 3.9 only, the slowest, where a race fails first
+        python-version: ${{ fromJSON(github.event_name == 'workflow_dispatch' && '["3.9"]' || '["3.9", "3.14"]') }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -223,8 +226,9 @@ jobs:
 
   # the tests on macOS, as on Windows: its Qt, its file paths (/tmp is /private/tmp) and its
   # make (GNU make 3.81). A pull request runs them on Python 3.14 only: GitHub gives few macOS
-  # machines, and a job that gets none in about 15 minutes is cancelled and blocks the merge. A push
-  # to main and a run started by hand run them on 3.9 too
+  # machines, and a job that gets none in about 15 minutes is cancelled and blocks the merge. A run
+  # started by hand runs them on 3.9 only, which the pull request leaves out, and a push to main on
+  # both
   macos:
     needs: changes
     if: needs.changes.outputs.code == 'true'
@@ -235,7 +239,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        python-version: ${{ fromJSON(github.event_name == 'pull_request' && '["3.14"]' || '["3.9", "3.14"]') }}
+        python-version: ${{ fromJSON(github.event_name == 'pull_request' && '["3.14"]' || github.event_name == 'workflow_dispatch' && '["3.9"]' || '["3.9", "3.14"]') }}
     env:
       # uv's own Python, as on the other systems: the runner's Python 3.9 is Xcode's, whose
       # SQLite (Apple's) keeps a WAL's files and refuses to write its schema
