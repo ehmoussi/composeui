@@ -1468,7 +1468,8 @@
         var shown = shownXs();
         histograms.forEach(function (index) {
           var series = /** @type {ChartSeriesSpec} */ (spec.series[index]);
-          if (yScale(series) !== key) return;
+          var drawn = /** @type {uPlot.Series} */ (chart.series[index + 1]);
+          if (yScale(series) !== key || !drawn.show) return;
           var starts = /** @type {number[]} */ (ownXs(spec, index));
           var heights = ownYs(spec, index);
           var ends = /** @type {number[]} */ (series.ends);

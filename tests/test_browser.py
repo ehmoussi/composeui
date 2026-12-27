@@ -13812,6 +13812,33 @@ def test_a_histogram_whose_heights_change_takes_them_in_place(browser: Browser) 
 
 
 @define_view
+class _OverlaidHistogramsMainView(MainView):
+    """A histogram much lower than the one that it overlays."""
+
+    chart: ChartView = child(
+        ChartView,
+        series=[
+            Series.histogram("All", [0, 10, 20], [100, 80]),
+            Series.histogram("Failed", [0, 10, 20], [9, 4]),
+        ],
+    )
+
+
+def test_the_y_axis_fits_the_histograms_that_the_legend_leaves_shown(browser: Browser) -> None:
+    app = WebApplication(build_main_view=_OverlaidHistogramsMainView).create_starlette_app()
+    with _serve(app) as url, browser.new_context(base_url=url) as context:
+        page = context.new_page()
+        page.goto("/")
+        expect(page.locator("figure canvas")).to_have_count(1)
+        assert _chart_state(page)["y"][1] >= 100
+
+        with _posted(page):
+            page.locator(".u-legend .u-series").filter(has_text="All").click()
+
+        assert 9 <= _chart_state(page)["y"][1] < 20
+
+
+@define_view
 class _RepeatedXMainView(MainView):
     """Charts whose points share an x, which one of them gets while it is shown."""
 

@@ -129,7 +129,8 @@ swaps that the scripts handle.
   them: a bin left out would be a hole. `binPaths` in `charts.js` draws a rectangle across each
   bin, and the x range takes the last bin's end in. uPlot fits a y range to the points in the x
   range only: on a zoom, a bin that starts left of the view would lose its top. `reachAcross` keeps
-  the x range that uPlot sets first, and widens each y range to the bins that reach into it.
+  the x range that uPlot sets first, and widens each y range to the bins that reach into it, those
+  of a hidden histogram aside.
   A bin holds the cursor from its start to its end (`binAt`, as `ChartView.bin_at`): the legend
   shows that bin, not the point nearest the cursor, which can be the next bin's start. A
   histogram that overlays another (`ChartView.overlaid`) gets its opacity, which the script mixes
