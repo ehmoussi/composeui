@@ -19,6 +19,7 @@ from textual.widgets import (
     Input,
     TextArea,
 )
+from textual.widgets.input import Selection
 from textual_fspicker import FileSave
 
 from composeui.core._views.inputs import HIGHLIGHT_COLORS, MAX_HIGHLIGHT_SIZE
@@ -444,7 +445,9 @@ async def test_a_float_input_left_just_after_a_key_keeps_it_and_the_decimals_typ
         assert isinstance(widget, ComposeInput)
         await _focus(pilot, widget)
         await pilot.press("ctrl+shift+a", *"1,23")
-        await pilot.pause()
+        # each key passes through the app, which can still hold it as `press` returns: the key
+        # posted to the field below would come first
+        await _wait_until(pilot, lambda: seen[-1:] == [("1,23", 1.23)])
         seen.clear()
         other = next(field for field in app.screen.query(Input) if field is not widget)
         # a click elsewhere just after a key: the blur comes before the message of the change
@@ -457,6 +460,7 @@ async def test_a_float_input_left_just_after_a_key_keeps_it_and_the_decimals_typ
         seen.clear()  # the same after a point
         await _focus(pilot, widget)
         await pilot.press("end")
+        await _wait_until(pilot, lambda: widget.selection == Selection.cursor(len(widget.value)))
         widget.post_message(Key("5", "5"))
         app.screen.set_focus(other)
         await _wait_until(pilot, lambda: len(seen) == 2)
@@ -475,7 +479,7 @@ async def test_a_float_input_left_just_after_a_key_keeps_it_and_the_decimals_typ
 
         await _focus(pilot, widget)
         await pilot.press("ctrl+shift+a", *"1.50", "enter")
-        await pilot.pause()
+        await _wait_until(pilot, lambda: seen[-1:] == [("finished", 1.5)])
         assert widget.value == "1.50"  # typed with a point: left as the user wrote it
 
 
