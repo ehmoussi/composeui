@@ -79,6 +79,9 @@ backends' modules included, can change in any release without an entry here.
 - On the web, in Chrome and Edge, a page with many fields follows a change faster: the browser no
   longer computes the style of each field of the page again. On a page of 990 fields, a click that
   changes a text takes the browser 9 ms to compute the styles instead of 50 ms.
+- On the web, a large form follows a change faster: the page's script reads the fields once, not
+  once per message, to mark those in error. In a form of 990 fields, this takes 1 ms instead of
+  60 ms at each change.
 - On the web, a `LogView` that the app puts right after a check box, a check list, a radio group, a
   slider or a path field no longer turns the field red while it shows an error. A form's row still
   does.

@@ -8194,6 +8194,59 @@ def test_each_field_shows_its_error_and_a_disabled_one_its_state(browser: Browse
         assert color(framed, "cursor") == "not-allowed"
 
 
+_FEW_NOTES = 400
+
+
+@define_view
+class _Notes(ListView[int]):
+    @override
+    def build_item(self, item: int) -> View:
+        return FormInputView()
+
+
+@define_view
+class _NotesMainView(MainView):
+    app_title = "Notes"
+    extension = ".notes"
+
+    notes: _Notes = child(_Notes)
+
+
+def test_a_change_of_the_page_finds_the_fields_in_error_in_a_time_that_grows_as_their_count(
+    browser: Browser,
+) -> None:
+    """At each change, the script looks for the field of each message.
+
+    A search of the page for each took 60 ms per change in a form of 990 fields, 0.8 ms once read
+    in one pass.
+    """
+
+    def build(count: int) -> Starlette:
+        def build_main_view() -> _NotesMainView:
+            main_view = _NotesMainView()
+            main_view.notes.items = range(count)
+            return main_view
+
+        return WebApplication(build_main_view=build_main_view).create_starlette_app()
+
+    with (
+        _serve(build(_FEW_NOTES)) as few_url,
+        _serve(build(4 * _FEW_NOTES)) as many_url,
+        browser.new_context() as context,
+    ):
+
+        def make_change(count: int) -> Callable[[], object]:
+            page = context.new_page()
+            page.goto(few_url if count == _FEW_NOTES else many_url)
+            expect(page.locator("[data-log]")).to_have_count(count)
+            # the script's work is over once the promise is: it follows the change at once
+            return lambda: page.evaluate(
+                "() => { document.body.append(''); return Promise.resolve(); }"
+            )
+
+        assert growth(make_change, _FEW_NOTES) < 8
+
+
 #: counts what a swap does for each element of its fragment: the searches by id in the page, and
 #: the changes of a row's look once it is in the page
 _COUNT_SWAP_WORK = """
