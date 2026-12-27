@@ -105,12 +105,22 @@ swaps that the scripts handle.
   the square, but CSS has no dash-dot style. `charts.js` puts a piece of the line in the square
   instead: an SVG with the dashes of the plot, over the area of a filled line (`lineMark`). Two
   lines can have one color, and the dashes tell them apart. Past the eighth series, dots are
-  triangles, in the plot (`trianglePaths`) and in the legend (`triangleMark`). uPlot draws no legend
+  triangles, in the plot (`paintDots`) and in the legend (`triangleMark`). uPlot draws no legend
   on its canvas, so `composePng` draws the legend of the PNG that the page saves: each line's mark
   without its area, the dots' square or triangle, in as many rows as the names need
-  (`pngLegendRows`). Each row past the first makes the image taller. `trianglePaths` closes the
-  triangles in small paths that it then joins: the canvas takes longer to close one the more its
-  path holds, 3.7 s for 40,000 triangles in one path.
+  (`pngLegendRows`). Each row past the first makes the image taller.
+- **A chart's dots.** uPlot puts all the dots of a series in one path, then paints all their rings
+  over all of them: in the middle of a dense cloud, the rings hid every dot. Its large path also
+  took the canvas 160 ms for 50,000 dots without a graphics card, and 1 s on a HiDPI screen, of
+  two canvas pixels per page's pixel. `paintDots` paints each dot, ring included, over those
+  before it, as Qt does. The canvas paints them one by one, unless they are so many that they
+  would cover the plot side by side: about 700 dots in a chart of the default size, and 1,000 on a
+  HiDPI screen. `paintManyDots` then computes the pixels in arrays, from the pixels of one dot,
+  and puts them on the canvas as one image: 50,000 dots take about 10 ms, and 45 ms on a HiDPI
+  screen. This time grows with the plot's size too, for each series, so a few hundred dots on a
+  large chart stay with the canvas. Of the dots at the same pixel, only the last one is painted:
+  it hides the others. No value is left out of the data that the cursor, the zoom and the legend
+  read. A dot is opaque, as a series' color is.
 - **A chart's bars.** The server places the bars: the JSON of a chart holds each bar series'
   offset and width (`ChartView.bar_slots`), and the room between two bars' x. A series of
   another kind takes no room, so a line stands at the categories, over the bars. Without
