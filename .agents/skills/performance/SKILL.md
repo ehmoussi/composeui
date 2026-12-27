@@ -92,8 +92,10 @@ Ask of each piece of code: how many times does it run, and on how much data?
 
 - **Let a change restyle only what it touches.** On each element added or removed, the browser
   computes styles again. A style rule can make it compute the whole page's: one with `:has()`, then
-  a descendant without a name (`.grid:has(.wide) > *`), or a sibling without a name (`* + *`). A
-  script can too, such as one that writes the page's `lang` at each change, even the same value. The
+  a descendant without a name (`.grid:has(.wide) > *`), or a sibling without a name (`* + *`).
+  After a `:has()`, a name that each field has, such as `input` or `.checkbox`, makes it compute
+  the style of each field. A script can too, such as one that writes the page's `lang` at each
+  change, even the same value. The
   cost is in no function of ours, so a profile of the server or of the script doesn't show it. See
   [Styles of the web backend](../../../docs/technical-guide/development.md#styles-of-the-web-backend).
 

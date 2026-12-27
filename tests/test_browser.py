@@ -75,10 +75,18 @@ from composeui.core.view import (
     FloatInputView,
     FloatSliderView,
     FormCheckBoxView,
+    FormCheckListView,
+    FormComboBoxView,
     FormDateRangeInputView,
+    FormFilePathInputView,
     FormFileUploadView,
+    FormFloatInputView,
     FormInputView,
     FormLabel,
+    FormRadioGroupView,
+    FormRangeSliderView,
+    FormRowView,
+    FormSliderView,
     FormView,
     GridPosition,
     GridView,
@@ -92,6 +100,7 @@ from composeui.core.view import (
     LabelView,
     LineStyle,
     ListView,
+    LogType,
     MainView,
     MapView,
     Menu,
@@ -7904,15 +7913,32 @@ def test_an_answer_swaps_its_labels_in_a_time_that_grows_as_their_count(
 
 
 #: how many rows of the smaller page of `_ActionsMainView`: its larger page has 16 times as many
-_FEW_OTHER_ROWS = 20
+_FEW_OTHER_ROWS = 10
+
+
+@define_view
+class _OtherFields(GridView):
+    """Fields that the page's rules name, for the look of one in error or disabled."""
+
+    note: FormInputView = grid_cell((0, 0), FormInputView, label="Note")
+    is_open: FormCheckBoxView = grid_cell((0, 1), FormCheckBoxView, text="Open")
+    kind: FormComboBoxView[str] = grid_cell(
+        (1, 0), FormComboBoxView[str], values={"Steel": "steel", "Copper": "copper"}
+    )
+    side: FormRadioGroupView[str] = grid_cell(
+        (1, 1), FormRadioGroupView[str], values={"In": "in", "Out": "out"}
+    )
+    level: FormSliderView = grid_cell((2, 0), FormSliderView)
+    file: FormFilePathInputView = grid_cell((2, 1), FormFilePathInputView)
+    # drawn in a frame, for its unit
+    weight: FormFloatInputView = grid_cell((3, 0), FormFloatInputView, unit="kg", is_enabled=False)
 
 
 @define_view
 class _OtherRow(HorizontalView):
-    """Texts only: a change still restyles the page's fields, for the state of one of them."""
-
     name: LabelView = child(LabelView)
     value: LabelView = child(LabelView)
+    fields: _OtherFields = child(_OtherFields)
 
 
 @define_view
@@ -8037,7 +8063,7 @@ def _restyled_by_action(browser: Browser, row_count: int) -> tuple[dict[str, int
             expect(cells).to_have_text(["a", "b", "c"])
 
         def filter_chart() -> None:
-            page.get_by_role("slider").press("ArrowLeft")
+            page.get_by_role("slider").first.press("ArrowLeft")
             expect(page.get_by_text("Up to 49")).to_be_visible()
 
         actions = {
@@ -8062,10 +8088,110 @@ def test_an_action_restyles_what_it_changes_whatever_the_size_of_the_page(
     few, few_elements = _restyled_by_action(browser, _FEW_OTHER_ROWS)
     many, many_elements = _restyled_by_action(browser, 16 * _FEW_OTHER_ROWS)
 
-    # one element more restyled per row that the larger page adds is a cost that grows: 300 here
-    grown = {name: (few[name], many[name]) for name in few if many[name] > few[name] + 150}
+    # one element more restyled per row that the larger page adds is a cost that grows: 150 here
+    grown = {name: (few[name], many[name]) for name in few if many[name] > few[name] + 75}
     assert many_elements > few_elements + 1000
     assert grown == {}
+
+
+@define_view
+class _RefusedForm(FormView):
+    """A field of each look that shows its error."""
+
+    note: FormInputView = child(FormInputView, label="Note")
+    width: FormFloatInputView = child(FormFloatInputView, label="Width", unit="mm")
+    is_open: FormCheckBoxView = child(FormCheckBoxView, label="Open")
+    tags: FormCheckListView[str] = child(FormCheckListView[str], label="Tags", values={"New": "n"})
+    side: FormRadioGroupView[str] = child(
+        FormRadioGroupView[str], label="Side", values={"In": "in"}
+    )
+    kind: FormComboBoxView[str] = child(FormComboBoxView[str], label="Kind", values={"Steel": "s"})
+    level: FormSliderView = child(FormSliderView, label="Level")
+    span: FormRangeSliderView = child(FormRangeSliderView, label="Span")
+    file: FormFilePathInputView = child(FormFilePathInputView, label="File")
+
+
+@define_view
+class _RefusedMainView(MainView):
+    app_title = "Checks"
+    extension = ".refused"
+
+    refuse: ButtonView = child(ButtonView, text="Refuse")
+    accept: ButtonView = child(ButtonView, text="Accept")
+    form: _RefusedForm = child(_RefusedForm)
+    off: FloatInputView = child(FloatInputView, unit="kg", placeholder="Weight", is_enabled=False)
+    plain_off: FloatInputView = child(FloatInputView, placeholder="Plain", is_enabled=False)
+
+    @override
+    def __attrs_post_init__(self) -> None:
+        super().__attrs_post_init__()
+        self.refuse.clicked.connect(self._refuse)
+        self.accept.clicked.connect(self._accept)
+
+    def _refuse(self) -> None:
+        for row in self.form.field_rows:
+            assert isinstance(row, FormRowView)  # the form holds no group
+            row.log_type = LogType.ERROR
+            row.log_message = "Refused"
+
+    def _accept(self) -> None:
+        for row in self.form.field_rows:
+            assert isinstance(row, FormRowView)  # the form holds no group
+            row.log_message = ""
+
+
+def test_each_field_shows_its_error_and_a_disabled_one_its_state(browser: Browser) -> None:
+    """The page's rules find each kind of field by its marks: a mark that changes loses the look.
+
+    Only the row's message is swapped, not the field: the script marks the field.
+    """
+
+    def color(field: Locator, name: str = "borderTopColor") -> object:
+        return field.evaluate("(field, name) => getComputedStyle(field)[name]", name)
+
+    app = WebApplication(build_main_view=_RefusedMainView).create_starlette_app()
+    with _serve(app) as url, browser.new_context(base_url=url) as context:
+        page = context.new_page()
+        page.goto("/")
+        form = page.locator("fieldset")
+        # the frame of a field drawn in one, such as a number's with its unit
+        frame = form.locator("div", has=page.get_by_label("Width")).last
+        bordered = {
+            "text": page.get_by_label("Note"),
+            "number": frame,
+            "list": page.get_by_label("Kind"),
+            "check box": page.get_by_role("group", name="Open").get_by_role("checkbox"),
+            "check list": page.get_by_role("checkbox", name="New"),
+            "radio": page.get_by_role("radio"),
+            "file": page.get_by_label("File", exact=True),
+        }
+        # a slider's track takes the color of its text
+        sliders = dict(enumerate(page.get_by_role("slider").all()))
+        assert len(sliders) == 3
+
+        def colors() -> dict[object, object]:
+            return {
+                **{name: color(field) for name, field in bordered.items()},
+                **{name: color(field, "color") for name, field in sliders.items()},
+            }
+
+        valid = colors()
+        page.get_by_role("button", name="Refuse").click()
+        refusals = page.get_by_text("Refused")
+        expect(refusals).to_have_count(len(bordered) + 2)
+        error = color(refusals.first, "color")
+        assert error not in valid.values()
+        assert colors() == dict.fromkeys(valid, error)
+
+        page.get_by_role("button", name="Accept").click()
+        expect(page.get_by_text("Refused")).to_have_count(0)
+        assert colors() == valid
+
+        # one drawn in a frame looks as one that is its own frame
+        framed, plain = page.get_by_placeholder("Weight"), page.get_by_placeholder("Plain")
+        for name in ("color", "cursor"):
+            assert color(framed, name) == color(plain, name)
+        assert color(framed, "cursor") == "not-allowed"
 
 
 #: counts what a swap does for each element of its fragment: the searches by id in the page, and
