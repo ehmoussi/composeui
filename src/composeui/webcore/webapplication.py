@@ -120,7 +120,7 @@ from composeui.webcore.stale import NoticeLook, StalePageMiddleware
 from composeui.webcore.staticfiles import CompressedStaticFiles
 from composeui.webcore.streaming import StreamPlaces
 from composeui.webcore.style import StyleFiles, style_file, theme
-from composeui.webcore.uploads import upload_limit
+from composeui.webcore.uploads import study_limit, upload_limit
 from composeui.webcore.users import UserHeaderMiddleware, UserHeaders
 
 if TYPE_CHECKING:
@@ -203,6 +203,7 @@ def create_starlette_app(  # noqa: PLR0913 (each sets a part of the server)
     sessions: SessionStore,
     *,
     max_upload_size: int | None,
+    max_study_size: int | None,
     cookie_ttl: float,
     secret_key: str | None = None,
     reloading: bool = False,
@@ -216,10 +217,10 @@ def create_starlette_app(  # noqa: PLR0913 (each sets a part of the server)
 ) -> Starlette:
     """Create the Starlette app serving one main view per browser session.
 
-    `max_upload_size` sets the largest body of the route of file uploads (None: no limit), and
-    `stream_places` the downloads written at once (`StreamContent`). The pages load
-    `style`, checked here: `ValueError` if a stylesheet is missing or names what the page
-    couldn't load. `secret_key`
+    `max_upload_size` and `max_study_size` set the largest file of the route of file uploads and
+    of Open (None: no limit), and `stream_places` the downloads written at once
+    (`StreamContent`). The pages load `style`, checked here: `ValueError` if a stylesheet is
+    missing or names what the page couldn't load. `secret_key`
     signs the session cookie, a new one by default. A ``--reload`` server's process
     (`reloading`) saves the sessions as it stops (`SessionStore.save_all`), and its pages
     reload once another process serves (`reload_poll`). The cookie lasts `cookie_ttl`
@@ -281,7 +282,11 @@ def create_starlette_app(  # noqa: PLR0913 (each sets a part of the server)
             # before any other: a request for another site's name reaches nothing of the app
             Middleware(HostCheckMiddleware, allowed_hosts=allowed_hosts),
             # before a route reads the body: Starlette would spool an upload of any size
-            Middleware(BodySizeLimitMiddleware, max_upload_size=max_upload_size),
+            Middleware(
+                BodySizeLimitMiddleware,
+                max_upload_size=max_upload_size,
+                max_study_size=max_study_size,
+            ),
             # a request another origin sent is refused before it reaches a session
             Middleware(SameOriginMiddleware),
             # a page of an older version, whose addresses changed, reloads
@@ -896,6 +901,7 @@ class WebApplication(Application[MainViewT]):
             return create_starlette_app(
                 sessions,
                 max_upload_size=upload_limit(self.main_view),
+                max_study_size=study_limit(self.main_view),
                 # the cookie holds both: a session would end with it, as at 14 days
                 # before, whatever `session_ttl` said
                 cookie_ttl=max(settings.browser_ttl, settings.session_ttl),

@@ -61,8 +61,9 @@ Each line keeps a part of the app working:
   variable to its address.
 - **`client_max_body_size 6m`** lets a study or a file of up to 5 MiB through. nginx's own
   limit is 1 MiB: above it, nginx refuses Open and the file inputs (413) before the app
-  sees the request. With a larger `max_upload_size`, set this limit to that size plus 1 MiB.
-  Never start an app behind nginx with `--local`, which removes the app's own limit.
+  sees the request. With a larger `max_upload_size` or `max_study_size`, set this limit to the
+  larger of the two plus 1 MiB. Never start an app behind nginx with `--local`, which removes the
+  app's own limits.
 - **`Strict-Transport-Security`** makes the browser use HTTPS for the site from then on. The
   session cookie has no `Secure` flag, so serve the app over HTTPS only. Redirect plain
   HTTP to HTTPS in a `server` block of its own.

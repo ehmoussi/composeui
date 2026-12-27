@@ -34,6 +34,7 @@ from composeui.webcore._renderers.controls import _BUTTON_CLASSES
 from composeui.webcore.changes import _DIRTY
 from composeui.webcore.markup import Html
 from composeui.webcore.page import SAVE_FORM_ID
+from composeui.webcore.uploads import study_limit
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -472,8 +473,10 @@ class WebActionRenderer(WebRenderer[ActionView]):
                 if isinstance(main_view, MainView)
                 else ""
             )
+            limit = study_limit(main_view) if isinstance(main_view, MainView) else None
+            max_size = "" if limit is None else Html(' data-max-study="{}"').format(limit)
             return Html(
-                '<label {attributes}>{label}<input type="file" name="file"{accept}'
+                '<label {attributes}>{label}<input type="file" name="file"{accept}{max_size}'
                 ' hidden hx-post="/_composeui/state" hx-encoding="multipart/form-data"'
                 """ hx-trigger="change" hx-vals='{{"trigger": "{widget_id}"}}'"""
                 ' hx-swap="none" hx-sync="this:queue last" autocomplete="off"'
@@ -482,6 +485,7 @@ class WebActionRenderer(WebRenderer[ActionView]):
                 attributes=attributes,
                 label=label,
                 accept=accept,
+                max_size=max_size,
                 widget_id=self.widget_id,
                 CLOSE_DROPDOWN=_CLOSE_DROPDOWN,
                 key=key,

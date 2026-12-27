@@ -404,6 +404,14 @@ def _open_refused(page: _Page, main_view: _ActingMainView) -> None:
     _open(page, main_view, "study.txt", b"{}")
 
 
+def _open_kept(page: _Page, main_view: _ActingMainView) -> None:
+    """Name a study that the page keeps, over the limit: a refused body would show nothing."""
+    trigger = _widget_id(main_view.file_menu.open_file.renderer)
+    files = {"too_large": (None, "study.acting")}
+    page.follow(page.client.post("/_composeui/state", files=files, data={"trigger": trigger}))
+    assert "le fichier dépasse 5 Mio" in main_view.notification.message
+
+
 def _open_after_asking(page: _Page, main_view: _ActingMainView) -> None:
     study = _acted_study(page)
     _post(page, main_view.router.inputs.name, data={"value": "Ada", "event": "change"})
@@ -466,6 +474,7 @@ _ACTING = [
     pytest.param("/_composeui/widget/{widget_id}/file", "POST", _pick, id="file"),
     pytest.param("/_composeui/state", "POST", _open_study, id="open"),
     pytest.param("/_composeui/state", "POST", _open_refused, id="open-refused"),
+    pytest.param("/_composeui/state", "POST", _open_kept, id="open-kept"),
     pytest.param("/_composeui/state", "POST", _open_after_asking, id="open-after-asking"),
     pytest.param("/_composeui/state/download", "POST", _save, id="save"),
     pytest.param("/_composeui/log-out", "POST", _log_out, id="log-out"),

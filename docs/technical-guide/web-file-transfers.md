@@ -36,7 +36,8 @@ request order and session lifetime, see [Sessions on the web](web-sessions.md).
 - **No limit for one user.** `upload_limit` gives the limit of each layer: the body's
   middleware, the route, and the page's `data-max-upload`. It is None on a server of one user
   (`--local`, or a client whose `multi_user` is False), as Qt and Textual read files of any
-  size. `WebApplication` reads `--local` in its `__init__`, before it builds the template main
+  size. `study_limit` does the same for Open, with the page's `data-max-study`. `WebApplication`
+  reads `--local` in its `__init__`, before it builds the template main
   view, which reads the client, and leaves it in the command line: a `--reload` server's next
   process builds the app again from that command line. `WebApplication` refuses such a client
   with a `user_header` or allowed host names as it is built, so also when an app serves its
@@ -87,9 +88,13 @@ request order and session lifetime, see [Sessions on the web](web-sessions.md).
   `autocomplete="off"`, so a reload always shows the server's state.
 - **Open over unsaved changes or a calculation.** The browser's picker sends the file at once, so
   the question comes after the upload: `WebSession.load_state` keeps the file's bytes in the
-  dialog's pending call (at most `MAX_STATE_SIZE`) until the answer, a post of its own. A second
+  dialog's pending call (at most `max_study_size`) until the answer, a post of its own. A second
   upload replaces them. A session that asks doesn't hibernate (an open dialog), so the bytes never
-  need saving. A file of another type, or too large, is refused before the question.
+  need saving. A file of another type, or too large, is refused before the question. `page.js`
+  keeps a study over the limit (`data-max-study`) and posts its name alone, as `too_large`: the
+  server would answer 413 to its body, which shows nothing. Open leaves `min_free_disk` free, also
+  once the archive is unpacked, only when the app raised `max_study_size` (`study_free_disk`). A
+  small study opens on a small disk too, and a server of one user fills the user's own disk.
 - **The action's own `triggered`.** Open and Save fire it first, as the other backends do.
   Their post names the action (`trigger`), which must be an Open or a Save action that the
   page lets act. Otherwise, Open answers 400 and loads nothing. Save answers 204 without the
@@ -103,6 +108,11 @@ request order and session lifetime, see [Sessions on the web](web-sessions.md).
   session logs the error. `GET /_composeui/state` downloads the study without marking it as saved,
   and without `saved`. A link can request the file without an explicit Save action, and the user may
   never get the file.
+- **A study that Open would refuse.** `WebSession._too_large_to_open` compares the study that Save
+  wrote with Open's limits (`study_limit`): the size of its file, and that of its archive once
+  unpacked. Over one of them, the file still goes out, because the user may have no other copy.
+  But the study isn't marked as saved, `saved` isn't emitted, and a warning says why. So New, Open
+  and Exit still ask. `GET /_composeui/state` doesn't warn, as it saves nothing.
 - **A job that holds the database.** While a job waits for the page in a transaction
   ([`EndlessWaitError`](web-backend.md)), the study can't be copied. Save answers 204 without the
   file, and a notification asks the user to try again. The link's GET answers 409 with a page that

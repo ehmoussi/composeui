@@ -476,6 +476,12 @@
         parameters.count = String(Math.max(files.length, 1));
       }
     }
+    /* and so does a study over Open's limit (see `state_upload`) */
+    var study = "maxStudy" in element.dataset && element.files !== null ? element.files[0] : null;
+    if (study && study.size > Number(element.dataset.maxStudy)) {
+      delete parameters.file;
+      parameters.too_large = study.name;
+    }
   });
   /* as the file leaves, not once it's answered: another one can be chosen meanwhile */
   document.addEventListener("htmx:beforeSend", function (event) {

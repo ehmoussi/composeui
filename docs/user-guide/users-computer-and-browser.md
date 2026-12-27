@@ -87,9 +87,9 @@ An app can set it in its code instead, with `WebSettings(client=ClientCapabiliti
 replaces the app's `client` setting. A web server of one user then works as on the desktop:
 
 - `open_folder` opens the user's file manager, and `display_path` shows the whole path.
-- Uploads take files of any size (see
-  [How the web differs from a window](web-backend.md#how-the-web-differs-from-a-window)). Open still
-  takes a study of at most 5 MiB, and one choice still takes at most 100 files.
+- Uploads and Open take files of any size (see
+  [How the web differs from a window](web-backend.md#how-the-web-differs-from-a-window)). One
+  choice still takes at most 100 files.
 - The server refuses to start with a `--host` that other computers reach, such as `0.0.0.0`.
   The app refuses the settings of a server behind a proxy: a login proxy's `user_header`, and
   host names in `allowed_hosts` or `COMPOSEUI_ALLOWED_HOSTS`.

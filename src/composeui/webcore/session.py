@@ -42,7 +42,13 @@ from composeui.core.model import InvalidStateError
 from composeui.core.reactivity import batch, stop_reactions
 from composeui.core.registry import RendererType
 from composeui.core.reload import load_reloaded_state, save_reloaded_state
-from composeui.core.study import has_data, noting_opened, open_named_study, save_study
+from composeui.core.study import (
+    has_data,
+    noting_opened,
+    open_named_study,
+    save_study,
+    unpacked_size,
+)
 from composeui.core.view import (
     ConsoleView,
     FilePathInputMixin,
@@ -94,7 +100,12 @@ from composeui.webcore.sessionfolder import (
     write_user,
 )
 from composeui.webcore.stale import BUSY_MESSAGE, connection_notice
-from composeui.webcore.uploads import MAX_UPLOAD_FILES, UploadRefusal
+from composeui.webcore.uploads import (
+    MAX_UPLOAD_FILES,
+    UploadRefusal,
+    study_free_disk,
+    study_limit,
+)
 from composeui.webcore.webrenderer import (
     UnsupportedEventError,
     WebRenderer,
@@ -113,10 +124,9 @@ if TYPE_CHECKING:
     from composeui.webcore.uploads import ReceivedFile
 
 
-#: largest state file accepted from an upload, in bytes
-MAX_STATE_SIZE = 5 * 1024 * 1024
-#: largest a study's archive may unpack to, in bytes (its database compresses well)
-MAX_UNPACKED_SIZE = 20 * MAX_STATE_SIZE
+#: how many times the largest study file (`study_limit`) its archive may unpack to: its
+#: database compresses well
+_UNPACKED_TIMES = 20
 #: the longest name of an upload's copy
 _MAX_FILE_NAME_LENGTH = 200
 #: the file of a saved session that names the directory of its uploads
@@ -857,7 +867,8 @@ class WebSession(RenderTarget):
     def save(self, widget_id: str | None) -> tuple[str, bytes, str] | None:
         """Fire Save's own `triggered`, then return `save_state`'s study; None if it is refused.
 
-        Once the study is ready, the main view emits `saved`.
+        Once the study is ready, the main view emits `saved`. A study that Open would refuse
+        downloads too, as the user may have no other copy, but isn't saved: a warning says so.
 
         Under one hold of the lock: Exit in another tab can't close the model between them.
         Refused too while a job's transaction waits for the page (`EndlessWaitError`): a
@@ -865,14 +876,20 @@ class WebSession(RenderTarget):
         """
         with self.lock:
             try:
-                study = self.save_state(is_save=True) if self.trigger_save(widget_id) else None
+                if not self.trigger_save(widget_id):
+                    return None
+                study, warning = self._study_file(is_save=True)
             except EndlessWaitError:  # in a callback of `triggered`, or as the data is copied
                 with collect_dirty() as dirty:
                     self.main_view.notify(self.main_view.tr(BUSY_MESSAGE), LogType.ERROR)
                 self.pending.update(dirty)
                 return None
-            if study is not None:
+            if warning is None:
                 self._emit_saved()
+            else:
+                with collect_dirty() as dirty:
+                    self.main_view.notify(warning, LogType.WARNING)
+                self.pending.update(dirty)
             return study
 
     def _emit_saved(self) -> None:
@@ -1648,11 +1665,19 @@ class WebSession(RenderTarget):
             body += jobs_poller(main_view.jobs, oob=True)
         return body
 
-    def save_state(self, *, is_save: bool = False) -> tuple[str, bytes, str]:
+    def save_state(self) -> tuple[str, bytes, str]:
         """Return a download name, the saved study (`save_study`'s) and its media type.
 
+        For a link's GET, which only downloads, and changes nothing.
+        """
+        study, _warning = self._study_file(is_save=False)
+        return study
+
+    def _study_file(self, *, is_save: bool) -> tuple[tuple[str, bytes, str], str | None]:
+        """Get what `save_state` returns, and a warning if Open would refuse the study, else None.
+
         With `is_save`, the user saved the study (Save's post): it has no unsaved changes
-        any more. A link's GET only downloads, and changes nothing.
+        any more, unless Open would refuse it.
         """
         with (
             self.lock,
@@ -1670,10 +1695,40 @@ class WebSession(RenderTarget):
             save_study(main_view, self.model, path)
             # the browser's file is wherever it saves the download, not this scratch one
             main_view.state_filepath = state_filepath
-            if not is_save:
+            name = safe_filename(name)
+            warning = self._too_large_to_open(path, name) if is_save else None
+            if not is_save or warning is not None:
                 main_view._saved_study = saved_study  # noqa: SLF001 (the main view's study, which only the core and backends keep)
             media_type = "application/zip" if has_data(self.model) else "application/json"
-            return safe_filename(name), path.read_bytes(), media_type
+            return (name, path.read_bytes(), media_type), warning
+
+    def _too_large_to_open(self, path: Path, name: str) -> str | None:
+        """Get the warning that Open would refuse the study in `path` for its size, or None.
+
+        `name` is the file's name for the user.
+        """
+        limit = study_limit(self.main_view)
+        if limit is None:
+            return None
+        tr = self.main_view.tr
+        size = path.stat().st_size
+        if size > limit:
+            message = tr(
+                "{name} is downloaded, but this app can't open it again: it takes {size} MiB, and"
+                " the limit is {limit} MiB. The study doesn't count as saved."
+            )
+        else:
+            limit *= _UNPACKED_TIMES
+            size = unpacked_size(path)
+            if size <= limit:
+                return None
+            message = tr(
+                "{name} is downloaded, but this app can't open it again: its data takes {size} MiB"
+                " once unpacked, and the limit is {limit} MiB. The study doesn't count as saved."
+            )
+        # rounded up: a size just over the limit never reads as the limit
+        shown = math.ceil(size / 1024**2 * 10) / 10
+        return message.format(name=repr(name), size=f"{shown:g}", limit=f"{limit / 1024**2:g}")
 
     def load_state(
         self, trigger: str | None, filename: str, content: bytes | UploadRefusal
@@ -1710,17 +1765,25 @@ class WebSession(RenderTarget):
         elif content is UploadRefusal.NO_ROOM:
             self._refuse_upload(filename, self._no_room(1))
         elif isinstance(content, UploadRefusal):
-            self._refuse_upload(filename, main_view.tr("the file is too large"))
+            error = main_view.tr("the file is larger than {size} MiB")
+            size = f"{main_view.max_study_size / 1024**2:g}"
+            self._refuse_upload(filename, error.format(size=size))
         else:
-            # if it asks, kept until the answer, at most `MAX_STATE_SIZE` bytes; a session
+            # if it asks, kept until the answer, at most `study_limit` bytes; a session
             # asking doesn't hibernate (`can_hibernate`), so it never needs saving
             main_view.ask_discard_changes(functools.partial(self._open_upload, filename, content))
 
     def _open_upload(self, filename: str, content: bytes) -> None:
         """Open an uploaded study, or say in a notification why it can't."""
+        limit = study_limit(self.main_view)
         with tempfile.TemporaryDirectory(prefix="composeui-", dir=scratch_directory()) as directory:
             path = Path(directory, "study")
             path.write_bytes(content)
+            # its data goes to the disk too, up to 20 times the file's size limit
+            free = shutil.disk_usage(directory).free - unpacked_size(path)
+            if free < study_free_disk(self.main_view):
+                self._refuse_upload(filename, self._no_room(1))
+                return
             with noting_opened() as opened:
                 try:
                     open_named_study(
@@ -1728,7 +1791,7 @@ class WebSession(RenderTarget):
                         self.model,
                         path,
                         Path(filename).name,
-                        max_size=MAX_UNPACKED_SIZE,
+                        max_size=None if limit is None else _UNPACKED_TIMES * limit,
                     )
                 except InvalidStateError as error:
                     self._refuse_upload(filename, str(error))
