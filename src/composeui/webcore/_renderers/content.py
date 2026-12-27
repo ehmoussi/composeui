@@ -526,10 +526,10 @@ class WebLogRenderer(WebRenderer[LogViewLike]):
         # a check of the form failed on this row
         form_error = isinstance(self._view, FormRowView) and self._view.has_form_error
         # `pre-line`: `FormView.validate` joins its messages with newlines.
-        # `data-log`, `data-form-error`: the page's stylesheet and script mark the field
-        # just before the log as invalid. The optional attributes are parts of the template:
-        # added to the root's `Markup`, each one escaped and made a `Markup` again, a fifth of
-        # a hidden log's rendering
+        # `data-log`, `data-form-error`: the page's script marks the field that the log describes
+        # as invalid, and its stylesheet the text field or list just before the log. The optional
+        # attributes are parts of the template: added to the root's `Markup`, each one escaped and
+        # made a `Markup` again, a fifth of a hidden log's rendering
         return Html(
             '<p {attributes}{hidden}{form_error} aria-live="polite" data-log="{lower}"'
             ' class="text-sm whitespace-pre-line {LOG_CLASSES}">{log_message}</p>'

@@ -227,16 +227,20 @@ html {
   }
 }
 /* a grid whose own columns of 11rem all fit, with their gaps: each field in its cell, unless one
-   needs a line of its own. `.cui-field-cell`, not `*`: after a `:has()`, Chromium restyles the
-   whole page for a rule that names nothing (see `daisyui.mjs`) */
+   needs a line of its own. The grid tells its cells by `--placed`, empty: without it, their
+   `grid-area` isn't valid, and they flow. A rule for the cells after the `:has()` would make
+   Chromium restyle each cell of the page at each change (see `daisyui.mjs`) */
+@container (width < 42rem) {
+  .cui-field-grid > .cui-field-cell {
+    grid-area: var(--placed) var(--area);
+  }
+}
 @container (23.5rem <= width < 42rem) {
   .cui-field-grid[data-columns="2"]:not(
       :has(> * > [data-cui="row"] > :is([data-cui="date_range_input"], [data-drop-area]):not([hidden]))
     ) {
     grid-template-columns: var(--columns);
-    & > .cui-field-cell {
-      grid-area: var(--area);
-    }
+    --placed: ;
   }
 }
 @container (36rem <= width < 42rem) {
@@ -244,9 +248,7 @@ html {
       :has(> * > [data-cui="row"] > :is([data-cui="date_range_input"], [data-drop-area]):not([hidden]))
     ) {
     grid-template-columns: var(--columns);
-    & > .cui-field-cell {
-      grid-area: var(--area);
-    }
+    --placed: ;
   }
 }
 /* a form row's parts hide each on their own: the row hides with them, and its cell in a row or a
@@ -424,13 +426,15 @@ body:has(.cui-sidebar[hidden]) [data-sidebar-toggle] {
 
 /* A field followed by a log showing an error is invalid too, as is one a failing check
    of its form names (`data-form-error`); text the browser itself rejects (a float
-   field's pattern) as well, once the user has interacted with it. */
+   field's pattern) as well, once the user has interacted with it. A field inside what
+   the log follows is found by `aria-invalid`, which `page.js` keeps in step with the log: named
+   after a `:has()`, each such field of the page would be restyled at each change (see
+   `daisyui.mjs`). */
 .input:has(+ [data-log="error"]:not([hidden])),
 .input:has(+ [data-form-error]),
 .select:has(+ [data-log="error"]:not([hidden])),
 .select:has(+ [data-form-error]),
-[data-file-path]:has(+ [data-log="error"]:not([hidden])) .input,
-[data-file-path]:has(+ [data-form-error]) .input,
+[data-file-path] > .input[aria-invalid="true"],
 .input:user-invalid,
 .input:has(> input:user-invalid) {
   --input-color: var(--color-error);
@@ -438,17 +442,16 @@ body:has(.cui-sidebar[hidden]) [data-sidebar-toggle] {
   outline-color: var(--color-error);
 }
 /* a radio group's buttons and a checkbox's box, the same way */
-[role="radiogroup"]:has(+ [data-log="error"]:not([hidden])) .radio,
-[role="radiogroup"]:has(+ [data-form-error]) .radio,
-[role="group"]:has(+ [data-log="error"]:not([hidden])) .checkbox,
-[role="group"]:has(+ [data-form-error]) .checkbox {
+[role="radiogroup"][aria-invalid="true"] .radio,
+[role="group"][aria-invalid="true"] .checkbox {
   --input-color: var(--color-error);
   border-color: var(--color-error);
 }
 
-/* a slider's track, the same way */
-.cui-slider:has(+ [data-log="error"]:not([hidden])) .range,
-.cui-slider:has(+ [data-form-error]) .range {
+/* a slider's track, the same way: `aria-invalid` is on its `<input>`, or on the group of the two
+   of a range slider */
+.cui-slider > .range[aria-invalid="true"],
+.cui-slider[aria-invalid="true"] .range {
   color: var(--color-error);
 }
 

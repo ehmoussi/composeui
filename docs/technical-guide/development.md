@@ -265,11 +265,22 @@ is made of them. The same is true of a rule that has `:has()` and
 one such rule adds everything to it. On a page of 1,900 elements, such rules slowed a filter that
 updates four charts and a table: 280 ms in the browser instead of 90 ms.
 
-Name the element in the rule, as in `> .cui-field-cell`, by its class rather than its tag. Chromium
-restyles each element of the page that has the name: `input` is such a name today, so each change
-still restyles all the fields of the page. `css/daisyui.mjs` changes the rules of this
-kind that daisyUI has, as `make css` builds the file: a rule written over them would leave them in
-the page. `tests/test_stylesheet.py` reads the built file, and fails on such a rule, also one that a
+Chromium also restyles each element of the page that has the name that follows a `:has()`. So name
+an element that a page has few of, such as `.cui-editor-colors`, never one that each field has, such
+as `input` or `.checkbox`. On a page of 990 fields, such names made each change restyle 2,165
+elements instead of 16. To style a field according to what is around it, use one of
+these forms:
+
+- **An attribute of the field or of its group.** A field in error is found by its `aria-invalid`,
+  which the page's script keeps in step with the message of its row. A rule such as
+  `.input:has(+ [data-form-error])` can keep its `:has()`: it ends there, and styles the field that
+  has it.
+- **A variable that the group sets.** A grid of fields sets `--placed` after its `:has()`, and the
+  rule of its cells reads the variable.
+
+`css/daisyui.mjs` changes the rules of this kind that daisyUI has, as `make css` builds the file: a
+rule written over them would leave them in the page. `tests/test_stylesheet.py` reads the built
+file. It fails on a rule that names nothing, or only a common tag, after a `:has()`, also one that a
 new version of daisyUI brings.
 
 A rule for an element after another, such as `li + ::before` or `* + *`, has a similar cost. When
@@ -280,8 +291,8 @@ same parent. `div + div > .item` costs almost as much, as it names each `div`. W
 
 `test_an_action_restyles_what_it_changes_whatever_the_size_of_the_page`, in `tests/test_browser.py`,
 counts the elements that Chromium restyles when the user checks a box, types, sorts a table or
-filters a chart. It fails when the count grows with the page for the same action, also when a
-script of the page is the cause.
+filters a chart. The rows of its page hold fields. It fails when the count grows with the page for
+the same action, also when a script of the page is the cause.
 
 The page's scripts are committed in `webcore/static/`: htmx, uPlot, Cally, deck.gl, and
 vtk.js. uPlot's stylesheet, `css/uPlot.min.css`, is committed too. The package then needs no

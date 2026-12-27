@@ -76,6 +76,12 @@ backends' modules included, can change in any release without an entry here.
   style of the whole page again at each element that a change adds, removes or replaces. In an app
   of 1,900 elements, a filter that updates four charts and a table takes the browser 90 ms instead
   of 280 ms.
+- On the web, in Chrome and Edge, a page with many fields follows a change faster: the browser no
+  longer computes the style of each field of the page again. On a page of 990 fields, a click that
+  changes a text takes the browser 9 ms to compute the styles instead of 50 ms.
+- On the web, a `LogView` that the app puts right after a check box, a check list, a radio group, a
+  slider or a path field no longer turns the field red while it shows an error. A form's row still
+  does.
 - On the web, when the user starts a short job, the page shows its result sooner. It first asks for
   it 0.05 s after the start, then waits longer each time, up to 0.3 s. A job of 0.02 s shows after
   about 0.06 s instead of 0.3 s.

@@ -226,9 +226,11 @@ if __name__ == "__main__":
   or another attribute. In Chrome and Edge, a rule such as `[data-cui="card"]:has(:checked) *` makes
   the browser compute the style of the whole page again each time the page adds or removes an
   element. Write `[data-cui="card"]:has(:checked) [data-cui="chart"]` instead. A `div` or a `span`
-  names too little: most of the page is made of them. A rule that has `:has()` and `::placeholder`
-  slows the page in the same way. With a rule such as `* + *`, the browser computes the style of
-  all that is around the element: write `:not(:first-child)` instead.
+  names too little: most of the page is made of them. Name a part that
+  the page has few of: the browser computes the style of each part that has the name, such as each
+  field for `input`. A rule that has `:has()` and `::placeholder` slows the page in the same way.
+  With a rule such as `* + *`, the browser computes the style of all that is around the element:
+  write `:not(:first-child)` instead.
 
 These are the parts that carry a `data-cui`:
 

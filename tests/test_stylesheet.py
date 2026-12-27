@@ -15,8 +15,9 @@ _INNER_PARTS = re.compile(r"::(?:placeholder|file-selector-button|details-conten
 _COMBINATORS = " >+~"
 #: a class, an id or an attribute
 _MARK = re.compile(r"[.#\[]")
-#: the tags of most of a page's elements: to name one is close to naming nothing
-_COMMON_TAG = re.compile(r"^(?:div|span)$")
+#: the tags of most of a page's elements, or of each of its fields: to name one is close to naming
+#: nothing
+_COMMON_TAG = re.compile(r"^(?:div|span|input|select|textarea|button)$")
 #: a class, an id, an attribute or another tag
 _NAME = re.compile(rf"{_MARK.pattern}|(?!{_COMMON_TAG.pattern})^[a-z]")
 
@@ -117,6 +118,7 @@ def _names_nothing_after_a_sibling(compounds: list[str]) -> bool:
         (":is(.menu:has(.open), .list) .item > *", True),
         (".item:is(.menu:has(.open) *)", True),
         (".menu:has(.open) div", True),
+        (".input:has(> input[disabled]) :is(input)", True),
         (".text > * + *", True),
         (".steps > li + ::before", True),
         (":hover ~ :not(.item)", True),
