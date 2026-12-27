@@ -298,13 +298,9 @@ docs/            # user guide, widget pages, deploying, examples guide, technica
   part that they did not understand, with a more concrete example.
 - Once the user approves the plan, do all of it, tests and documentation included, without
   asking again. Ask again only when the work must leave the plan: another design, a test or a page
-  to delete, or a limitation that you would leave.
-- Fix a limitation or a defect that you find in what the change touches, even an old one, in the
-  same pull request. If you can't, say what prevents it: "it is rare" or "it was there before" is
-  not a reason, nor is "another backend does the same". Ask the user before you leave one, also
-  one that you think can't be fixed, and before the full test run: a fix after it needs a new run.
-  The final report is too late.
-  When another rule or a skill says to propose a fix first, propose it.
+  to delete, or a finding that "Handle a finding" says to ask about.
+- Handle each finding in what the change touches as "Handle a finding" says. When another rule or a
+  skill says to propose a fix first, propose it.
 - Before you report the work done, start subagents to review the branch's whole diff
   (`git diff origin/main...`), not only the last step. Give each subagent the diff and its
   task, not your conclusions, so that it does not only confirm them:
@@ -317,12 +313,73 @@ docs/            # user guide, widget pages, deploying, examples guide, technica
     `.agents/skills/` for each name and behavior that the diff changes. It reports the text
     that no longer matches the code. It applies the `documentation-style` skill to the text
     that it reads.
-- Check each finding in the code before you act on it: a subagent can be wrong. Fix the true
-  ones in the commit that they belong to. Run the subagents again when a fix changes behavior
-  or adds code that they did not review. Reject a finding only when it is false. A true one that
-  you would leave, even a small one, goes to the user first, as above. Report which subagents ran,
-  what you fixed, which findings you rejected as false, with the reason, and which ones the user
-  decided to leave.
+- Ask each subagent to rate its findings, as "Handle a finding" says. Then judge each finding
+  yourself, in the code: a subagent can be wrong.
+  - Check that the problem is real. Reject a finding only when it is false.
+  - Rate it yourself, with your own scenario, likelihood and severity. Do not take the subagent's
+    rating as it is: you know the change and what the user asked for, and it does not.
+  - When the two ratings differ, look for the fact that explains it, such as a caller that the
+    subagent did not read. Without one, keep the higher rating.
+- Review at most twice. The first review reads the whole diff. Start the second one only when a fix
+  changes behavior or adds code. It reads those fixes only, with the subagents whose skill they
+  concern. After it, check your fixes yourself. Start a subagent again only for the fix of a finding
+  that is common or severe.
+- Report which subagents ran, what you fixed, which findings you rejected as false, with the reason,
+  which ones became an issue, and which ones you left, with a line for each. Give both ratings when
+  they differ.
+
+### Handle a finding
+
+A finding is a limitation or a defect that you or a subagent found. Two kinds need no rating:
+
+- **A broken rule in what the change adds or changes**, such as a rule of this file or of a skill,
+  or a text that no longer matches the code: fix it.
+- **A limitation that the approved plan states:** the user decided it. Give it a line in the final
+  report.
+
+Rate each other finding, so that the work goes to what people meet:
+
+1. **The scenario.** Say what a user of an app, or a developer who uses ComposeUI, does to meet the
+   problem, in a plausible app. If you find no such scenario, say so.
+2. **The likelihood** that real use meets it:
+   - **Common:** normal use meets it, such as a wrong bar once the user filters a chart.
+   - **Occasional:** it needs a particular but credible situation, such as a network that fails.
+   - **Rare:** it needs several coincidences, such as two clicks 5 ms apart while the network fails,
+     or you found no real use that meets it.
+3. **The severity** if it happens. Lost data, a security hole, a wrong result that nothing signals,
+   and an app that stops or stays blocked are severe. An inconvenience is not.
+
+Rate from the code and the scenario, not from how hard the fix is. When you hesitate between two
+likelihoods, give the higher one. A test that fails by chance is common: CI runs it each time.
+
+Then act on the rating, and on where the problem comes from:
+
+| | The change made it, or made it worse | It was there before |
+| --- | --- | --- |
+| Common or occasional | Fix it | Fix it if the fix is small, else an issue |
+| Rare and severe | Fix it if the fix is small, else ask the user | Fix it if the fix is small, else an issue |
+| Rare and not severe | A line in the final report | A line in the final report |
+
+- A fix is small when it changes a few lines, in a file that the change already touches, without a
+  change of the API. The fix of a finding that was there before gets a commit of its own.
+- When the table says to fix a finding and you can't, say what prevents it, and ask the user.
+- Ask at once when the answer can change the design. Keep the other questions, and the issues to
+  open, for one list. Give it after the last review and before the full test run, because a fix
+  after the run needs a new run. Give each one its scenario, its rating and your advice. Open the
+  issues once the user agrees.
+- Never open an issue for a security hole: issues are public. Tell the user only.
+
+### Label an issue
+
+An issue for a finding holds its scenario, its rating, its cause in the code and what a fix needs.
+Search the open issues and "Known problems" in `ROADMAP.md` first. When the problem is already
+there, propose what to add, and open nothing. Give an issue these labels:
+
+- **Its kind:** `bug`, `enhancement`, `performance`, `documentation` or `tests`.
+- **Its part:** one or more of `core`, `qt`, `textual` and `web`.
+- **Its likelihood:** `common`, `occasional` or `rare`.
+- **Its severity:** `severe`, or no label.
+- **Its origin:** `found in review`, for one that an agent found and no user reported.
 
 ## Testing
 
