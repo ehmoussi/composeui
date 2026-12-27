@@ -6934,6 +6934,8 @@ def test_open_says_that_a_study_is_too_large_whatever_its_size(page: Page, tmp_p
     expect(page.get_by_role("alert")).to_contain_text(
         "'huge.hello': the file is larger than 5 MiB."
     )
+    # emptied once sent: the browser tells of no change when the user picks the same file again
+    expect(picker).to_have_value("")
 
 
 def _main_view_sharing_a_shortcut() -> RibbonMainView:

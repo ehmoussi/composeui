@@ -212,6 +212,8 @@ backends' modules included, can change in any release without an entry here.
   The study doesn't count as saved, so New, Open and Exit ask first when it has changes.
 - On the web, Open did nothing, without a message, when the study file was larger than 6 MiB. It now
   says that the file is too large, and gives the limit.
+- On the web, Open did nothing when the user picked the file that they had just opened, such as to
+  go back to the study as it was saved. It now opens it again.
 - On the web, when Exit in another tab ended the session, Save, Open and Log out could still run on
   a model already closed, and fail. Now they do nothing, nor does an upload, whose error didn't say
   why. The page of Open or of an upload reloads and says that its session ended. Save says that the

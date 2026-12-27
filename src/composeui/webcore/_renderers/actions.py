@@ -475,11 +475,12 @@ class WebActionRenderer(WebRenderer[ActionView]):
             )
             limit = study_limit(main_view) if isinstance(main_view, MainView) else None
             max_size = "" if limit is None else Html(' data-max-study="{}"').format(limit)
+            # emptied once sent: picking the same file again is a change too
             return Html(
                 '<label {attributes}>{label}<input type="file" name="file"{accept}{max_size}'
                 ' hidden hx-post="/_composeui/state" hx-encoding="multipart/form-data"'
                 """ hx-trigger="change" hx-vals='{{"trigger": "{widget_id}"}}'"""
-                ' hx-swap="none" hx-sync="this:queue last" autocomplete="off"'
+                ' hx-swap="none" hx-sync="this:queue last" data-clear-after-post autocomplete="off"'
                 " {CLOSE_DROPDOWN}{key}></label>"
             ).format(
                 attributes=attributes,
