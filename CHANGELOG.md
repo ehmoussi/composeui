@@ -319,6 +319,8 @@ backends' modules included, can change in any release without an entry here.
   that goes straight up became a slope. At the end of the x axis, even a series alone lost its
   points after the first, and the y axis did not reach them. Bars of a series at the same x were
   lost too, and all of them when the series was alone.
+- On the web, the y axis of a `ChartView` fits the histograms that the legend leaves shown. A hidden
+  one still counted: once the user hid the highest one, the bars of the others stayed tiny.
 - On the web, the bins of a histogram on a log y axis of a `ChartView` end at their own height. They
   were drawn too high, such as a bin of 100 up to 200 on an axis that starts at 100.
 - On a log y axis of a `ChartView`, the lowest bar shows, unless the app or a zoom starts the axis
