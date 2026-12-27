@@ -1,28 +1,76 @@
-"""A number field's unit, shown in the field against its right edge."""
+"""A number field's unit, shown in the field against its right edge, and its spin box."""
 
 from __future__ import annotations
 
+from typing import TYPE_CHECKING
+
 from qtpy.QtCore import QEvent, QObject, QSize, Qt
-from qtpy.QtGui import QPainter, QPaintEvent, QPalette
-from qtpy.QtWidgets import QLineEdit, QSpinBox, QStyle, QStyleOptionFrame, QWidget
+from qtpy.QtGui import QKeyEvent, QPainter, QPaintEvent, QPalette
+from qtpy.QtWidgets import QAbstractSpinBox, QLineEdit, QSpinBox, QStyle, QStyleOptionFrame, QWidget
 from typing_extensions import override
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
 
 #: the room that Qt leaves at each side of a field's text (`QLineEditPrivate::horizontalMargin`)
 _TEXT_MARGIN = 2
 
 
 class QUnitSpinBox(QSpinBox):
-    """A spin box as wide as its number and the unit in its field: Qt's hint is the number's."""
+    """A spin box as wide as its number and the unit in its field: Qt's hint is the number's.
+
+    It shows no number while `has_number` is False, where Qt puts the last one back.
+    """
+
+    #: whether the field has a number, as its view does: set as the view's value changes
+    has_number = True
 
     @override
     def sizeHint(self) -> QSize:
-        return self._with_unit(super().sizeHint())
+        return self._with_unit(super().sizeHint)
 
     @override
     def minimumSizeHint(self) -> QSize:
-        return self._with_unit(super().minimumSizeHint())
+        return self._with_unit(super().minimumSizeHint)
 
-    def _with_unit(self, hint: QSize) -> QSize:
+    @override
+    def textFromValue(self, val: int) -> str:
+        # the text that Qt writes as an edit ends; the same text keeps what Ctrl+Z puts back
+        return super().textFromValue(val) if self.has_number else ""
+
+    @override
+    def keyPressEvent(self, event: QKeyEvent) -> None:
+        is_enter = event.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter)
+        if is_enter and self.cleanText() == "":
+            # as Qt does, which also forgets what Ctrl+Z puts back
+            event.ignore()
+            self.editingFinished.emit()
+        else:
+            super().keyPressEvent(event)
+
+    @override
+    def stepEnabled(self) -> QAbstractSpinBox.StepEnabledFlag:
+        if self.has_number:
+            return super().stepEnabled()
+        flags = QAbstractSpinBox.StepEnabledFlag
+        return flags.StepUpEnabled | flags.StepDownEnabled
+
+    @override
+    def stepBy(self, steps: int) -> None:
+        if self.has_number:
+            super().stepBy(steps)
+        else:  # no number to step from: the last one, in the range, which Qt doesn't report
+            self.has_number = True
+            self.setValue(self.value())
+            self.valueChanged.emit(self.value())
+
+    def _with_unit(self, get_hint: Callable[[], QSize]) -> QSize:
+        # Qt measures the texts of its range, also while the field shows no number
+        had_number, self.has_number = self.has_number, True
+        try:
+            hint = get_hint()
+        finally:
+            self.has_number = had_number
         return QSize(hint.width() + self.lineEdit().textMargins().right(), hint.height())
 
 

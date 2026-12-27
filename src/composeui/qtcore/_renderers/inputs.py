@@ -13,7 +13,6 @@ from qtpy.QtWidgets import (
     QApplication,
     QFileDialog,
     QLineEdit,
-    QSpinBox,
     QWidget,
 )
 from typing_extensions import Protocol, override
@@ -460,11 +459,10 @@ class IntInputViewLike(_InputViewLike, Protocol):
 _INT_MINIMUM, _INT_MAXIMUM = -(2**31), 2**31 - 1
 
 
-class QtIntInputRenderer(QtLineRenderer[IntInputViewLike, QSpinBox]):
+class QtIntInputRenderer(QtLineRenderer[IntInputViewLike, QUnitSpinBox]):
     """A spin box, keeping its value within `minimum`/`maximum`.
 
-    It shows no value while the view's is `None`; once it has one, leaving it emptied
-    puts the last value back, as any Qt spin box does.
+    It shows no value while the view's is `None`, also once the user emptied it.
     """
 
     _invalid_style = "QSpinBox {{ border: 1px solid {error}; }}"
@@ -503,9 +501,10 @@ class QtIntInputRenderer(QtLineRenderer[IntInputViewLike, QSpinBox]):
             self.refresh()
 
     def _refresh_value(
-        self, _view: IntInputViewLike, rendered_object: QSpinBox, value: int | None
+        self, _view: IntInputViewLike, rendered_object: QUnitSpinBox, value: int | None
     ) -> None:
         self._reported_value = value
+        rendered_object.has_number = value is not None
         if value is None:
             rendered_object.clear()
         else:
@@ -513,25 +512,25 @@ class QtIntInputRenderer(QtLineRenderer[IntInputViewLike, QSpinBox]):
 
     @staticmethod
     def _refresh_placeholder(
-        _view: IntInputViewLike, rendered_object: QSpinBox, value: str
+        _view: IntInputViewLike, rendered_object: QUnitSpinBox, value: str
     ) -> None:
         _line_edit(rendered_object).setPlaceholderText(value)
 
     def _refresh_minimum(
-        self, view: IntInputViewLike, rendered_object: QSpinBox, value: int | None
+        self, view: IntInputViewLike, rendered_object: QUnitSpinBox, value: int | None
     ) -> None:
         rendered_object.setMinimum(_INT_MINIMUM if value is None else value)
-        # a new range shows a value even while the view has none
+        # the view's value again, such as one that the last range refused
         self._refresh_value(view, rendered_object, view.value)
 
     def _refresh_maximum(
-        self, view: IntInputViewLike, rendered_object: QSpinBox, value: int | None
+        self, view: IntInputViewLike, rendered_object: QUnitSpinBox, value: int | None
     ) -> None:
         rendered_object.setMaximum(_INT_MAXIMUM if value is None else value)
         self._refresh_value(view, rendered_object, view.value)
 
     @staticmethod
-    def _refresh_unit(_view: IntInputViewLike, rendered_object: QSpinBox, value: str) -> None:
+    def _refresh_unit(_view: IntInputViewLike, rendered_object: QUnitSpinBox, value: str) -> None:
         # in its field, before its arrows; not its suffix, which Qt writes in its text
         _show_unit(_line_edit(rendered_object), value)
         # the spin box's, not its field's: a screen reader doesn't see that one
@@ -542,7 +541,9 @@ class QtIntInputRenderer(QtLineRenderer[IntInputViewLike, QSpinBox]):
         box = self._rendered_object
         assert box is not None
         text = box.cleanText()
-        if text == "" or box.valueFromText(text) != value:
+        if text == "":
+            return  # Qt reports its last number at Enter, also in an emptied field
+        if box.valueFromText(text) != value:
             # Qt read the text typed after a callback of it set the view's value, which is shown
             with QSignalBlocker(box):
                 self._refresh_value(self._view, box, self._view.value)
@@ -554,6 +555,8 @@ class QtIntInputRenderer(QtLineRenderer[IntInputViewLike, QSpinBox]):
         # a step of its arrows is an edit too; Qt also reports the same value again at Enter
         if value != self._view.value:
             self._mark_edited()
+        assert self._rendered_object is not None
+        self._rendered_object.has_number = True
         with self.stop_refresh():
             self._view.value = value
 
@@ -576,8 +579,7 @@ class QtIntInputRenderer(QtLineRenderer[IntInputViewLike, QSpinBox]):
             if value is not None and value != box.value():
                 with QSignalBlocker(box):
                     box.setValue(value)
-            # over a text that is no number, e.g. a "-" typed in an emptied field, Qt puts its
-            # last number back without a signal
+            # Qt keeps the number in the range, which a callback can have changed
             self._take_value(box.value())
         super()._finish_editing()
 
@@ -593,6 +595,7 @@ class QtIntInputRenderer(QtLineRenderer[IntInputViewLike, QSpinBox]):
         assert self._rendered_object is not None
         text = self._rendered_object.cleanText()
         if text == "":
+            self._rendered_object.has_number = False
             with self.stop_refresh():
                 self._view.value = None
             return

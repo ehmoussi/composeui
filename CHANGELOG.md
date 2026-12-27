@@ -22,6 +22,11 @@ backends' modules included, can change in any release without an entry here.
 - On Qt, when a callback of `text_edited` replaced the number that the user typed in an
   `IntInputView` or a `FormIntInputView`, such as to limit it, the field showed the callback's
   number while its `value` was the typed one. Both are now the callback's.
+- On Qt, an `IntInputView` or a `FormIntInputView` that the user emptied, then left, showed its last
+  number again while its `value` was `None`. It now stays empty, as on Textual and the web. At
+  Enter, the last number came back too, in the field and in `value`: the field now stays empty. A
+  first step of the arrows in an empty field shows its last number, or one in its range, and gives
+  it to `value`, which could stay `None`.
 
 ## [0.7.0] - 2026-12-27
 

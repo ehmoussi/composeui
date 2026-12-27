@@ -98,7 +98,7 @@ class TextualDriver:
     async def type(self, view: View, text: str, *, part: int = 0) -> None:
         box = _text_boxes(view)[part]
         await self._focus(box)
-        keys = [{"\n": "enter", " ": "space"}.get(key, key) for key in text]
+        keys = [{"\n": "enter", " ": "space"}.get(key, key) for key in text] or ["backspace"]
         # select all, then type over it
         await self._press("f7" if isinstance(box, TextArea) else "ctrl+shift+a", *keys)
 
