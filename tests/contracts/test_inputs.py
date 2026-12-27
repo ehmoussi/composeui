@@ -326,6 +326,30 @@ async def test_enter_reports_no_change_of_a_text_that_the_user_did_not_change(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("case", _LINE_CASES, ids=[case.name for case in _LINE_CASES])
+async def test_a_field_that_the_user_empties_stays_empty_and_gives_the_app_no_value(
+    driver: Driver, case: _Case
+) -> None:
+    view = _FieldsMainView()
+    field = getattr(view, case.name)
+    changes: list[str] = []
+    field.text_changed.connect(changes.append)
+
+    async with driver.open(view):
+        for end in (driver.enter, driver.leave):
+            async with driver.by_code():
+                case.set_by_code(view)
+            reported = len(changes)
+            await driver.type(field, "")
+            await end(field)
+            assert (driver.shown_text(field), changes[reported:]) == ("", [""])
+            assert case.read(view) in (None, "")
+
+        await driver.type(field, case.typed)
+        assert (driver.shown_text(field), case.read(view)) == (case.typed, case.expected)
+
+
+@pytest.mark.asyncio
 async def test_a_text_typed_then_put_back_is_an_edit_that_finishes(driver: Driver) -> None:
     view = _FieldsMainView()
     view.name.text = "Ada"
@@ -426,12 +450,16 @@ async def test_a_decimal_field_left_on_a_number_out_of_range_reports_it(driver: 
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("signal", ["text_edited", "text_changed"])
-@pytest.mark.parametrize(("name", "typed", "value"), [("ratio", "7", 3.0), ("count", "7", 3)])
+@pytest.mark.parametrize(
+    ("name", "typed", "value"), [("ratio", "7", 3.0), ("count", "7", 3), ("count", "0", None)]
+)
 async def test_a_number_field_shows_and_keeps_the_value_that_a_callback_sets_while_typing(
     driver: Driver, name: str, typed: str, value: float | None, signal: str
 ) -> None:
     view = _FieldsMainView()
     field = getattr(view, name)
+    field.value = 1
+    field.minimum = 0  # what Qt reads in an empty spin box
     texts: list[str] = []
 
     def limit(text: str) -> None:

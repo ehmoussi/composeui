@@ -26,13 +26,14 @@ area.
 
 An `IntInputView` takes a whole number between its `minimum` and `maximum`, for example
 an hour of the day. Its [`unit`](../user-guide/forms.md#a-numbers-unit) shows at its right, such as
-"h".
+"h". When the user empties the field, it stays empty and its `value` is `None`.
 
 | Qt | Textual | Web |
 | --- | --- | --- |
 | ![The number 12 has spin buttons beside it](../images/widgets/IntInputView-qt.png) | ![The number 12 appears in a terminal text field](../images/widgets/IntInputView-textual.png) | ![The number 12 appears in a browser field](../images/widgets/IntInputView-web.png) |
 
-- **Qt** shows a spin box, which keeps the number in range.
+- **Qt** shows a spin box, which keeps the number in range. When the user leaves it on a text that
+  isn't a number, such as a lone `-`, it shows its `value` again, or nothing if it is `None`.
 - **The other backends** show a text field for digits. They do not refuse a number out of
   range (Textual marks it), so validate the number. On the web, the field keeps a number half typed
   while the user is in another window, as a

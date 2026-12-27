@@ -84,6 +84,8 @@ class QtDriver:
     async def type(self, view: View, text: str, *, part: int = 0) -> None:
         box = self._focus(_text_boxes(view)[part])
         box.selectAll()
+        if text == "":
+            self._qtbot.keyClick(box, Qt.Key.Key_Backspace)
         for index, line in enumerate(text.split("\n")):
             if index > 0:
                 self._qtbot.keyClick(box, Qt.Key.Key_Return)

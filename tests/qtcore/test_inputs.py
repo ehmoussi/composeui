@@ -808,6 +808,124 @@ def _shown_int_input(qtbot: QtBot, view: IntInputView) -> tuple[QStackedWidget, 
     return pages, spin_box
 
 
+def _show_other_page(box: QSpinBox) -> None:
+    pages = box.parentWidget()
+    assert isinstance(pages, QStackedWidget)
+    pages.setCurrentIndex(1)
+
+
+def _type_minus_then_disable(qtbot: QtBot, box: QSpinBox, view: IntInputView) -> None:
+    qtbot.keyClicks(box, "-")
+    view.is_enabled = False
+
+
+def _enter_then_undo(qtbot: QtBot, box: QSpinBox, _view: IntInputView) -> None:
+    qtbot.keyClick(box, Qt.Key.Key_Return)
+    qtbot.keyClick(box, "z", Qt.KeyboardModifier.ControlModifier)
+
+
+def _leave_then_undo(qtbot: QtBot, box: QSpinBox, _view: IntInputView) -> None:
+    box.clearFocus()
+    box.setFocus()
+    qtbot.keyClick(box, "z", Qt.KeyboardModifier.ControlModifier)
+
+
+def _type_minus_then_hide(qtbot: QtBot, box: QSpinBox, view: IntInputView) -> None:
+    qtbot.keyClicks(box, "-")
+    view.is_visible = False
+
+
+def _go_to_another_window(qtbot: QtBot) -> None:
+    window = QWidget()
+    qtbot.addWidget(window)
+    window.show()
+    with qtbot.waitActive(window):
+        window.activateWindow()
+
+
+@pytest.mark.parametrize(
+    ("act", "value"),
+    [
+        # Qt shows its last number again without a signal
+        (lambda qtbot, box, _view: qtbot.keyClick(box, Qt.Key.Key_Up), 3),
+        (lambda qtbot, box, _view: (qtbot.keyClicks(box, "-"), box.clearFocus()), None),
+        (lambda qtbot, box, _view: qtbot.keyClicks(box, "-\r"), None),
+        (lambda qtbot, box, _view: qtbot.keyClicks(box, "3"), 3),
+        (
+            lambda qtbot, box, _view: qtbot.keyClick(box, "z", Qt.KeyboardModifier.ControlModifier),
+            3,
+        ),
+        (_type_minus_then_disable, None),
+        (_type_minus_then_hide, None),
+        (_leave_then_undo, 3),
+        (_enter_then_undo, 3),
+        (lambda _qtbot, _box, view: setattr(view, "is_enabled", False), None),
+        (lambda _qtbot, _box, view: setattr(view, "is_visible", False), None),
+        (lambda _qtbot, box, _view: _show_other_page(box), None),
+        (lambda qtbot, _box, _view: _go_to_another_window(qtbot), None),
+        (lambda qtbot, box, _view: qtbot.keyClick(box, Qt.Key.Key_Enter), None),
+    ],
+    ids=[
+        "arrow",
+        "minus",
+        "minus-enter",
+        "same",
+        "undo",
+        "minus-disabled",
+        "minus-hidden",
+        "left-undo",
+        "enter-undo",
+        "disabled",
+        "hidden",
+        "page",
+        "window",
+        "keypad",
+    ],
+)
+def test_an_emptied_int_input_shows_the_number_that_it_gives_the_app(
+    qtbot: QtBot, act: Callable[[QtBot, QSpinBox, IntInputView], object], value: int | None
+) -> None:
+    view = IntInputView(value=3)
+    _pages, spin_box = _shown_int_input(qtbot, view)
+    qtbot.keyClick(spin_box, Qt.Key.Key_Backspace)
+    changes: list[tuple[str, int | None]] = []
+    view.text_changed.connect(lambda text: changes.append((text, view.value)))
+
+    act(qtbot, spin_box, view)
+
+    shown = "" if value is None else str(value)
+    assert (spin_box.text(), view.value) == (shown, value)
+    assert changes == ([] if value is None else [(shown, value)])
+
+
+@pytest.mark.parametrize("key", [Qt.Key.Key_Up, Qt.Key.Key_Down, Qt.Key.Key_PageUp])
+@pytest.mark.parametrize(("last", "shown"), [(None, 1), (1, 1), (5, 5), (9, 9)])
+def test_a_first_step_in_an_empty_int_input_shows_its_last_number_or_one_in_its_range(
+    qtbot: QtBot, key: Qt.Key, last: int | None, shown: int
+) -> None:
+    view = IntInputView(value=last, minimum=1, maximum=9)
+    _pages, spin_box = _shown_int_input(qtbot, view)
+    qtbot.keyClick(spin_box, Qt.Key.Key_Backspace)
+    qtbot.keyClick(spin_box, Qt.Key.Key_Return)
+    changes: list[tuple[str, int | None]] = []
+    view.text_changed.connect(lambda text: changes.append((text, view.value)))
+
+    qtbot.keyClick(spin_box, key)
+
+    assert (spin_box.text(), view.value, changes) == (str(shown), shown, [(str(shown), shown)])
+
+
+def test_an_empty_int_input_is_as_wide_as_with_a_number(qtbot: QtBot) -> None:
+    widths: list[tuple[int, int]] = []
+    for value in (None, 1):
+        view = IntInputView(value=value, minimum=-1000, maximum=1000)
+        view.render(RendererType.QT)
+        spin_box = _widget(view)
+        qtbot.addWidget(spin_box)
+        widths.append((spin_box.sizeHint().width(), spin_box.minimumSizeHint().width()))
+    assert widths[0] == widths[1]
+
+
 @pytest.mark.parametrize("signal", ["text_edited", "text_changed"])
 @pytest.mark.parametrize("takes_focus", ["disabled", "other field"])
 def test_an_int_input_keeps_the_first_digit_typed_when_a_callback_takes_its_focus(
