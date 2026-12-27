@@ -102,14 +102,13 @@ async def test_long_log_message_wraps_instead_of_being_clipped() -> None:
 
     async with app.run_test(size=(80, 40)) as pilot:
         await pilot.pause()
-        # Set up values that trip the validation directly on the view, then blur a
-        # field for real (through the widget) to run `_display_error_message` via
-        # its actual `editing_finished` wiring, not by calling it directly.
-        view.pages.inputs.pipe_form.main_pipe.radius.value = 100.0
+        # set a value that trips the validation with the radius typed, then leave its field
+        # for real (through the widget) to run the check via its actual `editing_finished`
+        # wiring, not by calling it directly
         view.pages.inputs.pipe_form.main_pipe.width.value = 150.0
         radius_widget = _field_widget(view.pages.inputs.pipe_form.main_pipe.radius.renderer)
         radius_widget.focus()
-        await pilot.press("tab")
+        await pilot.press("ctrl+shift+a", *"100", "tab")
         await pilot.pause()
 
         message = view.pages.inputs.pipe_form.log_view.log_message

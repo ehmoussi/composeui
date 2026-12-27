@@ -193,6 +193,8 @@ def test_a_file_path_is_typed_or_picked_in_qt_s_dialog_and_reloaded(
     field.show()
     picked: list[Path] = []
     measurements.path_picked.connect(picked.append)
+    finished: list[Path | None] = []
+    measurements.editing_finished.connect(lambda: finished.append(measurements.path))
     reloads: list[None] = []
     measurements.reload_clicked.connect(lambda: reloads.append(None))
     asked: list[tuple[str, str, str]] = []
@@ -209,7 +211,8 @@ def test_a_file_path_is_typed_or_picked_in_qt_s_dialog_and_reloaded(
     side = field.line_edit.height()
     assert field.browse_button.size() == field.reload_button.size() == QSize(side, side)
     qtbot.keyClicks(field.line_edit, str(tmp_path / "old.csv"))
-    assert measurements.path == tmp_path / "old.csv"
+    qtbot.keyClick(field.line_edit, Qt.Key.Key_Return)
+    assert (measurements.path, finished) == (tmp_path / "old.csv", [tmp_path / "old.csv"])
 
     qtbot.mouseClick(field.browse_button, Qt.MouseButton.LeftButton)  # cancelled
     assert asked == [("Choisir un fichier", str(tmp_path), "CSV (*.csv);;Text (*.txt *.text)")]
@@ -218,6 +221,8 @@ def test_a_file_path_is_typed_or_picked_in_qt_s_dialog_and_reloaded(
     qtbot.mouseClick(field.browse_button, Qt.MouseButton.LeftButton)
     assert (measurements.path, field.line_edit.text()) == (tmp_path / "new.txt", answer[0])
     assert picked == [tmp_path / "new.txt"]
+    qtbot.keyClick(field.line_edit, Qt.Key.Key_Return)
+    assert len(finished) == 1  # picked, not typed: no edit to finish
 
     qtbot.mouseClick(field.reload_button, Qt.MouseButton.LeftButton)
     assert len(reloads) == 1

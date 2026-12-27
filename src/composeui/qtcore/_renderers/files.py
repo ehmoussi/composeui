@@ -14,7 +14,7 @@ from typing_extensions import Protocol, override
 from composeui.core._views.files import upload_summary, with_extension
 from composeui.core.renderer import ViewLike
 from composeui.core.view import UploadedFile
-from composeui.qtcore._renderers.inputs import InputViewLike
+from composeui.qtcore._renderers.inputs import InputViewLike, QtLineRenderer
 from composeui.qtcore.qtrenderer import QtWidgetRenderer
 from composeui.qtcore.widgets.qfilepathfield import QFilePathField
 from composeui.qtcore.widgets.qfileupload import QFileUpload
@@ -128,7 +128,7 @@ _SERVER_LIST_TEXTS = (
 _PATH_CHECKS = ("restrict_to_roots", "normalize_text", "outside_roots_text")
 
 
-class _QtPathInputRenderer(QtWidgetRenderer[TPathView, QFilePathField]):
+class _QtPathInputRenderer(QtLineRenderer[TPathView, QFilePathField]):
     """A field typing a path, then a "…" button opening one of Qt's dialogs (`ask`)."""
 
     _invalid_style = "QLineEdit {{ border: 1px solid {error}; }}"
@@ -160,9 +160,12 @@ class _QtPathInputRenderer(QtWidgetRenderer[TPathView, QFilePathField]):
             )
             # Qt reports an edit before the change: the view has the text first
             self._connect(
-                line_edit.textEdited, self._update_text, self._view.text_edited.call_callbacks
+                line_edit.textEdited,
+                self._mark_edited,
+                self._update_text,
+                self._view.text_edited.call_callbacks,
             )
-            self._relay(self._view.editing_finished, line_edit.editingFinished)
+            self._connect(line_edit.editingFinished, self._finish_editing)
             self._connect(self._rendered_object.browse_button.clicked, self.browse)
             self._rendered_object.reload_button.setVisible(False)
             self.refresh()

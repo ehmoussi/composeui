@@ -49,6 +49,8 @@ class _InputView:
     # properties
     placeholder: str = attrs.field(default="", metadata={UI_TEXT: True})
     # signals
+    #: the user ended an edit, at Enter in a field of one line, or as they left the field. Once
+    #: per edit: a field only visited, or whose text code set, emits no signal
     editing_finished: SignalNoArgs = attrs.field(factory=SignalNoArgs)
     #: the user changed the text: typed it, or picked a path or a date that the field shows.
     #: Text or a value set by code emits no signal.

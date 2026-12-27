@@ -41,6 +41,7 @@ class WebDriver:
         self._part = 0  # the text box typed in, which posts `change` once left
         #: what it posted, until the page is read again, which shows the values instead
         self._typed: Optional[dict[str, str]] = None
+        self._is_edited = False  # typed in since the last `change`, as `page.js` notes
         #: whether a row's menu is open: its list, while the focus is in it; its entry's
         #: click takes the focus away
         self._is_menu_open = False
@@ -74,11 +75,25 @@ class WebDriver:
         typed = self._post(view, part, "input", text)
         self._part = part
         self._typed = typed
+        self._is_edited = typed is not None
         if typed is not None and attributes.get("data-finished-text") == "decimal":
             # as `page.js` does once the field is left, before it posts the text
             self._typed = {**typed, "value": typed["value"].replace(",", ".")}
 
+    async def visit(self, view: View) -> None:
+        self._part = 0
+
+    async def enter(self, view: View) -> None:
+        self._finish_edit(view)
+
     async def leave(self, view: View) -> None:
+        self._finish_edit(view)
+
+    def _finish_edit(self, view: View) -> None:
+        """Post `change` after an edit, as `page.js` does: `tests/test_browser.py` checks it."""
+        if not self._is_edited:
+            return
+        self._is_edited = False
         if self._typed is not None:  # the text typed, as the field still shows it
             self._send(view, {**self._typed, "event": "change"})
         else:

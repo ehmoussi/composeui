@@ -41,6 +41,14 @@ class Driver(Protocol):
         """
         ...
 
+    async def visit(self, view: View) -> None:
+        """Put the focus in `view`'s field, and type nothing."""
+        ...
+
+    async def enter(self, view: View) -> None:
+        """Press Enter in `view`'s field, of one line, which has the focus."""
+        ...
+
     async def leave(self, view: View) -> None:
         """Move the focus out of `view`'s field."""
         ...

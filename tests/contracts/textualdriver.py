@@ -102,6 +102,13 @@ class TextualDriver:
         # select all, then type over it
         await self._press("f7" if isinstance(box, TextArea) else "ctrl+shift+a", *keys)
 
+    async def visit(self, view: View) -> None:
+        await self._focus(_text_boxes(view)[0])
+
+    async def enter(self, view: View) -> None:
+        assert _text_boxes(view)[0].has_focus
+        await self._press("enter")
+
     async def leave(self, view: View) -> None:
         # a text area's Tab too goes to the next field; a text editor's indents, Escape leaves
         # a read-only one's Tab leaves, as it types nothing

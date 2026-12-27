@@ -266,6 +266,55 @@ async def test_a_field_reports_the_user_s_text_not_the_code_s_and_finishes_editi
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("case", _CASES, ids=[case.name for case in _CASES])
+async def test_a_field_finishes_an_edit_once_and_reports_nothing_when_only_visited(
+    driver: Driver, case: _Case
+) -> None:
+    view = _FieldsMainView()
+    field = getattr(view, case.name)
+    finished: list[object] = []
+    field.editing_finished.connect(lambda: finished.append(case.read(view)))
+    is_line = case.name not in ("notes", "deck")  # where Enter starts a new line
+
+    async def visit() -> None:
+        await driver.visit(field)
+        if is_line:
+            await driver.enter(field)
+        await driver.leave(field)
+
+    async with driver.open(view):
+        await visit()
+        async with driver.by_code():
+            case.set_by_code(view)
+        await visit()  # the app's text isn't an edit
+        assert finished == []
+
+        await driver.type(field, case.typed)
+        if is_line:
+            await driver.enter(field)
+            assert finished == [case.expected]
+            await driver.enter(field)
+        await driver.leave(field)
+        await visit()
+        assert finished == [case.expected]
+
+
+@pytest.mark.asyncio
+async def test_a_text_typed_then_put_back_is_an_edit_that_finishes(driver: Driver) -> None:
+    view = _FieldsMainView()
+    view.name.text = "Ada"
+    finished: list[str] = []
+    view.name.editing_finished.connect(lambda: finished.append(view.name.text))
+
+    async with driver.open(view):
+        await driver.type(view.name, "Bo")
+        await driver.type(view.name, "Ada")
+        await driver.leave(view.name)
+
+    assert finished == ["Ada"]
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize("name", ["notes", "deck"])
 async def test_a_text_with_mixed_line_ends_set_by_code_is_no_edit_of_the_user(
     driver: Driver, name: str
