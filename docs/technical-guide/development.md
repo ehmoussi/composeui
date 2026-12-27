@@ -257,6 +257,18 @@ committed. It needs no Node or npm. It checks the SHA-256 of each file against t
 `DAISYUI_VERSION`, change the SHA-256 values in both files, and delete `css/vendor/`. A new
 daisyUI version also needs `make web-deps`, which downloads its license.
 
+Some style rules make Chromium compute the style of the whole page again each time the page adds or
+removes an element. Such a rule has `:has()`, then a descendant without a class, an id, an attribute
+or a tag, such as `.grid:not(:has(.wide)) > *`. The same is true of a rule that has `:has()` and
+`::placeholder`. Chromium keeps one list of what to restyle for all the `:has()` rules of a page:
+one such rule adds everything to it. On a page of 1,900 elements, eight of them slowed a filter that
+updates four charts and a table: 280 ms in the browser instead of 90 ms.
+
+Name the element in the rule, as in `> .cui-field-cell`. `css/daisyui.mjs` changes the rules of this
+kind that daisyUI has, as `make css` builds the file: a rule written over them would leave them in
+the page. `tests/test_stylesheet.py` reads the built file, and fails on such a rule, also one that a
+new version of daisyUI brings.
+
 The page's scripts are committed in `webcore/static/`: htmx, uPlot, Cally, deck.gl, and
 vtk.js. uPlot's stylesheet, `css/uPlot.min.css`, is committed too. The package then needs no
 download, and the page works offline. `make web-deps` downloads these files from npm at the
