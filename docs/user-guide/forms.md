@@ -73,12 +73,13 @@ rows only.
 
 - **The text fields** emit `text_edited` on each change that the user types, and
   [`editing_finished`](#the-end-of-an-edit) once the user is done with the field.
-  `text_changed` also reports a path or a date that the user picks. Text or a value that code sets
-  emits neither signal. A typed change also emits `text_changed`, and each callback gets the text
-  typed. On Qt, an `IntInputView` emits
-  `text_changed` only for text that it takes: a lone `-` emits `text_edited` only. A date
-  field's `value` can still hold the last valid date, as the text typed may not be a date
-  yet. The order of the two signals differs between the backends: do not rely on it.
+  `text_changed` also reports a path or a date that the user picks, and on Qt a step of the arrows
+  of an `IntInputView`. Text or a value that code sets emits neither signal. A typed change also
+  emits `text_changed`, and each callback gets the text typed. On Qt, an `IntInputView` emits
+  `text_changed` only for a text that changes its `value`. A lone `-`, or a 0 typed before the
+  number, emits `text_edited` only. A date field's `value` can still hold the last valid date, as
+  the text typed may not be a date yet. The order of the two signals differs between the backends:
+  do not rely on it.
 - **On the web, `text_edited` and `text_changed` can skip texts.** A text, number or parsed field
   of one line sends each key at once, but one text at a time: while the app answers, the keys
   wait, and the last text goes next. A callback can then get `"a"` and `"abc"`, not `"ab"`. When

@@ -16,6 +16,7 @@ from qtpy.QtWidgets import (
     QMenu,
     QPlainTextEdit,
     QSpinBox,
+    QStackedWidget,
     QTableView,
     QToolButton,
     QVBoxLayout,
@@ -766,12 +767,16 @@ def test_an_int_input_keeps_its_value_while_a_minus_sign_is_typed(qtbot: QtBot) 
     assert (kept, view.value) == (3, -2)
 
 
-def test_an_int_input_stepped_with_its_arrows_finishes_its_edit_once_left(qtbot: QtBot) -> None:
+def test_an_int_input_stepped_with_its_arrows_reports_its_value_and_finishes_once_left(
+    qtbot: QtBot,
+) -> None:
     view = IntInputView(value=3)
     view.render(RendererType.QT)
     spin_box = _widget(view)
     assert isinstance(spin_box, QSpinBox)
     qtbot.addWidget(spin_box)
+    changes: list[tuple[str, int | None]] = []
+    view.text_changed.connect(lambda text: changes.append((text, view.value)))
     finished: list[int | None] = []
     view.editing_finished.connect(lambda: finished.append(view.value))
     spin_box.show()
@@ -780,10 +785,52 @@ def test_an_int_input_stepped_with_its_arrows_finishes_its_edit_once_left(qtbot:
     spin_box.setFocus()
 
     qtbot.keyClick(spin_box, Qt.Key.Key_Up)
-    assert finished == []
+    assert (changes, finished) == ([("4", 4)], [])  # the callback reads the new value
     spin_box.clearFocus()
 
     assert finished == [4]
+
+
+def _shown_int_input(qtbot: QtBot, view: IntInputView) -> tuple[QStackedWidget, QSpinBox]:
+    """Show `view` in a stack of two pages, with the focus and its text selected."""
+    view.render(RendererType.QT)
+    spin_box = _widget(view)
+    assert isinstance(spin_box, QSpinBox)
+    pages = QStackedWidget()
+    qtbot.addWidget(pages)
+    pages.addWidget(spin_box)
+    pages.addWidget(QWidget())
+    pages.show()
+    with qtbot.waitActive(pages):
+        pages.activateWindow()
+    spin_box.setFocus()
+    spin_box.selectAll()
+    return pages, spin_box
+
+
+@pytest.mark.parametrize("signal", ["text_edited", "text_changed"])
+@pytest.mark.parametrize("takes_focus", ["disabled", "other field"])
+def test_an_int_input_keeps_the_first_digit_typed_when_a_callback_takes_its_focus(
+    qtbot: QtBot, signal: str, takes_focus: str
+) -> None:
+    view = IntInputView(value=3)
+    pages, spin_box = _shown_int_input(qtbot, view)
+    other = QLineEdit(pages)
+    other.show()
+    changes: list[str] = []
+    view.text_changed.connect(changes.append)
+
+    def take_focus(_text: str) -> None:
+        if takes_focus == "disabled":
+            view.is_enabled = False
+        else:
+            other.setFocus()
+
+    getattr(view, signal).connect(take_focus)
+
+    qtbot.keyClicks(spin_box, "7")
+
+    assert (spin_box.text(), view.value, changes) == ("7", 7, ["7"])
 
 
 def _unit_label(field: QLineEdit) -> QUnitLabel:

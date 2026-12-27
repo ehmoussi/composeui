@@ -220,6 +220,8 @@ _CASES = [
         "totals",
     ),
 ]
+# in the others, Enter starts a new line
+_LINE_CASES = [case for case in _CASES if case.name not in ("notes", "deck")]
 
 
 @pytest.mark.asyncio
@@ -274,7 +276,7 @@ async def test_a_field_finishes_an_edit_once_and_reports_nothing_when_only_visit
     field = getattr(view, case.name)
     finished: list[object] = []
     field.editing_finished.connect(lambda: finished.append(case.read(view)))
-    is_line = case.name not in ("notes", "deck")  # where Enter starts a new line
+    is_line = case in _LINE_CASES
 
     async def visit() -> None:
         await driver.visit(field)
@@ -297,6 +299,30 @@ async def test_a_field_finishes_an_edit_once_and_reports_nothing_when_only_visit
         await driver.leave(field)
         await visit()
         assert finished == [case.expected]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("case", _LINE_CASES, ids=[case.name for case in _LINE_CASES])
+async def test_enter_reports_no_change_of_a_text_that_the_user_did_not_change(
+    driver: Driver, case: _Case
+) -> None:
+    view = _FieldsMainView()
+    field = getattr(view, case.name)
+    changes: list[str] = []
+    field.text_changed.connect(changes.append)
+
+    async with driver.open(view):
+        async with driver.by_code():
+            case.set_by_code(view)
+        await driver.visit(field)
+        await driver.enter(field)
+        assert changes == []  # the text that code set
+
+        await driver.type(field, case.typed)
+        typed = len(changes)
+        await driver.enter(field)
+        await driver.enter(field)
+        assert changes[typed:] == []  # the text already reported
 
 
 @pytest.mark.asyncio
@@ -399,21 +425,28 @@ async def test_a_decimal_field_left_on_a_number_out_of_range_reports_it(driver: 
 
 
 @pytest.mark.asyncio
-async def test_a_decimal_field_shows_and_keeps_the_value_that_a_callback_sets_while_typing(
-    driver: Driver,
+@pytest.mark.parametrize("signal", ["text_edited", "text_changed"])
+@pytest.mark.parametrize(("name", "typed", "value"), [("ratio", "7", 3.0), ("count", "7", 3)])
+async def test_a_number_field_shows_and_keeps_the_value_that_a_callback_sets_while_typing(
+    driver: Driver, name: str, typed: str, value: float | None, signal: str
 ) -> None:
     view = _FieldsMainView()
-    ratio = view.ratio
+    field = getattr(view, name)
+    texts: list[str] = []
 
-    def limit(_text: str) -> None:
-        if ratio.value is not None and ratio.value > 3:
-            ratio.value = 3.0
+    def limit(text: str) -> None:
+        texts.append(text)
+        if text == typed:
+            field.value = value
 
-    ratio.text_edited.connect(limit)
+    getattr(field, signal).connect(limit)
 
+    shown = "" if value is None else str(value)
     async with driver.open(view):
-        await driver.type(ratio, "7")
-        assert (driver.shown_text(ratio), ratio.value) == ("3.0", 3.0)
+        await driver.type(field, typed)
+        assert (driver.shown_text(field), field.value, texts) == (shown, value, [typed])
+        await driver.leave(field)
+        assert (driver.shown_text(field), field.value, texts) == (shown, value, [typed])
 
 
 @pytest.mark.asyncio
