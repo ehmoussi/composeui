@@ -178,6 +178,8 @@ backends' modules included, can change in any release without an entry here.
   parts of a date, such as `{value:.1f}` for `{value:.3f}`. It also checks the
   placeholders in double braces of a text formatted twice, such as `{what}: {{n}}`, and their
   formats. Before, the check passed such a translation.
+- The `dataframe` extra is gone. It installed nothing since 0.4.0, as ComposeUI installs Narwhals
+  itself: write `composeui` instead of `composeui[dataframe]`.
 
 ### Fixed
 

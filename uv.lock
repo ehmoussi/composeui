@@ -1095,7 +1095,7 @@ requires-dist = [
     { name = "vtk", marker = "extra == 'vtk'", specifier = ">=9.6" },
     { name = "watchfiles", marker = "extra == 'reload'", specifier = ">=1.1.1" },
 ]
-provides-extras = ["pyside6", "tui", "web", "report", "mesh", "vtk", "terminal-images", "reload", "dataframe"]
+provides-extras = ["pyside6", "tui", "web", "report", "mesh", "vtk", "terminal-images", "reload"]
 
 [package.metadata.requires-dev]
 browser = [{ name = "playwright", specifier = ">=1.60.0" }]
