@@ -17736,6 +17736,77 @@ def test_ctrl_c_writes_a_large_table_s_selected_row_to_the_clipboard(
     context.close()
 
 
+def test_ctrl_c_writes_many_rows_to_the_clipboard_and_keeps_its_text_without_them(
+    browser: Browser,
+) -> None:
+    """More rows than an answer holds: the page fetches their text apart."""
+
+    class ManyApp(_MillionApp):
+        @override
+        def setup_session(self, main_view: MillionRowsMainView) -> None:
+            super().setup_session(main_view)
+            main_view.table.selection_mode = SelectionMode.MULTIPLE
+
+    permissions = ["clipboard-read", "clipboard-write"]
+    with (
+        _serve(ManyApp().create_starlette_app()) as url,
+        browser.new_context(base_url=url, permissions=permissions) as context,
+    ):
+        page = context.new_page()
+        page.goto("/")
+        page.evaluate("navigator.clipboard.writeText('kept')")
+        rows = page.locator("tr[data-window-row]")
+        with _posted(page):
+            rows.first.click()
+        page.locator("[data-virtual-scroll]").hover()
+        with _posted(page):
+            page.mouse.wheel(0, 9_000)
+        row = rows.nth(50)
+        last = int(row.get_attribute("aria-rowindex") or "") - 2
+        assert last > 100
+        with _posted(page):
+            row.click(modifiers=["Shift"])
+        # an address that names no session, as a page's whose session ended: refused
+        page.route(
+            "**/selection?*", lambda route: route.continue_(url=route.request.url.split("?")[0])
+        )
+        with page.expect_response("**/selection*") as refused:
+            page.keyboard.press("ControlOrMeta+c")
+        assert refused.value.status == 404
+        assert _clipboard_becomes(page, "kept")
+        page.unroute("**/selection?*")
+
+        def text(rows: int) -> str:
+            return "\n".join(f"{n * 2}\t{n / 2:.1f}" for n in range(rows))
+
+        page.keyboard.press("ControlOrMeta+c")
+        assert _clipboard_becomes(page, text(last + 1))
+        # the user copies again while the first text still comes: it is cancelled
+        page.route("**/selection?*", lambda _route: None, times=1)
+        with page.expect_request("**/selection?*"):
+            page.keyboard.press("ControlOrMeta+c")
+        with _posted(page):
+            row.click()  # deselects it
+        with page.expect_event("requestfailed"):
+            page.keyboard.press("ControlOrMeta+c")
+        assert _clipboard_becomes(page, text(last))
+        # a text of the page, copied before the server answers: the rows don't replace it
+        held: list[Route] = []
+
+        def hold(route: Route) -> None:
+            held.append(route)
+
+        page.route("**/_composeui/widget/*", hold, times=1)
+        with page.expect_request("**/_composeui/widget/*"):
+            page.keyboard.press("ControlOrMeta+c")
+        page.get_by_text("Million", exact=True).first.dblclick()
+        page.keyboard.press("ControlOrMeta+c")
+        assert _clipboard_becomes(page, "Million")
+        with page.expect_event("requestfinished", lambda request: "/selection?" in request.url):
+            held[0].continue_()
+        assert _clipboard_becomes(page, "Million")
+
+
 @pytest.fixture(scope="module")
 def drawing_base_url() -> Iterator[str]:
     """Serve an app whose slider moves a drawing, for the whole module."""

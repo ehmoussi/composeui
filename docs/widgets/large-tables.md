@@ -142,7 +142,8 @@ filters.
   table (see [A table of records](tables.md#a-table-of-records)).
 - **Ctrl+C** copies the selected rows, in their order, as tab-separated text that a
   spreadsheet takes. Each row is a line, with its cells as shown, and without the headers
-  (`selection_text`). The view reads the rows from the source a window at a time.
+  (`selection_text`). The view reads the rows from the source a window at a time. On the web, a copy
+  of more than 100 rows goes to the browser in pieces too, so the server never holds the whole text.
 - **Export CSV** writes the rows shown, in their order, to a CSV file in UTF-8
   (`export_csv`). The file has the headers, then each value in full, not in its
   `column_formats` format. In an app, a job writes the file, a window of rows at a time,

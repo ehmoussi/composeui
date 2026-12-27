@@ -2028,6 +2028,7 @@ class SourceTableViewLike(ViewLike, Protocol):
     def filter_chip(self, column: str) -> str: ...
     def selection_text(self) -> str: ...
     def csv_chunks(self) -> Iterator[str]: ...
+    def _selection_chunks(self) -> Iterator[str]: ...
 
     export_filename: str | None
 
@@ -2061,8 +2062,10 @@ class WebSourceTableRenderer(WebFilterBarRenderer[SourceTableViewLike]):
     `filterable_columns` filters, the filter bar (`WebFilterBarRenderer`) is above the
     frame. Ctrl+C in the frame posts `copy` (see `tables.js`): the selected rows' text
     (`SourceTableView.selection_text`) comes back in a hidden element, which the page
-    writes to the clipboard. A link above the frame downloads the rows shown as CSV
-    (`csv_chunks`, streamed by the `/_composeui/widget/{id}/csv` route), unless
+    writes to the clipboard. For more than `SOURCE_TABLE_WINDOW_ROWS` rows, the element holds
+    the address of the text instead (`data-copy-from`, streamed by the
+    `/_composeui/widget/{id}/selection` route). A link above the frame downloads the rows shown as
+    CSV (`csv_chunks`, streamed by the `/_composeui/widget/{id}/csv` route), unless
     `export_filename` is None.
     """
 
@@ -2090,6 +2093,8 @@ class WebSourceTableRenderer(WebFilterBarRenderer[SourceTableViewLike]):
         self._focused_row: int | None = None
         #: the text the user copied, sent once in the "copied" part; None: nothing to send
         self._copied: str | None = None
+        #: that text is asked for apart, in pieces
+        self._is_copied_apart = False
         #: the ids of the windows of rows drawn last, by the rows' version and the position of
         #: the first row, the oldest first
         self._drawn: OrderedDict[tuple[str, int], Sequence[Any]] = OrderedDict()
@@ -2349,23 +2354,36 @@ class WebSourceTableRenderer(WebFilterBarRenderer[SourceTableViewLike]):
             return None
         return filename, self._view.csv_chunks()
 
+    def copied_chunks(self) -> Iterator[str]:
+        """Get the text of the selected rows, in pieces."""
+        return self._view._selection_chunks()  # noqa: SLF001 (its renderer)
+
     def _copy(self, _form: Mapping[str, str]) -> None:
-        self._copied = self._view.selection_text()
+        # a few rows in the answer itself; the page asks for more in pieces, which the server
+        # doesn't hold together
+        self._is_copied_apart = len(self._view.selected_ids) > SOURCE_TABLE_WINDOW_ROWS
+        self._copied = "" if self._is_copied_apart else self._view.selection_text()
         self._mark_parts("copied")
 
     @override
     def show_again(self, parts: Mapping[str, Any] = _WHOLE) -> None:
         super().show_again(parts)
         if "copied" in parts.get("_dirty_parts", ()):  # the page still waits for the text
-            self._copied = self._view.selection_text()
+            self._copy({})
 
     def _copied_html(self, *, oob: bool = False) -> Markup:
         """Render the hidden element posting a copy, holding the text copied once answered.
+
+        For many rows, it holds the address of the text instead (`data-copy-from`).
 
         An answer (`data-copy-answer`, its text empty without a row selected) is sent
         once, out of band or in the whole table: the page waits for no other.
         """
         copied, self._copied = self._copied, None
+        answer = Markup() if copied is None else Markup(" data-copy-answer")
+        if copied is not None and self._is_copied_apart:
+            address = self._resource_url(f"/_composeui/widget/{self.widget_id}/selection")
+            answer += Html(' data-copy-from="{}"').format(address)
         return Html(
             '<pre id="{widget_id}-copied" hidden data-copied{answer}'
             ' hx-post="/_composeui/widget/{widget_id}"'
@@ -2373,7 +2391,7 @@ class WebSourceTableRenderer(WebFilterBarRenderer[SourceTableViewLike]):
             "{copied}</pre>"
         ).format(
             widget_id=self.widget_id,
-            answer=Markup() if copied is None else Markup(" data-copy-answer"),
+            answer=answer,
             oob=Markup(' hx-swap-oob="true"') if oob else Markup(),
             copied="" if copied is None else copied,
         )

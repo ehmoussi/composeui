@@ -8,7 +8,7 @@ import json
 import re
 import sys
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, NamedTuple
+from typing import TYPE_CHECKING, Any, NamedTuple, cast
 
 import pytest
 from typing_extensions import override
@@ -2082,6 +2082,7 @@ def test_an_ended_session_s_table_gives_no_csv(*, answered: bool) -> None:
         session.close()
 
     assert session.table_csv(table_id) is None
+    assert session.table_selection(table_id) is None
 
 
 def test_a_large_table_without_an_export_filename_has_no_link_and_refuses_its_csv(
@@ -2223,6 +2224,49 @@ def test_ctrl_c_answers_a_large_table_s_selected_rows_for_the_clipboard(
     ]
     assert "data-copy-answer" in answer
     assert _element(response.text, f"{table_id}-copied").text == "2\t0.5\n6\t1.5"
+
+
+def test_a_copy_of_many_rows_is_read_whole_from_its_own_address(
+    million_views: list[MillionRowsMainView], million_client: TestClient
+) -> None:
+    page = million_client.get("/").text
+    (main_view,) = million_views
+    table = main_view.table
+    table_id = _widget_id(table.renderer)
+    table.selection_mode = SelectionMode.MULTIPLE
+    table.select_at(10)
+    table.extend_to(2_510)  # more rows than one piece holds
+
+    response = million_client.post(f"/_composeui/widget/{table_id}", data={"event": "copy"})
+
+    copied = _swapped(response.text, f"{table_id}-copied")
+    address = f"/_composeui/widget/{table_id}/selection?session={_page_tag(page)}"
+    assert (copied.text, copied.attributes.get("data-copy-from")) == ("", address)
+    response = million_client.get(address)
+    assert response.headers["content-type"] == "text/plain; charset=utf-8"
+    assert response.headers["cache-control"] == "no-store"
+    assert response.headers["x-frame-options"] == "DENY"  # streamed, still guarded
+    assert response.text.split("\n") == [f"{row * 2}\t{row / 2:.1f}" for row in range(10, 2_511)]
+    # an address of no session, or of another widget
+    for refused in (address.partition("?")[0], address.replace(table_id, "nothing")):
+        assert million_client.get(refused, follow_redirects=False).status_code == 404
+
+
+def test_the_text_of_a_million_rows_copied_is_not_held_whole() -> None:
+    main_view = MillionRowsMainView()
+    session = WebSession(main_view)
+    table = main_view.table
+    table.selection_mode = SelectionMode.MULTIPLE
+    table.select_at(0)
+    table.extend_to(999_999)
+    source = cast("MillionSource", table.source)
+    source.read.clear()
+
+    pieces = session.table_selection(_widget_id(table.renderer))
+
+    assert pieces is not None
+    next(pieces)
+    assert 0 < len(source.read) < 10_000
 
 
 def test_a_table_answers_a_stale_page_s_posts_with_itself_as_it_now_is() -> None:

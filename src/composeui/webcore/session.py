@@ -124,6 +124,8 @@ if TYPE_CHECKING:
     from composeui.webcore.uploads import ReceivedFile
 
 
+#: the windows of a large table's rows read at once, under the session's lock, to send them
+_SENT_CHUNKS = 10
 #: how many times the largest study file (`study_limit`) its archive may unpack to: its
 #: database compresses well
 _UNPACKED_TIMES = 20
@@ -1942,17 +1944,35 @@ class WebSession(RenderTarget):
         session's lock: the session's other requests go on between two pieces.
         """
         with self.lock:
-            renderer = self._widget(widget_id)
-            # an ended session's source may read a closed database
-            if self.is_over or not isinstance(renderer, WebSourceTableRenderer):
-                return None
-            csv_file = renderer.csv_file()
+            renderer = self._large_table(widget_id)
+            csv_file = None if renderer is None else renderer.csv_file()
             if csv_file is None:
                 return None
             filename, chunks = csv_file
-            # the headers and the first rows now: a source that refuses to be read, such as an
-            # upgraded database, still gets an answer that says so
-            chunks = itertools.chain(list(itertools.islice(chunks, 2)), chunks)
+            return filename, self._read_in_pieces(chunks)
+
+    def table_selection(self, widget_id: str) -> Iterator[str] | None:
+        """Get the text that a copy of a large table's selected rows takes, in pieces.
+
+        None if it isn't one of this session's. As `table_csv` reads them.
+        """
+        with self.lock:
+            renderer = self._large_table(widget_id)
+            return None if renderer is None else self._read_in_pieces(renderer.copied_chunks())
+
+    def _large_table(self, widget_id: str) -> WebSourceTableRenderer | None:
+        """Get a large table to read; None for another widget, or once the session ended."""
+        renderer = self._widget(widget_id)
+        # an ended session's source may read a closed database
+        if self.is_over or not isinstance(renderer, WebSourceTableRenderer):
+            return None
+        return renderer
+
+    def _read_in_pieces(self, chunks: Iterator[str]) -> Iterator[str]:
+        """Read `chunks` under the session's lock, taken for each piece; the caller holds it."""
+        # the headers and the first rows now: a source that refuses to be read, such as an
+        # upgraded database, still gets an answer that says so
+        chunks = itertools.chain(list(itertools.islice(chunks, 2)), chunks)
 
         def locked() -> Iterator[str]:
             # the source must stay open until the last row. Not `held`: each piece runs apart
@@ -1960,12 +1980,13 @@ class WebSession(RenderTarget):
             with self._counted():
                 while True:
                     with self.lock:
-                        chunk = next(chunks, None)
-                    if chunk is None:
+                        # several: each piece sent costs a change of thread
+                        piece = list(itertools.islice(chunks, _SENT_CHUNKS))
+                    if len(piece) == 0:
                         return
-                    yield chunk
+                    yield "".join(piece)
 
-        return filename, locked()
+        return locked()
 
     def poll_jobs(self, missed: Collection[str] = ()) -> Answer:
         """Render the jobs' poller, what changed outside any request, and what the page lost.

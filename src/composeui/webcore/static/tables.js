@@ -403,13 +403,19 @@
   });
   /* Ctrl+C in a large table's frame copies its selected rows, unless the user selected text
      there, which the browser copies: the server answers them in the hidden element posting
-     the copy. Firefox and Safari let the page write the clipboard only during the user's
-     Ctrl+C, before the answer: the clipboard gets an item then, its text a promise the
-     answer keeps (`copyAnswers`). No row selected, it's refused: the clipboard keeps its
+     the copy, or for many rows the address where the page fetches them. Firefox and Safari
+     let the page write the clipboard only during the user's Ctrl+C, before the answer: the
+     clipboard gets an item then, its text a promise the answer keeps (`copyAnswers`). No row selected, it's refused: the clipboard keeps its
      text. A browser without `ClipboardItem` writes the text once answered. */
   /** @type {{resolve: (text: string) => void, reject: (error: Error) => void}[]} */
   var copyAnswers = [];
+  /* cancels the text being fetched for a copy */
+  var copying = new AbortController();
   document.addEventListener("copy", function (event) {
+    /* what the user copied before would come late and replace this in the clipboard. Its
+       answer still takes its place in the list */
+    copying.abort();
+    copyAnswers.forEach(function (answer) { answer.reject(new Error("copied again")); });
     var target = event.target;
     var frame = target instanceof Element ? target.closest("[data-virtual-scroll]") : null;
     if (frame === null || !(/** @type {Selection} */ (document.getSelection()).isCollapsed)) {
@@ -438,14 +444,34 @@
     var copied = elt.matches("[data-copy-answer]") ? elt : elt.querySelector("[data-copy-answer]");
     if (copied === null) return;
     var answer = copyAnswers.shift();
-    var text = /** @type {string} */ (copied.textContent);
+    copying.abort();  /* that of an earlier copy, in a browser without `ClipboardItem` */
+    var from = copied.getAttribute("data-copy-from");
+    if (from === null) {
+      giveCopied(/** @type {string} */ (copied.textContent), answer);
+      return;
+    }
+    copying = new AbortController();
+    window.ComposeUI.fetch(from, copying.signal).then(function (response) {
+      if (!response.ok) throw new Error("no text to copy");
+      return response.text();
+    }).then(function (text) {
+      giveCopied(text, answer);
+    }).catch(function () {  /* no answer, one cut or cancelled: the clipboard keeps its text */
+      giveCopied("", answer);
+    });
+  });
+  /**
+   * @param {string} text
+   * @param {{resolve: (text: string) => void, reject: (error: Error) => void} | undefined} answer
+   */
+  function giveCopied(text, answer) {
     if (answer !== undefined) {
       if (text !== "") answer.resolve(text);
       else answer.reject(new Error("no row selected"));
     } else if (text !== "" && navigator.clipboard) {
       navigator.clipboard.writeText(text).catch(function () {});
     }
-  });
+  }
   /* a cell's text that its column ended with "…" (`truncate`, the text's own after a mark)
      shows whole on hover; set then, on a cell cut only: a title on each cell would send each
      text twice, and show a cell's text whole under it */
