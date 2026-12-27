@@ -525,7 +525,7 @@ jobs:
     # for that of the pull request's own run, which has more jobs
     name: ${{ inputs.only && format('Only the {0} job', inputs.only) || github.event_name == 'workflow_dispatch' && 'Checks started by hand' || 'Required checks' }}
     if: always()
-    needs: [changes, check, typecheck, windows, repeat, slow, macos, browser, specs, mesh, docs]
+    needs: [changes, check, typecheck, without-extras, windows, repeat, slow, macos, browser, specs, mesh, docs]
     runs-on: ubuntu-latest
     steps:
       - name: Verify the required jobs passed
@@ -549,7 +549,7 @@ jobs:
               and all(outputs.get(job) in ("true", "false") for job in ("specs", "mesh", "macos"))
               and all(
                   results[job]["result"] == expected
-                  for job in ("check", "typecheck", "windows", "browser")
+                  for job in ("check", "typecheck", "without-extras", "windows", "browser")
               )
               and all(
                   results[job]["result"] == ("success" if outputs[job] == "true" else "skipped")
