@@ -1214,15 +1214,13 @@ def test_a_mesh_draws_turns_with_the_user_and_keeps_its_canvas_across_swaps(
         expect(region).not_to_have_attribute("data-mesh", re.compile('"edges":true'))
         assert page.evaluate("canvas => canvas.closest('[data-mesh]') !== null", shown)
         assert len(fetched) == 1
-        # other surfaces: fetched again, on the same canvas
-        with _posted(page):
+        # other surfaces: fetched again, on the same canvas. The request leaves once the new
+        # element is in the page: only then is `aria-busy` the new element's, not the old one's.
+        # Playwright reports a request only during a call to it, never during a sleep
+        with page.expect_request(lambda request: "/mesh?" in request.url):
             page.get_by_label("Other cells").select_option("Hidden")
         expect(region).to_have_attribute("aria-busy", "false")
-
-        def fetched_again() -> None:
-            assert len(fetched) == 2
-
-        _eventually(fetched_again)
+        assert len(fetched) == 2
         assert page.evaluate("canvas => canvas.closest('[data-mesh]') !== null", shown)
 
 
