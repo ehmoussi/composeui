@@ -163,8 +163,10 @@ jobs:
 
           if composeui.__version__ != sys.argv[1]:
               raise SystemExit(f"installed {composeui.__version__}, built {sys.argv[1]}")
-          for module in pkgutil.iter_modules(composeui.core.__path__, "composeui.core."):
-              importlib.import_module(module.name)
+          for module in pkgutil.iter_modules(composeui.core.__path__):
+              # a private module can need another extra: `_chartarea` needs NumPy
+              if not module.name.startswith("_"):
+                  importlib.import_module(f"composeui.core.{module.name}")
           importlib.import_module("composeui.webcore.webapplication")
           PY
           env/bin/composeui --help
