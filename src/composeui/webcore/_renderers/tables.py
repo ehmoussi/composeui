@@ -2069,11 +2069,11 @@ class WebSourceTableRenderer(WebFilterBarRenderer[SourceTableViewLike]):
     `export_filename` is None.
     """
 
-    #: its `dispatch` decides by event: a disabled table still scrolls and is read
+    #: its `dispatch` decides by event: a disabled table still scrolls and is read, a hidden one not
     @property
     @override
     def takes_events(self) -> bool:
-        return self._is_held
+        return self._is_view_shown and self._is_held
 
     _role = "source_table"
 
