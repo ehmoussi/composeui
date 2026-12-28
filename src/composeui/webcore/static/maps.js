@@ -7,17 +7,33 @@
   /** @type {Map<HTMLElement, any>} each element drawn to its deck.gl `Deck` */
   var maps = new Map();
   /**
+   * `state` with its center in the world, the longitude from -180 to 180.
+   * @template {{latitude: number, longitude: number}} State
+   * @param {State} state @returns {State}
+   */
+  function centeredInWorld(state) {
+    return Object.assign({}, state, {
+      latitude: Math.max(-85.05112878, Math.min(85.05112878, state.latitude)),
+      longitude: ((state.longitude + 180) % 360 + 360) % 360 - 180
+    });
+  }
+  /**
+   * What deck.gl takes to show `state`. Without `normalize: false`, it raises the zoom until the
+   * world fills the height, but only at its first draw, at a new height and at a move of the
+   * user: the zoom of the fit then depends on which came last.
+   * @param {MapState} state
+   */
+  function shownState(state) {
+    return Object.assign({}, state, {minZoom: -1, maxZoom: 18, normalize: false});
+  }
+  /**
    * @param {HTMLElement} element @param {string} event
    * @param {{latitude: number, longitude: number, zoom?: number}} state
    */
   function mapPost(element, event, state) {
-    state = Object.assign({}, state, {
-      latitude: Math.max(-85.05112878, Math.min(85.05112878, state.latitude)),
-      longitude: ((state.longitude + 180) % 360 + 360) % 360 - 180
-    });
     htmx.ajax("post", "/_composeui/widget/" + element.dataset.widget, {
       source: element,
-      values: Object.assign({event: event}, state),
+      values: Object.assign({event: event}, centeredInWorld(state)),
       swap: "none"
     });
   }
@@ -97,7 +113,7 @@
       /* the world drawn again on each side: else the points and the tiles across the date line
          from the center are missing */
       views: new deck.MapView({repeat: true}),
-      initialViewState: Object.assign({minZoom: -1, maxZoom: 18}, state),
+      initialViewState: shownState(state),
       controller: spec.enabled ? {dragRotate: false, touchRotate: false, keyboard: false} : false,
       layers: layers,
       /* the hovered point's text, which deck.gl writes as text, never as HTML */
@@ -111,10 +127,14 @@
       },
       /** @param {{viewState: MapState, interactionState?: Record<string, boolean>}} event */
       onViewStateChange: function (event) {
-        state = event.viewState;
+        state = centeredInWorld(event.viewState);
         var interaction = event.interactionState || {};
+        /* returned: deck.gl shows it, so that the user can't drag the map out of sight. Not in a
+           double click's zoom, which passes the longitude 180: deck.gl stops it at another state
+           than its own */
+        var shown = interaction.inTransition ? event.viewState : state;
         if (!interaction.isDragging && !interaction.isPanning && !interaction.isZooming &&
-            !interaction.isRotating) return;
+            !interaction.isRotating) return shown;
         autoFit = false;
         clearTimeout(timer);
         timer = setTimeout(function () {
@@ -123,6 +143,7 @@
             latitude: state.latitude, longitude: state.longitude, zoom: state.zoom + 1
           });
         }, 150);
+        return shown;
       },
       /** @param {{coordinate?: [number, number]}} info */
       onClick: function (info) {
@@ -134,7 +155,7 @@
     var observer = new ResizeObserver(function () {
       if (!autoFit || element.clientWidth === 0 || element.clientHeight === 0) return;
       state.zoom = fittedMapZoom(element, spec.span) - 1;
-      map.setProps({initialViewState: Object.assign({minZoom: -1, maxZoom: 18}, state)});
+      map.setProps({initialViewState: shownState(state)});
     });
     element.mapObserver = observer;
     observer.observe(element);
@@ -151,10 +172,8 @@
       else return;
       autoFit = false;
       event.preventDefault();
-      next.latitude = Math.max(-85.05112878, Math.min(85.05112878, next.latitude));
-      next.longitude = ((next.longitude + 180) % 360 + 360) % 360 - 180;
-      state = next;
-      map.setProps({initialViewState: Object.assign({minZoom: -1, maxZoom: 18}, next)});
+      state = next = centeredInWorld(next);
+      map.setProps({initialViewState: shownState(next)});
       window.ComposeUI.onceReleased(function () {
         mapPost(element, "viewport", {
           latitude: next.latitude, longitude: next.longitude, zoom: next.zoom + 1

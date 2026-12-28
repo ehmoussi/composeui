@@ -87,6 +87,10 @@ backends' modules included, can change in any release without an entry here.
 - On the web, a map shows its points and its streets on both sides of the date line. Of two points
   at the longitudes 170 and -170, it showed only one. A map wider than the world shows the world
   again on each side, and its points too.
+- On the web, a map that shows most of the world keeps the zoom that fits its points. The zoom could
+  change from one opening of the page to the next and leave points out, and the map jumped at the
+  user's first move. When the map is taller than the world, its background now shows above and
+  below.
 - On the web, Open no longer keeps the whole study file in memory, also while it asks whether to
   discard the unsaved changes. A study of 300 MiB whose data is in the model's database took 300 MiB
   of memory, and now takes about 2 MiB. Before, a study of several GiB could stop the app, and the
