@@ -95,7 +95,10 @@ The other examples each show one topic:
 
 [`earthquakes/dashboard.py`](../src/examples/earthquakes/dashboard.py) shows the earthquakes of
 magnitude 2.5 or more recorded worldwide in 2025. Select a magnitude range, a period, a depth
-range, and the event types in the sidebar. The script has 210 lines.
+range, and the event types in the sidebar. On the web, a copy of the page's address opens the same
+filters, with the table's sort, search, and filters (see
+[Links that keep the state](widgets/organizing-the-window.md#links-that-keep-the-state)). The
+script has 225 lines.
 
 From the repository root, select the extra for the backend you want to run.
 
@@ -153,15 +156,16 @@ It shows [filters of a frame's columns](user-guide/dashboards.md#filters-of-a-fr
 [a map](widgets/maps.md) of
 [points that carry data](widgets/maps.md#points-that-carry-data), a
 [histogram](widgets/charts.md#histograms), a
-[bar chart of counts](user-guide/dashboards.md#counts-for-a-bar-chart), and a
-[line chart on dates](widgets/chart-axes.md#dates-and-times).
+[bar chart of counts](user-guide/dashboards.md#counts-for-a-bar-chart), a
+[line chart on dates](widgets/chart-axes.md#dates-and-times), and
+[links that keep the state](widgets/organizing-the-window.md#links-that-keep-the-state).
 
 ## Earthquake sequences
 
 [`earthquakes/application.py`](../src/examples/earthquakes/application.py) grows the
 [earthquakes dashboard](#world-earthquakes) into an application, to review the aftershock
 sequences of the world's great earthquakes since 1970. The script has 494 lines, beside the
-210 lines of the dashboard that it imports.
+225 lines of the dashboard that it imports.
 
 From the repository root, select the extra for the backend you want to run.
 

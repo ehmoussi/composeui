@@ -27,6 +27,7 @@ from collections import OrderedDict
 from contextvars import ContextVar
 from pathlib import Path, PurePosixPath
 from typing import TYPE_CHECKING, Any, Callable, Final, NamedTuple, Protocol
+from urllib.parse import urlencode
 
 import attrs
 from markupsafe import Markup
@@ -411,20 +412,47 @@ class _ShownFolders:
                         self.see(widget.path(text))
 
 
+class AddressChange(enum.Enum):
+    """What the browser's history does with a new address."""
+
+    #: another page: a new entry, which Back leaves
+    NEW_ENTRY = enum.auto()
+    #: another page in place of the current entry (`Router.navigate`'s `replace`)
+    SAME_ENTRY = enum.auto()
+    #: the same page, whose views show something else (`address_views`): the current entry
+    #: takes it, and the page has nothing to load
+    SAME_PAGE = enum.auto()
+
+
 class Moved(NamedTuple):
-    """The address of the page that a request brought, which the browser's history takes."""
+    """The new address of the page, which the browser's history takes."""
 
     path: str
-    #: it replaces the current entry of the history, rather than adding one
-    #: (`Router.navigate`'s `replace`)
-    replaces: bool
+    change: AddressChange
+
+
+class _Shown(NamedTuple):
+    """What the address of the page shown holds."""
+
+    #: "" for an app without pages
+    route: str
+    query: dict[str, str]
+    #: the state of the views in it (`address_views`)
+    views: dict[str, str]
+
+    @property
+    def path(self) -> str:
+        """Get the address."""
+        query = {**self.query, **self.views}
+        return page_path(self.route, query) if self.route else f"/?{urlencode(query)}".rstrip("?")
 
 
 class Answer(NamedTuple):
     """What a request gets back: the fragments of what changed, and what goes with them."""
 
     body: str
-    #: the page that the request navigated to; None: the same one
+    #: the page's new address, such as that of the page that the request navigated to; None:
+    #: the same one
     moved: Moved | None
     #: its place among the answers to its page, in the order that the session made them (see
     #: `ANSWER_HEADER`); None for a request that names no page
@@ -569,7 +597,7 @@ class WebSession(RenderTarget):
                         renderer.check_session(self)
             #: the route and query of the page at the browser's address: a response that
             #: brings another page puts its address in the history (`_moved_to`)
-            self._address = self._shown()
+            self._address: _Shown | None = self._shown()
             #: a navigation since the browser's address was set adds an entry to the history,
             #: rather than replace its current one (`Router.navigate`'s `replace`)
             self._adds_entry = False
@@ -949,13 +977,37 @@ class WebSession(RenderTarget):
             router = self._router
             if router is None or not router.has_path(route):
                 return False
-            router.navigate(route, query)
+            # what the address asks isn't the user's change
+            with self.main_view._keeping_saved():  # noqa: SLF001 (the main view's study)
+                router._navigate(route, query or {}, replace=False, is_address=True)  # noqa: SLF001 (an address, not a link)
             return True
 
-    def _shown(self) -> tuple[str, dict[str, str]] | None:
-        """Get the route and query of the page shown; None for an app without pages."""
+    def open_home(self, query: Mapping[str, str]) -> None:
+        """Have the views of an app without pages show what its address asks."""
+        with self.lock, self._sending_the_page():
+            self._check_not_closed()
+            main_view = self.main_view
+            with main_view._keeping_saved():  # noqa: SLF001 (the main view's study)
+                main_view._views_address().open(query)  # noqa: SLF001 (the main view's own)
+
+    def address_to_complete(self, query: Mapping[str, str]) -> str | None:
+        """Get the page's address if `query`, that it was loaded with, names none of its views.
+
+        They then stay as the user left them, such as in a new tab: the address must hold them.
+        None for an address that names one, or whose views show what they start with.
+        """
+        shown = self._shown()
+        if len(shown.views) == 0 or self.main_view._views_address().names(query):  # noqa: SLF001 (the main view's own)
+            return None
+        return self.url(shown.path)
+
+    def _shown(self) -> _Shown:
+        """Get what the address of the page shown holds."""
         router = self._router
-        return None if router is None else (router.current_path, dict(router.current_query))
+        views = self.main_view._views_address().query()  # noqa: SLF001 (the main view's own)
+        if router is None or len(router.pages) == 0:
+            return _Shown("", {}, views)
+        return _Shown(router.current_path, dict(router.current_query), views)
 
     def _note_navigated(self, adds_entry: bool) -> None:
         self._adds_entry = self._adds_entry or adds_entry
@@ -975,10 +1027,17 @@ class WebSession(RenderTarget):
         """
         adds_entry = self._take_adds_entry()
         shown = self._shown()
-        if shown is None or shown == self._address:
+        before = self._address
+        if shown == before:
             return None
         self._address = shown
-        return Moved(page_path(*shown), replaces=not adds_entry)
+        if adds_entry:
+            change = AddressChange.NEW_ENTRY
+        elif before is not None and shown[:2] == before[:2]:
+            change = AddressChange.SAME_PAGE
+        else:
+            change = AddressChange.SAME_ENTRY
+        return Moved(shown.path, change)
 
     def page_html(self, reload_instance: str | None = None, style_links: Markup = NO_LINKS) -> str:
         """Get the whole page; with `reload_instance`, it reloads once its server restarts.
@@ -1641,7 +1700,7 @@ class WebSession(RenderTarget):
         leaves_to = self.take_log_out() or sent.leaves_to or ("/" if self.closed else None)
         number = None
         if page is not None:
-            replaces = None if moved is None else moved.replaces
+            replaces = None if moved is None else moved.change is not AddressChange.NEW_ENTRY
             sent = attrs.evolve(sent, replaces=replaces, leaves_to=leaves_to)
             number = self._answer_order.number(page, sent, _ANSWER_REPORT.get())
         # e.g. Exit, or a job's callback: this answer drops the session, once the lock is free. A

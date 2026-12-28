@@ -6,6 +6,7 @@ from typing import TYPE_CHECKING
 
 import pytest
 
+from tests.addressed import EventsMainView
 from tests.innerpages import (
     EmptyPages,
     HiddenLastResultPages,
@@ -36,6 +37,22 @@ async def test_a_link_shows_its_page_with_its_query(driver: Driver) -> None:
         assert (router.current_route, router.current_query) == ("run", {"run": "42"})
         assert router.run.shown.text == "Run 42"
         assert clicks == ["run"]
+
+
+@pytest.mark.asyncio
+async def test_a_link_sets_the_views_of_its_page_that_its_query_names(driver: Driver) -> None:
+    main_view = EventsMainView()
+    events = main_view.pages.events
+    main_view._mark_saved()  # noqa: SLF001 (as an app does as it starts, before it shows)
+    async with driver.open(main_view):
+        async with driver.by_code():
+            events.place.text = "Etna"
+            main_view.pages.navigate("help")
+        await driver.click_link(main_view.pages.help.volcanoes)
+        assert main_view.pages.current_route == "events"
+        # the page shows again: Textual draws its fields a moment later
+        await driver.wait_until(lambda: driver.chosen(events.kind) == "Volcano")
+        assert driver.shown_text(events.place) == ""  # left out of the link: its start
 
 
 @pytest.mark.asyncio

@@ -484,8 +484,8 @@ _ACTING = [
 ]
 #: the routes that only read, and what they send: no view that code changed
 _READING = {
-    ("/", "GET"): "a page's load: the whole page, as it now is",
-    ("/{route:path}", "GET"): "a page's load: the whole page, as it now is",
+    ("/", "GET"): "a page's load: the whole page, once its address set its `address_views`",
+    ("/{route:path}", "GET"): "a page's load: as `/`",
     ("/_composeui/reload", "GET"): "whether the server restarted, for `--reload`",
     ("/_composeui/widget/{widget_id}/image", "GET"): "a chart's image, for a report",
     ("/_composeui/widget/{widget_id}/picture", "GET"): "an image view's file",

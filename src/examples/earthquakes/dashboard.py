@@ -19,11 +19,15 @@ Data from the U.S. Geological Survey's earthquake catalogue, in the public domai
 from __future__ import annotations
 
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 import polars as pl
 from typing_extensions import override
 
 import composeui as cui
+
+if TYPE_CHECKING:
+    from collections.abc import Mapping
 
 SAMPLE = Path(__file__).with_name("earthquakes-sample.parquet")
 SAMPLE_URL = (
@@ -145,6 +149,17 @@ class EarthquakesDashboard(cui.DashboardView):
             self.status, views=[self.filters, self.metrics, self.overview, self.table]
         )
         self.loader.start()
+
+    @override
+    def address_views(self) -> Mapping[str, cui.View]:
+        # on the web, a copy of the page's address opens the same filters and table
+        return {
+            "magnitude": self.filters.magnitude,
+            "period": self.filters.period,
+            "depth": self.filters.depth,
+            "type": self.filters.event_types,
+            "table": self.table,
+        }
 
     @cui.reactive
     def fill(self) -> None:

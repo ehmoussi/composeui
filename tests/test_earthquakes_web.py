@@ -7,6 +7,7 @@ import io
 import shutil
 import time
 from typing import TYPE_CHECKING, Any
+from urllib.parse import parse_qs, urlsplit
 
 import pytest
 from typing_extensions import override
@@ -88,6 +89,32 @@ def test_a_user_unchecks_a_type_on_the_web_and_exports_the_rows_shown() -> None:
     assert "earthquakes.csv" in exported.headers["content-disposition"]
     rows = pl.read_csv(io.BytesIO(exported.content))
     assert sorted(rows.get_column("Place").to_list()) == sorted(others["Place"].to_list())
+
+
+def test_an_address_opens_its_filters_and_its_sort_once_the_sample_is_there() -> None:
+    query = "magnitude=6.0..&type=earthquake&table.sort=-Magnitude"
+    views: list[EarthquakesDashboard] = []
+    with _client(_DashboardApp(views).create_starlette_app()) as client:
+        client.get(f"/?{query}")
+        (page,) = views
+        _wait_for_the_sample(client, page)
+
+        strong = pl.read_parquet(SAMPLE).filter(
+            pl.col("Magnitude") >= 6, pl.col("Event type") == "earthquake"
+        )
+        assert page.metrics.count.value == f"{strong.height:,}"
+        assert (page.table.sort_column, page.table.sort_descending) == ("Magnitude", True)
+        # the next choice keeps the rest in the address
+        response = client.post(
+            f"/_composeui/widget/{_field_id(page.filters.event_types)}",
+            data={"event": "toggle", "key": "explosion", "checked": "on"},
+        )
+    address = response.headers["X-ComposeUI-Address"]
+    assert parse_qs(urlsplit(address).query) == {
+        "magnitude": ["6.0.."],
+        "type": ["earthquake,explosion"],
+        "table.sort": ["-Magnitude"],
+    }
 
 
 def test_four_web_sessions_read_the_sample_once_and_each_filters_its_own_rows(

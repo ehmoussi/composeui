@@ -23,7 +23,7 @@ from composeui.core.dataframesource import (
     _on_one_clock,
     _python_value,
 )
-from composeui.core.reactivity import untracked
+from composeui.core.reactivity import batch, untracked
 from composeui.core.view import (
     Axis,
     ChartView,
@@ -206,8 +206,9 @@ def fill_filters(view: View, frame: IntoFrame) -> None:
 
     native = nw.from_native(frame)
     schema = native.collect_schema()
-    # the filters' fields are this method's outputs, not its inputs
-    with untracked():
+    # the filters' fields are this method's outputs, not its inputs. One batch: a filter that
+    # an address asks shows once the filter has its values and its own choice
+    with batch(), untracked():
         for column, view_filter in _checked_filters(view, schema):
             values = native.select(column)
             if isinstance(view_filter, MultiValuesMixin):
@@ -426,7 +427,7 @@ def _date_conditions(
             cell, datetime.datetime.combine(start, datetime.time()), time_zone
         )
         conditions.append(compared >= value)
-    if end is not None:
+    if end is not None and end != datetime.date.max:  # no day follows it
         next_day = datetime.datetime.combine(end + datetime.timedelta(days=1), datetime.time())
         compared, value = _on_one_clock(cell, next_day, time_zone)
         conditions.append(compared < value)

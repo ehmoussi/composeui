@@ -190,6 +190,11 @@ and `filtered(..., self)` find them in the sidebar, as they found them in the ma
 reactive method. Only the filters' choices are its inputs: the method runs again when the user
 changes a filter, and not when another view changes.
 
+To let the user share a filtered dashboard on the web, name the filters and the table in
+`address_views` (see
+[Links that keep the state](../widgets/organizing-the-window.md#links-that-keep-the-state)). The
+filters of a link wait for `fill_filters`.
+
 ## Filters of a frame's columns
 
 `column_filter(cls, column, ...)` gives a view field a `cls` view that filters the rows by the

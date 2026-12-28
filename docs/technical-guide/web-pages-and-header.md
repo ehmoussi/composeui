@@ -46,6 +46,25 @@ pages that a session frees and builds again, and the header, icons, and images o
   names its address too, and a link's or a crumb's text: a stale page's link, crumb at the same
   index, or link cell in the same row may no longer go to the same page. The server then swaps
   the view back instead of following it.
+- **Views in the address.** `ViewsAddress` (`core/_views/address.py`) holds the views that
+  `address_views` names, with what each showed as the app started (the first `_mark_saved`). After
+  each request, `_moved_to` compares the address with the page's. When only the views changed,
+  the answer names the new address in `X-ComposeUI-Address`, and not in `HX-Replace-Url`:
+  `page.js` puts it in the current entry, and still shows such an answer early, as it does any
+  answer that brings no other page. A browser can refuse the change, as Safari does past 100 of
+  them in 30 seconds: `page.js` then tries again a second later.
+- **An address that sets the views.** The load of a page sets the views from its query in the
+  GET. It is an exception to the rule that a GET only reads: as the router's query, it changes only
+  what the page shows, on views that the app named. A page loaded without any of their keys goes to
+  the address that holds them (`_completed_address`), so that a copy of it shows the same. A value
+  that can't show yet waits in `ViewsAddress`, and the address keeps it meanwhile. One
+  function (`_show_asked`) runs after all the reactive methods. It reads the choices, limits and
+  columns of what waits, and sets each value once it can. When a reactive method replaces a value as
+  it runs for the others, such as the city once the country is set, the function shows the value
+  again. It does so once per view of the address at most, so an app that always replaces a value has
+  the last word. Later, a view that shows something else within the same limits drops its value: the
+  app chose. A signal of the user's choice drops it too, as the app can also change the choices
+  then.
 - **Pages and tabs built once shown.** As Qt does, the router and the tabs build the views of a
   page or a tab the first time it shows: by an address, a link, a tab picked, or the app's code.
   Each session of an app with many pages then takes less memory, and its first page comes

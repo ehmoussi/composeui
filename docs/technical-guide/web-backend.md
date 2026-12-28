@@ -76,13 +76,16 @@ This is the click of [A button click](architecture.md#a-button-click) on the web
    `to_html(oob=True)` on each, which adds `hx-swap-oob="true"` to the root element. It drops a
    fragment that another dirty fragment contains, else htmx would swap it twice.
 8. **The session adds the page's fragments.** When the event changed the main view's title,
-   language, or running jobs, `_respond` adds their fragments too. When the page shown is no
-   longer the page at the browser's address, `_respond` also returns the page's address. The
-   session keeps the route and query of that address (`_moved_to`): so a page that a thread
-   opened since the last response goes in the history too.
-9. **The route responds.** `_widget_response` sends the fragments as HTML. With a new page, it
-   adds `HX-Push-Url`, which puts the address in the browser's history. When the app closed
-   (the Exit action), it drops the session and responds with `HX-Redirect` to `/`.
+   language, or running jobs, `_respond` adds their fragments too. When the browser's
+   address no longer matches what the page shows, `_respond` also returns the new address. The
+   session keeps the route, the query and the state of the views of that address (`_moved_to`):
+   so a page that a thread opened since the last response goes in the history too.
+9. **The route responds.** `_widget_response` sends the fragments as HTML. After a navigation,
+   to another page or to the same one with another query, it adds `HX-Push-Url`, which puts the
+   address in the browser's history (`HX-Replace-Url` with `replace`). When only the
+   [views](web-pages-and-header.md#pages-tabs-and-dialogs) of the address changed, by the user or
+   the app, it adds `X-ComposeUI-Address`. When the app closed (the Exit action), it drops the
+   session and responds with `HX-Redirect` to `/`.
 10. **htmx swaps the fragments.** htmx puts each `hx-swap-oob` fragment in place of the element
     with the same id. The label shows "Done". The button stays as it is.
 
@@ -92,7 +95,8 @@ mark their renderers dirty, as in step 6, so their fragments go out in the same 
 
 The other routes follow the same steps. `widget_file` gives an upload to the session in place of
 a form. `jobs_poll` runs no event: its response sends the changes that the threads made, with
-`HX-Push-Url` when they opened another page, such as a job's `finished` callback.
+`HX-Push-Url` when they opened another page, such as a job's `finished` callback, or
+`X-ComposeUI-Address` when they only changed views of the address.
 
 ## Requests and updates
 

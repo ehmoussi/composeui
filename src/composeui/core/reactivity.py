@@ -10,6 +10,7 @@ import inspect
 import itertools
 import logging
 import pathlib
+import sys
 import threading
 import time
 import warnings
@@ -41,6 +42,8 @@ TRACE_LOGGER = logging.getLogger("COMPOSEUI_REACTIVITY")
 
 #: the most runs of one method while one change settles: past it, methods change each other
 _MAX_RUNS = 100
+#: the level of a function that runs after every reactive method, whose levels stay below
+_LAST_LEVEL = sys.maxsize
 #: the attribute marking a reactive method
 _MARK = "__composeui_reactive__"
 #: where a view keeps what reactions read of its fields, by field name
@@ -144,16 +147,18 @@ def stop_reactions(root: View) -> None:
         views.extend(view.children_views)
 
 
-def follow(owner: View, name: str, function: Callable[[], None]) -> None:
+def follow(owner: View, name: str, function: Callable[[], None], *, is_last: bool = False) -> None:
     """Run `function` now, and again each time an input that it read changes, as a method.
 
     For ComposeUI's helpers, e.g. `Task.show_state`: they follow their inputs as a view's
     reactive methods do, and `reactive_inputs` lists them under `name`. It stops with
     `owner`'s methods (see `stop_reactions`), and a view started again later doesn't start
-    it again.
+    it again. With `is_last`, it runs once the others ran, also those that they made run.
     """
     _enable()
     reaction = _Reaction(owner, lambda _owner: function(), name)
+    if is_last:
+        reaction.level = _LAST_LEVEL
     reactions: dict[str, _Reaction] = owner.__dict__.setdefault(_REACTIONS, {})
     # a helper may follow several times on one view: "shows", then "shows 2"
     key, count = name, 1
@@ -211,6 +216,21 @@ def untracked() -> Generator[None]:
         yield
     finally:
         _TRACKING.reset(token)
+
+
+@contextmanager
+def outside_reaction() -> Generator[None]:
+    """Change the views in the block as an event does, not as the reactive method running.
+
+    For ComposeUI's helpers that `follow` some inputs, then call the app's callbacks: these may
+    set the fields that the helper read.
+    """
+    token = _RUNNING.set(None)
+    try:
+        with untracked():
+            yield
+    finally:
+        _RUNNING.reset(token)
 
 
 def is_enabled() -> bool:
