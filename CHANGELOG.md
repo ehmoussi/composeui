@@ -24,6 +24,15 @@ backends' modules included, can change in any release without an entry here.
   `list(table.selected_ids)`. `selection_changed` emits the same sequence: a callback with type
   hints takes a `Sequence[int]`, not a `list[int]`. A million rows selected with Shift+click no
   longer take 70 MB of memory.
+- **Breaking:** A slider raises `ValueError` for a `value` that the app's code sets out of its
+  `minimum` and `maximum`. Before, the slider showed the nearest limit, and the app kept the other
+  number. To set such a value, change the limits first. When the code sets a limit that leaves the
+  value out, the value moves to that limit. So a reactive method that reads the value, then sets
+  such a limit, raises `ReactiveLoopError`: read the value after. A slider built without a `value`
+  starts within its limits, such as at 5 for a `minimum` of 5: its `value` was 0. Open moves a saved
+  value out of the limits in the same way, and warns of it, as of the other values that no longer
+  fit. This applies to `SliderView`, `FloatSliderView`, `RangeSliderView`, `FloatRangeSliderView`,
+  and their form rows.
 - On the web, Ctrl+C on more than 100 rows of a `SourceTableView` sends their text to the browser in
   pieces. The server no longer holds the whole text. A million rows of two columns took 125 MB.
 - In a `SourceTableView` on Qt and Textual, Shift+click after a click that deselected its row

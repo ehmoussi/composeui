@@ -12,7 +12,7 @@ import logging
 import math
 import os
 from pathlib import Path
-from typing import IO, TYPE_CHECKING, Any, Optional, Union, cast
+from typing import IO, TYPE_CHECKING, Any, ClassVar, Optional, Union, cast
 
 import attrs
 import pytest
@@ -1596,6 +1596,31 @@ def test_a_slider_shows_its_value_at_the_nearest_step_within_its_range() -> None
         SliderView(step=0)
 
 
+@define_view
+class _LimitedMainView(MainView):
+    count: SliderView = child(SliderView, value=20)
+    number: SliderView = child(SliderView, maximum=20, value=15)
+    summary: LabelView = child(LabelView)
+    #: each text that `summary` was given
+    shown: ClassVar[list[str]] = []
+
+    @reactive
+    def _limit(self) -> None:
+        self.number.maximum = self.count.value
+
+    @reactive
+    def _show(self) -> None:
+        self.summary.text = f"{self.number.value} of {self.number.maximum}"
+        self.shown.append(self.summary.text)
+
+
+@define_view
+class _LimitedStudy(MainView):
+    number: SliderView = child(SliderView, minimum=5, maximum=20, value=15)
+    span: RangeSliderView = child(RangeSliderView, minimum=5, maximum=20)
+    share: FloatRangeSliderView = child(FloatRangeSliderView)
+
+
 # small numbers, so that values halfway between two steps come often
 @given(st.integers(-30, 30), st.integers(-30, 30), st.integers(-30, 30), st.integers(1, 8))
 def test_a_slider_s_handle_is_at_the_step_in_range_nearest_any_value(
@@ -1720,9 +1745,149 @@ def test_a_range_slider_refuses_a_range_crossed_misshapen_or_not_finite_or_a_bad
     assert getattr(view, field) == before
 
 
+@pytest.mark.parametrize(
+    ("slider", "value"),
+    [
+        (SliderView(minimum=5, maximum=20, value=8), 3),
+        (SliderView(minimum=5, maximum=20, value=8), 21),
+        (FloatSliderView(minimum=0.5, maximum=2.0, value=1.0), 2.0001),
+        (RangeSliderView(minimum=5, maximum=20, value=(6, 9)), (3, 9)),
+        (RangeSliderView(minimum=5, maximum=20, value=(6, 9)), (6, 21)),
+        (FloatRangeSliderView(minimum=0.5, maximum=2.0, value=(1.0, 1.5)), (0.4, 1.5)),
+    ],
+)
+def test_a_slider_refuses_a_value_out_of_its_limits_from_code(
+    slider: SliderView, value: Any
+) -> None:
+    before = slider.value
+
+    with pytest.raises(ValueError, match="the slider goes from"):
+        slider.value = value
+
+    assert slider.value == before
+    with pytest.raises(ValueError, match="the slider goes from"):
+        type(slider)(minimum=slider.minimum, maximum=slider.maximum, value=value)
+
+
+def test_a_slider_takes_its_limits_a_value_between_two_steps_and_a_rounding_error() -> None:
+    view = FloatSliderView(maximum=0.3)
+    # the last two are 0.30000000000000004 and -5.551115123125783e-17
+    for value in (0.0, 0.3, 0.14, 3 * 0.1, 0.3 - 3 * 0.1):
+        view.value = value
+        assert view.value == value
+
+
+def test_a_limit_with_a_rounding_error_moves_both_ends_of_a_range() -> None:
+    third = 3 * 0.1  # 0.30000000000000004, just above the high end
+    view = _LimitedStudy()
+    view.share.value = (0.1, 0.3)
+    data = view.state_data()
+
+    view.share.minimum = third
+    assert view.share.value == (third, third)
+
+    data["share"]["minimum"] = third
+    view.load_state_data(data)
+    assert view.share.value == (third, third)
+
+
+def test_a_study_opens_without_a_warning_on_a_value_with_a_rounding_error(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    view = _LimitedStudy()
+    view.share.maximum = 0.3
+    view.share.value = (0.1, 3 * 0.1)
+
+    view.load_state_data(view.state_data())
+
+    assert view.share.value == (0.1, 0.3)
+    assert caplog.messages == []
+
+
+def test_a_slider_of_large_decimals_refuses_a_value_a_step_out_of_its_limits() -> None:
+    start = 1.7e9  # a time in seconds
+    with pytest.raises(ValueError, match="the slider goes from"):
+        FloatSliderView(minimum=start, maximum=start + 100, step=1.0, value=start + 101)
+
+
+def test_a_slider_built_without_a_value_starts_within_its_limits() -> None:
+    assert SliderView(minimum=5).value == 5
+    assert SliderView(minimum=-9, maximum=-2).value == -2
+    assert SliderView(minimum=-9).value == 0
+    assert FloatSliderView(minimum=0.5).value == 0.5
+    assert RangeSliderView(minimum=5, maximum=20).value == (5, 20)
+    assert FloatRangeSliderView(minimum=0.2, maximum=3.0).value == (0.2, 1.0)
+
+
+def test_a_slider_s_value_moves_with_a_limit_that_leaves_it_out() -> None:
+    count, hours = SliderView(maximum=20, value=15), RangeSliderView(maximum=23, value=(8, 18))
+
+    count.maximum, hours.maximum = 10, 12
+    assert (count.value, hours.value) == (10, (8, 12))
+    hours.minimum = 9
+    assert hours.value == (9, 12)
+
+    opacity, share = FloatSliderView(value=0.8), FloatRangeSliderView(value=(0.2, 0.8))
+    opacity.maximum, share.minimum = 0.5, 0.4
+    assert (opacity.value, share.value) == (0.5, (0.4, 0.8))
+
+    # both limits moved past the value, one after the other
+    count.minimum = 30
+    assert count.value == 30
+    count.maximum = 40
+    assert count.value == 30
+
+
+def test_a_slider_s_new_limit_reaches_the_reactive_methods_with_the_value_that_fits_it() -> None:
+    main_view = _LimitedMainView()
+    start_reactions(main_view)
+    assert main_view.summary.text == "15 of 20"
+    main_view.shown.clear()
+
+    main_view.count.value = 10  # `_limit` sets the slider's maximum
+
+    assert main_view.shown == ["10 of 10"]
+
+
+def test_a_study_opens_and_new_starts_with_limits_that_leave_the_other_s_value_out() -> None:
+    view = _LimitedStudy()
+    wide = view.state_data()
+    view.number.maximum = 10
+    narrow = view.state_data()
+    assert view.number.value == 10
+
+    view.load_state_data(wide)
+    assert (view.number.value, view.number.maximum) == (15, 20)
+    view.load_state_data(narrow)
+    assert (view.number.value, view.number.maximum) == (10, 10)
+    view.reset_state()
+    assert (view.number.value, view.number.maximum) == (15, 20)
+
+    # a file saved before the app had the value takes a new study's, within the file's limits
+    del narrow["number"]["value"]
+    view.load_state_data(narrow)
+    assert (view.number.value, view.number.maximum) == (10, 10)
+
+
+def test_open_moves_a_saved_value_within_the_slider_s_limits_and_logs_it(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    view = _LimitedStudy()
+    data = view.state_data()
+    data["number"]["value"], data["span"]["value"] = 3, [3, 9]
+
+    view.load_state_data(data)
+
+    assert (view.number.value, view.span.value) == (5, (5, 9))
+    assert caplog.messages == [
+        "Cannot restore SliderView.value: 3 is out of its limits",
+        "Cannot restore RangeSliderView.value: (3, 9) is out of its limits",
+    ]
+
+
 def test_a_range_slider_takes_its_ends_as_a_pair_and_a_decimal_one_as_floats() -> None:
-    view = RangeSliderView(value=[2, 4])  # type: ignore[arg-type]
-    decimal = FloatRangeSliderView(minimum=0, maximum=3, step=0.5, value=[1, 2])  # type: ignore[arg-type]
+    view = RangeSliderView(value=[2, 4])  # type: ignore[arg-type]  # ty: ignore[invalid-argument-type]
+    decimal = FloatRangeSliderView(minimum=0, maximum=3, step=0.5, value=[1, 2])  # type: ignore[arg-type]  # ty: ignore[invalid-argument-type]
 
     assert view.value == (2, 4)
     assert decimal.value == (1.0, 2.0)

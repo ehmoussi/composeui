@@ -59,7 +59,7 @@ from composeui.core._views.content import (
     StatusBar,
     StatusZones,
 )
-from composeui.core._views.controls import CheckBoxMixin
+from composeui.core._views.controls import CheckBoxMixin, LimitedSlider
 from composeui.core._views.dialogs import (
     DialogView,
     DiscardChangesDialogView,
@@ -360,8 +360,9 @@ def _apply_state(view: View, data: dict[str, Any], initial: Optional[View] = Non
                 states.append((current_field, new_value, child_view))
             else:
                 value = CONVERTER.structure(new_value, f.type)
-                if isinstance(current_view, (TableMixin, SourceTableView)):
-                    # a sort or a filter on a column the table no longer sorts or filters
+                if isinstance(current_view, (TableMixin, SourceTableView, LimitedSlider)):
+                    # such as a sort on a column the table no longer sorts, or a slider's
+                    # value out of its limits
                     value = current_view.loadable(f.name, value)
                 setattr(current_view, f.name, value)
 

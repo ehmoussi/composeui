@@ -128,3 +128,77 @@ async def test_a_slider_reports_the_user_s_moves_not_the_code_s(
         async with driver.by_code():
             case.set_by_code(view)  # again, once the user moved it
         assert (driver.slider_text(slider), moves) == (case.shown, [case.moved])
+
+
+def _narrow_workers(view: _ControlsMainView) -> None:
+    view.workers.value = 14
+    view.workers.maximum = 11
+
+
+def _narrow_opacity(view: _ControlsMainView) -> None:
+    view.opacity.minimum = 0.25
+
+
+def _narrow_hours(view: _ControlsMainView) -> None:
+    view.hours.minimum = 10
+    view.hours.maximum = 16
+
+
+def _narrow_distance(view: _ControlsMainView) -> None:
+    view.distance.maximum = 1.5
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("name", "narrow", "value", "shown"),
+    [
+        ("workers", _narrow_workers, 11, "11"),
+        ("opacity", _narrow_opacity, 0.25, "0.25"),
+        ("hours", _narrow_hours, (10, 16), "10 \u2013 16"),
+        ("distance", _narrow_distance, (0.5, 1.5), "0.5 \u2013 1.5"),
+    ],
+)
+async def test_a_slider_shows_the_value_that_a_new_limit_leaves_to_the_app(
+    driver: Driver,
+    name: str,
+    narrow: Callable[[_ControlsMainView], None],
+    value: object,
+    shown: str,
+) -> None:
+    view = _ControlsMainView()
+    slider = getattr(view, name)
+    moves: list[object] = []
+    slider.value_changed.connect(moves.append)
+
+    async with driver.open(view):
+        async with driver.by_code():
+            narrow(view)
+        assert (slider.value, driver.slider_text(slider), moves) == (value, shown, [])
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("name", "limit", "number", "end", "moved"),
+    [
+        ("workers", "maximum", 20, "end", 20),
+        ("opacity", "maximum", 0.5, "end", 0.5),
+        ("hours", "minimum", -3, "start", (-3, 18)),
+        ("distance", "maximum", 4.0, "end", (0.5, 4.0)),
+    ],
+)
+async def test_the_user_slides_a_handle_to_a_limit_that_code_moved(  # noqa: PLR0913 (a case)
+    driver: Driver,
+    name: str,
+    limit: str,
+    number: float,
+    end: Literal["start", "end"],
+    moved: object,
+) -> None:
+    view = _ControlsMainView()
+    slider = getattr(view, name)
+
+    async with driver.open(view):
+        async with driver.by_code():
+            setattr(slider, limit, number)
+        await driver.slide(slider, end)
+        assert slider.value == moved
