@@ -60,6 +60,8 @@ backends' modules included, can change in any release without an entry here.
   discard the unsaved changes. A study of 300 MiB whose data is in the model's database took 300 MiB
   of memory, and now takes about 2 MiB. Before, a study of several GiB could stop the app, and the
   unsaved changes were lost.
+- On the web, a field that the server drew again just after the user selected its whole text lost
+  the selection: "3" typed over "345" gave "3345". The new text now replaces the old one.
 - On the web, a click that selects a row of a long `TableView` or `RecordTableView` no longer moves
   the page. Before, the row clicked could leave the screen.
 - On the web, Ctrl+C in a `SourceTableView` writes the clipboard again after a copy that the server

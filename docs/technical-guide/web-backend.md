@@ -219,6 +219,11 @@ a form. `jobs_poll` runs no event: its response sends the changes that the threa
   file, chosen while a large one is on its way, would come first, and the large one would replace
   it. The button of a file's field or cell takes no click while its file goes, also once another
   answer draws it again.
+- **htmx patched to keep a text all selected.** After a swap, htmx 2 gives the focused field its
+  selection back, but not one that starts at the first character: it takes the 0 for no selection.
+  A user who selected a whole text just before an answer drew its field again then typed before the
+  text, not over it: "3" over "345" gave "3345". A fourth patch of `make web-deps` keeps this
+  selection too.
 - **A click on a button drawn again.** A press of the mouse lasts about 0.1 s. When an answer
   replaces the button, the check box or the row pressed meanwhile, the browser sends no click.
   `page.js` then sends one to the element of the same id, if it is enabled and the mouse is still
