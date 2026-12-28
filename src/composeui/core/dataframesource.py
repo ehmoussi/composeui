@@ -364,19 +364,21 @@ def points_of(  # noqa: PLR0913 (a column's name for each part of a point)
     value: Optional[str] = None,
     radius: Optional[str] = None,
     text: Optional[str] = None,
+    key: Optional[str] = None,
 ) -> list[MapPoint]:
     """Get a map's points of a frame's columns `latitude` and `longitude`, in degrees.
 
     The rows missing either coordinate, or out of a Web Mercator map (see `MapPoint`), are
-    left out. With `value`, `radius` or `text`, the names of columns, each point is a
-    `MapMarker` of its row's value, which the map colors, its radius, in pixels, and its text on
-    hover. A missing value takes no color of the scale, a missing radius is the default one,
-    and a missing text shows none. A text that isn't a string shows as `str` writes it.
+    left out. With `value`, `radius`, `text` or `key`, the names of columns, each point is a
+    `MapMarker` of its row's value, which the map colors, its radius, in pixels, its text on
+    hover, and its key, which names it in `MapView.selected_keys`. A missing value takes no color
+    of the scale, a missing radius is the default one, a missing text shows none, and a point of a
+    missing key can't be selected. A text that isn't a string shows as `str` writes it.
     """
     from composeui.core._narwhals import nw
 
     # a column once, though it gives the value and the radius
-    columns = list(dict.fromkeys(name for name in (value, radius, text) if name is not None))
+    columns = list(dict.fromkeys(name for name in (value, radius, text, key) if name is not None))
     rows = _collected(
         nw.from_native(frame)
         .select(latitude, longitude, *columns)
@@ -391,6 +393,7 @@ def points_of(  # noqa: PLR0913 (a column's name for each part of a point)
     value_index = None if value is None else 2 + columns.index(value)
     radius_index = None if radius is None else 2 + columns.index(radius)
     text_index = None if text is None else 2 + columns.index(text)
+    key_index = None if key is None else 2 + columns.index(key)
     return [
         MapMarker(
             latitude=row[0],
@@ -398,6 +401,7 @@ def points_of(  # noqa: PLR0913 (a column's name for each part of a point)
             value=None if value_index is None else row[value_index],
             radius=_point_radius(None if radius_index is None else row[radius_index]),
             text=_point_text(None if text_index is None else row[text_index]),
+            key=None if key_index is None else _point_key(row[key_index]),
         )
         for row in rows.iter_rows()
     ]
@@ -413,6 +417,15 @@ def _point_text(value: object) -> str:
     if value is None or (isinstance(value, float) and math.isnan(value)):
         return ""
     return value if isinstance(value, str) else str(value)
+
+
+def _point_key(value: Any) -> Any:
+    """Get a point's key, None for a missing one: pandas holds integers as floats beside one."""
+    if isinstance(value, float):
+        if math.isnan(value):
+            return None
+        return int(value) if value.is_integer() else value  # refused by `MapMarker`
+    return value
 
 
 def _lowered(frame: Union[nw.DataFrame[Any], nw.LazyFrame[Any]], name: str, text: str) -> str:

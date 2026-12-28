@@ -16,6 +16,7 @@ from typing import TYPE_CHECKING, Any, Callable, Optional
 
 import pytest
 
+import composeui as cui
 from composeui.core.application import Application
 from composeui.core.services import running_services
 from composeui.core.view import MainView, Tone
@@ -546,6 +547,33 @@ def test_the_stations_selected_show_their_bikes_over_time(dashboard: VelibView, 
     paris = datetime.fromtimestamp(feed.statuses[1]["lastUpdatedOther"], velib.PARIS)
     shown = paris.replace(tzinfo=timezone.utc).timestamp()
     assert dashboard.tabs.stations.row.followed.series[0].x[-1] == shown
+
+
+def test_the_map_and_the_table_share_the_stations_selected(
+    dashboard: VelibView, feed: Feed
+) -> None:
+    _wait_for(dashboard, f"Stations at {feed.time(0)}")
+    places, stations = dashboard.overview.places, dashboard.tabs.stations.row
+    place = places.points[0]
+    assert isinstance(place, cui.MapMarker)
+    stations.table.search = "no station has this name"
+
+    places.click_at(place.latitude, place.longitude, place)
+
+    assert list(stations.table.selected_ids) == [place.key]
+    assert dashboard.tabs.current_index == 1
+    stations.table.sort_descending = True  # a new order, as at each reading, deselects hidden rows
+    assert places.selected_keys == [place.key]
+    dashboard.jobs.wait(until=lambda: [s.name for s in stations.followed.series] == [place.text])
+
+    other = next(code for code in _codes(feed) if code != place.key)
+    stations.table.selected_ids = [other]
+    stations.table.selection_changed.emit([other])  # as the user's selection does
+    assert places.selected_keys == [other]
+
+
+def _codes(feed: Feed) -> list[str]:
+    return [station["stationCode"] for station in feed.statuses[0]["data"]["stations"]]
 
 
 def test_a_failed_read_keeps_the_stations_shown_and_says_why(feed: Feed) -> None:

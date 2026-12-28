@@ -236,6 +236,14 @@ swaps that the scripts handle.
   applies a gamma to that one, and the points would differ from Qt's. deck.gl writes the hovered
   point's text as its tooltip's `text`, never as HTML. The legend is HTML under the canvas, as a
   `ColorLegendView` is.
+- **A map's selected points.** The indexes of the selected points are in an element of their own
+  (`data-map-selected`), beside the map's. When only the selection changes, the answer swaps this
+  element alone, and `maps.js` gives deck.gl new layers for the selected points. The other layers
+  stay, so a click does not load the tiles again. The page finds the clicked point itself, from the
+  coordinates, with the same rule as Qt (`pointAt` in `maps.js` and in `map.qml`): deck.gl would
+  read the pixels of the graphics card. The page posts the index and the place of the point. The
+  server compares the place with its own point at this index, and selects nothing when they differ:
+  a job can have changed the points since the page drew them.
 - **A map's viewport.** `maps.js` gives deck.gl `normalize: false` and `repeat: true`. By default,
   deck.gl raises the zoom until the world fills the height, but not at a new width: the zoom of the
   fit would then depend on the order of the events. By default, deck.gl also draws the world once,

@@ -35,7 +35,8 @@ class QMap(QWidget):
     """
 
     viewport_moved = QtSignal(float, float, float)
-    point_clicked = QtSignal(float, float)
+    #: the latitude and the longitude of a click, and the index of the point under it, -1 for none
+    clicked = QtSignal(float, float, int)
 
     def __init__(self, user_agent: str, *, tiles: bool) -> None:
         super().__init__()
@@ -66,7 +67,7 @@ class QMap(QWidget):
         self.map.setInitialProperties({"tiles": tiles})
         self.map.setSource(QUrl.fromLocalFile(str(Path(__file__).with_name("map.qml"))))
         self.root.viewportMoved.connect(self.viewport_moved)
-        self.root.pointClicked.connect(self.point_clicked)
+        self.root.clicked.connect(self.clicked)
         return True
 
     @property

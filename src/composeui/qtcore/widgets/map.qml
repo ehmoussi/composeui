@@ -9,6 +9,8 @@ Item {
     property var colors: []
     // each point's radius, in pixels, or a single radius for all of them
     property var radii: []
+    // the indexes of the points selected, drawn opaque, in a ring, over the others
+    property var selected: []
     // the opacity of every point, from 0 to 1
     property real pointOpacity: 1
     // each point's text on hover, in the order of the points; empty: no point has one
@@ -17,23 +19,64 @@ Item {
     property string hoveredText: ""
     // where each point was drawn last, in pixels, its radius and its text: what the pointer is
     // over until the next paint, which may come after a new list of texts
-    property var spots: ({ texts: [], xs: new Float64Array(0), ys: new Float64Array(0), radii: new Float64Array(0) })
+    property var spots: ({ texts: [], selected: [], xs: new Float64Array(0), ys: new Float64Array(0), radii: new Float64Array(0) })
 
-    // Show the text of the point drawn last under `position`, the one on top, as the web does:
-    // none if that point has none.
-    function hoverAt(position) {
-        const spots = root.spots
-        for (let i = spots.xs.length - 1; i >= 0; --i) {
-            const dx = position.x - spots.xs[i]
-            const dy = position.y - spots.ys[i]
-            if (dx * dx + dy * dy <= spots.radii[i] * spots.radii[i]) {
-                tip.x = Math.min(position.x + 12, Math.max(0, width - tip.width))
-                tip.y = Math.min(position.y + 12, Math.max(0, height - tip.height))
-                hoveredText = spots.texts[i]
-                return
+    function mercator(latitude) {
+        const sine = Math.sin(latitude * Math.PI / 180)
+        return 0.5 - Math.log((1 + sine) / (1 - sine)) / (4 * Math.PI)
+    }
+
+    // The points' places on the map as it is now, in pixels: `xs`, `ys` and `radii`.
+    function places() {
+        const points = root.points
+        const count = points.length
+        const radii = root.radii
+        const oneRadius = radii.length === 1
+        const found = { xs: new Float64Array(count), ys: new Float64Array(count),
+            radii: new Float64Array(count) }
+        const world = 256 * Math.pow(2, root.zoom)
+        const centerY = mercator(root.latitude)
+        for (let i = 0; i < count; ++i) {
+            const p = points[i]
+            let dx = (p[1] - root.longitude) / 360
+            dx -= Math.round(dx)
+            found.xs[i] = width / 2 + dx * world
+            found.ys[i] = height / 2 + (mercator(p[0]) - centerY) * world
+            found.radii[i] = radii[oneRadius ? 0 : i]
+        }
+        return found
+    }
+
+    // The index of the point of `places` under `position`, the one on top: a selected one, else
+    // the one drawn last. Else the nearest within `reach` pixels of its edge, or -1. As the web's.
+    function pointAt(position, places, selected, reach) {
+        const count = places.xs.length
+        let nearest = -1
+        let least = reach
+        for (let i = selected.length + count - 1; i >= 0; --i) {
+            const index = i < count ? i : selected[i - count]
+            const dx = position.x - places.xs[index]
+            const dy = position.y - places.ys[index]
+            const distance = Math.sqrt(dx * dx + dy * dy) - places.radii[index]
+            if (distance <= 0) return index
+            if (distance < least) {
+                nearest = index
+                least = distance
             }
         }
-        hoveredText = ""
+        return nearest
+    }
+
+    // Show the text of the point under `position`: none if that point has none.
+    function hoverAt(position) {
+        const index = pointAt(position, root.spots, root.spots.selected, 0)
+        if (index < 0) {
+            hoveredText = ""
+            return
+        }
+        tip.x = Math.min(position.x + 12, Math.max(0, width - tip.width))
+        tip.y = Math.min(position.y + 12, Math.max(0, height - tip.height))
+        hoveredText = root.spots.texts[index]
     }
     property bool tiles: true
     property real latitude: 0
@@ -41,7 +84,8 @@ Item {
     property alias zoom: map.zoomLevel
     focus: true
     signal viewportMoved(real latitude, real longitude, real zoom)
-    signal pointClicked(real latitude, real longitude)
+    // a click, and the index of the point under it, -1 for none
+    signal clicked(real latitude, real longitude, int index)
 
     function moved() {
         // Copy both numbers before changing the properties that bind map.center.
@@ -115,7 +159,9 @@ Item {
         TapHandler {
             onTapped: (eventPoint) => {
                 const position = map.toCoordinate(eventPoint.position, false)
-                root.pointClicked(position.latitude, position.longitude)
+                // from the points as they are, not as last painted: other points may have come
+                const index = root.pointAt(eventPoint.position, root.places(), root.selected, 5)
+                root.clicked(position.latitude, position.longitude, index)
             }
         }
         HoverHandler {
@@ -132,48 +178,51 @@ Item {
             const ctx = getContext("2d")
             ctx.clearRect(0, 0, width, height)
             ctx.globalAlpha = root.pointOpacity
-            const world = 256 * Math.pow(2, root.zoom)
-            function mercator(latitude) {
-                const sine = Math.sin(latitude * Math.PI / 180)
-                return 0.5 - Math.log((1 + sine) / (1 - sine)) / (4 * Math.PI)
-            }
-            const centerY = mercator(root.latitude)
-            const points = root.points
+            const places = root.places()
             const colors = root.colors
-            const radii = root.radii
             const oneColor = colors.length === 1
-            const oneRadius = radii.length === 1
-            // the spots only when a point has a text: else nothing reads them
-            const count = root.texts.length > 0 ? points.length : 0
-            const spots = { texts: root.texts, xs: new Float64Array(count), ys: new Float64Array(count),
-                radii: new Float64Array(count) }
+            const xs = places.xs
+            const ys = places.ys
+            const radii = places.radii
+            const right = width
+            const bottom = height
+            const turn = 2 * Math.PI
             let fill = ""
+            function isShown(x, y, radius) {
+                return x >= -radius && x <= right + radius && y >= -radius && y <= bottom + radius
+            }
             // a fill per point, in their order as on the web: one path of thousands of circles
             // took 5 times longer to draw
-            for (let i = 0; i < points.length; ++i) {
-                const p = points[i]
-                const radius = radii[oneRadius ? 0 : i]
-                let dx = (p[1] - root.longitude) / 360
-                dx -= Math.round(dx)
-                const x = width / 2 + dx * world
-                const y = height / 2 + (mercator(p[0]) - centerY) * world
-                if (count > 0) {
-                    spots.xs[i] = x
-                    spots.ys[i] = y
-                    spots.radii[i] = radius
-                }
-                if (x < -radius || x > width + radius || y < -radius || y > height + radius)
-                    continue
+            for (let i = 0; i < xs.length; ++i) {
+                const x = xs[i]
+                const y = ys[i]
+                const radius = radii[i]
+                if (!isShown(x, y, radius)) continue
                 const color = colors[oneColor ? 0 : i]
                 if (color !== fill) {
                     ctx.fillStyle = color
                     fill = color
                 }
                 ctx.beginPath()
-                ctx.arc(x, y, radius, 0, 2 * Math.PI)
+                ctx.arc(x, y, radius, 0, turn)
                 ctx.fill()
             }
-            root.spots = spots
+            // the selected points over the others: a dark ring, a white one, then the point
+            ctx.globalAlpha = 1
+            const selected = root.selected
+            for (const [margin, ring] of [[4, "#111827"], [2, "#ffffff"], [0, ""]]) {
+                for (const i of selected) {
+                    if (!isShown(xs[i], ys[i], radii[i] + margin)) continue
+                    ctx.fillStyle = ring || colors[oneColor ? 0 : i]
+                    ctx.beginPath()
+                    ctx.arc(xs[i], ys[i], radii[i] + margin, 0, turn)
+                    ctx.fill()
+                }
+            }
+            // the spots only when a point has a text: else nothing reads them
+            const hasTexts = root.texts.length > 0
+            root.spots = { texts: root.texts, selected: hasTexts ? selected : [],
+                xs: hasTexts ? places.xs : [], ys: hasTexts ? places.ys : [], radii: places.radii }
             // the points moved under the pointer, or others came
             if (hover.hovered) root.hoverAt(hover.point.position)
             else root.hoveredText = ""
@@ -202,5 +251,6 @@ Item {
     onColorsChanged: overlay.requestPaint()
     onRadiiChanged: overlay.requestPaint()
     onTextsChanged: overlay.requestPaint()
+    onSelectedChanged: overlay.requestPaint()
     onPointOpacityChanged: overlay.requestPaint()
 }

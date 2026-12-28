@@ -4,7 +4,7 @@
    fetches identify the page by its origin, never its path, and never carry credentials
    to the tile provider. */
 (function () {
-  /** @type {Map<HTMLElement, any>} each element drawn to its deck.gl `Deck` */
+  /** @type {Map<HTMLElement, DrawnMap>} */
   var maps = new Map();
   /**
    * `state` with its center in the world, the longitude from -180 to 180.
@@ -28,7 +28,8 @@
   }
   /**
    * @param {HTMLElement} element @param {string} event
-   * @param {{latitude: number, longitude: number, zoom?: number}} state
+   * @param {{latitude: number, longitude: number, zoom?: number, point?: number,
+   *   point_latitude?: number, point_longitude?: number}} state
    */
   function mapPost(element, event, state) {
     htmx.ajax("post", "/_composeui/widget/" + element.dataset.widget, {
@@ -48,7 +49,44 @@
     });
     return Math.max(0, Math.min(19, Math.log2(Math.min.apply(null, scales))));
   }
-  /** @param {HTMLElement} element */
+  /** @param {number} latitude */
+  function mercator(latitude) {
+    var sine = Math.sin(latitude * Math.PI / 180);
+    return 0.5 - Math.log((1 + sine) / (1 - sine)) / (4 * Math.PI);
+  }
+  /**
+   * The index of the point under a click, the one on top: a selected one, else the one drawn last.
+   * Else the nearest within 5 pixels of its edge, or -1. As Qt's (`pointAt` in `map.qml`).
+   * @param {MapSpec} spec @param {number[]} selected
+   * @param {[number, number]} coordinate @param {number} zoom
+   */
+  function pointAt(spec, selected, coordinate, zoom) {
+    var world = 512 * Math.pow(2, zoom);
+    var clickedY = mercator(coordinate[1]);
+    var count = spec.points.length;
+    var nearest = -1;
+    var least = 5;
+    for (var i = selected.length + count - 1; i >= 0; --i) {
+      var index = i < count ? i : /** @type {number} */ (selected[i - count]);
+      var point = /** @type {[number, number]} */ (spec.points[index]);
+      var dx = (point[0] - coordinate[0]) / 360;
+      dx -= Math.round(dx);
+      var distance = world * Math.hypot(dx, mercator(point[1]) - clickedY) -
+        (spec.radii ? /** @type {number} */ (spec.radii[index]) : 3);
+      if (distance <= 0) return index;
+      if (distance < least) {
+        nearest = index;
+        least = distance;
+      }
+    }
+    return nearest;
+  }
+  /** The points selected, as the server's last answer says. @param {HTMLElement} element */
+  function selectedText(element) {
+    var selected = document.getElementById(element.dataset.widget + "-selected");
+    return (selected && selected.dataset.mapSelected) || "[]";
+  }
+  /** @param {HTMLElement} element @returns {DrawnMap} */
   function drawMap(element) {
     element.setAttribute("aria-busy", "true");
     /** @type {MapSpec} */
@@ -59,6 +97,7 @@
       latitude: spec.latitude, longitude: spec.longitude,
       zoom: (spec.zoom === null ? fittedMapZoom(element, spec.span) : spec.zoom) - 1
     };
+    /** @type {any[]} */
     var layers = [];
     if (spec.tiles) {
       layers.push(new deck.TileLayer({
@@ -106,6 +145,26 @@
         return /** @type {number[][]} */ (fills)[info.index];
       } : [37, 99, 235, alpha]
     }));
+    /** @type {number[]} */
+    var selected = [];
+    /* the selected points, opaque, in a dark ring and a white one, over the others */
+    function selectedLayers() {
+      return [[4, [17, 24, 39, 255]], [2, [255, 255, 255, 255]], [0, null]].map(function (ring) {
+        return new deck.ScatterplotLayer({
+          id: "selected-" + ring[0], data: selected,
+          getPosition: function (/** @type {number} */ index) { return spec.points[index]; },
+          getRadius: function (/** @type {number} */ index) {
+            return (spec.radii ? /** @type {number} */ (spec.radii[index]) : 3) +
+              /** @type {number} */ (ring[0]);
+          },
+          radiusUnits: "pixels", pickable: spec.texts !== null,
+          getFillColor: function (/** @type {number} */ index) {
+            return ring[1] ||
+              (fills ? /** @type {number[]} */ (fills[index]).slice(0, 3) : [37, 99, 235]);
+          }
+        });
+      });
+    }
     /** @type {number | undefined} */
     var timer;
     var map = new deck.Deck({
@@ -119,7 +178,8 @@
       /* the hovered point's text, which deck.gl writes as text, never as HTML */
       /** @param {{index: number, layer: any}} info */
       getTooltip: function (info) {
-        var text = spec.texts && info.layer && info.index >= 0 ? spec.texts[info.index] : "";
+        var index = info.layer && info.layer.id !== "pickups" ? selected[info.index] : info.index;
+        var text = spec.texts && info.layer && index !== undefined ? spec.texts[index] : "";
         return text ? {text: text} : null;
       },
       onAfterRender: function () {
@@ -145,11 +205,16 @@
         }, 150);
         return shown;
       },
-      /** @param {{coordinate?: [number, number]}} info */
+      /** @param {{coordinate?: [number, number], viewport?: {zoom: number}}} info */
       onClick: function (info) {
-        if (spec.enabled && info.coordinate) mapPost(element, "click", {
-          longitude: info.coordinate[0], latitude: info.coordinate[1]
-        });
+        if (!spec.enabled || !info.coordinate || !info.viewport) return;
+        var click = {longitude: info.coordinate[0], latitude: info.coordinate[1]};
+        var index = pointAt(spec, selected, info.coordinate, info.viewport.zoom);
+        var point = spec.points[index];
+        /* with its place: the server may have other points by now */
+        mapPost(element, "click", point === undefined ? click : Object.assign(click, {
+          point: index, point_longitude: point[0], point_latitude: point[1]
+        }));
       }
     });
     var observer = new ResizeObserver(function () {
@@ -180,20 +245,33 @@
         });
       });
     });
-    return map;
+    var shownText = "[]";
+    return {
+      deck: map,
+      /* the other layers stay as they are, with the tiles loaded */
+      showSelected: function () {
+        var text = selectedText(element);
+        if (text === shownText) return;
+        shownText = text;
+        selected = JSON.parse(text);
+        map.setProps({layers: layers.concat(selectedLayers())});
+      }
+    };
   }
   /* the maps shown, and those swapped out finalized */
   function syncMaps() {
     maps.forEach(function (map, element) {
       if (!element.isConnected) {
         /** @type {ResizeObserver} */ (element.mapObserver).disconnect();
-        map.finalize();
+        map.deck.finalize();
         maps.delete(element);
       }
     });
     document.querySelectorAll("[data-map]").forEach(function (element) {
       if (!(element instanceof HTMLElement)) return;
       if (!maps.has(element) && element.clientWidth > 0) maps.set(element, drawMap(element));
+      var map = maps.get(element);
+      if (map !== undefined) map.showSelected();
     });
   }
   window.ComposeUI.maps = {sync: syncMaps};

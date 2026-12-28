@@ -76,6 +76,7 @@ from composeui.core._views.files import (
     is_within_roots,
 )
 from composeui.core._views.forms import _RefusingRowView
+from composeui.core._views.graphics import MapView
 from composeui.core._views.navigation import PageNavigation, Router, SidebarView
 from composeui.core._views.tables import RecordTableView, SourceTableView, TableMixin
 from composeui.core.autosave import Autosave
@@ -366,9 +367,9 @@ def _apply_state(view: View, data: dict[str, Any], initial: Optional[View] = Non
                 states.append((current_field, new_value, child_view))
             else:
                 value = CONVERTER.structure(new_value, f.type)
-                if isinstance(current_view, (TableMixin, SourceTableView, LimitedSlider)):
+                if isinstance(current_view, (TableMixin, SourceTableView, LimitedSlider, MapView)):
                     # such as a sort on a column the table no longer sorts, or a slider's
-                    # value out of its limits
+                    # value out of its limits, or the keys that a map no longer selects
                     value = current_view.loadable(f.name, value)
                 setattr(current_view, f.name, value)
 

@@ -226,6 +226,12 @@ declare global {
     tiles: boolean;
     enabled: boolean;
   }
+  /* a map that `maps.js` drew */
+  interface DrawnMap {
+    deck: any;
+    /* mark the points that the page's `[data-map-selected]` names */
+    showSelected(): void;
+  }
   interface MapState {
     latitude: number;
     longitude: number;

@@ -224,7 +224,12 @@ from tests.knob import KnobFormMainView, KnobMainView, KnobView
 from tests.leftpages import LeftPagesMainView
 from tests.links import LinksMainView
 from tests.listview import PIPES, PipesMainView
-from tests.maps import AutoMapMainView, ColoredMapMainView, MapMainView
+from tests.maps import (
+    AutoMapMainView,
+    ColoredMapMainView,
+    MapMainView,
+    SelectingMapMainView,
+)
 from tests.markdown import CAPPED_HELP_HEIGHT, HelpMainView, LongHelpMainView
 from tests.menubutton import MenuButtonMainView
 from tests.meshlight import iso_shares
@@ -1076,6 +1081,61 @@ def test_map_colors_and_sizes_its_points_and_shows_their_text(
         expect(page.get_by_text("<b>Paris</b>", exact=True)).to_be_visible()
         page.mouse.move(center_x + 100, center_y + 100)
         expect(page.get_by_text("<b>Paris</b>", exact=True)).to_be_hidden()
+
+
+def test_a_click_selects_a_map_s_point_on_the_map_shown(browser: Browser) -> None:
+    app = WebApplication(build_main_view=SelectingMapMainView).create_starlette_app()
+    with _serve(app) as url, browser.new_context(base_url=url) as context:
+        page = context.new_page()
+        page.goto("/")
+        region = page.get_by_role("region", name="Stations")
+        expect(region).to_have_attribute("aria-busy", "false")
+        canvas = region.locator("canvas")
+        drawn = canvas.element_handle()
+        bounds = region.bounding_box()
+        assert drawn is not None
+        assert bounds is not None
+        x, y = bounds["x"] + bounds["width"] / 2, bounds["y"] + bounds["height"] / 2
+
+        def click(right: int, selected: str) -> None:
+            page.mouse.click(x + right, y)
+            expect(page.get_by_text(f"Selected: {selected}", exact=True)).to_be_visible()
+
+        # deck.gl loses a click that comes before it follows the pointer, just after its first draw
+        page.mouse.move(x, y)
+        expect(page.get_by_text("Top", exact=True)).to_be_visible()
+        click(0, "top")
+        # each click away from the last one: two clicks at a place soon after each other zoom
+        click(46, "top, far")  # beside a point of radius 3
+        _wait_for_color(canvas, 46, (17, 24, 39))  # its ring
+        click(8, "top, far, low")
+        click(46, "top, low")
+        click(0, "low")
+        _wait_for_color(canvas, 0, (0, 255, 0))  # the selected one is over the other now
+        page.mouse.move(x + 2, y)
+        expect(page.get_by_text("Low", exact=True)).to_be_visible()
+        click(46, "low, far")
+        click(0, "far")
+        _wait_for_color(canvas, 0, (255, 0, 0))
+        with _posted(page):
+            page.get_by_role("button", name="Select low").click()
+        _wait_for_color(canvas, 0, (0, 255, 0))
+        _wait_for_color(canvas, 46, (229, 231, 235))  # no ring: the map's background
+        # the same map all along, with its tiles, not one built at each click
+        assert drawn.evaluate("canvas => canvas.isConnected")
+
+
+def _wait_for_color(canvas: Locator, right: int, color: tuple[int, int, int]) -> None:
+    """Wait until the map shows `color` at `right` pixels right of its center."""
+    image = pytest.importorskip("PIL.Image")
+    shown = None
+    canvas.page.mouse.move(0, 0)  # the box of a point's text is beside the pointer
+    for _ in range(50):
+        pixels = image.open(io.BytesIO(canvas.screenshot())).convert("RGB")
+        shown = pixels.getpixel((pixels.width // 2 + right, pixels.height // 2))
+        if shown == color:
+            return
+    assert shown == color
 
 
 def _is_red(canvas: Locator, x: int, y: int) -> bool:

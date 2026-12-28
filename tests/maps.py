@@ -12,9 +12,13 @@ from composeui.core.view import (
     MapMarker,
     MapPoint,
     MapView,
+    SelectionMode,
     child,
     define_view,
 )
+
+#: the pixels across a degree of longitude at zoom 12
+PIXELS_PER_DEGREE = 256 * 2**12 / 360
 
 
 @define_view
@@ -98,3 +102,46 @@ class ColoredMapMainView(MainView):
         legend_title="Depth (km)",
         point_opacity=1,
     )
+
+
+@define_view
+class SelectingMapMainView(MainView):
+    """A map whose opaque points the user selects, at 40 pixels from each other.
+
+    Two of them are at the center, "low" under "top"; "far" is on their right, and the point on
+    their left has no key. The buttons change the selection and the points as an app does.
+    """
+
+    app_title = "Selecting map"
+    extension = ".maps"
+
+    map: MapView = child(
+        MapView,
+        title="Stations",
+        tiles=False,
+        center=MapPoint(latitude=48.86, longitude=2.35),
+        zoom=12,
+        points=[
+            MapMarker(latitude=48.86, longitude=2.35, value=1, radius=10, text="Low", key="low"),
+            MapMarker(latitude=48.86, longitude=2.35, value=0, radius=6, text="Top", key="top"),
+            MapMarker(latitude=48.86, longitude=2.35 + 40 / PIXELS_PER_DEGREE, value=0, key="far"),
+            MapMarker(latitude=48.86, longitude=2.35 - 40 / PIXELS_PER_DEGREE, value=0),
+        ],
+        color_scale=ColorScale(("#ff0000", "#00ff00"), low=0, high=1),
+        point_opacity=1,
+        selection_mode=SelectionMode.MULTIPLE,
+    )
+    result: LabelView = child(LabelView, text="Selected: none")
+    select_low: ButtonView = child(ButtonView, text="Select low")
+
+    @override
+    def __attrs_post_init__(self) -> None:
+        super().__attrs_post_init__()
+        self.map.selection_changed.connect(self._show)
+        self.select_low.clicked.connect(self._select_low)
+
+    def _show(self) -> None:
+        self.result.text = f"Selected: {', '.join(map(str, self.map.selected_keys)) or 'none'}"
+
+    def _select_low(self) -> None:
+        self.map.selected_keys = ["low"]

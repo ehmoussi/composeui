@@ -4,18 +4,23 @@ from __future__ import annotations
 
 import enum
 import math
+import operator
+from collections.abc import Sequence
 from typing import (
     TYPE_CHECKING,
     Any,
     ClassVar,
     Optional,
     Union,
+    cast,
 )
 
 import attrs
+from typing_extensions import assert_never
 
 from composeui.core._views.base import (
     _COLOR_PATTERN,
+    CONVERTER,
     OMIT,
     UI_TEXT,
     EnlargeMixin,
@@ -23,15 +28,20 @@ from composeui.core._views.base import (
     View,
     _check_height,
     _check_value_format,
+    _fixed,
     define_view,
+    emit_if_made,
+    leave_out,
+    notify_renderer,
 )
 from composeui.core._views.charts import LineStyle
 from composeui.core._views.content import TextRole
+from composeui.core._views.tables import SelectionMode
 from composeui.core.colorscale import ColorScale
 from composeui.core.signal import Signal, SignalNoArgs
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable, Sequence
+    from collections.abc import Iterable
 
 
 #: the latitude of a Web Mercator map's edges, north and south, in degrees
@@ -79,6 +89,27 @@ def _check_map_radius(_point: MapMarker, _attribute: attrs.Attribute[Any], radiu
         raise ValueError(msg)
 
 
+#: what tells a map's marker from the others, such as a record's id
+MapKey = Union[str, int]
+
+
+def _structure_map_key(data: Any, _type: object) -> MapKey:
+    if not isinstance(data, (str, int)):
+        msg = f"Cannot read {data!r} as a map's key: it must be a text or an integer."
+        raise TypeError(msg)
+    return data
+
+
+CONVERTER.register_structure_hook(MapKey, _structure_map_key)
+
+
+def _to_map_key(key: Optional[MapKey]) -> Optional[MapKey]:
+    """Get a marker's key as a string or an int, also from NumPy's, which JSON doesn't take."""
+    if key is None:
+        return None
+    return str(key) if isinstance(key, str) else operator.index(key)
+
+
 #: the radius of a map's point, in pixels
 MAP_POINT_RADIUS = 3.0
 
@@ -88,7 +119,7 @@ class MapMarker(MapPoint):
     """A map's point that carries data: a value that the map colors, a radius, a text on hover.
 
     All arguments are keyword-only. A `value` of None or NaN takes no color of the map's
-    `color_scale`.
+    `color_scale`. The user can select a point that has a `key` (`MapView.selection_mode`).
     """
 
     #: the number that the map's color scale colors; None, or NaN: none
@@ -101,6 +132,9 @@ class MapMarker(MapPoint):
     )
     #: the plain text shown while the pointer is over the point; "": none
     text: str = ""
+    #: what `MapView.selected_keys` names the point by, e.g. a record's id; points of the same
+    #: key are selected together; None: the point can't be selected
+    key: Optional[MapKey] = attrs.field(default=None, converter=_to_map_key)
 
 
 #: the color of a map's points when none has a value
@@ -154,6 +188,29 @@ def map_marks(points: Sequence[MapPoint], scale: ColorScale) -> MapMarks:
     return MapMarks([color or MAP_NO_VALUE_COLOR for color in colors], radii, texts, (low, high))
 
 
+def _to_map_keys(keys: Sequence[MapKey]) -> list[MapKey]:
+    """Get the keys as a list, each once: a table's `selected_ids` too."""
+    unique = dict.fromkeys(str(k) if isinstance(k, str) else operator.index(k) for k in keys)
+    # fixed here: the hook that fixes the lists of the fields runs before this converter
+    return cast("list[MapKey]", _fixed(list(unique), "MapView.selected_keys"))
+
+
+def selected_indexes(points: Sequence[MapPoint], keys: Sequence[MapKey]) -> list[int]:
+    """Get the indexes of the points that a map marks as selected, in the order of the points."""
+    if len(keys) == 0:
+        return []
+    selected = set(keys)
+    return [
+        index
+        for index, point in enumerate(points)
+        if isinstance(point, MapMarker) and point.key in selected
+    ]
+
+
+#: what the log says of saved keys that a map no longer takes
+_KEYS_LEFT_OUT = "Cannot restore all of %s.selected_keys: %d of the %d saved are kept"
+
+
 def _symmetric_span(xs: Sequence[float], center: float) -> float:
     """Get the width around `center` that holds `xs`, all fractions of the world's width."""
     return 2 * max(abs((x - center + 0.5) % 1 - 0.5) for x in xs)
@@ -176,10 +233,78 @@ class MapView(EnlargeMixin, View):
     points have no value shows them in blue, without a legend. A marker also sets its radius,
     and a text that shows while the pointer is over it. The points are translucent, unless
     `point_opacity` is 1.
+
+    `point_clicked` emits the point that the user clicks. With a `selection_mode`, the click also
+    selects the point by its `key`, and the map draws the selected points opaque, in a ring,
+    over the others. `selected_keys` holds their keys, and `selection_changed` emits them when
+    the user changes them. The keys stay when new `points` don't hold them, and the study saves
+    them.
     """
 
     _renderer_key = "map"
     MAX_ZOOM: ClassVar[int] = 19
+
+    def _reconcile_mode(
+        self, attribute: attrs.Attribute[Any], mode: Optional[SelectionMode]
+    ) -> Optional[SelectionMode]:
+        """Keep only the first selected key when the map comes to select a single point."""
+        if mode is SelectionMode.SINGLE and len(self.selected_keys) > 1:
+            self.selected_keys = self.selected_keys[:1]
+        return cast("Optional[SelectionMode]", notify_renderer(self, attribute, mode))
+
+    def _check_selected_keys(
+        self, _attribute: attrs.Attribute[Any], keys: Sequence[MapKey]
+    ) -> None:
+        if self.selection_mode is SelectionMode.SINGLE and len(keys) > 1:
+            msg = (
+                f"Cannot set {type(self).__name__}.selected_keys to {keys}: the map selects a"
+                " single point."
+            )
+            raise ValueError(msg)
+
+    def loadable(self, name: str, value: Any) -> Any:
+        """Get the part of a saved field (`name`) that the map still takes.
+
+        A map that now selects a single point keeps the first of the keys saved.
+        """
+        if (
+            name == "selected_keys"
+            and self.selection_mode is SelectionMode.SINGLE
+            and len(value) > 1
+        ):
+            leave_out(_KEYS_LEFT_OUT, type(self).__name__, 1, len(value))
+            return value[:1]
+        return value
+
+    def click_at(self, latitude: float, longitude: float, point: Optional[MapPoint]) -> None:
+        """Do what the user's click on the map does, on `point`, or on none of its points.
+
+        The backends call it.
+        """
+        self.clicked.emit(latitude, longitude)
+        if point is None:
+            return
+        if isinstance(point, MapMarker) and point.key is not None:
+            self._select(point.key)
+        emit_if_made(self, "point_clicked", point)
+
+    def _select(self, key: MapKey) -> None:
+        """Select the points of `key` as a click does: with MULTIPLE, a second one deselects."""
+        mode = self.selection_mode
+        if mode is None:
+            return
+        keys = list(self.selected_keys)
+        if mode is SelectionMode.SINGLE:
+            selected = [key]
+        elif mode is SelectionMode.MULTIPLE:
+            selected = [kept for kept in keys if kept != key]
+            if len(selected) == len(keys):
+                selected.append(key)
+        else:
+            assert_never(mode)
+        if selected != keys:
+            self.selected_keys = selected
+            emit_if_made(self, "selection_changed", self.selected_keys)
 
     title: str = attrs.field(default="", metadata={UI_TEXT: True})
     #: None fits the points; otherwise the center to keep
@@ -212,6 +337,18 @@ class MapView(EnlargeMixin, View):
     value_format: str = attrs.field(
         default="", validator=[_check_value_format], metadata={OMIT: True}
     )
+    #: how many points a click selects; None: none, and the app alone sets `selected_keys`
+    selection_mode: Optional[SelectionMode] = attrs.field(
+        default=None, on_setattr=_reconcile_mode, metadata={OMIT: True}
+    )
+    #: the keys of the points selected, in the order they were selected, also of points that the
+    #: map doesn't hold
+    selected_keys: Sequence[MapKey] = attrs.field(
+        factory=list[MapKey],
+        converter=_to_map_keys,
+        validator=_check_selected_keys,
+        on_setattr=[attrs.setters.convert, attrs.setters.validate, notify_renderer],
+    )
     #: the opacity of every point: 0 is invisible, and 1 gives the colors of the legend
     point_opacity: float = attrs.field(
         default=0.55,
@@ -226,7 +363,13 @@ class MapView(EnlargeMixin, View):
     user_agent: str = attrs.field(
         default="ComposeUI (+https://github.com/ehmoussi/composeui)", metadata={OMIT: True}
     )
+    #: the user clicked the map, on a point or not: the latitude, then the longitude
     clicked: Signal[float, float] = attrs.Factory(Signal[float, float])
+    #: the user clicked a point, or within a few pixels of it: after `clicked`, and after
+    #: `selection_changed` if the click selected it
+    point_clicked: Signal[MapPoint] = attrs.Factory(Signal[MapPoint])
+    #: the user changed `selected_keys`
+    selection_changed: Signal[Sequence[MapKey]] = attrs.Factory(Signal[Sequence[MapKey]])
     #: the user panned or zoomed; center and zoom already hold the new viewport
     viewport_changed: SignalNoArgs = attrs.Factory(SignalNoArgs)
 
