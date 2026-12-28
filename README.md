@@ -29,6 +29,9 @@ draws it, and the same code runs in three places:
 - **A front end for a solver.** Run a long computation or an external program in the
   background, with a progress bar, its output, and a "Cancel" button
   ([Running work in threads](https://ehmoussi.github.io/composeui/user-guide/threads.html)).
+- **Computations that outlive the app.** Send a long run to a Linux server over SSH, close the app,
+  and get the results back later. This needs a separate package, ComposeUI HPC
+  ([Runs on another machine](https://ehmoussi.github.io/composeui/user-guide/remote-runs.html)).
 - **A dashboard from a dataframe.** Filters, metrics, charts, a map, and a table of a pandas or
   Polars frame, with a download of the rows shown
   ([Dashboards from a dataframe](https://ehmoussi.github.io/composeui/user-guide/dashboards.html)).

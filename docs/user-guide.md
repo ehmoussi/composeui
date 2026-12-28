@@ -104,6 +104,13 @@ not in the package: run them from a clone of the repository (see
   - [Ask before a calculation is stopped](user-guide/tasks.md#ask-before-a-calculation-is-stopped)
   - [Show a run sooner on the web](user-guide/tasks.md#show-a-run-sooner-on-the-web)
   - [Repeat a task](user-guide/tasks.md#repeat-a-task)
+- [Runs on another machine](user-guide/remote-runs.md)
+  - [Install ComposeUI HPC](user-guide/remote-runs.md#install-composeui-hpc)
+  - [When to use ComposeUI HPC](user-guide/remote-runs.md#when-to-use-composeui-hpc)
+  - [How a run works](user-guide/remote-runs.md#how-a-run-works)
+  - [The views of ComposeUI HPC](user-guide/remote-runs.md#the-views-of-composeui-hpc)
+  - [Requirements and limits](user-guide/remote-runs.md#requirements-and-limits)
+  - [Next steps](user-guide/remote-runs.md#next-steps)
 - [Data and services shared by the sessions](user-guide/shared-by-sessions.md)
   - [Data shared by the sessions](user-guide/shared-by-sessions.md#data-shared-by-the-sessions)
     - [Several frames in one value](user-guide/shared-by-sessions.md#several-frames-in-one-value)
@@ -180,6 +187,7 @@ user-guide/dashboards
 user-guide/main-view
 user-guide/threads
 user-guide/tasks
+user-guide/remote-runs
 user-guide/shared-by-sessions
 user-guide/saving-and-loading-state
 user-guide/sqlite-model

@@ -22,6 +22,9 @@ draws it, and the same code runs in three places:
 - **A front end for a solver.** Run a long computation or an external program in the
   background, with a progress bar, its output, and a "Cancel" button. See
   [Running work in threads](user-guide/threads.md).
+- **Computations that outlive the app.** Send a long run to a Linux server over SSH, close the
+  app, and get the results back later. This needs a separate package, ComposeUI HPC. See
+  [Runs on another machine](user-guide/remote-runs.md).
 - **A dashboard from a dataframe.** Filters, metrics, charts, a map, and a table of a pandas or
   Polars frame, with a download of the rows shown. See
   [Dashboards from a dataframe](user-guide/dashboards.md).

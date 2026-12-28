@@ -577,7 +577,8 @@ displacement, so the results app shows no curve and no deformation for it.
 To follow a solver on another machine, copy the three scripts there, and start the app in an SSH
 session. The run ends with the app: before you quit, the app asks. If the connection drops, the run
 can stop, or go on without the app: a terminal multiplexer, such as `tmux`, keeps both. For a
-computation of many hours, use a tool that runs programs apart from the app, such as a scheduler.
+computation of many hours, use a tool that runs programs apart from the app, such as a scheduler or
+[ComposeUI HPC](user-guide/remote-runs.md), a separate package.
 
 The app shows how to:
 
