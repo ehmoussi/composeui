@@ -302,6 +302,12 @@ swaps that the scripts handle.
   `removed` are final. A widget that leaves the page while its script loads never draws. One that
   leaves during its `mount` ends once `mount` gives its `remove`. The fields that change during
   `mount` go to `update` after it.
+- **What a script needs beyond the policy.** `page_policy` (`headers.py`) opens the page's policy to
+  the app's `WebSettings.page_needs`, once for all its sessions: a browser takes the policy with the
+  page, and can't have one per widget. The renderer compares the needs of each `WebWidget` with it.
+  When one is missing, the element has no `data-script`, so `widgets.js` draws nothing and the
+  server's message shows. The check is at the drawing, not at the start: an app can import a
+  package for one of its widgets and never show the others.
 - **A file that doesn't load.** `widgets.js` asks for the script or the stylesheet again after 0.5,
   1 and 2 seconds, each time at another address (`?retry=1`): a browser can keep a failed import at
   its address. It doesn't ask again for a script whose own code is wrong, such as a syntax error.

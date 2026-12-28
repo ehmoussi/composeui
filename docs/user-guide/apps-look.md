@@ -214,9 +214,10 @@ if __name__ == "__main__":
   stylesheet names a font or an image of the folder by its relative path, such as
   `url("fonts/inter.woff2")` in an `@font-face` rule. The server serves no hidden file, no file
   outside the folder, and only stylesheets, fonts, and images.
-- **The checks at start.** The page's policy blocks files from other addresses. So the server
-  refuses to start when a stylesheet is missing, uses `@import`, or names in `url(...)` an
-  address or a file that the folder doesn't serve. List each stylesheet in `stylesheets`
+- **The checks at start.** The page loads the files of a stylesheet only from the folder. So the
+  server refuses to start when a stylesheet is missing, uses `@import`, or names in `url(...)` an
+  address or a file that the folder doesn't serve. It refuses the address even if the app agreed to
+  it for a widget. List each stylesheet in `stylesheets`
   instead of importing it. A stylesheet that you edit while the server runs shows at the next
   page load, and the server checks it again when it starts again.
 - **The parts to select.** Select a part of the page by its `data-cui` attribute, such as

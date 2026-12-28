@@ -71,7 +71,7 @@ from composeui.core.study import open_named_study
 from composeui.core.translation import CATALOGS_DIR, translator
 from composeui.core.view import View
 from composeui.webcore._renderers.navigation import INTERNAL_ROUTE, check_routes
-from composeui.webcore.headers import SecurityHeadersMiddleware
+from composeui.webcore.headers import SecurityHeadersMiddleware, page_policy
 from composeui.webcore.hosts import HostCheckMiddleware, is_ip_address, is_loopback
 from composeui.webcore.icons import icon_url
 from composeui.webcore.limits import BodySizeLimitMiddleware
@@ -232,7 +232,8 @@ def create_starlette_app(  # noqa: PLR0913 (each sets a part of the server)
     there, and each user gets sessions of their own (`MainView.user`). With `logout_url`,
     the route of Log out sends the page there (`MainView.log_out`). The server runs `services`,
     the app's, for all its sessions. It answers only a request for ``localhost``, an IP
-    address or a name of `allowed_hosts` (`HostCheckMiddleware`).
+    address or a name of `allowed_hosts` (`HostCheckMiddleware`). Each response carries the
+    page's security policy, opened to the `page_needs` of `sessions`.
     """
     style_files = StyleFiles(style)
     # after the origin check, which refuses another site's request whoever its user
@@ -282,7 +283,7 @@ def create_starlette_app(  # noqa: PLR0913 (each sets a part of the server)
         ],
         middleware=[
             # outermost: every response, a refusal too, carries them
-            Middleware(SecurityHeadersMiddleware),
+            Middleware(SecurityHeadersMiddleware, policy=page_policy(sessions.page_needs)),
             # before any other: a request for another site's name reaches nothing of the app
             Middleware(HostCheckMiddleware, allowed_hosts=allowed_hosts),
             # before a route reads the body: Starlette would spool an upload of any size
@@ -900,6 +901,7 @@ class WebApplication(Application[MainViewT]):
             # the template's: the same numbers for each session, whatever opens first
             field_ids=FieldIds(self.main_view),
             kept_pages=settings.kept_pages,
+            page_needs=settings.page_needs,
         )
         try:
             return create_starlette_app(

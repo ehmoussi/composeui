@@ -108,8 +108,8 @@ class StyleFiles:
     def _check_urls(self, stylesheet: str, text: str) -> None:
         """Raise `ValueError` for what the page couldn't load of `stylesheet`'s.
 
-        The page's policy blocks other addresses, and the browser drops what it can't
-        load without a word: the app would look half styled.
+        By default, the page's policy blocks other addresses, and the browser drops what it
+        can't load without a word: the app would look half styled.
         """
         text = COMMENT.sub("", text)
         if IMPORT.search(text):

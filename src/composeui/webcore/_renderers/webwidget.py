@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import json
 import logging
+import threading
 from typing import TYPE_CHECKING, Any, Final, cast
 from urllib.parse import quote
 
@@ -28,7 +29,13 @@ from composeui.core._views.base import (
 )
 from composeui.core.registry import web_widget
 from composeui.core.view import CONVERTER, FormRowView, View
-from composeui.core.webwidget import JS_TWO_WAY
+from composeui.core.webwidget import (
+    JS_TWO_WAY,
+    NO_NEEDS,
+    joined_needs,
+    missing_needs,
+    needs_code,
+)
 from composeui.webcore.markup import Html
 from composeui.webcore.webrenderer import _WHOLE, UnsupportedEventError, WebRenderer
 
@@ -37,7 +44,12 @@ if TYPE_CHECKING:
 
     from attrs import AttrsInstance
 
+    from composeui.core.webwidget import PageNeeds
+
 _LOGGER = logging.getLogger("COMPOSEUI")
+#: the views that the log said don't show, by key, each with what the app has to agree to
+_REFUSED: set[tuple[str, str]] = set()
+_REFUSED_LOCK = threading.Lock()
 #: what the page knows of the view beside its own fields: shown, enabled, its tooltip
 _STATE: Final = ""
 #: the fields of a form row that its script's element follows: its label, and its error
@@ -143,6 +155,12 @@ class WebWidgetRenderer(WebRenderer[View]):
         self._changed: set[str] = set()
         self._refresh_dispatcher.update(dict.fromkeys(self._fields, self._mark_dirty))
         self._is_row = isinstance(view, FormRowView)
+        key = type(view)._renderer_key  # noqa: SLF001 (the views' own rule)
+        assert key is not None  # `define_view` asks for one with a script
+        widget = web_widget(key)
+        assert widget is not None  # the registry gives this renderer to such views only
+        self._key = key
+        self._widget = widget
         if self._is_row:
             self._refresh_dispatcher.update(dict.fromkeys(_ROW_FIELDS, self._mark_dirty))
 
@@ -177,27 +195,64 @@ class WebWidgetRenderer(WebRenderer[View]):
             # in the order of the fields, the state first
             names = [name for name in (_STATE, *self._fields) if name in changed]
             return Markup("").join(self._part_html(name, oob=True) for name in names)
-        key = type(self._view)._renderer_key  # noqa: SLF001 (the views' own rule)
-        assert key is not None  # `define_view` asks for one with a script
-        widget = web_widget(key)
-        assert widget is not None  # the registry gives this renderer to such views only
+        key, widget = self._key, self._widget
+        is_agreed = self._is_agreed
+        if not is_agreed:
+            self._log_refused(key, widget.needs)
         folder = f"/_composeui/widget-files/{key}/"
+        # without its files, the page's script leaves the message in the widget's place
+        files = Html(' data-script="{}" data-stylesheets="{}" aria-busy="true"').format(
+            folder + quote(widget.script),
+            json.dumps([folder + quote(name) for name in widget.stylesheets]),
+        )
+        tr = self._view.tr
         return Html(
-            '<div {root}{row}><div data-web-widget="{widget_id}" data-script="{script}"'
-            ' data-stylesheets="{stylesheets}" aria-busy="true"></div>'
-            '<div role="alert" class="alert alert-error alert-soft" hidden>{failed}</div>'
+            '<div {root}{row}><div data-web-widget="{widget_id}"{files}></div>'
+            '<div role="alert" class="alert alert-error alert-soft"{hidden}>{failed}</div>'
             "{parts}</div>"
         ).format(
             root=self._root_attributes(oob=False),
             # a group, as a script can draw several controls: the row's label names it
             row=self._row_attributes() + Markup(' role="group"') if self._is_row else "",
             widget_id=self.widget_id,
-            script=folder + quote(widget.script),
-            stylesheets=json.dumps([folder + quote(name) for name in widget.stylesheets]),
-            failed=self._view.tr("This widget can't be shown. Reload the page to try again."),
+            files=files if is_agreed else "",
+            hidden=Markup(" hidden") if is_agreed else "",
+            failed=tr("This widget can't be shown. Reload the page to try again.")
+            if is_agreed
+            else tr("This widget can't be shown: the app doesn't allow what it needs."),
             parts=Markup("").join(
                 self._part_html(name, oob=False) for name in (_STATE, *self._fields)
             ),
+        )
+
+    @property
+    def _agreed_needs(self) -> PageNeeds:
+        return NO_NEEDS if self._target is None else self._target.page_needs
+
+    @property
+    def _is_agreed(self) -> bool:
+        """Whether the app agreed to all that the script needs: else the page draws nothing."""
+        needs = self._widget.needs
+        return needs == NO_NEEDS or missing_needs(needs, self._agreed_needs) == NO_NEEDS
+
+    @property
+    @override
+    def takes_events(self) -> bool:
+        return super().takes_events and self._is_agreed
+
+    def _log_refused(self, key: str, needs: PageNeeds) -> None:
+        """Log once what to write for the app to agree to the script's `needs`."""
+        # with what the app agreed to before: the line replaces its own
+        code = needs_code(joined_needs(self._agreed_needs, needs))
+        with _REFUSED_LOCK:
+            if (key, code) in _REFUSED:
+                return
+            _REFUSED.add((key, code))
+        _LOGGER.error(
+            "%s doesn't show: its script needs more than the page allows. If you agree, write"
+            " this in the app's WebSettings: page_needs=%s",
+            type(self._view).__name__,
+            code,
         )
 
     def _part_html(self, name: str, *, oob: bool) -> Markup:

@@ -307,10 +307,84 @@ file, or a file of another type.
   own.
 - **Other files:** find their address with `new URL("./needle.svg", import.meta.url)`.
 
-The page's security policy applies to your script too. It can't load a file from another site, nor
-use `eval`, `new Function`, WebAssembly, or a `<style>` element. It can set the `style` of an
-element. Copy the libraries that you use into the folder. Some of them have a version or an option
-without `eval`.
+### Ask for what the page refuses
+
+By default, the page refuses to load anything from another site. It also refuses `eval`,
+`new Function`, WebAssembly, and a `<style>` element. A script can set the `style` of an element.
+
+The first choice is to do without: copy the libraries that you use into the folder. Some of them
+have a version or an option without `eval`, or with their styles in a file.
+
+When the script can't do without, say what it needs with a `PageNeeds`. Here, a map shows images of
+another site:
+
+```python
+from pathlib import Path
+
+import composeui as cui
+
+
+@cui.define_view(
+    renderer_key="acme_map.map",
+    web=cui.WebWidget(
+        folder=Path(__file__).parent / "static",
+        script="map.js",
+        needs=cui.PageNeeds(images_from=["https://tiles.example.org"]),
+    ),
+)
+class MapView(cui.View):
+    zoom: int = 3
+```
+
+The script, `static/map.js`, shows an image of that site:
+
+```javascript
+/* static/map.js */
+export function mount(element, view) {
+  const tile = document.createElement("img");
+  tile.alt = "Map";
+  tile.src = `https://tiles.example.org/${view.zoom}/0/0.png`;
+  element.append(tile);
+}
+```
+
+**The app has to agree.** Its developer writes the same needs in the settings of the web server:
+
+```python
+web_settings = cui.WebSettings(
+    page_needs=cui.PageNeeds(images_from=["https://tiles.example.org"]),
+)
+cui.run(MapMainView, web_settings=web_settings)
+```
+
+Until then, a message takes the widget's place, and the rest of the page works. The log gives the
+line to copy. When a new version of a package needs more, the same message shows. So the page allows
+nothing more without the app's developer.
+
+| Need | What a script can then do | What to know before you agree |
+| --- | --- | --- |
+| `images_from=[...]` | Show images of these sites | Each site sees the IP address of the user |
+| `data_from=[...]` | Ask these sites for data | A script can also send them what the page shows |
+| `scripts_from=[...]` | Run the scripts of these sites | They can do all that the user can in the app |
+| `styles_from=[...]` | Use their stylesheets | They can change the look of the whole page |
+| `fonts_from=[...]` | Use their fonts | Each site sees the IP address of the user |
+| `frames_from=[...]` | Show their pages in a frame | The user can take the frame for a part of the app |
+| `webassembly=True` | Run WebAssembly | |
+| `eval=True` | Run a text as code, with `eval` or `new Function` | A user's text that reaches it runs as code |
+| `workers=True` | Start a worker from code that it makes | A worker from a file of the folder needs nothing |
+
+- **A site is an address without a path,** such as `"https://tiles.example.org"`. Give the port if
+  it isn't the usual one. `"https://*.example.org"` stands for every site under `example.org`, and
+  `"https://*"` for every site. In `scripts_from`, `"https://*"` ends the protection against scripts
+  that aren't yours. `data_from` also takes a `wss://` address, for a WebSocket.
+- **The app agrees to each need as the widget writes it.** `"https://*.example.org"` in the settings
+  doesn't agree to a widget's `"https://tiles.example.org"`, nor `eval` to its `webassembly`.
+- **The agreement holds for the whole page.** A browser has one policy for a page, so every script
+  of the page can use what the app agreed to for one widget.
+- **The other site has its say too.** To give data, fonts or modules to the page, it must allow
+  other sites, with the `Access-Control-Allow-Origin` header. A site can also refuse to show in a
+  frame.
+- **No need allows a `<style>` element.** Put the styles in a stylesheet of the folder.
 
 ## Write the script in TypeScript
 
@@ -378,6 +452,8 @@ and needs nothing else:
 from acme_dial import DialView
 ```
 
+- **Tell what the app has to agree to.** When the script has
+  [needs](#ask-for-what-the-page-refuses), give the line to copy in the package's README.
 - **Include the scripts in the wheel.** Some build tools leave out the files that aren't Python.
 - **Start the `renderer_key` with the package's name,** such as `"acme_dial.dial"`. A second class
   that gives another script for the same key raises `ValueError`.

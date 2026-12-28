@@ -16,6 +16,7 @@ from composeui.core._turns import waiting_for_page
 from composeui.core._views.base import View, view_fields
 from composeui.core._views.navigation import TAB_QUERY as _TAB_QUERY
 from composeui.core.jobs import TURNS, current_job
+from composeui.core.webwidget import NO_NEEDS
 from composeui.webcore.changes import collect_dirty
 
 if TYPE_CHECKING:
@@ -152,6 +153,8 @@ class RenderTarget:
         #: the renderers changed outside any request (`call_on_main_thread` from another
         #: thread), to send with the next response: no response was there to carry them
         self.pending: dict[str, WebRenderer[Any]] = {}
+        #: what the app lets the page's scripts do (`WebSettings.page_needs`)
+        self.page_needs = NO_NEEDS
         #: the session closed: nothing runs in it anymore, a job's outcome included
         self.has_ended = False
         #: the session's id, which its tab's addresses hold, with a session per tab

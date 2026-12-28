@@ -7,8 +7,9 @@ script gets the view's fields, and changes the fields that the view lets it chan
 
 from __future__ import annotations
 
+import re
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Final
+from typing import TYPE_CHECKING, Any, Callable, Final
 
 import attrs
 
@@ -17,7 +18,7 @@ from composeui.core._files import folder_file
 if TYPE_CHECKING:
     from collections.abc import Iterable
 
-__all__ = ["JS_TWO_WAY", "WebWidget"]
+__all__ = ["JS_TWO_WAY", "PageNeeds", "WebWidget"]
 
 #: Field metadata key for a field that the script of a `WebWidget` can change: True. The view
 #: needs a signal named after the field, such as ``value_changed`` for ``value``, which emits
@@ -34,6 +35,123 @@ WIDGET_SUFFIXES: Final = frozenset(
 
 def _names(names: Iterable[str]) -> tuple[str, ...]:
     return tuple(names)
+
+
+#: a site that the page's policy can name: no path, nor what would end the policy's directive.
+#: `*` alone names every site, and `*.` before a name those under it
+_SITE = re.compile(r"(?P<scheme>[a-z]+)://(\*|(\*\.)?[a-z0-9-]+(\.[a-z0-9-]+)*)(:[0-9]{1,5})?")
+
+
+def _checked_sites(sites: Iterable[str], schemes: tuple[str, ...]) -> tuple[str, ...]:
+    """Get each site once; raise unless it is one, whose address starts with one of `schemes`."""
+    if isinstance(sites, str):
+        msg = f"{sites!r} is a text: give a list of sites, such as [{sites!r}]"
+        raise TypeError(msg)
+    found = []
+    for given in sites:
+        site = given.lower()
+        site = site.removesuffix("/")
+        match = _SITE.fullmatch(site)
+        if match is None or match["scheme"] not in schemes:
+            msg = (
+                f"{given!r} isn't a site: give its address without a path, such as"
+                " 'https://tiles.example.org'"
+            )
+            raise ValueError(msg)
+        found.append(site)
+    return tuple(dict.fromkeys(found))
+
+
+def _sites(sites: Iterable[str]) -> tuple[str, ...]:
+    return _checked_sites(sites, ("https", "http"))
+
+
+def _data_sites(sites: Iterable[str]) -> tuple[str, ...]:
+    return _checked_sites(sites, ("https", "http", "wss", "ws"))
+
+
+#: not a converter: "False", as a settings file gives it, would open the page
+_IS_BOOL = attrs.validators.instance_of(bool)
+
+
+@attrs.frozen(kw_only=True)
+class PageNeeds:
+    """What a script needs that the page refuses by default, such as images of another site.
+
+    A `WebWidget` says what its script needs, and the app agrees with the same in
+    `WebSettings.page_needs`. A site is an address without a path, such as
+    ``"https://tiles.example.org"``. ``"https://*.example.org"`` names every site under
+    ``example.org``. The app agrees to each site as the widget writes it. What the app agrees to
+    holds for the whole page, not for one widget.
+    """
+
+    #: the sites whose images the page can show
+    images_from: tuple[str, ...] = attrs.field(default=(), converter=_sites)
+    #: the sites that a script can ask for data, such as with ``fetch``, or ``wss://`` for a
+    #: WebSocket. A script can also send them what it reads in the page
+    data_from: tuple[str, ...] = attrs.field(default=(), converter=_data_sites)
+    #: the sites whose scripts the page can run. They can do all that the app's own can
+    scripts_from: tuple[str, ...] = attrs.field(default=(), converter=_sites)
+    #: the sites whose stylesheets the page can use
+    styles_from: tuple[str, ...] = attrs.field(default=(), converter=_sites)
+    #: the sites whose fonts the page can use
+    fonts_from: tuple[str, ...] = attrs.field(default=(), converter=_sites)
+    #: the sites whose pages a script can show in a frame
+    frames_from: tuple[str, ...] = attrs.field(default=(), converter=_sites)
+    #: a script can run WebAssembly
+    webassembly: bool = attrs.field(default=False, validator=_IS_BOOL)
+    #: a script can run a text as code, with ``eval`` or ``new Function``. A text that got past
+    #: a script's checks could then run too. The browser then runs WebAssembly too, but a widget
+    #: that needs `webassembly` still needs the app to agree to it
+    eval: bool = attrs.field(default=False, validator=_IS_BOOL)
+    #: a script can start a worker from code that it makes (a ``blob:`` address). A worker from a
+    #: file of the widget's folder needs nothing
+    workers: bool = attrs.field(default=False, validator=_IS_BOOL)
+
+
+#: a script that needs nothing more than the page allows, or an app that agreed to nothing
+NO_NEEDS: Final = PageNeeds()
+
+
+def _combined(
+    first: PageNeeds,
+    second: PageNeeds,
+    sites: Callable[[tuple[str, ...], tuple[str, ...]], tuple[str, ...]],
+    flag: Callable[[bool, bool], bool],
+) -> PageNeeds:
+    values: dict[str, Any] = {}
+    for field in attrs.fields(PageNeeds):
+        one, other = getattr(first, field.name), getattr(second, field.name)
+        values[field.name] = flag(one, other) if isinstance(one, bool) else sites(one, other)
+    return PageNeeds(**values)
+
+
+def missing_needs(needs: PageNeeds, agreed: PageNeeds) -> PageNeeds:
+    """Get the part of `needs` that `agreed` doesn't hold."""
+    return _combined(
+        needs,
+        agreed,
+        lambda wanted, given: tuple(site for site in wanted if site not in given),
+        lambda wanted, given: wanted and not given,
+    )
+
+
+def joined_needs(first: PageNeeds, second: PageNeeds) -> PageNeeds:
+    """Get what either of the two holds."""
+    return _combined(
+        first, second, lambda one, other: (*one, *other), lambda one, other: one or other
+    )
+
+
+def needs_code(needs: PageNeeds) -> str:
+    """Write `needs` as an app's code does, without what it leaves out."""
+    values = {field.name: getattr(needs, field.name) for field in attrs.fields(PageNeeds)}
+    arguments = [
+        f"{name}={list(value) if isinstance(value, tuple) else value}"
+        for name, value in values.items()
+        if value
+    ]
+    return f"cui.PageNeeds({', '.join(arguments)})"
 
 
 def _resolved(folder: str | Path) -> Path:
@@ -54,6 +172,9 @@ class WebWidget:
     script: str
     #: the stylesheets that the page loads before it draws the widget, by their path in `folder`
     stylesheets: tuple[str, ...] = attrs.field(default=(), converter=_names)
+    #: what the script needs that the page refuses by default. The page draws the widget only once
+    #: the app agrees to all of it (`WebSettings.page_needs`)
+    needs: PageNeeds = attrs.field(factory=PageNeeds)
 
     def __attrs_post_init__(self) -> None:
         for name, suffixes in (

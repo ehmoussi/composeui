@@ -12,6 +12,7 @@ pytest.importorskip("httpx2" if sys.version_info >= (3, 11) else "httpx")
 
 import contextlib
 import json
+from html import unescape
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Optional
 
@@ -25,6 +26,7 @@ from composeui.core.renderer import RendererContainer
 from composeui.webcore._renderers.forms import WebFormLabelRenderer
 from composeui.webcore._renderers.webwidget import RefusedValueError, WebWidgetRenderer
 from composeui.webcore.changes import collect_dirty
+from composeui.webcore.headers import page_policy
 from composeui.webcore.webapplication import WebApplication
 from composeui.webcore.webrenderer import handle_event, render_dirty
 from tests.knob import KnobFormMainView, KnobMainView, KnobView
@@ -491,3 +493,111 @@ def test_a_folder_s_secrets_pages_and_links_out_of_it_stay_on_the_server(tmp_pat
     assert {name for name, status in answers.items() if status == 200} == {"page.js"}
     # opened on its own, a drawing runs no script
     assert "default-src 'none'" in drawing.headers["content-security-policy"]
+
+
+_MAP_NEEDS = cui.PageNeeds(images_from=["https://tiles.example.org"], workers=True)
+
+
+@cui.define_view(
+    renderer_key="tests_map.map",
+    web=cui.WebWidget(
+        folder=Path(__file__).parent.parent / "knob_files", script="knob.js", needs=_MAP_NEEDS
+    ),
+)
+class _MapView(cui.View):
+    zoom: int = attrs.field(default=3, metadata={cui.JS_TWO_WAY: True})
+    zoom_changed: cui.Signal[int] = attrs.field(factory=cui.Signal)
+
+
+@cui.define_view
+class _MapMainView(cui.MainView):
+    map: _MapView = cui.child(_MapView)
+
+
+class _MapApp(WebApplication[_MapMainView]):
+    def __init__(self, needs: cui.PageNeeds) -> None:
+        super().__init__(build_main_view=_MapMainView, settings=cui.WebSettings(page_needs=needs))
+        self.maps: list[_MapView] = []
+
+    @override
+    def setup_session(self, main_view: _MapMainView) -> None:
+        self.maps.append(main_view.map)
+
+
+def _map_page(needs: cui.PageNeeds) -> tuple[str, str, int]:
+    """Get the page of the app that agreed to `needs`, its policy, and the zoom once 5 is posted."""
+    app = _MapApp(needs)
+    with _Browser(app.create_starlette_app()) as client:
+        response = client.get("/")
+        (shown,) = app.maps
+        client.post(
+            f"/_composeui/widget/{_widget_id(shown.renderer)}",
+            data={"event": "input", "field": "zoom", "value": "5"},
+        )
+        return response.text, response.headers["content-security-policy"], shown.zoom
+
+
+def _errors(caplog: pytest.LogCaptureFixture) -> list[str]:
+    return [record.getMessage() for record in caplog.records if record.levelname == "ERROR"]
+
+
+def test_a_widget_shows_once_the_app_agrees_to_what_its_script_needs(
+    caplog: pytest.LogCaptureFixture, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr("composeui.webcore._renderers.webwidget._REFUSED", set())
+
+    # a part of it isn't enough
+    html, policy, zoom = _map_page(cui.PageNeeds(workers=True, webassembly=True))
+    assert "tests_map.map/knob.js" not in html
+    assert "This widget can't be shown: the app doesn't allow what it needs." in unescape(html)
+    assert "tiles.example.org" not in policy
+    assert zoom == 3  # the server takes nothing from a widget that the page doesn't draw
+    (message,) = _errors(caplog)
+    assert message.startswith("_MapView doesn't show")
+    # what the app agreed to before stays in the line to copy
+    assert message.endswith(
+        "WebSettings: page_needs=cui.PageNeeds("
+        "images_from=['https://tiles.example.org'], webassembly=True, workers=True)"
+    )
+    _map_page(cui.PageNeeds(workers=True, webassembly=True))
+    assert _errors(caplog) == [message]  # not at each page
+
+    html, policy, zoom = _map_page(_MAP_NEEDS)
+    assert "tests_map.map/knob.js" in html
+    assert "img-src 'self' data: https://tiles.example.org;" in policy
+    assert zoom == 5
+
+
+def test_the_page_s_policy_opens_only_to_what_the_app_agreed_to() -> None:
+    needs = cui.PageNeeds(
+        images_from=["https://i.org"],
+        data_from=["wss://d.org"],
+        scripts_from=["https://s.org"],
+        styles_from=["https://c.org"],
+        fonts_from=["https://f.org"],
+        frames_from=["https://g.org"],
+        webassembly=True,
+        eval=True,
+        workers=True,
+    )
+    assert page_policy(needs).split("; ") == [
+        "default-src 'self'",
+        "script-src 'self' https://s.org 'wasm-unsafe-eval' 'unsafe-eval'",
+        "style-src 'self' https://c.org",
+        "style-src-attr 'unsafe-inline'",
+        "img-src 'self' data: https://i.org",
+        "object-src 'none'",
+        "connect-src 'self' https://tile.openstreetmap.org wss://d.org",
+        "base-uri 'none'",
+        "form-action 'self'",
+        "frame-ancestors 'none'",
+        "font-src 'self' https://f.org",
+        "frame-src 'self' https://g.org",
+        "worker-src 'self' blob:",
+    ]
+    assert page_policy(cui.PageNeeds()) == (
+        "default-src 'self'; script-src 'self'; style-src 'self'; style-src-attr 'unsafe-inline';"
+        " img-src 'self' data:; object-src 'none';"
+        " connect-src 'self' https://tile.openstreetmap.org; base-uri 'none'; form-action 'self';"
+        " frame-ancestors 'none'"
+    )

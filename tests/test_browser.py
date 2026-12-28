@@ -40,7 +40,7 @@ import uvicorn
 from playwright.sync_api import Browser, Error, expect, sync_playwright
 from starlette.applications import Starlette
 from starlette.concurrency import run_in_threadpool
-from starlette.responses import HTMLResponse, PlainTextResponse
+from starlette.responses import FileResponse, HTMLResponse, PlainTextResponse, Response
 from starlette.routing import Route as StarletteRoute
 
 from composeui.core import chartimage
@@ -144,8 +144,8 @@ from composeui.core.view import (
     grid_cell,
 )
 from composeui.core.webstyle import Palette, Theme, WebStyle
-from composeui.core.webwidget import JS_TWO_WAY, WebWidget
-from composeui.webcore import order
+from composeui.core.webwidget import JS_TWO_WAY, PageNeeds, WebWidget
+from composeui.webcore import headers, order
 from composeui.webcore.order import ORDER_TIMEOUT
 from composeui.webcore.page import ANSWER_HEADER, PAGE_VERSION
 from composeui.webcore.webapplication import WebApplication, WebModelApplication
@@ -19927,12 +19927,20 @@ class _DialRouter(Router):
 
 
 def _dial_app(
-    folder: Path, *, script: str = _DIAL, value: int = 1, is_slow: bool = False
+    folder: Path,
+    *,
+    script: str = _DIAL,
+    value: int = 1,
+    is_slow: bool = False,
+    needs: PageNeeds = PageNeeds(),  # noqa: B008 (frozen)
 ) -> Starlette:
     """Build an app whose dial `script` draws, with buttons that change the view."""
     (folder / "dial.js").write_text(script, encoding="utf-8")
 
-    @define_view(renderer_key="tests_browser.dial", web=WebWidget(folder=folder, script="dial.js"))
+    @define_view(
+        renderer_key="tests_browser.dial",
+        web=WebWidget(folder=folder, script="dial.js", needs=needs),
+    )
     class _DialView(View):
         value: int = attrs.field(default=1, metadata={JS_TWO_WAY: True})
         is_slow: bool = False
@@ -20021,6 +20029,116 @@ def test_a_script_that_fails_leaves_a_message_in_its_place_and_the_page_works(
         page.get_by_role("button", name="Seven").click()  # a change raises no error
         page.get_by_role("button", name="Hide").click()
         expect(page.get_by_text("This widget can't be shown.")).to_be_hidden()
+
+
+#: a script that does what its view's `need` names with the files of `site`, and says it did
+_NEEDY = """
+const loaded = (tag, address, values) => new Promise((resolve, reject) => {
+  const made = Object.assign(document.createElement(tag), values, address);
+  made.onload = resolve;
+  made.onerror = () => reject(new Error(tag + " refused"));
+  document.body.append(made);
+});
+const uses = {
+  images_from: (site) => loaded("img", {src: site + "/dot.svg"}, {}),
+  data_from: async (site) => (await fetch(site + "/dot.svg")).text(),
+  scripts_from: (site) => loaded("script", {src: site + "/ok.js"}, {}),
+  styles_from: (site) => loaded("link", {href: site + "/ok.css"}, {rel: "stylesheet"}),
+  fonts_from: (site) => new FontFace("other", `url(${site}/font.woff2)`).load(),
+  frames_from: (site) => new Promise((resolve) => {
+    addEventListener("message", resolve);
+    loaded("iframe", {src: site + "/frame.html"}, {});
+  }),
+  webassembly: () => WebAssembly.compile(new Uint8Array([0, 97, 115, 109, 1, 0, 0, 0])),
+  eval: () => new Function("return 1")(),
+  workers: () => new Promise((resolve) => {
+    const code = URL.createObjectURL(new Blob(["postMessage(1)"], {type: "text/javascript"}));
+    new Worker(code).onmessage = resolve;
+  }),
+};
+export async function mount(element, view) {
+  await uses[view.need](view.site);
+  element.textContent = "Used " + view.need;
+}
+"""
+
+
+@pytest.fixture(scope="module")
+def other_site() -> Iterator[str]:
+    """Serve the files of another site: another port is another origin."""
+
+    def file(path: str, content: str, media_type: str) -> StarletteRoute:
+        async def endpoint(_request: Request) -> Response:
+            return Response(
+                content, media_type=media_type, headers={"Access-Control-Allow-Origin": "*"}
+            )
+
+        return StarletteRoute(path, endpoint)
+
+    async def font(_request: Request) -> Response:
+        static = Path(headers.__file__).parent / "static"
+        return FileResponse(
+            static / "hanken-grotesk.woff2", headers={"Access-Control-Allow-Origin": "*"}
+        )
+
+    dot = '<svg xmlns="http://www.w3.org/2000/svg" width="1" height="1"/>'
+    frame = '<script>parent.postMessage("shown", "*")</script>'
+    site = Starlette(
+        routes=[
+            file("/dot.svg", dot, "image/svg+xml"),
+            file("/ok.js", "window.ok = 1", "text/javascript"),
+            file("/ok.css", "body {}", "text/css"),
+            file("/frame.html", frame, "text/html"),
+            StarletteRoute("/font.woff2", font),
+        ]
+    )
+    with _serve(site) as url:
+        yield url
+
+
+@pytest.mark.parametrize("need", [field.name for field in attrs.fields(PageNeeds)])
+def test_a_script_does_what_the_app_agreed_to(
+    browser: Browser, tmp_path: Path, other_site: str, need: str
+) -> None:
+    (tmp_path / "needy.js").write_text(_NEEDY, encoding="utf-8")
+    # the field's name comes from the class: no checker can tell its type
+    values: dict[str, Any] = {need: [other_site] if need.endswith("_from") else True}
+    needs = PageNeeds(**values)
+
+    @define_view(
+        renderer_key="tests_browser.needy",
+        web=WebWidget(folder=tmp_path, script="needy.js", needs=needs),
+    )
+    class _NeedyView(View):
+        need: str = ""
+        site: str = ""
+
+    @define_view
+    class _NeedyMainView(MainView):
+        needy: View = attrs.field(factory=lambda: _NeedyView(need=need, site=other_site))
+
+    app = WebApplication(
+        build_main_view=_NeedyMainView, settings=WebSettings(page_needs=needs)
+    ).create_starlette_app()
+    with _serve(app) as url, browser.new_context(base_url=url) as context:
+        page = context.new_page()
+        page.goto("/")
+        expect(page.get_by_text(f"Used {need}")).to_be_visible()
+
+
+def test_a_widget_whose_needs_the_app_didn_t_agree_to_leaves_a_message(
+    browser: Browser, tmp_path: Path
+) -> None:
+    app = _dial_app(tmp_path, needs=PageNeeds(webassembly=True))
+    with _serve(app) as url, browser.new_context(base_url=url) as context:
+        page = context.new_page()
+        page.goto("/")
+        message = page.get_by_text("the app doesn't allow what it needs")
+        expect(message).to_be_visible()
+        page.get_by_role("button", name="Seven").click()  # the rest of the page works
+        page.get_by_role("button", name="Hide").click()
+        expect(message).to_be_hidden()
+        assert page.evaluate("window.dialLog") is None
 
 
 @pytest.mark.parametrize("update", ["update(", "async update("])

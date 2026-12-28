@@ -9,6 +9,7 @@ import pytest
 
 import composeui as cui
 from composeui.core.registry import web_widget
+from composeui.core.webwidget import joined_needs, missing_needs, needs_code
 
 
 @pytest.fixture
@@ -99,3 +100,61 @@ def test_a_web_widget_takes_a_folder_relative_to_where_the_app_starts(
     monkeypatch.chdir(folder.parent)
     widget = cui.WebWidget(folder=Path(folder.name), script="dial.js")
     assert widget.folder == folder.resolve()
+
+
+def test_a_site_is_an_address_without_a_path() -> None:
+    needs = cui.PageNeeds(
+        images_from=["https://Tiles.example.org/", "https://tiles.example.org"],
+        fonts_from=["https://*.example.org", "http://10.0.0.7:8000", "https://*"],
+        data_from=["wss://live.example.org"],
+    )
+    assert needs.images_from == ("https://tiles.example.org",)
+    assert needs.fonts_from == ("https://*.example.org", "http://10.0.0.7:8000", "https://*")
+    assert needs.data_from == ("wss://live.example.org",)
+
+
+@pytest.mark.parametrize(
+    "site",
+    [
+        "tiles.example.org",
+        "https://example.org/tiles",
+        "https://example.org; script-src *",
+        "https://example.org 'unsafe-eval'",
+        "https://example.org\n",
+        "https://",
+        "https://a.*.org",
+        "https://example.org:\u0663",  # a digit that no header holds
+        "https://my_host.org",  # the browser matches neither this name nor the next
+        "http://[::1]:80",
+        "wss://live.example.org",
+        "data:",
+        "*",
+    ],
+)
+def test_what_isn_t_a_site_is_refused(site: str) -> None:
+    """It would end the policy's directive, or open more than the app's developer reads."""
+    with pytest.raises(ValueError, match="isn't a site"):
+        cui.PageNeeds(images_from=[site])
+
+
+def test_a_site_given_without_a_list_is_refused() -> None:
+    with pytest.raises(TypeError, match=r"such as \['https://example\.org'\]"):
+        cui.PageNeeds(images_from="https://example.org")
+
+
+def test_a_text_doesn_t_open_the_page() -> None:
+    """As a settings file or a variable gives it: any text, "False" too, would count as yes."""
+    with pytest.raises(TypeError, match="'eval' must be"):
+        cui.PageNeeds(eval="False")  # type: ignore[arg-type] # ty: ignore[invalid-argument-type]
+
+
+def test_the_needs_that_an_app_didn_t_agree_to_and_the_code_that_agrees() -> None:
+    agreed = cui.PageNeeds(images_from=["https://a.org"], webassembly=True, eval=True)
+    needs = cui.PageNeeds(images_from=["https://b.org", "https://a.org"], webassembly=True)
+
+    assert missing_needs(needs, agreed) == cui.PageNeeds(images_from=["https://b.org"])
+    assert missing_needs(agreed, agreed) == cui.PageNeeds()
+    code = needs_code(joined_needs(agreed, needs))
+    assert code == (
+        "cui.PageNeeds(images_from=['https://a.org', 'https://b.org'], webassembly=True, eval=True)"
+    )
