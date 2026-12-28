@@ -57,6 +57,11 @@ backends' modules included, can change in any release without an entry here.
   `UndeformedSurface()` its surface, translucent. Each has an `opacity`. The automatic fit and the
   preset views then fit both. See
   [Deformation](https://ehmoussi.github.io/composeui/widgets/meshes.html#deformation).
+- `Mesh.from_vtk` takes a dataset of blocks: a `vtkMultiBlockDataSet`, a PyVista `MultiBlock`, or a
+  `vtkPartitionedDataSetCollection`, which VTK's reader of Exodus files gives. Each block becomes a
+  group of the mesh, and the blocks share the points that have the same coordinates and values.
+  Before, it raised a `TypeError`. See
+  [Blocks of a VTK dataset](https://ehmoussi.github.io/composeui/widgets/meshes-from-other-libraries.html#blocks-of-a-vtk-dataset).
 
 ### Changed
 

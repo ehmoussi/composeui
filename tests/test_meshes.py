@@ -2167,7 +2167,7 @@ def test_a_mefikit_mesh_keeps_its_cells_their_order_and_its_groups() -> None:
 
 #: VTK's types of cells
 _VTK_VERTEX, _VTK_TRIANGLE, _VTK_POLYGON, _VTK_PIXEL, _VTK_VOXEL, _VTK_WEDGE = 1, 5, 7, 8, 11, 13
-_VTK_QUADRATIC_TETRA, _VTK_LAGRANGE_CURVE = 24, 68
+_VTK_QUAD, _VTK_HEXAHEDRON, _VTK_QUADRATIC_TETRA, _VTK_LAGRANGE_CURVE = 9, 12, 24, 68
 
 
 def _grid_of_rows(points: Any, rows: list[tuple[int, Sequence[int]]]) -> Any:
@@ -2278,6 +2278,7 @@ def test_pyvista_s_grid_image_and_polygons_give_their_cells_in_vtk_s_order_or_ra
     assert _rows(mesh, mesh.groups["bottom"]) == {tuple(face) for face in _bottom().tolist()}
     assert _normals_point_out(_solids(mesh))
     voxels = Mesh.from_vtk(pv.ImageData(dimensions=(3, 2, 2)))
+    assert list(Mesh.from_vtk(pv.MultiBlock({"block": grid})).groups) == ["block"]
     assert len(voxels.cells[CellType.HEXAHEDRON]) == 2
     assert _vtk_valid(_vtk_grid(voxels))
     assert _normals_point_out(voxels)
@@ -2385,13 +2386,12 @@ def test_a_vtk_grid_gives_its_cells_its_groups_of_0s_and_1s_and_its_arrays_of_nu
         Mesh.from_vtk(grid, groups=["pairs"])
 
 
-def test_vtk_s_other_datasets_become_grids_and_its_polygons_and_blocks_raise() -> None:
+def test_vtk_s_other_datasets_become_grids_and_its_polygons_raise() -> None:
     pytest.importorskip("vtkmodules.vtkCommonDataModel")
     from vtkmodules.vtkCommonCore import vtkPoints  # noqa: PLC0415 (VTK's)
     from vtkmodules.vtkCommonDataModel import (  # noqa: PLC0415 (VTK's)
         vtkCellArray,
         vtkImageData,
-        vtkMultiBlockDataSet,
         vtkPolyData,
         vtkUnstructuredGrid,
     )
@@ -2415,8 +2415,270 @@ def test_vtk_s_other_datasets_become_grids_and_its_polygons_and_blocks_raise() -
     pentagon.SetPolys(faces)
     with pytest.raises(ValueError, match="VTK's polygon cells"):
         Mesh.from_vtk(pentagon)
-    with pytest.raises(TypeError, match="of a vtkMultiBlockDataSet: give a vtkDataSet"):
-        Mesh.from_vtk(vtkMultiBlockDataSet())
+
+
+def _cube_at(
+    x: float, *, points: Optional[dict[str, Any]] = None, cells: Optional[dict[str, Any]] = None
+) -> Any:
+    """Get VTK's grid of a unit cube from `x`, its field T the x of each point, and more arrays."""
+    corners = np.array(_CUBE, dtype=float) + np.array([x, 0, 0])
+    grid = _grid_of_rows(corners.tolist(), [(_VTK_HEXAHEDRON, range(8))])
+    for name, values in {"T": corners[:, 0], **(points or {})}.items():
+        grid.GetPointData().AddArray(_vtk_array(values, name))
+    for name, values in (cells or {}).items():
+        grid.GetCellData().AddArray(_vtk_array(values, name))
+    return grid
+
+
+def _blocks(blocks: Sequence[tuple[Optional[str], Any]], *, is_collection: bool = False) -> Any:
+    """Get VTK's dataset of `blocks`, each its name, None without one, and its data."""
+    from vtkmodules.vtkCommonDataModel import (  # noqa: PLC0415 (VTK's)
+        vtkCompositeDataSet,
+        vtkMultiBlockDataSet,
+        vtkPartitionedDataSetCollection,
+    )
+
+    dataset: Any = vtkPartitionedDataSetCollection() if is_collection else vtkMultiBlockDataSet()
+    for index, (name, block) in enumerate(blocks):
+        if is_collection:
+            dataset.SetPartition(index, 0, block)
+        else:
+            dataset.SetBlock(index, block)
+        if name is not None:
+            dataset.GetMetaData(index).Set(vtkCompositeDataSet.NAME(), name)
+    return dataset
+
+
+def _group_sizes(mesh: Mesh) -> dict[str, int]:
+    return {name: len(numbers) for name, numbers in mesh.groups.items()}
+
+
+@pytest.mark.parametrize("is_collection", [False, True])
+def test_vtk_s_blocks_become_groups_that_share_their_points(*, is_collection: bool) -> None:
+    pytest.importorskip("vtkmodules.vtkCommonDataModel")
+    face = _grid_of_rows([_CUBE[corner] for corner in (0, 3, 7, 4)], [(_VTK_QUAD, range(4))])
+    steel = _cube_at(0, cells={"stress": [7]})
+    blocks = _blocks(
+        [("steel", steel), ("rubber", _cube_at(1)), ("support", face)], is_collection=is_collection
+    )
+    mesh = Mesh.from_vtk(blocks)
+    # the 4 points between the cubes are the same ones, and so are the face's
+    assert len(mesh.points) == 12
+    assert _group_sizes(mesh) == {"steel": 1, "rubber": 1, "support": 1}
+    steel_cell, rubber_cell = mesh.cells[CellType.HEXAHEDRON].tolist()
+    assert mesh.points[steel_cell].tolist() == np.array(_CUBE).tolist()
+    assert mesh.points[rubber_cell].tolist() == (np.array(_CUBE) + np.array([1, 0, 0])).tolist()
+    assert _rows(mesh, mesh.groups["steel"]) == {tuple(steel_cell)}
+    assert _rows(mesh, mesh.groups["rubber"]) == {tuple(rubber_cell)}
+    assert _rows(mesh, mesh.groups["support"]) == {tuple(steel_cell[i] for i in (0, 3, 7, 4))}
+    # the points of the face, which has no T, have the cube's
+    assert mesh.fields["T"].values.tolist() == mesh.points[:, 0].tolist()
+    # a field of one block: NaN on the others
+    stress = _values(mesh, "stress")
+    assert {name: stress[number] for name, (number,) in mesh.groups.items()} == {
+        "steel": [7],
+        "rubber": None,
+        "support": None,
+    }
+    # the 10 outer faces of the cubes, not the 2 between them
+    (surface,) = mesh_surfaces(mesh, [mesh.group_cells(["steel", "rubber"])])
+    assert surface.quad_count == 10
+
+
+def test_vtk_s_blocks_share_the_points_and_the_face_that_more_than_two_have() -> None:
+    pytest.importorskip("vtkmodules.vtkCommonDataModel")
+    # small cells far from the origin, as in a map's projection: closer than a float32 tells
+    corners = np.array(_CUBE) * 0.01 + np.array([6e6, 0, 0])
+    # the face between the two cubes, from each side; it has no T, and comes first
+    sides = [
+        _grid_of_rows(corners[numbers].tolist(), [(_VTK_QUAD, range(4))])
+        for numbers in ([1, 2, 6, 5], [5, 6, 2, 1])
+    ]
+    first, second = (
+        _grid_of_rows((corners + np.array([x, 0, 0])).tolist(), [(_VTK_HEXAHEDRON, range(8))])
+        for x in (0, 0.01)
+    )
+    # the same x for the points that the cubes share
+    for corner, same in ((0, 1), (3, 2), (4, 5), (7, 6)):
+        second.GetPoints().SetPoint(corner, first.GetPoints().GetPoint(same))
+    for cube in (first, second):
+        cube.GetPointData().AddArray(_vtk_array(np.full(8, 20.0), "T"))
+    blocks = [("left", sides[0]), ("right", sides[1]), ("first", first), ("second", second)]
+    mesh = Mesh.from_vtk(_blocks(blocks))
+    assert len(mesh.points) == 12
+    assert mesh.fields["T"].values.tolist() == [20] * 12
+    assert len(mesh.cells[CellType.QUAD]) == 1
+    assert mesh.groups["left"].tolist() == mesh.groups["right"].tolist()
+    assert _group_sizes(mesh) == {"left": 1, "right": 1, "first": 1, "second": 1}
+
+
+def test_vtk_s_blocks_keep_apart_the_points_where_a_field_has_two_values() -> None:
+    pytest.importorskip("vtkmodules.vtkCommonDataModel")
+    # a stress of 100 in the steel and 5 in the rubber, but at one of the 4 points between them
+    rubber = [100, 5, 5, 5, 5, 5, 5, 5]
+    blocks = _blocks(
+        [
+            ("steel", _cube_at(0, points={"stress": np.array([100] * 8)})),
+            ("rubber", _cube_at(1, points={"stress": np.array(rubber)})),
+        ]
+    )
+    mesh = Mesh.from_vtk(blocks)
+    steel_cell, rubber_cell = mesh.cells[CellType.HEXAHEDRON]
+    stress = mesh.fields["stress"].values
+    assert stress[steel_cell].tolist() == [100] * 8
+    assert stress[rubber_cell].tolist() == rubber
+    assert len(mesh.points) == 15
+    # a displacement that jumps along y alone, between two fields that don't
+    still = np.zeros((8, 2), dtype=np.float32)
+    jump = still + np.array([0, 1], dtype=np.float32)
+    moved = [
+        _cube_at(x, points={"before": still, "move": move, "after": still})
+        for x, move in ((0, still), (1, jump))
+    ]
+    mesh = Mesh.from_vtk(_blocks([("still", moved[0]), ("moved", moved[1])]))
+    assert len(mesh.points) == 16
+    assert mesh.fields["move"].values.tolist() == [[0, 0]] * 8 + [[0, 1]] * 8
+    assert mesh.fields["move"].values.dtype == np.float32
+    # a field that the mesh doesn't keep separates no points
+    assert len(Mesh.from_vtk(blocks, fields=["T"]).points) == 12
+
+
+def test_vtk_s_blocks_that_do_not_touch_keep_their_points_and_values() -> None:
+    pytest.importorskip("vtkmodules.vtkCommonDataModel")
+    moves = np.arange(24, dtype=np.float32).reshape(8, 3)
+    parts = [("near", _cube_at(0, points={"move": moves})), ("far", _cube_at(5))]
+    mesh = Mesh.from_vtk(_blocks(parts))
+    assert len(mesh.points) == 16
+    assert mesh.fields["T"].values.tolist() == mesh.points[:, 0].tolist()
+    near_cell, far_cell = mesh.cells[CellType.HEXAHEDRON]
+    assert mesh.fields["move"].values[near_cell].tolist() == moves.tolist()
+    assert np.isnan(mesh.fields["move"].values[far_cell]).all()
+    assert mesh.fields["move"].values.dtype == np.float32  # NaN needs no float64
+
+
+def test_vtk_s_blocks_keep_apart_two_points_at_one_place() -> None:
+    pytest.importorskip("vtkmodules.vtkCommonDataModel")
+
+    def with_ids(x: float, ids: Sequence[int]) -> Any:
+        grid = _cube_at(x)
+        grid.GetPointData().SetGlobalIds(_vtk_array(np.array(ids), "ids"))
+        return grid
+
+    # the ids of the first cube's points on x = 1, but one: the other side of a contact
+    second = with_ids(1, [1, 8, 9, 2, 10, 11, 12, 6])
+    # fields: the ids alone tell the points apart, not their array as a field
+    mesh = Mesh.from_vtk(
+        _blocks([("first", with_ids(0, range(8))), ("second", second)]), fields=["T"]
+    )
+    assert len(mesh.points) == 13
+    # the ids of two files, each from 0: the place tells the points apart
+    files = [("one", with_ids(0, range(8))), ("other", with_ids(5, range(8)))]
+    assert len(Mesh.from_vtk(_blocks(files), fields=[]).points) == 16
+    # ids in one block only don't say which points are the same: the places do
+    mixed = [("ids", with_ids(0, range(8))), ("none", _cube_at(1))]
+    assert len(Mesh.from_vtk(_blocks(mixed), fields=["T"]).points) == 12
+    # without ids, a place twice in one block, as on a crack, doesn't say which point to share
+    rows: list[tuple[int, Sequence[int]]] = [
+        (_VTK_HEXAHEDRON, range(8)),
+        (_VTK_TRIANGLE, [0, 8, 3]),
+    ]
+    cracked = _grid_of_rows([*_CUBE, _CUBE[1]], rows)
+    mesh = Mesh.from_vtk(_blocks([("cracked", cracked), ("whole", _cube_at(1))]))
+    assert len(mesh.points) == 9 + 8 - 3
+    assert mesh.cells[CellType.TRIANGLE][0, 1] != mesh.cells[CellType.HEXAHEDRON][0, 1]
+
+
+def test_a_cell_of_two_vtk_blocks_is_one_cell_of_both_groups() -> None:
+    pytest.importorskip("vtkmodules.vtkCommonDataModel")
+    corners = np.concatenate([np.array(_CUBE), np.array(_CUBE) + np.array([2, 0, 0])])
+    every = _grid_of_rows(
+        corners.tolist(), [(_VTK_HEXAHEDRON, range(8)), (_VTK_HEXAHEDRON, range(8, 16))]
+    )
+    every.GetCellData().AddArray(_vtk_array([[np.nan, 1.0], [2.0, 3.0]], "pair"))
+    part = _cube_at(0, cells={"pair": [[8.0, 9.0]]})
+    far = _cube_at(5)
+    # each order: the first block's values, and the next one's where it has none
+    for blocks, values in (
+        ([("part", part), ("far", far), ("every", every)], [8, 9]),
+        ([("far", far), ("every", every), ("part", part)], [8, 1]),
+    ):
+        mesh = Mesh.from_vtk(_blocks(blocks))
+        assert mesh.cell_count == 3
+        assert _group_sizes(mesh) == {"part": 1, "far": 1, "every": 2}
+        (shared,) = mesh.groups["part"].tolist()
+        assert shared in mesh.groups["every"].tolist()
+        assert mesh.fields["pair"].values[shared].tolist() == values
+        (surface,) = mesh_surfaces(mesh, [np.arange(3)])
+        assert surface.quad_count == 18  # a cell given twice would hide its faces
+
+
+def test_vtk_s_blocks_give_their_names_and_leave_out_what_has_no_cell_to_draw() -> None:
+    pytest.importorskip("vtkmodules.vtkCommonDataModel")
+    from vtkmodules.vtkCommonDataModel import (  # noqa: PLC0415 (VTK's)
+        vtkMultiPieceDataSet,
+        vtkTable,
+        vtkUnstructuredGrid,
+    )
+
+    # two parts of one block, as a parallel computation writes them
+    pieces = vtkMultiPieceDataSet()
+    pieces.SetPiece(0, _cube_at(0))
+    pieces.SetPiece(2, _cube_at(1))
+    nodes = _grid_of_rows([(9, 9, 9)], [(_VTK_VERTEX, [0])])
+    solids = _blocks([("part", pieces), ("shell", _cube_at(4)), (None, _cube_at(6)), ("gap", None)])
+    sets = _blocks([("shell", _cube_at(8)), ("table", vtkTable()), ("part", nodes)])
+    empty = ("empty", vtkUnstructuredGrid())
+    # two blocks of the same name side by side: one group
+    twins = [("bolt", _cube_at(x)) for x in (20, 22)]
+    # the same names two levels deep
+    zones = [
+        (zone, _blocks([("Sets", _blocks([("inlet", _cube_at(x))]))]))
+        for zone, x in (("A", 30), ("B", 32))
+    ]
+    # a vertex beside a cell to draw
+    mixed = _cube_at(40)
+    mixed.InsertNextCell(_VTK_VERTEX, 1, [0])
+    dataset = _blocks([("Solids", solids), ("Sets", sets), empty, *twins, *zones, ("mixed", mixed)])
+    mesh = Mesh.from_vtk(dataset)
+    assert _group_sizes(mesh) == {
+        "part": 2,
+        "Solids/shell": 1,
+        "Block 2": 1,
+        "Sets/shell": 1,
+        "bolt": 2,
+        "A/Sets/inlet": 1,
+        "B/Sets/inlet": 1,
+        "mixed": 1,
+    }
+    assert len(mesh.points) == 12 + 8 * 8  # not the node alone
+    assert not solids.HasMetaData(2)  # the user's dataset is left as it is
+    nothing = Mesh.from_vtk(_blocks([("part", nodes)]))
+    assert (nothing.points.shape, nothing.cell_count, dict(nothing.groups)) == ((0, 3), 0, {})
+    with pytest.raises(TypeError, match="of a vtkTable: give a vtkDataSet"):
+        Mesh.from_vtk(vtkTable())
+
+
+def test_vtk_s_blocks_take_groups_and_fields_of_the_arrays_that_some_have() -> None:
+    pytest.importorskip("vtkmodules.vtkCommonDataModel")
+    fixed = np.array([1], dtype=np.uint8)
+    second = _cube_at(1, cells={"fixed": fixed, "size": [[1.0, 2.0]]})
+    blocks = _blocks(
+        [("first", _cube_at(0, cells={"level": [3], "size": [1.0]})), ("second", second)]
+    )
+    mesh = Mesh.from_vtk(blocks, groups=["fixed"])
+    assert mesh.groups["fixed"].tolist() == mesh.groups["second"].tolist()
+    # not the group's array, nor the one of 1 component, then 2
+    assert list(mesh.fields) == ["T", "level"]
+    assert _values(mesh, "level") == [[3], None]
+    with pytest.raises(ValueError, match="'size': its blocks have 1 and 2 components"):
+        Mesh.from_vtk(blocks, fields=["size"])
+    with pytest.raises(ValueError, match="'other': the arrays of the cell data are 'level'"):
+        Mesh.from_vtk(blocks, groups=["other"])
+    longer = _cube_at(1, points={"T": np.arange(9.0)})
+    with pytest.raises(ValueError, match="'T' of 9 values: its block needs 8"):
+        Mesh.from_vtk(_blocks([("first", _cube_at(0)), ("longer", longer)]))
+    with pytest.raises(ValueError, match="two groups named 'fixed'"):
+        Mesh.from_vtk(_blocks([("fixed", second)]), groups=["fixed"])
 
 
 @given(

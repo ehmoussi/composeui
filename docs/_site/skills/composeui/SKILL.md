@@ -515,10 +515,9 @@ See https://ehmoussi.github.io/composeui/user-guide/building-views.html#structur
   fields alone, such as at each step of a computation, assign `mesh.with_fields({name: field})`:
   it has these fields only, and copies no points or cells.
   `Mesh.from_meshlane` makes one of a meshlane or meshio mesh, such as a MED file that it
-  reads, `Mesh.from_medcoupling` one of a
-  MEDCoupling mesh, `Mesh.from_mefikit` one of a mefikit mesh, and
-  `Mesh.from_vtk` one of a VTK or PyVista dataset, each with the other library's
-  fields (`fields=` names those to keep;
+  reads, `Mesh.from_medcoupling` one of a MEDCoupling mesh, `Mesh.from_mefikit` one of a mefikit
+  mesh, and `Mesh.from_vtk` one of a VTK or PyVista dataset, whose blocks, if any, become groups.
+  Each keeps the other library's fields (`fields=` names those to keep;
   `from_medcoupling(mesh, fields=[...])` takes `MEDCouplingFieldDouble`s). `camera=None` fits
   the cells drawn at the view's size, a `CameraPreset` or a `CameraSide` fits them from its
   side, and a `MeshCamera` stays; after `camera_changed`, `camera` is a `MeshCamera`, and
