@@ -195,13 +195,38 @@ A slider takes at most 2,147,483,647 steps from `minimum` to `maximum`, as many 
 count. A range of more steps raises `ValueError`. To widen a range that way, set a larger `step`
 first, then the new `maximum`. This applies to every slider, the range sliders too.
 
+The app's code can't set a `value` out of the limits: it raises `ValueError`. When the code sets a
+limit that leaves the value out, the value moves to that limit, without `value_changed`:
+
+```python
+import composeui as cui
+
+workers = cui.SliderView(minimum=2, maximum=16, value=12)
+workers.maximum = 8
+print(workers.value)  # 8
+
+# to set a value out of the limits, change them first
+workers.maximum = 32
+workers.value = 24
+```
+
+Without a `value`, a slider starts at 0, or at the limit nearest to 0.
+
+A [reactive method](../user-guide/reactive-methods.md) that sets a limit of a slider must read the
+slider's `value` after that. When it reads the value first, and the limit then moves the value, it
+raises `ReactiveLoopError`: the method changed a field that it had read. Set a limit and a value
+that depends on it in the same method, the limit first. In two methods, the one that sets the value
+can run before the limit fits it.
+
 The track is filled up to the handle. Set `is_filled` to `False` when the value is
 a position and not an amount, for example a balance from -1 to 1. The track then shows the same
 on both sides of the handle. On Qt, a style that never fills the track, such as `Windows`, looks
 the same with both values.
 
 A study saves `value`, `minimum`, `maximum`, and `step`, not `is_filled`. So a study opens with
-the range that it was saved with, even when the app sets the range from its data.
+the range that it was saved with, even when the app sets the range from its data. A saved value out
+of the saved range moves to its nearest limit
+(see [Versions of the state](../user-guide/saving-and-loading-state.md#versions-of-the-state)).
 
 ### Decimal slider
 
@@ -246,7 +271,10 @@ assert distance.value == (2.5, 12.0)
   `value_changed` reports the user's moves, with both ends: a drag's once the handle rests, as a
   [slider](#slider) does.
 - **In code.** A `value` whose low end is above its high end raises `ValueError`, as does a
-  decimal end that is not finite. Each end shows at its nearest step.
+  decimal end that is not finite, or an end out of the limits. A limit that leaves an end out moves
+  it, as a [slider](#slider)'s value. Each end shows at its nearest step. Without a `value`, the
+  range is `(0, 100)`, or `(0.0, 1.0)` for decimals, each end moved within the limits: give a
+  `value` with other limits.
 - **The keys.** On Qt and Textual, a click moves the nearest handle, and the arrow keys move
   the last one pressed, the low one at first. Home moves the low one to the start, and End the
   high one to the end. On the web, each handle is a range input of its own, which the Tab key

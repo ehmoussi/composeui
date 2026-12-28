@@ -28,6 +28,7 @@ from composeui.core._views.base import (
     LogType,
     View,
     define_view,
+    leave_out,
     notify_renderer,
 )
 from composeui.core._views.files import DownloadedFile, StreamContent
@@ -35,6 +36,7 @@ from composeui.core._views.inputs import _RANGE_ENDS
 from composeui.core.jobs import PROGRAMMING_ERRORS, Task
 from composeui.core.reactivity import (
     follow,
+    set_value,
 )
 from composeui.core.signal import Signal, SignalNoArgs
 from composeui.core.translation import (
@@ -77,6 +79,76 @@ def _check_steps(instance: Any, attribute: attrs.Attribute[Any], value: float) -
         raise ValueError(msg)
 
 
+def within_limits(slider: Any, value: Any) -> Any:
+    """Get `value`, a number or a range's ends, moved to the nearest limit where it is out of them.
+
+    A maximum below the minimum leaves the minimum alone, as the handle shows.
+    """
+
+    def nearest(number: float) -> float:
+        kept: float = max(slider.minimum, min(number, slider.maximum))
+        return kept
+
+    return tuple(nearest(end) for end in value) if isinstance(value, tuple) else nearest(value)
+
+
+def _is_within_limits(slider: Any, value: Any) -> bool:
+    """Get whether `value`, a number or a range's ends, is within the limits of `slider`.
+
+    The error of float arithmetic isn't out of them, such as 3 * 0.1 for a maximum of 0.3.
+    """
+    kept = within_limits(slider, value)
+    pairs = zip(value, kept) if isinstance(value, tuple) else ((value, kept),)
+    tolerance = abs(1e-6 * slider.step)
+    return all(
+        number == nearest or math.isclose(number, nearest, rel_tol=1e-12, abs_tol=tolerance)
+        for number, nearest in pairs
+    )
+
+
+def _check_within_limits(instance: Any, attribute: attrs.Attribute[Any], value: Any) -> None:
+    """Reject a value out of the limits: the handle would show another one than the app has."""
+    if not _is_within_limits(instance, value):
+        msg = (
+            f"Cannot set {type(instance).__name__}.{attribute.name} to {value}: the slider goes "
+            f"from {instance.minimum} to {instance.maximum}. To set a value out of these limits, "
+            "change them first."
+        )
+        raise ValueError(msg)
+
+
+def _move_value_within(instance: Any, attribute: attrs.Attribute[Any], limit: Any) -> Any:
+    """Move the value to the new `limit` that leaves it out; the last hook of the limits."""
+    # held for the value's check; the reactive methods run once the limit's own write is over
+    set_value(instance, attribute.name, limit)
+    value = within_limits(instance, instance.value)
+    if value != instance.value:
+        instance.value = value
+    return limit
+
+
+#: the hooks of a slider's limits
+_LIMIT_HOOKS: list[Callable[[Any, attrs.Attribute[Any], Any], Any]] = [
+    attrs.setters.validate,
+    notify_renderer,
+    _move_value_within,
+]
+
+
+class LimitedSlider:
+    """What each slider does with a study's value that its limits leave out."""
+
+    def loadable(self, name: str, value: Any) -> Any:
+        """Get a saved field (`name`) as the slider takes it: its value within its limits."""
+        if name != "value":
+            return value
+        kept = within_limits(self, value)
+        if not _is_within_limits(self, value):
+            slider = type(self).__name__
+            leave_out("Cannot restore %s.value: %s is out of its limits", slider, value)
+        return kept
+
+
 class StepRules(Protocol):
     """The arithmetic of a slider's steps: `SliderMixin`, or `FloatSliderMixin` for decimals.
 
@@ -106,7 +178,7 @@ class StepRules(Protocol):
 
 
 @define_view
-class SliderMixin:
+class SliderMixin(LimitedSlider):
     """The fields of a slider: its `value`, its range and its `step`."""
 
     def _check_step(self, _attribute: attrs.Attribute[Any], step: int) -> None:
@@ -114,12 +186,16 @@ class SliderMixin:
             msg = f"Cannot set {type(self).__name__}.step to {step}: it must be positive."
             raise ValueError(msg)
 
-    #: from `minimum` to `maximum` by `step`; shown at its nearest step (see `position`)
-    value: int = attrs.field(default=0)
-    minimum: int = attrs.field(default=0, validator=[_check_steps])
+    #: the start of the track; the value moves with a limit that leaves it out
+    minimum: int = attrs.field(default=0, validator=[_check_steps], on_setattr=_LIMIT_HOOKS)
     #: the last step, if ``maximum - minimum`` is not a whole number of steps, falls short of it
-    maximum: int = attrs.field(default=100, validator=[_check_steps])
+    maximum: int = attrs.field(default=100, validator=[_check_steps], on_setattr=_LIMIT_HOOKS)
     step: int = attrs.field(default=1, validator=[_check_step, _check_steps])
+    #: from `minimum` to `maximum` by `step`; shown at its nearest step (see `position`)
+    value: int = attrs.field(
+        default=attrs.Factory(lambda self: within_limits(self, 0), takes_self=True),
+        validator=[_check_within_limits],
+    )
     #: the track is filled up to the handle, the app's setup: not study data
     is_filled: bool = attrs.field(default=True, metadata={OMIT: True})
     #: the user moved the handle; not emitted when `value` is set in code
@@ -176,7 +252,7 @@ def _exact(number: float) -> decimal.Decimal:
 
 
 @define_view
-class FloatSliderMixin:
+class FloatSliderMixin(LimitedSlider):
     """The fields of a decimal slider: its `value`, its range and its `step`."""
 
     def _check_finite(self, attribute: attrs.Attribute[Any], number: float) -> None:
@@ -189,12 +265,20 @@ class FloatSliderMixin:
             msg = f"Cannot set {type(self).__name__}.step to {step}: it must be positive."
             raise ValueError(msg)
 
-    #: from `minimum` to `maximum` by `step`; shown at its nearest step
-    value: float = attrs.field(default=0.0, validator=[_check_finite])
-    minimum: float = attrs.field(default=0.0, validator=[_check_finite, _check_steps])
+    #: the start of the track; the value moves with a limit that leaves it out
+    minimum: float = attrs.field(
+        default=0.0, validator=[_check_finite, _check_steps], on_setattr=_LIMIT_HOOKS
+    )
     #: the last step, if ``maximum - minimum`` is not a whole number of steps, falls short of it
-    maximum: float = attrs.field(default=1.0, validator=[_check_finite, _check_steps])
+    maximum: float = attrs.field(
+        default=1.0, validator=[_check_finite, _check_steps], on_setattr=_LIMIT_HOOKS
+    )
     step: float = attrs.field(default=0.1, validator=[_check_finite, _check_step, _check_steps])
+    #: from `minimum` to `maximum` by `step`; shown at its nearest step
+    value: float = attrs.field(
+        default=attrs.Factory(lambda self: within_limits(self, 0.0), takes_self=True),
+        validator=[_check_finite, _check_within_limits],
+    )
     #: the track is filled up to the handle, the app's setup: not study data
     is_filled: bool = attrs.field(default=True, metadata={OMIT: True})
     #: the user moved the handle; not emitted when `value` is set in code
@@ -272,7 +356,7 @@ def _check_range(instance: Any, attribute: attrs.Attribute[Any], pair: tuple[Any
         raise ValueError(msg)
 
 
-class _RangeSliderBase:
+class _RangeSliderBase(LimitedSlider):
     """What both range sliders do with their two ends, by the arithmetic of their steps."""
 
     #: the arithmetic of the steps: `SliderMixin`, or `FloatSliderMixin` for decimals
@@ -326,18 +410,19 @@ class RangeSliderMixin(_RangeSliderBase):
             msg = f"Cannot set {type(self).__name__}.step to {step}: it must be positive."
             raise ValueError(msg)
 
+    #: the start of the track; the value moves with a limit that leaves it out
+    minimum: int = attrs.field(default=0, validator=[_check_steps], on_setattr=_LIMIT_HOOKS)
+    #: the last step, if ``maximum - minimum`` is not a whole number of steps, falls short of it
+    maximum: int = attrs.field(default=100, validator=[_check_steps], on_setattr=_LIMIT_HOOKS)
+    step: int = attrs.field(default=1, validator=[_check_step, _check_steps])
     #: the low and the high end, from `minimum` to `maximum` by `step`; each shown at its
     #: nearest step; the low end can't be above the high one
     value: tuple[int, int] = attrs.field(
-        default=(0, 100),
+        default=attrs.Factory(lambda self: within_limits(self, (0, 100)), takes_self=True),
         converter=_int_pair,
-        validator=[_check_range],
+        validator=[_check_range, _check_within_limits],
         on_setattr=[attrs.setters.convert, attrs.setters.validate, notify_renderer],
     )
-    minimum: int = attrs.field(default=0, validator=[_check_steps])
-    #: the last step, if ``maximum - minimum`` is not a whole number of steps, falls short of it
-    maximum: int = attrs.field(default=100, validator=[_check_steps])
-    step: int = attrs.field(default=1, validator=[_check_step, _check_steps])
     #: the names of the low and the high handle, as a screen reader reads them out
     low_text: str = attrs.field(default=T("From"), metadata={UI_TEXT: True})
     high_text: str = attrs.field(default=T("To"), metadata={UI_TEXT: True})
@@ -377,18 +462,23 @@ class FloatRangeSliderMixin(_RangeSliderBase):
             msg = f"Cannot set {type(self).__name__}.step to {step}: it must be positive."
             raise ValueError(msg)
 
+    #: the start of the track; the value moves with a limit that leaves it out
+    minimum: float = attrs.field(
+        default=0.0, validator=[_check_finite, _check_steps], on_setattr=_LIMIT_HOOKS
+    )
+    #: the last step, if ``maximum - minimum`` is not a whole number of steps, falls short of it
+    maximum: float = attrs.field(
+        default=1.0, validator=[_check_finite, _check_steps], on_setattr=_LIMIT_HOOKS
+    )
+    step: float = attrs.field(default=0.1, validator=[_check_finite, _check_step, _check_steps])
     #: the low and the high end, from `minimum` to `maximum` by `step`; each shown at its
     #: nearest step; the low end can't be above the high one
     value: tuple[float, float] = attrs.field(
-        default=(0.0, 1.0),
+        default=attrs.Factory(lambda self: within_limits(self, (0.0, 1.0)), takes_self=True),
         converter=_float_pair,
-        validator=[_check_range, _check_finite_pair],
+        validator=[_check_range, _check_finite_pair, _check_within_limits],
         on_setattr=[attrs.setters.convert, attrs.setters.validate, notify_renderer],
     )
-    minimum: float = attrs.field(default=0.0, validator=[_check_finite, _check_steps])
-    #: the last step, if ``maximum - minimum`` is not a whole number of steps, falls short of it
-    maximum: float = attrs.field(default=1.0, validator=[_check_finite, _check_steps])
-    step: float = attrs.field(default=0.1, validator=[_check_finite, _check_step, _check_steps])
     #: the names of the low and the high handle, as a screen reader reads them out
     low_text: str = attrs.field(default=T("From"), metadata={UI_TEXT: True})
     high_text: str = attrs.field(default=T("To"), metadata={UI_TEXT: True})
