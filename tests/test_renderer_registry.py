@@ -23,7 +23,6 @@ from composeui.core.application import logs_in_file
 from composeui.core.registry import (
     WEB_WIDGET_KEY,
     RendererType,
-    _entry_points,
     create_renderer,
     has_renderer,
 )
@@ -40,6 +39,7 @@ from composeui.core.view import (
 )
 from composeui.core.webwidget import WebWidget
 from tests.knob import KnobForm, KnobMainView, KnobRowView, KnobSliderView
+from tests.packages import install_package
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -314,34 +314,13 @@ RENDERERS = {"fake_widgets.note": NoteRenderer}
 """
 
 
-@pytest.fixture
-def packages() -> Iterator[None]:
-    """Forget the packages found so far, and those the test installs after it."""
-    _entry_points.cache_clear()
-    yield
-    _entry_points.cache_clear()
-    for name in ("fake_widgets", "broken_widgets"):
-        sys.modules.pop(name, None)
-
-
 def _install(folder: Path, distribution: str, web: str, modules: dict[str, str]) -> None:
     """Install `distribution` in `folder`, which adds `web`'s renderers to the web."""
-    info = folder / f"{distribution.replace('-', '_')}-1.0.dist-info"
-    info.mkdir(parents=True)
-    (info / "METADATA").write_text(f"Metadata-Version: 2.1\nName: {distribution}\nVersion: 1.0\n")
-    (info / "entry_points.txt").write_text(f"[composeui.renderers]\nweb = {web}\n")
-    for name, source in modules.items():
-        (folder / f"{name}.py").write_text(source)
+    install_package(folder, distribution, f"web = {web}", modules)
     sys.path.insert(0, str(folder))
 
 
-@pytest.fixture
-def path(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Give the test its own `sys.path`, which `_install` adds to."""
-    monkeypatch.setattr(sys, "path", list(sys.path))
-
-
-@pytest.mark.usefixtures("packages", "path")
+@pytest.mark.usefixtures("packages")
 def test_a_package_s_view_shows_with_the_renderer_the_package_adds_to_its_backend(
     tmp_path: Path,
 ) -> None:
@@ -356,7 +335,7 @@ def test_a_package_s_view_shows_with_the_renderer_the_package_adds_to_its_backen
     assert textual_note.renderer is None  # the package adds nothing to Textual
 
 
-@pytest.mark.usefixtures("packages", "path")
+@pytest.mark.usefixtures("packages")
 def test_a_broken_install_fails_only_the_views_of_its_own_package(tmp_path: Path) -> None:
     broken = "raise RuntimeError('loaded')"
     _install(tmp_path, "broken-widgets", "broken_widgets:RENDERERS", {"broken_widgets": broken})
@@ -376,7 +355,7 @@ def test_a_broken_install_fails_only_the_views_of_its_own_package(tmp_path: Path
         create_renderer(RendererType.WEB, "broken_widgets.note", label)
 
 
-@pytest.mark.usefixtures("packages", "path")
+@pytest.mark.usefixtures("packages")
 @pytest.mark.parametrize(
     ("key", "error"),
     [
@@ -394,7 +373,7 @@ def test_a_package_can_t_add_a_key_outside_its_name(tmp_path: Path, key: str, er
         _PackageNote().render(RendererType.WEB)
 
 
-@pytest.mark.usefixtures("packages", "path")
+@pytest.mark.usefixtures("packages")
 def test_two_distributions_can_t_add_the_same_key(tmp_path: Path) -> None:
     _install(tmp_path, "fake-widgets", "fake_widgets:RENDERERS", {"fake_widgets": _NOTE_RENDERERS})
     _install(tmp_path, "fake-widgets-fork", "fake_widgets:RENDERERS", {})
@@ -403,7 +382,7 @@ def test_two_distributions_can_t_add_the_same_key(tmp_path: Path) -> None:
         _PackageNote().render(RendererType.WEB)
 
 
-@pytest.mark.usefixtures("packages", "path")
+@pytest.mark.usefixtures("packages")
 def test_a_distribution_installed_twice_adds_its_keys_once(tmp_path: Path) -> None:
     """Only the first copy on the path counts, as for an import of its modules."""
     for copy in ("first", "second"):
@@ -420,7 +399,7 @@ def test_a_distribution_installed_twice_adds_its_keys_once(tmp_path: Path) -> No
     assert note.renderer is not None
 
 
-@pytest.mark.usefixtures("packages", "path")
+@pytest.mark.usefixtures("packages")
 def test_a_package_s_renderer_changed_under_the_program_shows_once_reloaded(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

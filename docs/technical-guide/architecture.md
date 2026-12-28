@@ -76,6 +76,11 @@ import. On Python 3.9, the app imports them when it starts.
   are available before then. Qt and the web use this mode. Textual renders the content of every page
   and tab up front. See [Pages, tabs, and dialogs](web-pages-and-header.md#pages-tabs-and-dialogs)
   for the web backend.
+- A Qt renderer of another package can set `needs_opengl = True`. Before the app makes its first
+  widget, `prepare_opengl` loads the renderers of the packages that its views name, and sets the
+  default OpenGL format when a mesh or such a view needs it. The main window then gets its OpenGL
+  surface before it shows, unless these views are only in dialogs. See
+  [Add a widget from another package](extending.md#add-a-widget-from-another-package).
 
 The three backends register the same keys, except for maps and meshes, which Textual omits, and for
 `"web_widget"`, which only the web has.

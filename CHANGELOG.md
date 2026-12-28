@@ -23,6 +23,12 @@ backends' modules included, can change in any release without an entry here.
   Qt and Textual. A script that needs more than the page allows, such as images of another site,
   says so with `PageNeeds`, and the app agrees in `WebSettings(page_needs=...)`. See
   [Writing a JavaScript widget](https://ehmoussi.github.io/composeui/user-guide/javascript-widgets.html).
+- On Qt, a view of another package that draws with OpenGL can share an app with a `MeshView`, on the
+  same page or on another one. A Qt app now imports the packages of its views before its first
+  widget, so that a package can choose how Qt uses OpenGL. Before, such a view could fail once a
+  mesh was shown. With `needs_opengl = True` on the view's renderer, the window no longer disappears
+  and comes back when the user first opens the view's page. See
+  [Add a widget from another package](https://ehmoussi.github.io/composeui/technical-guide/extending.html#add-a-widget-from-another-package).
 
 ### Changed
 

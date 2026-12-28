@@ -5,12 +5,14 @@ from __future__ import annotations
 import gc
 import importlib.util
 import os
+import sys
 from typing import TYPE_CHECKING, NoReturn
 
 import pytest
 from hypothesis import settings
 
 from composeui.core.application import ALLOWED_HOSTS_VARIABLE
+from composeui.core.registry import _entry_points
 from tests.slow_runner import LATENESS, make_late
 
 if TYPE_CHECKING:
@@ -58,6 +60,17 @@ def pytest_configure(config: pytest.Config) -> None:
 def pytest_unconfigure() -> None:
     _SLOW_RUNNER.undo()
     _CATALOGUE.undo()
+
+
+@pytest.fixture
+def packages(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
+    """Give the test its own `sys.path`, and forget the packages that it installs there."""
+    monkeypatch.setattr(sys, "path", list(sys.path))
+    _entry_points.cache_clear()
+    yield
+    _entry_points.cache_clear()
+    for name in ("fake_widgets", "broken_widgets"):
+        sys.modules.pop(name, None)
 
 
 #: whether the pyside6 extra is installed: else pytest-qt can't start (run pytest with

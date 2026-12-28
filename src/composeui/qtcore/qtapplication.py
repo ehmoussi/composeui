@@ -27,6 +27,7 @@ from composeui.core.reload import (
     start_following,
     take_changes,
 )
+from composeui.qtcore._renderers.graphics import prepare_opengl
 from composeui.qtcore._renderers.navigation import QtMainRenderer, QtMainWindow
 from composeui.qtcore.style import AppStylesheet, load_fonts, read_stylesheets
 from composeui.qtcore.theme import apply_theme
@@ -66,6 +67,12 @@ class _Run(NamedTuple):
     #: the style's stylesheets as one, read as the app was built
     stylesheet: str
     services: RunningServices
+
+
+def _render(run: _Run) -> None:
+    """Make the widgets of the main view, once the packages that draw some of them are loaded."""
+    prepare_opengl(run.main_view)
+    run.render(RendererType.QT)
 
 
 def _add_reload_argument(parser: argparse.ArgumentParser) -> None:
@@ -124,7 +131,7 @@ def _exec(run: _Run) -> int:
     _show_style(app, run)
     signal.signal(signal.SIGINT, signal.SIG_DFL)  # kill the program when Ctr+c
     if not is_reloaded():
-        run.render(RendererType.QT)
+        _render(run)
         autosave = run.main_view._autosave  # noqa: SLF001 (the app's start took it)
         timer = None if autosave is None else _autosave_timer(autosave, run.main_view)
         if autosave is not None:
@@ -185,7 +192,7 @@ class _Reloads:
         #: the files changed, taken, whose code the app runs once it can
         self._changed: list[Path] | None = None
         load_reloaded_state(run.main_view, run.model)
-        run.render(RendererType.QT)
+        _render(run)
         self._timer = QTimer()
         self._timer.timeout.connect(self._follow_changes)
         self._timer.start(_CHANGES_CHECK_INTERVAL)
@@ -257,7 +264,7 @@ class _Reloads:
         previous.main_view.jobs.drop()
         _forget_widgets(previous.main_view, window)
         run.main_view.renderer = QtMainRenderer(run.main_view, window)
-        run.render(RendererType.QT)
+        _render(run)
         self.run = run
         if previous.model is not None and previous.model is not run.model:
             previous.model.close()

@@ -13,15 +13,18 @@ from qtpy.QtWidgets import QLabel, QVBoxLayout, QWidget
 from typing_extensions import Protocol, override
 
 from composeui.core._views.meshes import FieldColoring, FieldColorings
+from composeui.core.registry import RendererType, needs_opengl
 from composeui.core.renderer import Renderer, ViewLike
 from composeui.core.view import DialogView, MeshView, View
 from composeui.qtcore.qtrenderer import _QWIDGETSIZE_MAX, QtWidgetRenderer
 from composeui.qtcore.widgets.qcolorlegend import QColorLegend
 from composeui.qtcore.widgets.qdrawing import QDrawing
-from composeui.qtcore.widgets.qopengl import give_opengl_surface
+from composeui.qtcore.widgets.qopengl import give_opengl_surface, use_vtk_profile_by_default
 from composeui.qtcore.widgets.qplaintext import plain_label
 
 if TYPE_CHECKING:
+    from collections.abc import Iterator
+
     from composeui.core.colorscale import ColorScale
     from composeui.core.view import Mesh, Shape
 
@@ -33,13 +36,15 @@ def _map_renderer(view: Any) -> Renderer[Any, Any]:
 
 
 _LOGGER = logging.getLogger("COMPOSEUI")
-#: the Qt platforms with an OpenGL widget for VTK: not ``offscreen`` nor ``minimal``, among others
-_VTK_PLATFORMS = frozenset({"xcb", "wayland", "wayland-egl", "windows", "cocoa"})
+#: the Qt platforms with OpenGL widgets: not ``offscreen`` nor ``minimal``, among others
+_OPENGL_PLATFORMS = frozenset({"xcb", "wayland", "wayland-egl", "windows", "cocoa"})
 
 
 def _draws_with_vtk() -> bool:
     """Tell whether VTK draws the meshes: it's installed and Qt's platform has OpenGL widgets."""
-    return find_spec("vtkmodules") is not None and QGuiApplication.platformName() in _VTK_PLATFORMS
+    return (
+        find_spec("vtkmodules") is not None and QGuiApplication.platformName() in _OPENGL_PLATFORMS
+    )
 
 
 def _mesh_renderer(view: Any) -> Renderer[Any, Any]:
@@ -60,23 +65,56 @@ def _mesh_renderer(view: Any) -> Renderer[Any, Any]:
     return QtMeshDescriptionRenderer(view)
 
 
-def _holds_mesh(view: View) -> bool:
-    """Tell whether `view` or a view under it is a mesh view, not in a dialog: its own window."""
-    if isinstance(view, MeshView):
-        return True
-    return any(
-        _holds_mesh(child) for child in view.children_views if not isinstance(child, DialogView)
+def _needs_opengl(view: View) -> bool:
+    """Tell whether OpenGL draws `view` itself; this loads the renderers of its package, if any."""
+    is_drawn_by_vtk = isinstance(view, MeshView) and _draws_with_vtk()
+    key = view._renderer_key  # noqa: SLF001 (the views' own rule)
+    if key is None or "." not in key:  # a view of ComposeUI
+        return is_drawn_by_vtk
+    try:
+        # first: it loads the package, also for a mesh view that the package extends
+        return needs_opengl(RendererType.QT, key) or is_drawn_by_vtk
+    except Exception:  # noqa: BLE001 (the package's error: the view raises it when it renders)
+        _LOGGER.debug("The package of the renderer key %r fails to load", key, exc_info=True)
+        return False
+
+
+def _with_views_under(view: View) -> Iterator[View]:
+    yield view
+    for child in view.children_views:
+        yield from _with_views_under(child)
+
+
+def prepare_opengl(main_view: View) -> None:
+    """Load the packages that draw views of `main_view`, and set the OpenGL format if one needs it.
+
+    Before the first widget. A package can choose how Qt uses OpenGL as it's imported, and Qt
+    reads this choice only once: a mesh shown first would settle it for a view on a later page.
+    An OpenGL widget takes the default format as it's made, and must have its window's.
+    """
+    # a list: `any` alone would stop at the first, and leave the next packages out
+    need_opengl = [_needs_opengl(view) for view in _with_views_under(main_view)]
+    if any(need_opengl) and QGuiApplication.platformName() in _OPENGL_PLATFORMS:
+        use_vtk_profile_by_default()  # pragma: no cover (a display: `make mesh-test`)
+
+
+def _draws_with_opengl(view: View) -> bool:
+    """Tell whether OpenGL draws `view` or a view under it, not in a dialog: its own window."""
+    return _needs_opengl(view) or any(
+        _draws_with_opengl(child)
+        for child in view.children_views
+        if not isinstance(child, DialogView)
     )
 
 
-def give_mesh_surface(view: View, window: QWidget) -> None:
-    """Give `window` its OpenGL surface before it shows, if VTK will draw a mesh of `view` in it.
+def prepare_opengl_surface(view: View, window: QWidget) -> None:
+    """Give `window` its OpenGL surface before it shows, if OpenGL will draw a view in it.
 
-    A page is built when it first shows: a mesh on it would make the window's surface OpenGL
-    then, and Qt would make the shown window again, elsewhere.
+    A page is built when it first shows: an OpenGL widget on it would make the window's surface
+    OpenGL then, and Qt would make the shown window again, elsewhere.
     """
-    if _holds_mesh(view) and _draws_with_vtk():  # pragma: no cover (a display: `make mesh-test`)
-        give_opengl_surface(window)
+    if _draws_with_opengl(view) and QGuiApplication.platformName() in _OPENGL_PLATFORMS:
+        give_opengl_surface(window)  # pragma: no cover (a display: `make mesh-test`)
 
 
 #: a mesh view's fields that its colors and its legend are made of

@@ -234,6 +234,11 @@ def renders_on_demand(renderer_type: RendererType, key: str) -> bool:
     return bool(getattr(_factory(renderer_type, key), "renders_on_demand", False))
 
 
+def needs_opengl(renderer_type: RendererType, key: str) -> bool:
+    """Whether `renderer_type`'s renderer of `key` draws in an OpenGL widget of the toolkit."""
+    return bool(getattr(_factory(renderer_type, key), "needs_opengl", False))
+
+
 def _warn_missing_renderer(renderer_type: RendererType, key: str, view: Any) -> None:
     missing = (renderer_type, key)
     with _warning_lock:

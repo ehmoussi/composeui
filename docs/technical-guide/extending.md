@@ -153,6 +153,23 @@ The backends then find the view's renderer:
   such as `count: int = 0`, which need no handler. When the renderer must show a field that the
   subclass adds, write its handler, and give the subclass the same `renderer_key`. Without the
   key, a forgotten handler raises no error: the screen keeps the old value.
+- **A Qt widget that draws with OpenGL.** Set `needs_opengl = True` on its renderer class. The main
+  window then has an OpenGL surface before it shows. Without it, Qt makes the window again when the
+  user first opens the page or the tab of the widget: the window disappears and comes back, often
+  elsewhere. The default format of Qt's OpenGL widgets is then desktop OpenGL 3.2, core profile, as
+  for a mesh. When the widget calls `setFormat`, keep the core profile: macOS can't show a widget of
+  another profile in the window.
+- **Loaded before the first widget, on Qt.** At its start, a Qt app imports the packages of the
+  views that its main view holds, also those of a page that the user never opens. So a package can
+  choose how Qt uses OpenGL as it is imported, such as with the environment variable
+  `QT_XCB_GL_INTEGRATION=xcb_egl`, which selects EGL on X11. Qt reads this choice only once, before
+  its first OpenGL widget. Two packages that need different choices can't work in one app. Import a
+  library that is slow to load, and that doesn't change how Qt starts, when the renderer first needs
+  it.
+- **Too late for a view that comes after the start.** The app imports the package of a view built
+  later, such as an item that the user adds to a list, only then. With `--reload`, a view of a new
+  package in the changed code comes after the start too. If a mesh was already shown, the package's
+  choice then has no effect: start the app again.
 - **Loaded again for each lookup.** The backend finds the entry points once, but it loads the
   package's renderers again for each lookup. So a reload shows a package installed from the
   program's folder as changed.
