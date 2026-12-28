@@ -405,10 +405,22 @@
      there, which the browser copies: the server answers them in the hidden element posting
      the copy, or for many rows the address where the page fetches them. Firefox and Safari
      let the page write the clipboard only during the user's Ctrl+C, before the answer: the
-     clipboard gets an item then, its text a promise the answer keeps (`copyAnswers`). No row selected, it's refused: the clipboard keeps its
-     text. A browser without `ClipboardItem` writes the text once answered. */
+     clipboard gets an item then, its text a promise the answer keeps (`copyAnswers`). No row
+     selected, it's refused: the clipboard keeps its text. A browser without `ClipboardItem`
+     writes the text once answered. */
   /** @type {{resolve: (text: string) => void, reject: (error: Error) => void}[]} */
   var copyAnswers = [];
+  /* a post refused, such as from a table disabled since, or lost brings no text: its place in the
+     list would take the next copy's */
+  document.addEventListener("htmx:beforeSend", function (event) {
+    if (!event.detail.elt.matches("[data-copied]")) return;
+    var answer = copyAnswers[copyAnswers.length - 1];  /* sent as the user copies */
+    event.detail.xhr.addEventListener(window.ComposeUI.ANSWER_SHOWN, function () {
+      if (answer === undefined || !copyAnswers.includes(answer)) return;
+      copyAnswers.splice(copyAnswers.indexOf(answer), 1);
+      answer.reject(new Error("no answer"));
+    });
+  });
   /* cancels the text being fetched for a copy */
   var copying = new AbortController();
   document.addEventListener("copy", function (event) {
