@@ -24,7 +24,7 @@ These pages show how to use each widget:
 - [Chart zoom, toolbar, and clicks](widgets/chart-interactions.md): what the user does on a chart
 - [Pie charts and heatmaps](widgets/pie-charts-and-heatmaps.md): the parts of a total, and a grid
   of values
-- [Maps](widgets/maps.md): geographic points on a map
+- [Maps](widgets/maps.md): geographic points and areas on a map
 - [Meshes](widgets/meshes.md): 3D meshes with their fields
 - [Meshes from other libraries](widgets/meshes-from-other-libraries.md): a mesh of VTK, PyVista,
   MEDCoupling, meshlane, or mefikit

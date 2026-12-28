@@ -12,7 +12,12 @@ from typing import TYPE_CHECKING, Any, Callable, Final, Literal, NamedTuple, Opt
 from markupsafe import Markup
 from typing_extensions import Protocol, assert_never, override
 
-from composeui.core._views.graphics import MAP_POINT_RADIUS, map_marks, selected_indexes
+from composeui.core._views.graphics import (
+    MAP_POINT_RADIUS,
+    area_marks,
+    map_marks,
+    selected_indexes,
+)
 from composeui.core._views.meshes import (
     MESH_AMBIENT,
     MESH_AXIS_COLORS,
@@ -68,6 +73,7 @@ from composeui.webcore._renderers.charts import color_legend_html
 from composeui.webcore._renderers.content import _ROLE_MARKUP
 from composeui.webcore.markup import Html
 from composeui.webcore.webrenderer import (
+    _WHOLE,
     UnsupportedEventError,
     WebRenderer,
     is_index,
@@ -78,7 +84,7 @@ if TYPE_CHECKING:
 
     from numpy.typing import NDArray
 
-    from composeui.core._views.graphics import MapKey
+    from composeui.core._views.mapareas import MapArea, MapKey, MapPolygons
     from composeui.core._views.tables import SelectionMode
     from composeui.core.colorscale import ColorScale
     from composeui.core.signal import Signal, SignalNoArgs
@@ -94,6 +100,11 @@ class MapViewLike(ViewLike, Protocol):
     color_scale: ColorScale
     legend_title: str
     value_format: str
+    areas: list[MapArea]
+    area_color_scale: ColorScale
+    area_legend_title: str
+    area_value_format: str
+    area_opacity: float
     selection_mode: SelectionMode | None
     selected_keys: Sequence[MapKey]
     point_opacity: float
@@ -106,6 +117,14 @@ class MapViewLike(ViewLike, Protocol):
     def click_at(self, latitude: float, longitude: float, point: MapPoint | None) -> None: ...
 
 
+def _differ(outlines: Sequence[MapPolygons], others: Sequence[MapPolygons]) -> bool:
+    """Tell whether areas have other outlines, without a look at each point.
+
+    `attrs.evolve(area, value=...)` keeps an area's outlines, the same object.
+    """
+    return len(outlines) != len(others) or any(new is not old for new, old in zip(outlines, others))
+
+
 class WebMapRenderer(WebRenderer[MapViewLike]):
     """A map that the page's script draws with deck.gl, from the JSON in its `data-map`.
 
@@ -114,19 +133,39 @@ class WebMapRenderer(WebRenderer[MapViewLike]):
     of the center and the zoom that the app made. The page sends its number back: a move made
     before the page showed the app's last viewport is dropped, as the app's comes after it.
 
-    The indexes of the selected points go in an element of their own, swapped alone when only they
-    change: the script then marks the points on the map shown, which keeps its tiles.
+    The indexes of the selected points and areas go in an element of their own, swapped alone
+    when only they change: the script then marks them on the map shown, which keeps its tiles.
+
+    The outlines of the areas go in an element of their own too, sent with the page, then only when
+    they change: `page.js` moves the element shown into a new map that comes without it. Its number
+    says which outlines the rest of the map goes with. A page that has other outlines asks for the
+    right ones (the "areas" event).
     """
 
     _role = "map"
     is_labelable = False
-    _part_marks = ("_is_whole",)
+    _part_marks = ("_is_whole", "_has_new_outlines")
+
+    @property
+    @override
+    def takes_events(self) -> bool:
+        # a disabled map still asks for its outlines: `dispatch` refuses the user's events
+        return (
+            self._is_view_shown
+            and self._is_held
+            and (self.parent is None or self.parent.passes_events(self))
+        )
 
     def __init__(self, view: MapViewLike) -> None:
         super().__init__(view)
-        #: the whole map is to go to the page, not only the points selected
+        #: the map is to go to the page, not only what is selected; its outlines only with
+        #: `_has_new_outlines`
         self._is_whole = True
         self._viewport_number = 0
+        #: the outlines to draw, by area, their number, and whether they are to go to the page
+        self._outlines = [area.polygons for area in view.areas]
+        self._outlines_number = 0
+        self._has_new_outlines = True
         self._refresh_dispatcher.update(
             dict.fromkeys(
                 (
@@ -137,6 +176,10 @@ class WebMapRenderer(WebRenderer[MapViewLike]):
                     "legend_title",
                     "value_format",
                     "point_opacity",
+                    "area_color_scale",
+                    "area_legend_title",
+                    "area_value_format",
+                    "area_opacity",
                     "height",
                     "tiles",
                     "user_agent",
@@ -145,6 +188,7 @@ class WebMapRenderer(WebRenderer[MapViewLike]):
             )
         )
         self._refresh_dispatcher.update(dict.fromkeys(("center", "zoom"), self._refresh_viewport))
+        self._refresh_dispatcher["areas"] = self._refresh_areas
         # a click reads it
         self._refresh_dispatcher["selection_mode"] = lambda _view, _rendered_object, _value: None
         # not the whole map
@@ -161,14 +205,31 @@ class WebMapRenderer(WebRenderer[MapViewLike]):
         self._viewport_number += 1
         self._mark_dirty(view, rendered_object, value)
 
+    def _refresh_areas(self, view: MapViewLike, rendered_object: str, areas: list[MapArea]) -> None:
+        outlines = [area.polygons for area in areas]
+        if _differ(outlines, self._outlines):
+            self._outlines = outlines
+            self._outlines_number += 1
+            self._has_new_outlines = True
+        self._mark_dirty(view, rendered_object, areas)
+
+    @override
+    def show_again(self, parts: Mapping[str, Any] = _WHOLE) -> None:
+        if len(parts) == 0:
+            self._has_new_outlines = True
+        super().show_again(parts)
+
     @override
     def kept_state(self) -> object | None:
         # the page keeps the user's viewport of this number, by the widget's id
-        return self._viewport_number, self._view.center, self._view.zoom
+        viewport = self._viewport_number, self._view.center, self._view.zoom
+        return viewport, self._outlines_number, self._outlines
 
     @override
     def restore_state(self, state: Any) -> None:
-        number, center, zoom = state
+        (number, center, zoom), outlines_number, outlines = state
+        # never the number of other outlines, which another tab can still have
+        self._outlines_number = outlines_number + _differ(self._outlines, outlines)
         # one that the app set while the page was freed: the page shows it
         is_same = self._view.center is center and self._view.zoom == zoom
         self._viewport_number = number + (not is_same)
@@ -178,11 +239,14 @@ class WebMapRenderer(WebRenderer[MapViewLike]):
         is_whole, self._is_whole = self._is_whole, False
         if oob and not is_whole:
             return self._selected_html(oob=True)
+        has_outlines = not oob or self._has_new_outlines
+        self._has_new_outlines = False
         view = self._view
         center, span_x, span_y = MapView.point_bounds(
-            view.points, view.center, view.world_longitude
+            view.points, view.center, view.world_longitude, view.areas
         )
         marks = map_marks(view.points, view.color_scale)
+        areas = area_marks(view.areas, view.area_color_scale)
         spec = json.dumps(
             {
                 "number": self._viewport_number,
@@ -202,6 +266,10 @@ class WebMapRenderer(WebRenderer[MapViewLike]):
                 # None: no point shows a text on hover
                 "texts": marks.texts if any(marks.texts) else None,
                 "opacity": view.point_opacity,
+                "outlines": self._outlines_number,
+                "area_colors": None if areas.legend is None else areas.colors,
+                "area_texts": areas.texts if any(areas.texts) else None,
+                "area_opacity": view.area_opacity,
                 "tiles": view.tiles,
                 "enabled": self.is_enabled,
             },
@@ -222,7 +290,8 @@ class WebMapRenderer(WebRenderer[MapViewLike]):
             '<div id="{widget}-map" data-map="{spec}" data-widget="{widget}" data-enlarge-body'
             ' role="region"'
             ' aria-label="{title}" tabindex="0" style="height:{height}px;position:relative;'
-            'width:100%;background:#e5e7eb"></div>{selected}{legend}<small>{attribution}</small></figure>'
+            'width:100%;background:#e5e7eb"></div>{outlines}{selected}{area_legend}{legend}'
+            "<small>{attribution}</small></figure>"
         ).format(
             root=self._root_attributes(oob=oob),
             caption=self._caption_html(),
@@ -230,17 +299,39 @@ class WebMapRenderer(WebRenderer[MapViewLike]):
             spec=spec,
             widget=self.widget_id,
             height=view.height,
+            outlines=self._outlines_html() if has_outlines else Markup(),
             selected=self._selected_html(oob=False),
-            legend=self._legend(marks.legend),
+            area_legend=self._legend(
+                view.area_color_scale, view.area_legend_title, view.area_value_format, areas.legend
+            ),
+            legend=self._legend(
+                view.color_scale, view.legend_title, view.value_format, marks.legend
+            ),
             attribution=attribution,
         )
 
+    def _outlines_html(self) -> Markup:
+        """Get the element that holds the outlines of the areas."""
+        return Html(
+            '<span id="{}-outlines" hidden data-map-outlines="{}" data-number="{}"></span>'
+        ).format(
+            self.widget_id,
+            json.dumps([outline.pieces for outline in self._outlines], separators=(",", ":")),
+            self._outlines_number,
+        )
+
     def _selected_html(self, *, oob: bool) -> Markup:
-        """Get the element that tells the page's script the indexes of the points selected."""
+        """Get the element that holds the indexes of the selected points and areas."""
         view = self._view
         return Html('<span id="{}-selected" hidden data-map-selected="{}"{}></span>').format(
             self.widget_id,
-            json.dumps(selected_indexes(view.points, view.selected_keys), separators=(",", ":")),
+            json.dumps(
+                {
+                    "points": selected_indexes(view.points, view.selected_keys),
+                    "areas": selected_indexes(view.areas, view.selected_keys),
+                },
+                separators=(",", ":"),
+            ),
             Markup(' hx-swap-oob="true"') if oob else Markup(),
         )
 
@@ -261,15 +352,17 @@ class WebMapRenderer(WebRenderer[MapViewLike]):
             return None
         return point if place == (point.latitude, point.longitude) else None
 
-    def _legend(self, legend: tuple[float, float] | None) -> Markup:
-        """Get the legend of the points' colors, or nothing when no point has a value."""
+    @staticmethod
+    def _legend(
+        scale: ColorScale, title: str, value_format: str, legend: tuple[float, float] | None
+    ) -> Markup:
+        """Get the legend of the points' colors, or the areas', or nothing without a value."""
         if legend is None:
             return Markup()
-        view = self._view
         return Html(
             '<div class="flex w-full flex-col gap-1" style="max-width:32rem" data-map-legend>'
             "{}</div>"
-        ).format(color_legend_html(view.color_scale, view.legend_title, *legend, view.value_format))
+        ).format(color_legend_html(scale, title, *legend, value_format))
 
     def _caption_html(self) -> Markup:
         """Get the map's title, with the button enlarging it at its end if it has one."""
@@ -283,6 +376,10 @@ class WebMapRenderer(WebRenderer[MapViewLike]):
 
     @override
     def dispatch(self, event: str, form: Mapping[str, str]) -> None:
+        if event == "areas":
+            self._has_new_outlines = True
+            self._mark_dirty(self._view, self.widget_id, None)
+            return
         if event not in ("click", "viewport") or not self.is_enabled:
             super().dispatch(event, form)
         try:
@@ -296,7 +393,12 @@ class WebMapRenderer(WebRenderer[MapViewLike]):
         if not 0 <= zoom <= MapView.MAX_ZOOM:
             super().dispatch(event, form)
         if event == "click":
-            self._view.click_at(point.latitude, point.longitude, self._clicked_point(form))
+            clicked = self._clicked_point(form)
+            if clicked is None and "point" in form:
+                # the user aimed at a point, not at the area under it
+                self._view.clicked.emit(point.latitude, point.longitude)
+            else:
+                self._view.click_at(point.latitude, point.longitude, clicked)
         elif form.get("number") == str(self._viewport_number):
             with self.stop_refresh():
                 self._view.center = point

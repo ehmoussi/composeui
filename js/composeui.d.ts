@@ -224,13 +224,31 @@ declare global {
     texts: string[] | null;
     /* every point's opacity, from 0 to 1 */
     opacity: number;
+    /* the number of the areas' outlines, in `[data-map-outlines]`, that the colors go with */
+    outlines: number;
+    /* each area's color, as #rrggbb; null: all in the color of a map without values */
+    area_colors: string[] | null;
+    /* each area's plain text on hover, "" for none; null: no area has one */
+    area_texts: string[] | null;
+    /* every area's opacity, from 0 to 1 */
+    area_opacity: number;
     tiles: boolean;
     enabled: boolean;
+  }
+  /* a polygon of a map's area, with the index of its area */
+  interface MapPiece {
+    index: number;
+    polygon: [number, number][][];
+  }
+  /* the indexes of the points and the areas selected, in a map's `[data-map-selected]` */
+  interface MapSelected {
+    points: number[];
+    areas: number[];
   }
   /* a map drawn, whose element the next swap can replace */
   interface DrawnMap {
     moveInto: (element: HTMLElement) => void;
-    /* mark the points that the page's `[data-map-selected]` names */
+    /* mark the points and the areas that the page's `[data-map-selected]` names */
     showSelected: () => void;
     close: () => void;
   }

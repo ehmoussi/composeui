@@ -24,7 +24,7 @@ if TYPE_CHECKING:
     from collections.abc import Sequence
     from pathlib import Path
 
-    from composeui.core._views.graphics import MapKey
+    from composeui.core._views.mapareas import MapKey
 
 
 @pytest.mark.parametrize(

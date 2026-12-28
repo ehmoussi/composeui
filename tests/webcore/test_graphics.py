@@ -11,6 +11,7 @@ import threading
 import weakref
 from typing import TYPE_CHECKING, Any, cast
 
+import attrs
 import pytest
 
 pytest.importorskip("starlette")
@@ -21,12 +22,14 @@ from composeui.core._views import meshes
 from composeui.core.chartcolors import SERIES_COLORS
 from composeui.core.colorscale import ColorScale
 from composeui.core.view import (
+    ButtonView,
     CameraPreset,
     CameraSide,
     CellType,
     FieldLocation,
     LabelView,
     MainView,
+    MapArea,
     MapMarker,
     MapPoint,
     MapView,
@@ -44,10 +47,11 @@ from composeui.core.view import (
     define_view,
 )
 from composeui.webcore._renderers import graphics
+from composeui.webcore.order import LOST_HEADER, PAGE_HEADER, SHOWN_HEADER
 from composeui.webcore.session import WebSession
 from composeui.webcore.webapplication import WebApplication
 from tests.leftpages import LeftPagesMainView
-from tests.maps import MapMainView, SelectingMapMainView
+from tests.maps import AreasMapMainView, MapMainView, SelectingMapMainView
 from tests.skinnedmesh import skinned_cubes
 from tests.webcore.support import _Browser, _element, _find, _session_of, _show_pages, _widget_id
 
@@ -210,6 +214,28 @@ def test_the_app_s_viewport_of_a_map_wins_once_its_page_is_built_again() -> None
     session.close()
 
 
+def test_a_map_built_again_never_gives_its_outlines_a_number_that_another_tab_has() -> None:
+    main_view = _LeftMapMainView()
+    places = main_view.router.places.map
+    session = WebSession(main_view, kept_pages=1)
+    widget = _widget_id(places.renderer)
+    numbers = {_outlines(session.page_html(), widget)[1]}
+    places.areas = AreasMapMainView().map.areas
+    numbers.add(_outlines(session.page_html(), widget)[1])
+
+    _show_pages(session, "other", "more")
+    assert places.renderer is None
+    places.areas = places.areas[1:]  # while the page is freed
+    text = _show_pages(session, "places")
+    assert _outlines(text, widget)[1] == _map_spec(text, widget)["outlines"]
+    number = _outlines(text, widget)[1]
+    assert number not in numbers
+    _show_pages(session, "other", "more")
+    assert places.renderer is None
+    assert _outlines(_show_pages(session, "places"), widget)[1] == number  # the same outlines
+    session.close()
+
+
 def test_map_sends_its_points_colors_radii_and_texts_and_shows_the_legend() -> None:
     view = MapMainView()
     view.map.points = [
@@ -285,11 +311,15 @@ def test_map_refuses_invalid_browser_events(data: dict[str, str]) -> None:
         assert view.result.text == "No map event"
 
 
-def _selected_indexes(text: str, widget: str) -> list[int]:
-    selected: list[int] = json.loads(
+#: a ring around the points of `SelectingMapMainView`
+_AROUND = [(2.3, 48.8), (2.4, 48.8), (2.4, 48.9), (2.3, 48.9)]
+
+
+def _selected_indexes(text: str, widget: str, kind: str = "points") -> list[int]:
+    selected: dict[str, list[int]] = json.loads(
         _element(text, f"{widget}-selected").attributes["data-map-selected"] or ""
     )
-    return selected
+    return selected[kind]
 
 
 def test_a_click_on_a_point_selects_it_and_sends_the_selection_alone() -> None:
@@ -334,6 +364,8 @@ def test_a_click_on_no_point_of_the_map_now_selects_none(point: dict[str, str]) 
     view = SelectingMapMainView()
     clicks: list[tuple[float, float]] = []
     view.map.clicked.connect(lambda latitude, longitude: clicks.append((latitude, longitude)))
+    if point:  # the user aimed at a point, not at the area under it
+        view.map.areas = [attrs.evolve(AreasMapMainView().map.areas[1], polygons=[[_AROUND]])]
     app = WebApplication(build_main_view=lambda: view)
     with _Browser(app.create_starlette_app()) as client:
         client.get("/")
@@ -342,6 +374,131 @@ def test_a_click_on_no_point_of_the_map_now_selects_none(point: dict[str, str]) 
         assert client.post(f"/_composeui/widget/{widget}", data=click).is_success
         assert view.map.selected_keys == []
         assert clicks == [(48.86, 2.35)]
+
+
+def test_a_map_sends_its_areas_apart_from_its_points_with_a_legend_of_their_own() -> None:
+    view = AreasMapMainView()
+    view.map.area_opacity = 0.4
+    app = WebApplication(build_main_view=lambda: view)
+    with _Browser(app.create_starlette_app()) as client:
+        text = client.get("/").text
+        widget = _widget_id(view.map.renderer)
+        spec = _map_spec(text, widget)
+        outlines, number = _outlines(text, widget)
+        assert spec["outlines"] == number
+        # the island of the first area, and its hole
+        assert [[len(polygon) for polygon in area] for area in outlines] == [[2, 1], [1], [1]]
+        assert outlines[1][0][0][0] == list(view.map.areas[1].polygons.pieces[0][0][0])
+        assert spec["area_colors"] == ["#ff0000", "#00ff00", "#9ca3af"]
+        assert spec["area_texts"] == ["<b>West</b>", "East", ""]
+        assert spec["area_opacity"] == 0.4
+        assert spec["colors"] is None  # the point stays blue
+        assert text.count("data-map-legend") == 1
+        assert "Bikes" in _element(text, widget).text
+        view.map.points = [MapMarker(latitude=48.86, longitude=2.35, value=3)]
+        view.map.legend_title = "Docks"
+        text = client.get("/").text
+        assert text.count("data-map-legend") == 2
+        shown = _element(text, widget).text
+        assert shown.index("Bikes") < shown.index("Docks")
+        view.map.areas = [attrs.evolve(area, value=None, text="") for area in view.map.areas]
+        text = client.get("/").text
+        spec = _map_spec(text, widget)
+        assert (spec["area_colors"], spec["area_texts"]) == (None, None)
+        assert "Bikes" not in _element(text, widget).text
+
+
+def _outlines(text: str, widget: str) -> tuple[list[Any], int]:
+    attributes = _element(text, f"{widget}-outlines").attributes
+    return json.loads(attributes["data-map-outlines"] or ""), int(attributes["data-number"] or "")
+
+
+def test_new_values_of_the_areas_leave_out_their_outlines_and_new_areas_bring_them() -> None:
+    view = AreasMapMainView()
+    app = WebApplication(build_main_view=lambda: view)
+    with _Browser(app.create_starlette_app()) as client:
+        first = client.get("/").text
+        widget = _widget_id(view.map.renderer)
+        outlines, number = _outlines(first, widget)
+
+        def click(button: ButtonView) -> str:
+            url = f"/_composeui/widget/{_widget_id(button.renderer)}"
+            response: httpx.Response = client.post(url, data={"event": "click"})
+            return response.text
+
+        text = click(view.swap)
+        spec = _map_spec(text, widget)
+        assert spec["area_colors"] == ["#00ff00", "#ff0000", "#9ca3af"]
+        assert spec["outlines"] == number
+        assert _find(text, f"{widget}-outlines") is None
+
+        text = click(view.turn)
+        turned, next_number = _outlines(text, widget)
+        assert turned == outlines[::-1]
+        assert _map_spec(text, widget)["outlines"] == next_number != number
+        assert _find(click(view.swap), f"{widget}-outlines") is None
+        view.map.areas = view.map.areas[:1]
+        assert len(_outlines(client.get("/").text, widget)[0]) == 1
+
+
+def test_the_answer_after_a_lost_one_brings_the_outlines_it_brought_but_not_the_others() -> None:
+    view = AreasMapMainView()
+    app = WebApplication(build_main_view=lambda: view)
+    with _Browser(app.create_starlette_app()) as client:
+        client.get("/")
+        widget = _widget_id(view.map.renderer)
+
+        def click(button: ButtonView, shown: str, lost: str, page: str = "a") -> str:
+            url = f"/_composeui/widget/{_widget_id(button.renderer)}"
+            headers = {PAGE_HEADER: page * 32, SHOWN_HEADER: shown, LOST_HEADER: lost}
+            response: httpx.Response = client.post(url, data={"event": "click"}, headers=headers)
+            return response.text
+
+        click(view.turn, "0", "")
+        text = click(view.swap, "1", "1")
+        assert _map_spec(text, widget)["outlines"] == _outlines(text, widget)[1]
+        text = click(view.swap, "2", "")
+        assert _find(text, f"{widget}-outlines") is None
+        text = click(view.swap, "3", "3")
+        assert _find(text, f"{widget}-outlines") is None
+        # a page that the server forgot can have lost anything
+        text = click(view.swap, "3", "3", page="b")
+        assert _map_spec(text, widget)["outlines"] == _outlines(text, widget)[1]
+
+
+def test_a_map_sends_its_outlines_to_a_page_that_asks_also_when_disabled() -> None:
+    view = AreasMapMainView()
+    view.map.is_enabled = False
+    app = WebApplication(build_main_view=lambda: view)
+    with _Browser(app.create_starlette_app()) as client:
+        shown = client.get("/").text
+        widget = _widget_id(view.map.renderer)
+        text = client.post(f"/_composeui/widget/{widget}", data={"event": "areas"}).text
+        assert _outlines(text, widget) == _outlines(shown, widget)
+
+
+def test_a_map_without_a_center_fits_its_areas() -> None:
+    view = MapView(areas=[MapArea(polygons=[[[(10, 0), (20, 0), (20, 10), (10, 10)]]])])
+    main_view = MapMainView(map=view)
+    app = WebApplication(build_main_view=lambda: main_view)
+    with _Browser(app.create_starlette_app()) as client:
+        spec = _map_spec(client.get("/").text, _widget_id(view.renderer))
+        assert spec["longitude"] == pytest.approx(15)
+        assert spec["span"][0] == pytest.approx(10 / 360)
+
+
+def test_a_click_on_an_area_selects_it_and_sends_the_selection_alone() -> None:
+    view = AreasMapMainView()
+    app = WebApplication(build_main_view=lambda: view)
+    with _Browser(app.create_starlette_app()) as client:
+        client.get("/")
+        widget = _widget_id(view.map.renderer)
+        click = {"event": "click", "latitude": "48.86", "longitude": "2.36"}
+        text = client.post(f"/_composeui/widget/{widget}", data=click).text
+        assert view.map.selected_keys == ["east"]
+        assert _selected_indexes(text, widget, "areas") == [1]
+        assert _selected_indexes(text, widget) == []
+        assert _find(text, widget) is None  # not the map, which would lose its tiles
 
 
 def test_map_refuses_events_when_disabled() -> None:

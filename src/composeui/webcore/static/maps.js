@@ -87,10 +87,33 @@
     }
     return nearest;
   }
-  /** The points selected, as the server's last answer says. @param {HTMLElement} element */
+  /** The element of the outlines that the map's colors go with; null: the page has none, or older
+   * ones, as another tab of the session got the new ones.
+   * @param {HTMLElement} element @param {MapSpec} spec */
+  function outlinesOf(element, spec) {
+    var outlines = document.getElementById(element.dataset.widget + "-outlines");
+    return outlines !== null && Number(outlines.dataset.number) === spec.outlines ? outlines : null;
+  }
+  /* the time for the answer that brings again what a lost one held, before the page asks */
+  var OUTLINES_WAIT_MS = 1000;
+  /* what no point and no area selected gives */
+  var NONE_SELECTED = '{"points":[],"areas":[]}';
+  /** The points and areas selected, as the server's last answer says. @param {HTMLElement} element */
   function selectedText(element) {
     var selected = document.getElementById(element.dataset.widget + "-selected");
-    return (selected && selected.dataset.mapSelected) || "[]";
+    return (selected && selected.dataset.mapSelected) || NONE_SELECTED;
+  }
+  /**
+   * Each color as deck.gl takes it, once rather than at each call of an accessor.
+   * The opacity goes in the colors, not in the layer's own `opacity`, to which deck.gl applies a
+   * gamma.
+   * @param {string[]} colors @param {number} alpha
+   */
+  function fillsOf(colors, alpha) {
+    return colors.map(function (color) {
+      return [parseInt(color.slice(1, 3), 16), parseInt(color.slice(3, 5), 16),
+        parseInt(color.slice(5, 7), 16), alpha];
+    });
   }
   /** @param {HTMLElement} element @returns {MapSpec} */
   function mapSpec(element) {
@@ -140,13 +163,8 @@
     /** @type {number[][] | null} */
     var fills = null;
     function pointsLayer() {
-      /* in the colors, not the layer's own `opacity`, to which deck.gl applies a gamma */
       var alpha = Math.round(255 * spec.opacity);
-      /* each point's color once, not at each call of the accessor */
-      fills = spec.colors && spec.colors.map(function (color) {
-        return [parseInt(color.slice(1, 3), 16), parseInt(color.slice(3, 5), 16),
-          parseInt(color.slice(5, 7), 16), alpha];
-      });
+      fills = spec.colors && fillsOf(spec.colors, alpha);
       return new deck.ScatterplotLayer({
         id: "pickups", data: spec.points,
         getPosition: function (/** @type {[number, number]} */ point) { return point; },
@@ -161,14 +179,73 @@
         } : [37, 99, 235, alpha]
       });
     }
-    /** @type {number[]} the indexes of the points selected */
-    var selected = [];
-    var shownText = "[]";
+    /** @type {MapPiece[]} */
+    var pieces = [];
+    /** @type {HTMLElement | null} the element that `pieces` come from */
+    var outlines = null;
+    var askTimer = 0;
+    /* the same `pieces` for the same outlines, which deck.gl then cuts into triangles once */
+    function readOutlines() {
+      var next = outlinesOf(element, spec);
+      if (next !== null) {
+        clearTimeout(askTimer);
+        askTimer = 0;
+      } else if (askTimer === 0) {  /* not again at each swap: they can come faster */
+        askTimer = window.setTimeout(function () {
+          askTimer = 0;
+          if (element.isConnected) mapPost(element, "areas", state);
+        }, OUTLINES_WAIT_MS);
+      }
+      if (next === outlines) return;
+      outlines = next;
+      pieces = [];
+      /** @type {[number, number][][][][]} */
+      var areas = next === null ? [] : JSON.parse(/** @type {string} */ (next.dataset.mapOutlines));
+      areas.forEach(function (polygons, index) {
+        polygons.forEach(function (polygon) { pieces.push({index: index, polygon: polygon}); });
+      });
+    }
+    /* the layer of the areas, or none without areas */
+    function areasLayers() {
+      readOutlines();
+      if (pieces.length === 0) return [];
+      var alpha = Math.round(255 * spec.area_opacity);
+      var areaFills = spec.area_colors && fillsOf(spec.area_colors, alpha);
+      return [new deck.PolygonLayer({
+        id: "areas", data: pieces,
+        getPolygon: function (/** @type {MapPiece} */ piece) { return piece.polygon; },
+        getFillColor: areaFills ? function (/** @type {MapPiece} */ piece) {
+          return /** @type {number[][]} */ (areaFills)[piece.index];
+        } : [37, 99, 235, alpha],
+        getLineColor: [55, 65, 81, alpha], getLineWidth: 1, lineWidthUnits: "pixels",
+        lineJointRounded: true, pickable: spec.area_texts !== null,
+        /* deck.gl calls the accessors again for new data, or at a new trigger */
+        updateTriggers: {
+          getFillColor: [alpha, String(spec.area_colors)], getLineColor: alpha
+        }
+      })];
+    }
+    /* the outlines of the selected areas, dark with white edges, over the other areas */
+    function selectedAreas() {
+      var chosen = new Set(selected.areas);
+      var data = pieces.filter(function (piece) { return chosen.has(piece.index); });
+      return [[7, [255, 255, 255, 255]], [3, [17, 24, 39, 255]]].map(function (line) {
+        return new deck.PolygonLayer({
+          id: "selected-areas-" + line[0], data: data,
+          getPolygon: function (/** @type {MapPiece} */ piece) { return piece.polygon; },
+          filled: false, getLineColor: line[1], getLineWidth: line[0],
+          lineWidthUnits: "pixels", lineJointRounded: true
+        });
+      });
+    }
+    /** @type {MapSelected} the indexes of the points and the areas selected */
+    var selected = {points: [], areas: []};
+    var shownText = NONE_SELECTED;
     /* the selected points, opaque, in a dark ring and a white one, over the others */
     function selectedLayers() {
       return [[4, [17, 24, 39, 255]], [2, [255, 255, 255, 255]], [0, null]].map(function (ring) {
         return new deck.ScatterplotLayer({
-          id: "selected-" + ring[0], data: selected,
+          id: "selected-" + ring[0], data: selected.points,
           getPosition: function (/** @type {number} */ index) { return spec.points[index]; },
           getRadius: function (/** @type {number} */ index) {
             return (spec.radii ? /** @type {number} */ (spec.radii[index]) : 3) +
@@ -185,14 +262,18 @@
     /* the same layers as long as they show the same: the first holds the tiles loaded */
     var tiles = spec.tiles ? tilesLayer() : null;
     var points = pointsLayer();
+    var areas = areasLayers();
     /* deck.gl listens to the pointer on its parent: a box of its own, which moves with it */
     var box = document.createElement("div");
     box.style.cssText = "position:absolute;inset:0";
     element.appendChild(box);
     function layers() {
       /** @type {any[]} */
-      var shown = tiles === null ? [points] : [tiles, points];
-      return selected.length === 0 ? shown : shown.concat(selectedLayers());
+      var shown = tiles === null ? [] : [tiles];
+      return shown.concat(
+        areas, selected.areas.length === 0 ? [] : selectedAreas(),
+        points, selected.points.length === 0 ? [] : selectedLayers()
+      );
     }
     function view() {
       return new deck.MapView({
@@ -209,11 +290,22 @@
       views: view(),
       initialViewState: shownState(state),
       layers: layers(),
-      /* the hovered point's text, which deck.gl writes as text, never as HTML */
+      /* the text of the point or the area under the pointer, which deck.gl writes as text, never
+         as HTML */
       /** @param {{index: number, layer: any}} info */
       getTooltip: function (info) {
-        var index = info.layer && info.layer.id !== "pickups" ? selected[info.index] : info.index;
-        var text = spec.texts && info.layer && index !== undefined ? spec.texts[index] : "";
+        if (!info.layer) return null;
+        var texts = spec.texts;
+        /** @type {number | undefined} */
+        var index = info.index;
+        if (info.layer.id === "areas") {
+          var piece = pieces[index];
+          texts = spec.area_texts;
+          index = piece && piece.index;
+        } else if (info.layer.id !== "pickups") {
+          index = selected.points[index];
+        }
+        var text = texts && index !== undefined ? texts[index] : "";
         return text ? {text: text} : null;
       },
       /* deck.gl makes its parent a stop of Tab: the region around it is one, which takes the keys */
@@ -246,9 +338,9 @@
       onClick: function (info) {
         if (!spec.enabled || !info.coordinate || !info.viewport) return;
         var click = {longitude: info.coordinate[0], latitude: info.coordinate[1]};
-        var index = pointAt(spec, selected, info.coordinate, info.viewport.zoom);
+        var index = pointAt(spec, selected.points, info.coordinate, info.viewport.zoom);
         var point = spec.points[index];
-        /* with its place: the server may have other points by now */
+        /* with its place: the server may have other points by now. It finds the area itself */
         mapPost(element, "click", point === undefined ? click : Object.assign(click, {
           point: index, point_longitude: point[0], point_latitude: point[1]
         }));
@@ -313,11 +405,13 @@
         tiles = spec.tiles ? tilesLayer() : null;
         element.setAttribute("aria-busy", "true");
       }
-      /* the text of a point that may be gone: the pointer's next move shows the one under it */
+      /* the text of a point or an area that may be gone: the pointer's next move shows the one
+         under it */
       box.querySelectorAll(".deck-tooltip").forEach(function (tooltip) {
         /** @type {HTMLElement} */ (tooltip).style.display = "none";
       });
       points = pointsLayer();
+      areas = areasLayers();
       readSelected();
       map.setProps({layers: layers()});
       /* only then: another view ends the user's gesture */
@@ -341,6 +435,7 @@
       close: function () {
         observer.disconnect();
         clearTimeout(timer);
+        clearTimeout(askTimer);
         map.finalize();
       }
     };

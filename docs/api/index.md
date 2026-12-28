@@ -37,6 +37,7 @@ registry
 chartimage
 histogram
 colorscale
+geojson
 ```
 
 ```{toctree}

@@ -13,6 +13,7 @@ import composeui.core.client as _client
 import composeui.core.colorscale as _colorscale
 import composeui.core.dashboard as _dashboard
 import composeui.core.dataframesource as _dataframesource
+import composeui.core.geojson as _geojson
 import composeui.core.histogram as _histogram
 import composeui.core.jobs as _jobs
 import composeui.core.model as _model
@@ -35,6 +36,7 @@ from composeui.core.client import *
 from composeui.core.colorscale import *
 from composeui.core.dashboard import *
 from composeui.core.dataframesource import *
+from composeui.core.geojson import *
 from composeui.core.histogram import *
 from composeui.core.jobs import *
 from composeui.core.model import *
@@ -60,6 +62,7 @@ __all__ += _client.__all__
 __all__ += _colorscale.__all__
 __all__ += _dashboard.__all__
 __all__ += _dataframesource.__all__
+__all__ += _geojson.__all__
 __all__ += _histogram.__all__
 __all__ += _jobs.__all__
 __all__ += _model.__all__
