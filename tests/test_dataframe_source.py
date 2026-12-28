@@ -952,6 +952,24 @@ def test_map_markers_keep_the_rows_missing_only_their_data(library: str) -> None
     ]
 
 
+@pytest.mark.parametrize("library", ["polars", "pandas"])
+def test_map_markers_take_the_key_of_their_own_row(library: str) -> None:
+    columns = {"lat": [40.7, None, 40.8, 40.9], "lon": [-73.9] * 4, "id": [12, 13, None, 15]}
+    frame = pl.DataFrame(columns) if library == "polars" else pd.DataFrame(columns)
+    # the second row has no place; pandas holds the ids as floats, for the missing one
+    markers = [
+        MapMarker(latitude=latitude, longitude=-73.9, key=key)
+        for latitude, key in [(40.7, 12), (40.8, None), (40.9, 15)]
+    ]
+    assert points_of(frame, "lat", "lon", key="id") == markers
+
+
+def test_map_markers_refuse_a_key_that_is_a_decimal_number() -> None:
+    frame = pl.DataFrame({"lat": [40.7], "lon": [-73.9], "id": [1.5]})
+    with pytest.raises(TypeError):
+        points_of(frame, "lat", "lon", key="id")
+
+
 @define_csv_row
 class _Measure:
     name: str

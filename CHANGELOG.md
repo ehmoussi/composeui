@@ -42,6 +42,11 @@ backends' modules included, can change in any release without an entry here.
 - `MapView.point_opacity` sets the opacity of a map's points, on Qt and the web. With 1, each point
   has the color that the legend gives to its value. By default, the points stay translucent, at
   0.55, as before.
+- The user selects points on a `MapView` with a click, on Qt and the web. Give each `MapMarker` a
+  `key`, such as a record's id, and the map a `selection_mode`. `selected_keys` holds the keys
+  selected, which a table can share as its `selected_ids`, and `selection_changed` emits them.
+  `point_clicked` emits the point clicked. `points_of` takes the keys from a column with `key=`.
+  See [Select points](https://ehmoussi.github.io/composeui/widgets/maps.html#select-points).
 - `MapView.world_longitude` sets the longitude at the middle of a map of the world, on Qt and the
   web, such as 160 for the Pacific. It applies when the points spread over more than half of the
   world. Without it, as before, the middle follows the points, and can move far when a filter

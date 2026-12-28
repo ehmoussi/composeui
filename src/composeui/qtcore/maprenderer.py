@@ -6,13 +6,22 @@ from typing import TYPE_CHECKING
 
 from typing_extensions import Protocol, override
 
-from composeui.core._views.graphics import MAP_POINT_COLOR, MAP_POINT_RADIUS, map_marks
+from composeui.core._views.graphics import (
+    MAP_POINT_COLOR,
+    MAP_POINT_RADIUS,
+    map_marks,
+    selected_indexes,
+)
 from composeui.core.renderer import ViewLike
 from composeui.core.view import MapPoint, MapView
 from composeui.qtcore.qtrenderer import _QWIDGETSIZE_MAX, QtWidgetRenderer
 from composeui.qtcore.widgets.qmap import QMap
 
 if TYPE_CHECKING:
+    from collections.abc import Sequence
+
+    from composeui.core._views.graphics import MapKey
+    from composeui.core._views.tables import SelectionMode
     from composeui.core.colorscale import ColorScale
     from composeui.core.signal import Signal, SignalNoArgs
 
@@ -26,12 +35,16 @@ class MapViewLike(ViewLike, Protocol):
     color_scale: ColorScale
     legend_title: str
     value_format: str
+    selection_mode: SelectionMode | None
+    selected_keys: Sequence[MapKey]
     point_opacity: float
     height: int
     tiles: bool
     user_agent: str
     clicked: Signal[float, float]
     viewport_changed: SignalNoArgs
+
+    def click_at(self, latitude: float, longitude: float, point: MapPoint | None) -> None: ...
 
 
 class QtMapRenderer(QtWidgetRenderer[MapViewLike, QMap]):
@@ -52,6 +65,9 @@ class QtMapRenderer(QtWidgetRenderer[MapViewLike, QMap]):
                 "color_scale": self._refresh_color_scale,
                 "legend_title": self._refresh_legend_title,
                 "value_format": self._refresh_value_format,
+                # a click reads it
+                "selection_mode": lambda _view, _widget, _value: None,
+                "selected_keys": self._refresh_selected_keys,
                 "point_opacity": self._refresh_point_opacity,
                 "height": self._refresh_height,
                 "tiles": self._refresh_tiles,
@@ -64,7 +80,7 @@ class QtMapRenderer(QtWidgetRenderer[MapViewLike, QMap]):
         if self._rendered_object is None:
             widget = self._rendered_object = QMap(self._view.user_agent, tiles=self._view.tiles)
             self._connect(widget.viewport_moved, self._viewport_moved)
-            widget.point_clicked.connect(self._view.clicked.emit)
+            self._connect(widget.clicked, self._clicked)
             self._connect(widget.map.resized, self._resize)
             self.refresh()
 
@@ -88,6 +104,7 @@ class QtMapRenderer(QtWidgetRenderer[MapViewLike, QMap]):
 
     def _refresh_points(self, view: MapViewLike, widget: QMap, value: list[MapPoint]) -> None:
         self._draw(widget, value, view.color_scale)
+        self._mark(widget, value, view.selected_keys)
         QtMapRenderer._fit(widget, value, view.center, view.zoom, view.world_longitude)
 
     def _refresh_color_scale(self, view: MapViewLike, widget: QMap, value: ColorScale) -> None:
@@ -101,6 +118,15 @@ class QtMapRenderer(QtWidgetRenderer[MapViewLike, QMap]):
         # only the legend's ticks change, not the points
         if self._legend is not None:
             widget.legend.show_scale(view.color_scale, *self._legend, value)
+
+    def _refresh_selected_keys(
+        self, view: MapViewLike, widget: QMap, value: Sequence[MapKey]
+    ) -> None:
+        self._mark(widget, view.points, value)
+
+    @staticmethod
+    def _mark(widget: QMap, points: list[MapPoint], keys: Sequence[MapKey]) -> None:
+        widget.root.setProperty("selected", selected_indexes(points, keys))
 
     @staticmethod
     def _refresh_point_opacity(_view: MapViewLike, widget: QMap, value: float) -> None:
@@ -178,6 +204,9 @@ class QtMapRenderer(QtWidgetRenderer[MapViewLike, QMap]):
 
     def _refresh_user_agent(self, view: MapViewLike, widget: QMap, value: str) -> None:
         self._configure(view, widget, value, tiles=view.tiles)
+
+    def _clicked(self, latitude: float, longitude: float, index: int) -> None:
+        self._view.click_at(latitude, longitude, None if index < 0 else self._view.points[index])
 
     def _viewport_moved(self, latitude: float, longitude: float, zoom: float) -> None:
         with self.stop_refresh():

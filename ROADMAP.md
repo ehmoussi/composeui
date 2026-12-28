@@ -235,8 +235,6 @@ sees. `composeui.core` depends on no LLM library: the app connects the model tha
 Not on Textual. On the web, the deck.gl file that the page already loads has the layers that
 these items need.
 
-- **Picking points** (Now). A click on a point emits that point, not only its coordinates. The
-  points selected show on the map, so that a map and a table can share one selection.
 - **A map updated in place** (Now). On the web, new points replace the old ones in the map shown,
   which keeps its tiles. Today, each change builds the map again.
 - **Areas colored by value** (Next). Regions read from GeoJSON, such as towns or plots of land,

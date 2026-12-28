@@ -1,6 +1,10 @@
 # /// script
 # requires-python = ">=3.9"
 # dependencies = ["composeui[web]>=0.7", "typing-extensions>=4.12", "tzdata>=2025.2"]
+#
+# [tool.uv.sources.composeui]
+# git = "https://github.com/ehmoussi/composeui.git"
+# branch = "main"
 # ///
 """Watch the Vélib' bike-sharing stations of Paris live: bikes, empty and full stations.
 
@@ -11,7 +15,8 @@ Run ``uv run velib.py`` for the web. For Qt and Textual, run
 One service reads the feed every minute for every session. The app keeps its last 1,440 readings
 in memory, a day or two, its own history: the feed gives only the present. An empty or full
 station raises an alarm, which becomes critical after 15 minutes and waits for the user's
-acknowledgement.
+acknowledgement. A click on a station of the map selects it in the table of the stations, and the
+table's selection shows on the map.
 
 Data from Vélib' Métropole, under the Open Database License (ODbL)
 (https://www.velib-metropole.fr/donnees-open-data-gbfs-du-service-velib-metropole).
@@ -361,7 +366,13 @@ def _acknowledged_text(acknowledged: bool) -> str:
 
 @cui.define_view
 class Overview(cui.HorizontalView):
-    places: cui.MapView = cui.child(cui.MapView, title="Empty and full stations", height=240)
+    # the stations that the user selects on it are those of the stations' table
+    places: cui.MapView = cui.child(
+        cui.MapView,
+        title="Empty and full stations",
+        height=240,
+        selection_mode=cui.SelectionMode.MULTIPLE,
+    )
     city: cui.ChartView = cui.child(
         cui.ChartView,
         title="Bikes available in Paris",
@@ -452,6 +463,7 @@ class VelibView(cui.DashboardView):
         self.follower.finished.connect(self._show_followed)
         self.tabs.alarms.table.cell_clicked.connect(self._acknowledge)
         self.tabs.stations.row.table.selection_changed.connect(self._follow)
+        self.overview.places.selection_changed.connect(self._follow_places)
         # also when a web session comes back from the disk
         self.loaded.connect(self._start_watching)
 
@@ -473,8 +485,11 @@ class VelibView(cui.DashboardView):
         self._show_totals(situation.totals)
         places = {station.code: station for station in reading.stations}
         self.overview.places.points = [
-            cui.MapPoint(
-                latitude=places[alarm.code].latitude, longitude=places[alarm.code].longitude
+            cui.MapMarker(
+                latitude=places[alarm.code].latitude,
+                longitude=places[alarm.code].longitude,
+                text=places[alarm.code].name,
+                key=alarm.code,
             )
             for alarm in situation.alarms
             if alarm.state is not AlarmState.NORMAL
@@ -517,7 +532,18 @@ class VelibView(cui.DashboardView):
         job.finished.connect(self.show)
 
     def _follow(self, _codes: object = None) -> None:
-        self.follower.start_latest(list(self.tabs.stations.row.table.selected_ids))
+        codes = self.tabs.stations.row.table.selected_ids
+        self.overview.places.selected_keys = codes
+        self.follower.start_latest(list(codes))
+
+    def _follow_places(self, codes: Sequence[Any]) -> None:
+        table = self.tabs.stations.row.table
+        # the next reading deselects the rows that the table hides
+        table.search = ""
+        table.filters = {}
+        table.selected_ids = codes
+        self.tabs.current_index = 1  # the stations, with their chart
+        self._follow()
 
     def _show_followed(self, series: list[cui.AnySeries]) -> None:
         self.tabs.stations.row.followed.series = series

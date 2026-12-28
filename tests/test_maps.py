@@ -12,14 +12,19 @@ from composeui.core._views.graphics import (
     MAP_POINT_COLOR,
     MAP_POINT_RADIUS,
     map_marks,
+    selected_indexes,
 )
 from composeui.core.colorscale import ColorScale
+from composeui.core.model import InvalidStateError
 from composeui.core.registry import RendererType
-from composeui.core.view import MapMarker, MapPoint, MapView
+from composeui.core.view import MapMarker, MapPoint, MapView, SelectionMode
 from tests.maps import MapMainView
 
 if TYPE_CHECKING:
+    from collections.abc import Sequence
     from pathlib import Path
+
+    from composeui.core._views.graphics import MapKey
 
 
 @pytest.mark.parametrize(
@@ -44,6 +49,96 @@ def test_map_markers_refuse_a_radius_that_is_not_positive(radius: float) -> None
 
 def test_a_marker_without_a_number_has_no_value() -> None:
     assert MapMarker(latitude=0, longitude=0, value=float("nan")).value is None
+
+
+def test_a_marker_keeps_a_numpy_key_as_a_number_that_a_study_can_save() -> None:
+    np = pytest.importorskip("numpy")
+    marker = MapMarker(latitude=0, longitude=0, key=np.int64(7))
+    assert json.dumps(marker.key) == "7"
+
+
+def test_a_marker_refuses_a_key_that_a_study_cannot_name() -> None:
+    with pytest.raises(TypeError):
+        MapMarker(latitude=0, longitude=0, key=1.5)  # type: ignore[arg-type]  # ty: ignore[invalid-argument-type]
+
+
+def _marker(key: MapKey | None) -> MapMarker:
+    return MapMarker(latitude=0, longitude=0, key=key)
+
+
+@pytest.mark.parametrize(
+    ("mode", "expected"),
+    [
+        (None, []),
+        # a second click on the point selected keeps it, as in a table
+        (SelectionMode.SINGLE, [["a"], [2]]),
+        (SelectionMode.MULTIPLE, [["a"], [], ["a"], ["a", 2]]),
+    ],
+)
+def test_clicks_select_points_by_their_key(
+    mode: SelectionMode | None, expected: list[list[MapKey]]
+) -> None:
+    view = MapView(selection_mode=mode)
+    changes: list[Sequence[MapKey]] = []
+    clicked: list[MapPoint] = []
+    view.selection_changed.connect(lambda keys: changes.append(list(keys)))
+    view.point_clicked.connect(clicked.append)
+    points: list[MapPoint] = [_marker("a"), _marker("a"), _marker("a"), _marker(2)]
+    # neither has a key: the click selects nothing, and tells the point all the same
+    points += [_marker(None), MapPoint(latitude=0, longitude=0)]
+    for point in points:
+        view.click_at(0, 0, point)
+    view.click_at(0, 0, None)  # beside the points: the selection stays
+    assert changes == expected
+    assert view.selected_keys == (expected[-1] if expected else [])
+    assert clicked == points
+
+
+def test_the_app_sets_the_selection_without_a_signal_and_new_points_keep_it() -> None:
+    view = MapView(selection_mode=SelectionMode.MULTIPLE, points=[_marker("a"), _marker("b")])
+    changes: list[Sequence[MapKey]] = []
+    view.selection_changed.connect(changes.append)
+    view.selected_keys = ("b", "b", "gone")
+    assert view.selected_keys == ["b", "gone"]
+    assert selected_indexes(view.points, view.selected_keys) == [1]
+    view.points = [_marker("gone"), MapPoint(latitude=0, longitude=0), _marker("gone")]
+    assert view.selected_keys == ["b", "gone"]
+    assert selected_indexes(view.points, view.selected_keys) == [0, 2]
+    assert changes == []
+
+
+def test_a_map_that_selects_a_single_point_holds_one_key() -> None:
+    view = MapView(selected_keys=["a", "b"])
+    view.selection_mode = SelectionMode.SINGLE
+    assert view.selected_keys == ["a"]
+    with pytest.raises(ValueError, match="selects a single point"):
+        view.selected_keys = ["a", "b"]
+    assert view.selected_keys == ["a"]
+
+
+def test_a_study_keeps_the_keys_that_the_map_still_selects(tmp_path: Path) -> None:
+    original = MapMainView()
+    original.map.selected_keys = [3, "b"]
+    path = tmp_path / "selection.maps"
+    original.save_state(path)
+    several = MapMainView()
+    several.load_state(path)
+    assert several.map.selected_keys == [3, "b"]
+    single = MapMainView()
+    single.map.selection_mode = SelectionMode.SINGLE
+    single.load_state(path)
+    assert single.map.selected_keys == [3]
+
+
+def test_a_study_whose_key_is_no_text_or_integer_is_refused(tmp_path: Path) -> None:
+    view = MapMainView()
+    view.map.selected_keys = ["b"]
+    path = tmp_path / "damaged.maps"
+    view.save_state(path)
+    path.write_text(path.read_text(encoding="utf-8").replace('"b"', "[1]"), encoding="utf-8")
+    with pytest.raises(InvalidStateError):
+        view.load_state(path)
+    assert view.map.selected_keys == ["b"]
 
 
 def test_a_map_without_values_shows_its_points_in_one_color_and_no_legend() -> None:

@@ -40,7 +40,7 @@ from composeui.webcore._renderers import graphics
 from composeui.webcore.session import WebSession
 from composeui.webcore.webapplication import WebApplication
 from tests.leftpages import LeftPagesMainView
-from tests.maps import MapMainView
+from tests.maps import MapMainView, SelectingMapMainView
 from tests.skinnedmesh import skinned_cubes
 from tests.webcore.support import _Browser, _element, _find, _session_of, _show_pages, _widget_id
 
@@ -176,6 +176,65 @@ def test_map_refuses_invalid_browser_events(data: dict[str, str]) -> None:
         widget = _widget_id(view.map.renderer)
         assert client.post(f"/_composeui/widget/{widget}", data=data).status_code == 400
         assert view.result.text == "No map event"
+
+
+def _selected_indexes(text: str, widget: str) -> list[int]:
+    selected: list[int] = json.loads(
+        _element(text, f"{widget}-selected").attributes["data-map-selected"] or ""
+    )
+    return selected
+
+
+def test_a_click_on_a_point_selects_it_and_sends_the_selection_alone() -> None:
+    view = SelectingMapMainView()
+
+    def drop_the_first() -> None:
+        view.map.points = view.map.points[1:]
+
+    app = WebApplication(build_main_view=lambda: view)
+    with _Browser(app.create_starlette_app()) as client:
+        text = client.get("/").text
+        widget = _widget_id(view.map.renderer)
+        assert _selected_indexes(text, widget) == []
+        longitude, latitude = _map_spec(text, widget)["points"][2]
+        click = {"event": "click", "latitude": "48.861", "longitude": "2.36", "point": "2"}
+        click |= {"point_latitude": str(latitude), "point_longitude": str(longitude)}
+        text = client.post(f"/_composeui/widget/{widget}", data=click).text
+        assert view.map.selected_keys == ["far"]
+        assert "Selected: far" in text
+        assert _selected_indexes(text, widget) == [2]
+        assert _find(text, widget) is None  # not the map, which would lose its tiles
+        # new points bring the whole map, with the point selected at its new index
+        view.map.clicked.connect(drop_the_first)
+        beside = {"event": "click", "latitude": "48.9", "longitude": "2.4"}
+        text = client.post(f"/_composeui/widget/{widget}", data=beside).text
+        assert len(_map_spec(text, widget)["points"]) == 3
+        assert _selected_indexes(text, widget) == [1]
+
+
+@pytest.mark.parametrize(
+    "point",
+    [
+        {},
+        {"point": "0", "point_latitude": "48.86"},
+        {"point": "0", "point_latitude": "48.86", "point_longitude": "2.36"},
+        {"point": "4", "point_latitude": "48.86", "point_longitude": "2.35"},
+        {"point": "-1", "point_latitude": "48.86", "point_longitude": "2.35"},
+    ],
+    ids=["none", "without its place", "moved since", "gone", "not an index"],
+)
+def test_a_click_on_no_point_of_the_map_now_selects_none(point: dict[str, str]) -> None:
+    view = SelectingMapMainView()
+    clicks: list[tuple[float, float]] = []
+    view.map.clicked.connect(lambda latitude, longitude: clicks.append((latitude, longitude)))
+    app = WebApplication(build_main_view=lambda: view)
+    with _Browser(app.create_starlette_app()) as client:
+        client.get("/")
+        click = {"event": "click", "latitude": "48.86", "longitude": "2.35", **point}
+        widget = _widget_id(view.map.renderer)
+        assert client.post(f"/_composeui/widget/{widget}", data=click).is_success
+        assert view.map.selected_keys == []
+        assert clicks == [(48.86, 2.35)]
 
 
 def test_map_refuses_events_when_disabled() -> None:

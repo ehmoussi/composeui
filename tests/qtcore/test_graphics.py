@@ -20,7 +20,7 @@ from composeui.core.view import (
 )
 from composeui.qtcore.qtrenderer import QtWidgetRenderer
 from composeui.qtcore.widgets.qmap import QMap
-from tests.maps import MapMainView
+from tests.maps import MapMainView, SelectingMapMainView
 
 if TYPE_CHECKING:
     from pytestqt.qtbot import QtBot
@@ -184,6 +184,85 @@ def test_map_draws_opaque_points_in_the_colors_of_the_legend(qtbot: QtBot) -> No
     assert middle() != "#c00000"
     view.point_opacity = 1
     qtbot.waitUntil(lambda: middle() == "#c00000")
+
+
+def test_a_click_selects_the_point_on_top_or_near_it(qtbot: QtBot) -> None:
+    view = SelectingMapMainView()
+    points: list[MapPoint] = []
+    view.map.point_clicked.connect(points.append)
+    widget = _shown_map(qtbot, view.map)
+    middle = widget.map.width() // 2
+    qtbot.waitUntil(lambda: _channel(widget, middle) == 0)
+    assert _channel(widget, middle + 8) == 1  # the green point, around the red one
+
+    def click(right: int) -> list[object]:
+        """Click `right` pixels right of the center, and get the keys selected."""
+        qtbot.mouseClick(
+            widget.map,
+            Qt.MouseButton.LeftButton,
+            pos=widget.map.rect().center() + QPoint(right, 0),
+        )
+        return list(view.map.selected_keys)
+
+    assert click(0) == ["top"]
+    assert click(8) == ["top", "low"]
+    # beside a point of radius 3, then too far from it
+    assert click(46) == ["top", "low", "far"]
+    assert click(55) == ["top", "low", "far"]
+    assert click(-40) == ["top", "low", "far"]  # a point without a key
+    assert click(0) == ["low", "far"]
+    # the selected one is over the other now, and takes the click
+    qtbot.waitUntil(lambda: _channel(widget, middle) == 1)
+    assert click(0) == ["far"]
+    qtbot.waitUntil(lambda: _channel(widget, middle) == 0)
+    clicked = [point.key if isinstance(point, MapMarker) else None for point in points]
+    assert clicked == ["top", "low", "far", None, "top", "low"]
+
+
+def test_a_click_takes_the_point_that_came_since_the_last_paint(qtbot: QtBot) -> None:
+    view = SelectingMapMainView()
+    widget = _shown_map(qtbot, view.map)
+    middle = widget.map.width() // 2
+    qtbot.waitUntil(lambda: _channel(widget, middle) == 0)
+    view.map.points = [MapMarker(latitude=48.86, longitude=2.35, key="new")]
+    # sent at once, with no paint between
+    qtbot.mouseClick(widget.map, Qt.MouseButton.LeftButton, pos=widget.map.rect().center())
+    assert view.map.selected_keys == ["new"]
+
+
+def test_map_rings_the_points_that_the_app_selects(qtbot: QtBot) -> None:
+    view = SelectingMapMainView().map
+    view.point_opacity = 0.5
+    widget = _shown_map(qtbot, view)
+
+    def color(right: int) -> str:
+        position = widget.map.rect().center() + QPoint(right, 0)
+        return widget.map.grabFramebuffer().pixelColor(position).name()
+
+    qtbot.waitUntil(lambda: _channel(widget, widget.map.width() // 2) is not None)
+    assert color(40) != "#ff0000"
+    view.selected_keys = ["far"]
+    qtbot.waitUntil(lambda: color(40) == "#ff0000")  # opaque
+    assert color(40 + 6) == "#111827"
+    # a new component marks them again
+    view.user_agent = "Other app"
+    qtbot.waitUntil(lambda: color(40) == "#ff0000")
+    # and so do new points, by their keys
+    view.points = [attrs.evolve(view.points[2], longitude=2.35)]
+    qtbot.waitUntil(lambda: color(0) == "#ff0000")
+    view.selected_keys = []
+    qtbot.waitUntil(lambda: color(0) != "#ff0000")
+
+
+def test_the_text_on_hover_is_that_of_the_selected_point_over_the_others(qtbot: QtBot) -> None:
+    view = SelectingMapMainView().map
+    view.selected_keys = ["low"]
+    widget = _shown_map(qtbot, view)
+    qtbot.waitUntil(lambda: _channel(widget, widget.map.width() // 2) == 1)
+    # from elsewhere: a move to where the last test left the pointer sends no event
+    qtbot.mouseMove(widget.map, QPoint(1, 1))
+    qtbot.mouseMove(widget.map, widget.map.rect().center() + QPoint(2, 0))
+    qtbot.waitUntil(lambda: widget.root.property("hoveredText") == "Low")
 
 
 def test_map_draws_its_points_in_the_order_of_the_list(qtbot: QtBot) -> None:

@@ -12,7 +12,7 @@ from typing import TYPE_CHECKING, Any, Callable, Final, Literal, NamedTuple, Opt
 from markupsafe import Markup
 from typing_extensions import Protocol, assert_never, override
 
-from composeui.core._views.graphics import MAP_POINT_RADIUS, map_marks
+from composeui.core._views.graphics import MAP_POINT_RADIUS, map_marks, selected_indexes
 from composeui.core._views.meshes import (
     MESH_AMBIENT,
     MESH_AXIS_COLORS,
@@ -74,10 +74,12 @@ from composeui.webcore.webrenderer import (
 )
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping
+    from collections.abc import Mapping, Sequence
 
     from numpy.typing import NDArray
 
+    from composeui.core._views.graphics import MapKey
+    from composeui.core._views.tables import SelectionMode
     from composeui.core.colorscale import ColorScale
     from composeui.core.signal import Signal, SignalNoArgs
     from composeui.core.view import Shape
@@ -92,6 +94,8 @@ class MapViewLike(ViewLike, Protocol):
     color_scale: ColorScale
     legend_title: str
     value_format: str
+    selection_mode: SelectionMode | None
+    selected_keys: Sequence[MapKey]
     point_opacity: float
     height: int
     tiles: bool
@@ -99,13 +103,24 @@ class MapViewLike(ViewLike, Protocol):
     clicked: Signal[float, float]
     viewport_changed: SignalNoArgs
 
+    def click_at(self, latitude: float, longitude: float, point: MapPoint | None) -> None: ...
+
 
 class WebMapRenderer(WebRenderer[MapViewLike]):
+    """A map that the page's script draws with deck.gl, from the JSON in its `data-map`.
+
+    The indexes of the selected points go in an element of their own, swapped alone when only they
+    change: the script then marks the points on the map shown, which keeps its tiles.
+    """
+
     _role = "map"
     is_labelable = False
+    _part_marks = ("_is_whole",)
 
     def __init__(self, view: MapViewLike) -> None:
         super().__init__(view)
+        #: the whole map is to go to the page, not only the points selected
+        self._is_whole = True
         self._refresh_dispatcher.update(
             dict.fromkeys(
                 (
@@ -125,9 +140,21 @@ class WebMapRenderer(WebRenderer[MapViewLike]):
                 self._mark_dirty,
             )
         )
+        # a click reads it
+        self._refresh_dispatcher["selection_mode"] = lambda _view, _rendered_object, _value: None
+        # not the whole map
+        self._refresh_dispatcher["selected_keys"] = super()._mark_dirty
+
+    @override
+    def _mark_dirty(self, view: MapViewLike, rendered_object: str, value: Any) -> None:
+        self._is_whole = True
+        super()._mark_dirty(view, rendered_object, value)
 
     @override
     def to_html(self, *, oob: bool = False) -> Markup:
+        is_whole, self._is_whole = self._is_whole, False
+        if oob and not is_whole:
+            return self._selected_html(oob=True)
         view = self._view
         center, span_x, span_y = MapView.point_bounds(
             view.points, view.center, view.world_longitude
@@ -169,7 +196,7 @@ class WebMapRenderer(WebRenderer[MapViewLike]):
             '<figure {root} class="flex w-full flex-col gap-2">{caption}'
             '<div data-map="{spec}" data-widget="{widget}" data-enlarge-body role="region"'
             ' aria-label="{title}" tabindex="0" style="height:{height}px;position:relative;'
-            'width:100%;background:#e5e7eb"></div>{legend}<small>{attribution}</small></figure>'
+            'width:100%;background:#e5e7eb"></div>{selected}{legend}<small>{attribution}</small></figure>'
         ).format(
             root=self._root_attributes(oob=oob),
             caption=self._caption_html(),
@@ -177,9 +204,36 @@ class WebMapRenderer(WebRenderer[MapViewLike]):
             spec=spec,
             widget=self.widget_id,
             height=view.height,
+            selected=self._selected_html(oob=False),
             legend=self._legend(marks.legend),
             attribution=attribution,
         )
+
+    def _selected_html(self, *, oob: bool) -> Markup:
+        """Get the element that tells the page's script the indexes of the points selected."""
+        view = self._view
+        return Html('<span id="{}-selected" hidden data-map-selected="{}"{}></span>').format(
+            self.widget_id,
+            json.dumps(selected_indexes(view.points, view.selected_keys), separators=(",", ":")),
+            Markup(' hx-swap-oob="true"') if oob else Markup(),
+        )
+
+    def _clicked_point(self, form: Mapping[str, str]) -> MapPoint | None:
+        """Get the point that a click names, None for none, or for one that the map lost.
+
+        The page names it by its index and its place: other points may have come since the page
+        drew its own.
+        """
+        index = form.get("point", "")
+        points = self._view.points
+        if not is_index(index) or int(index) >= len(points):
+            return None
+        point = points[int(index)]
+        try:
+            place = float(form.get("point_latitude", "")), float(form.get("point_longitude", ""))
+        except ValueError:
+            return None
+        return point if place == (point.latitude, point.longitude) else None
 
     def _legend(self, legend: tuple[float, float] | None) -> Markup:
         """Get the legend of the points' colors, or nothing when no point has a value."""
@@ -216,7 +270,7 @@ class WebMapRenderer(WebRenderer[MapViewLike]):
         if not 0 <= zoom <= MapView.MAX_ZOOM:
             super().dispatch(event, form)
         if event == "click":
-            self._view.clicked.emit(point.latitude, point.longitude)
+            self._view.click_at(point.latitude, point.longitude, self._clicked_point(form))
         else:
             with self.stop_refresh():
                 self._view.center = point

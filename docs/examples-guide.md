@@ -50,7 +50,7 @@ options, such as `--language` and `-f FILE`.
 | [`earthquakes/application.py`](../src/examples/earthquakes/application.py) | web | The earthquakes dashboard grown into an application: pages grouped in sections of a side list, the aftershock sequences of a catalogue of a million events, a tree beside a record table with a menu and details on each row, a form dialog, a confirm dialog, a SQLite study, a notification, a French translation |
 | [`dataexplorer.py`](../src/examples/dataexplorer.py) | web | A profile of a CSV or Parquet file, or of the earthquake catalogue: a drop area, a reusable task, a summary of each column, a histogram, a heatmap of correlations, a large table colored by a scale and exported, pandas or Polars through Narwhals |
 | [`earthquakes/analysis_app.py`](../src/examples/earthquakes/analysis_app.py) | web | A notebook's functions given an app: a module without ComposeUI, called in a task that keeps the latest choice only, a Matplotlib figure as an image, a click on a log chart, a Markdown report downloaded with its figures |
-| [`velib.py`](../src/examples/velib.py) | web | Paris's bike-sharing stations live: a service that reads a feed for every session, a repeating task, metrics and their trend, a map and a chart updated at each reading, alarms in a table with cell states and a button, a history the app keeps |
+| [`velib.py`](../src/examples/velib.py) | web | Paris's bike-sharing stations live: a service that reads a feed for every session, a repeating task, metrics and their trend, a map and a chart updated at each reading, a map and a table that share one selection, alarms in a table with cell states and a button, a history the app keeps |
 | [`heatsink/study.py`](../src/examples/heatsink/study.py) | web | A design study of a heat sink: a checked form and its drawing, a sweep, a grid, or a Monte-Carlo draw set in a table, a job stopped and continued, points in a SQLite study, curves with a limit, a heatmap, a histogram, a report with its figure |
 | [`heatsink/monitor.py`](../src/examples/heatsink/monitor.py) | textual | An external solver followed from a terminal: its input file written from a form, a table of the case's files, its output in a console, its residuals on a log scale as they come, a clean stop, an option of the app's own |
 | [`heatsink/results.py`](../src/examples/heatsink/results.py) | qt | The results of a computation in 3D: VTU files read with VTK, a mesh colored by its groups or by a field with its legend, a stress on the cells' corners, a group among the other cells, a deformation, preset views, two results compared under one camera, an image, and a curve along a fin's height |
@@ -399,7 +399,7 @@ uv run --extra tui python -m examples.velib --backend textual
 ```
 
 From a directory with a copy of the script, run one of these commands. uv installs the
-dependencies declared in the script, ComposeUI included. The script has 552 lines.
+dependencies declared in the script, ComposeUI included. The script has 578 lines.
 
 ```bash
 uv run velib.py
@@ -428,8 +428,10 @@ It shows:
   reading, the alarms or a read error change.
 - [metrics](widgets/showing-results.md#metric) with their change since the previous reading.
   Fewer empty or full stations is better: their rise shows red.
-- a [map](widgets/maps.md) of the stations in alarm, drawn again at each reading, beside a
-  chart of the bikes available. Textual has no map: it leaves it out.
+- a [map](widgets/maps.md) of the stations in alarm, drawn again at each reading, beside a chart of
+  the bikes available. A station's name shows on hover. A click on a station selects it, and opens
+  the "Stations" tab: the map and the table there [share one
+  selection](widgets/maps.md#select-points). Textual has no map: it leaves it out.
 - two [tabs](widgets/tabs-and-panes.md#tabs). The "Alarms" tab shows in its badge
   the number of alarms that wait for the user.
 - a table of alarms whose state shows in a badge

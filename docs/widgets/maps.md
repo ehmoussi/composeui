@@ -4,8 +4,8 @@ A `MapView` shows geographic points over a street map that the user pans and zoo
 example the places of pickups or of measurements. For a plot on numeric axes, use a
 [`ChartView`](charts.md).
 
-These sections cover the coordinates and the viewport, the points that carry data, the tiles, and
-what each backend draws.
+These sections cover the coordinates and the viewport, the points that carry data, the points that
+the user selects, the tiles, and what each backend draws.
 
 ```python
 import composeui as cui
@@ -60,21 +60,23 @@ class PickupsMainView(cui.MainView):
 - **Height.** `height` is in pixels, 400 by default.
 - **Pan and zoom.** The user drags to pan and turns the mouse wheel to zoom. On a map that
   has the focus, the arrow keys pan, and `+` and `-` zoom.
-- **Signals.** `clicked` emits the latitude, then the longitude. `viewport_changed` emits
-  no arguments, after a pan or a zoom of the user sets `center` and `zoom`. When code sets
-  them, neither signal emits. The automatic fit emits no signal either, and leaves
-  `center` and `zoom` at `None`.
+- **Signals.** `clicked` emits the latitude, then the longitude. For the point clicked, see [Select
+  points](#select-points). `viewport_changed` emits no arguments, after a pan or a zoom of the user
+  sets `center` and `zoom`. When code sets them, neither signal emits. The automatic fit emits no
+  signal either, and leaves `center` and `zoom` at `None`.
 - **State.** The [study](../user-guide/core-concepts.md#studies) saves `center` and `zoom`, and a
-  saved `None` fits the points again. The study does not save `points`, `world_longitude`,
+  saved `None` fits the points again. It also saves `selected_keys` (see [Select
+  points](#select-points)). The study does not save `points`, `selection_mode`, `world_longitude`,
   `height`, `tiles`, `user_agent`, or the title. After a study opens, build the points again from
   the model: the automatic fit follows them.
 
 ## Points that carry data
 
-A `MapMarker` is a `MapPoint` with a `value`, a `radius`, and a `text`. The map's `color_scale`
-gives each value its color, and a legend under the map shows the scale. The text shows while the
-pointer is over the point. For example, color earthquakes by their depth, size them by their
-magnitude, and name their place, or color wind turbines by their availability.
+A `MapMarker` is a `MapPoint` with a `value`, a `radius`, and a `text`. It can also have a `key`,
+which lets the user [select it](#select-points). The map's `color_scale` gives each value its
+color, and a legend under the map shows the scale. The text shows while the pointer is over the
+point. For example, color earthquakes by their depth, size them by their magnitude, and name their
+place, or color wind turbines by their availability.
 
 ```python
 import composeui as cui
@@ -125,15 +127,108 @@ class TurbinesMainView(cui.MainView):
 - **Legend.** It shows the colors of the scale, with round values under them, in
   `value_format`, such as `"{:.0f}"`. By default, the values have the digits that tell them
   apart. `legend_title` names what the values tell, over the colors.
-- **Points of a dataframe.** `points_of(frame, latitude, longitude, value="Depth",
-  radius="Radius", text="Place")` gives a `MapMarker` for each row, with the value of the column
-  `Depth`, the radius of the column `Radius`, and the text of the column `Place`. Each is
-  optional. A row without a value keeps its point, gray when other rows have a value. A row
-  without a radius takes the radius of 3 pixels, and a row without a text shows none. A radius
-  that is not positive raises `ValueError`. A text that is not a string, such as a number, shows
-  as `str` writes it.
+- **Points of a dataframe.** `points_of(frame, latitude, longitude, value="Depth", radius="Radius",
+  text="Place")` gives a `MapMarker` for each row, with the value of the column `Depth`, the radius
+  of the column `Radius`, and the text of the column `Place`. Each is optional. A row without a
+  value keeps its point, gray when other rows have a value. A row without a radius takes the radius
+  of 3 pixels, and a row without a text shows none. A radius that is not positive raises
+  `ValueError`. A text that is not a string, such as a number, shows as `str` writes it.
+  `key="Code"` gives each point the key of the column `Code`: the user cannot select the point of a
+  row without one.
 - **State.** The study does not save `color_scale`, `legend_title`, `value_format`, or
   `point_opacity`, nor the points.
+
+## Select points
+
+The user clicks a point to select it. The app names each point with a `key`, such as the code of a
+station, so that a map and a table can share one selection:
+
+```python
+import attrs
+import composeui as cui
+
+
+@attrs.frozen
+class Station:
+    code: str
+    name: str
+    latitude: float
+    longitude: float
+
+
+STATIONS = [
+    Station("A12", "Louvre", 48.861, 2.336),
+    Station("C33", "Nation", 48.848, 2.396),
+]
+
+
+@cui.define_view
+class StationsMainView(cui.MainView):
+    app_title = "Stations"
+    extension = ".stations"
+
+    places: cui.MapView = cui.child(
+        cui.MapView,
+        title="Stations",
+        selection_mode=cui.SelectionMode.MULTIPLE,
+        points=[
+            cui.MapMarker(
+                latitude=station.latitude,
+                longitude=station.longitude,
+                text=station.name,
+                key=station.code,
+            )
+            for station in STATIONS
+        ],
+    )
+    table: cui.SourceTableView = cui.child(
+        cui.SourceTableView, selection_mode=cui.SelectionMode.MULTIPLE
+    )
+
+    def __attrs_post_init__(self) -> None:
+        super().__attrs_post_init__()
+        self.table.source = cui.ListSource(
+            Station, {"code": "Code", "name": "Station"}, STATIONS, id_field="code"
+        )
+        self.places.selection_changed.connect(self.select_in_table)
+        self.table.selection_changed.connect(self.select_on_map)
+
+    def select_in_table(self) -> None:
+        self.table.selected_ids = self.places.selected_keys
+
+    def select_on_map(self) -> None:
+        self.places.selected_keys = self.table.selected_ids
+```
+
+- **Keys.** `key` is a text or an integer. Another type, such as a float, raises `TypeError`. The
+  points that have the same key are selected together. The user cannot select a point without a
+  key. `points_of(..., key="code")` reads the keys from a column. Use a key, not the index of the
+  point: `points_of` leaves out the rows without coordinates, so a point and its row can have
+  different indexes.
+- **Selection mode.** `selection_mode` is `None` by default, and a click selects nothing. With
+  `SelectionMode.SINGLE`, a click replaces the point selected. With `SelectionMode.MULTIPLE`, a
+  click adds the point, and a second click removes it. A click beside the points keeps the
+  selection.
+- **Selected keys.** `selected_keys` holds the keys in the order of the clicks. `selection_changed`
+  emits them when the user changes them, not when code sets them. The app can set `selected_keys`
+  in each mode. The map ignores a key twice in the list. With `SINGLE`, more than one key raises
+  `ValueError`. When code sets `selection_mode` to `SINGLE`, the map keeps the first key only. A
+  study with several keys opens with the first one on such a map.
+- **New points.** The keys stay when the map gets new `points`. When a point leaves the map, its
+  key stays in `selected_keys`, and the map marks the point again once it is back.
+- **A linked table.** When a `SourceTableView` gets a new order or new records, it deselects the
+  rows that its search or its filters hide. To keep the points that the user selects on the map,
+  clear `search` and `filters` before you set `selected_ids`.
+- **Drawing.** The map draws the selected points over the others, in a dark ring and a white one.
+  They are opaque, whatever `point_opacity`.
+- **A click on a point.** `point_clicked` emits the `MapPoint` or `MapMarker` clicked, in each mode
+  and also without a key. It follows `clicked` and `selection_changed`. When several points are
+  under the pointer, the map takes the one on top: a selected one, else the last of the list. A
+  click less than 5 pixels from the edge of a point also counts. On the web, when the app has moved
+  or removed the point before the server gets the click, the click selects no point.
+- **Keyboard.** The keyboard does not select points. Link the map to a table, as in the example,
+  for the users who need it.
+- **State.** The study saves `selected_keys`, but not `selection_mode`.
 
 ## Tiles and network access
 
@@ -163,16 +258,17 @@ ComposeUI has no offline street map yet, and no other tile server.
   plugin: no other mapping package, browser engine, or QWebEngine is needed. One canvas
   draws all the points, not a QML item per point: it fills each point on its own, in the order
   of the list. When a point has a text, each move of the pointer looks for the point under it
-  among all the points.
+  among all the points, as a click does. The canvas draws the selected points last.
   A `QColorLegend` under the map shows the colors of the values. When you package the app as an
   executable, include `map.qml`, the Qt Location and Qt Positioning QML modules, and the
   location plugins.
-- **The web** loads [deck.gl](https://deck.gl/), which ComposeUI serves itself, when the
-  page first shows a map. A raster tile layer draws the streets, and a scatterplot layer
-  draws the points on the GPU, and finds the point under the pointer there too. A map wider than
-  the world shows the world again on each side, and its points too. The legend of
-  the values is HTML under the map. The browser needs WebGL2. New points build the map again:
-  it fits the points, or keeps the viewport of the user.
+- **The web** loads [deck.gl](https://deck.gl/), which ComposeUI serves itself, when the page first
+  shows a map. A raster tile layer draws the streets, and a scatterplot layer draws the points on
+  the GPU, and finds the point under the pointer there too, to show its text. The page's script
+  finds the point clicked. A map wider than the world shows the world again on each side, and its
+  points too. The legend of the values is HTML under the map. The browser needs WebGL2. New points
+  build the map again: it fits the points, or keeps the viewport of the user. A new selection does
+  not.
 - **Textual** does not show a `MapView`. The other views of the app still show.
 
 | Qt | Web |
