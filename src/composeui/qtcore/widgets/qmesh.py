@@ -1073,7 +1073,7 @@ class QMesh(QWidget):
             for warp in self._warps:
                 warp.SetScaleFactor(deformation_scale)
             self._show_undeformed()
-            self.canvas.update()
+            self._show_all_depths()
             return
         self._shown = shown
         for actor in self.actors:
@@ -1088,15 +1088,21 @@ class QMesh(QWidget):
         else:
             self._add_actors(mesh, groups, other_cells, coloring)
         self._show_undeformed()
+        self._show_all_depths()
+
+    def _show_all_depths(self) -> None:
+        """Draw again, from the camera's nearest point to its farthest: they may have moved.
+
+        The camera of the app or the user stays, and cuts what leaves its clipping range.
+        """
+        self.renderer.ResetCameraClippingRange()
         self.canvas.update()
 
     def set_undeformed(self, undeformed: UndeformedEdges | UndeformedSurface | None) -> None:
         """Draw the mesh before its deformation in grey too, as `undeformed` says, or not."""
         self.undeformed.look = undeformed
         self._show_undeformed()
-        # the camera of the app or the user stays: nothing else shows it what came
-        self.renderer.ResetCameraClippingRange()
-        self.canvas.update()
+        self._show_all_depths()
 
     def _show_undeformed(self) -> None:
         """Draw the surfaces of the mesh or its groups where they are without the deformation."""

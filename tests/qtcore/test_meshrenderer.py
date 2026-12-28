@@ -1657,6 +1657,21 @@ def _undeformed_x_spans(widget: Any) -> list[tuple[float, float]]:
 
 
 @pytest.mark.usefixtures("vtk_shown")
+def test_a_camera_that_stays_shows_the_whole_mesh_as_its_deformation_grows(qtbot: QtBot) -> None:
+    view, widget = _shown_mesh(qtbot)
+    mesh = view.mesh
+    mesh.mesh = _fielded_cubes()
+    # along x, the axis that the two cubes stretch on: from 0 to 2, then to 22
+    mesh.camera = MeshCamera(position=(40, 0.5, 0.5), focal_point=(0, 0.5, 0.5))
+    mesh.deformation = "Displacement"
+    for scale in (0, 10):
+        mesh.deformation_scale = scale
+        _lowest, highest = _x_spans(widget)[0]
+        nearest, _farthest = widget.renderer.GetActiveCamera().GetClippingRange()
+        assert nearest < 40 - highest
+
+
+@pytest.mark.usefixtures("vtk_shown")
 def test_the_mesh_before_its_deformation_stays_where_it_was_beside_the_deformed_one(
     qtbot: QtBot,
 ) -> None:
