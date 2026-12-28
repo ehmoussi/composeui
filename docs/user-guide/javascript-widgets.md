@@ -96,8 +96,9 @@ in a package (see [Share the widget in a package](#share-the-widget-in-a-package
   such as to load data first. It returns an object with the two functions below. You can leave out
   each one.
 - **`update(view, changed)`** runs when Python changes fields of the view, or enables or disables
-  it. `changed` is a `Set` of the names of the fields, with `"is_enabled"` for the second case. It
-  doesn't run for the values that the script itself set.
+  it, and when the page changes theme. `changed` is a `Set` of the names of the fields, with
+  `"is_enabled"` for the second case and `"is_dark"` for the third. It doesn't run for the values
+  that the script itself set.
 - **`remove()`** runs when the widget leaves the page. Stop there what the script started, such as a
   timer or a listener on `window`.
 - **`view`** holds the view's fields, as JSON values, and `view.is_enabled`. The fields that every
@@ -105,8 +106,12 @@ in a package (see [Share the widget in a package](#share-the-widget-in-a-package
   list or a tuple is an array. A dict or an `attrs` class is an object. A value that JSON can't
   hold, such as NaN, raises `TypeError` in Python. The page has the fields even when the view is
   hidden.
+- **`view.is_dark`** is `true` while the page shows its dark theme: the one picked in the Theme
+  menu, else the browser's preference. Use it for a library that takes its theme as an option, such
+  as `view.is_dark ? "dark" : "light"`. A drawing in `currentColor` follows the theme without it.
 - **`view.set(name, value)`** changes a field from the script. Python then sets the field, and emits
   its signal. For a field that the script can't change, `set` raises an error in the script.
+- **A field of the view can't have the name `is_dark` or `set`:** ComposeUI raises `TypeError`.
 
 The page gets the values of all the fields once, then only the fields that change. A large field,
 such as the data of a figure, doesn't go again when a small one changes. As with every view, give a
@@ -390,9 +395,11 @@ export function mount(element, cell) {
   hides on the web.
 - **The drawing takes the place of the text.** Give the text to a screen reader, as `role="img"` and
   `aria-label` do here.
-- **A drawing stays as long as its cell shows the same value and text.** A click on the row doesn't
-  draw it again. For another value, the page calls `mount` again in a new element: there is no
-  `update`. `mount` can return an object whose `remove()` ends what it started, such as a timer.
+- **A drawing stays as long as its cell shows the same value and text, in the same theme.** A click
+  on the row doesn't draw it again. For another value or another theme, the page calls `mount` again
+  in a new element: there is no `update`. `mount` can return an object whose `remove()` ends what it
+  started, such as a timer.
+- **`cell.is_dark`** is `true` while the page shows its dark theme.
 - **Give the script only what it draws.** The page gets the values of the column again each time the
   table shows again, such as after a click on a row. For a small curve, 50 points are enough: keep
   the thousands of measures behind it in another field.

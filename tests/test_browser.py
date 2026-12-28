@@ -20666,6 +20666,120 @@ def test_a_script_draws_the_cells_and_draws_again_only_those_that_changed(
         ]
 
 
+#: a script that shows the page's theme, in a view or in a cell; `slow` holds the end of `mount`
+_THEMED = """
+window.themeLog ??= [];  // two addresses, so two modules
+window.held ??= [];
+const theme = view => (view.is_dark ? "dark" : "light");
+export async function mount(element, view) {
+  const name = view.text;
+  window.themeLog.push(`${name} mount ${theme(view)}`);
+  element.textContent = `${name} ${theme(view)}`;
+  if (view.value === "slow") await new Promise(resolve => window.held.push(resolve));
+  return {
+    update: (_, changed) => {
+      window.themeLog.push(`${name} update ${[...changed]}`);
+      element.textContent = `${name} ${theme(view)}`;
+    },
+    remove: () => window.themeLog.push(`${name} remove`),
+  };
+}
+"""
+
+
+@attrs.frozen
+class _Lamp:
+    name: str
+    state: str
+
+
+def test_a_script_follows_the_theme_of_the_page(browser: Browser, tmp_path: Path) -> None:
+    # a key names one folder in a process, and each run has its own
+    (tmp_path / "themed.js").write_text(_THEMED, encoding="utf-8")
+
+    @define_view(
+        renderer_key=f"tests_browser.view_{tmp_path.name}",
+        web=WebWidget(folder=tmp_path, script="themed.js"),
+    )
+    class _ThemedView(View):
+        text: str = "View"
+        value: str = "slow"
+
+    @define_view
+    class _ThemedMainView(MainView):
+        themed: View = child(_ThemedView)
+        table: RecordTableView[_Lamp] = child(
+            RecordTableView[_Lamp],
+            columns=[
+                Column("name", "Name"),
+                Column(
+                    "state",
+                    "State",
+                    text=lambda state: f"Cell {state}",
+                    web=WebCell(
+                        f"tests_browser.{tmp_path.name}", folder=tmp_path, script="themed.js"
+                    ),
+                ),
+            ],
+            records=[_Lamp("a", "on"), _Lamp("b", "slow")],
+        )
+
+    app = WebApplication(build_main_view=_ThemedMainView).create_starlette_app()
+    with (
+        _serve(app) as url,
+        browser.new_context(base_url=url, color_scheme="light") as context,
+    ):
+        page = context.new_page()
+        page.goto("/")
+        for text in ("View light", "Cell on light", "Cell slow light"):
+            expect(page.get_by_text(text, exact=True)).to_be_visible()
+
+        def theme_log() -> list[str]:
+            """Read what the scripts did since the last call, sorted."""
+            log: list[str] = page.evaluate("window.themeLog.splice(0)")
+            return sorted(log)
+
+        assert theme_log() == ["Cell on mount light", "Cell slow mount light", "View mount light"]
+
+        # the browser's theme, while the view and a cell still draw: the view is told once it's
+        # over, and each cell drawn again
+        page.emulate_media(color_scheme="dark")
+        for text in ("View light", "Cell on dark", "Cell slow dark"):
+            expect(page.get_by_text(text, exact=True)).to_be_visible()
+        page.evaluate("window.held.forEach(release => release())")
+        expect(page.get_by_text("View dark", exact=True)).to_be_visible()
+        assert theme_log() == [
+            "Cell on mount dark",
+            "Cell on remove",
+            "Cell slow mount dark",
+            "Cell slow remove",
+            "View update is_dark",
+        ]
+
+        # the theme picked wins over the browser's: Dark changes nothing, Light does
+        page.get_by_role("button", name="Theme").click()
+        page.get_by_role("button", name="Dark").click()
+        page.get_by_role("button", name="Theme").click()
+        page.get_by_role("button", name="Light").click()
+        for text in ("View light", "Cell on light", "Cell slow light"):
+            expect(page.get_by_text(text, exact=True)).to_be_visible()
+        assert theme_log() == [
+            "Cell on mount light",
+            "Cell on remove",
+            "Cell slow mount light",
+            "Cell slow remove",
+            "View update is_dark",
+        ]
+
+        # a browser whose theme is dark from the start
+        with browser.new_context(base_url=url, color_scheme="dark") as dark_context:
+            page = dark_context.new_page()
+            page.goto("/")
+            for text in ("View dark", "Cell on dark", "Cell slow dark"):
+                expect(page.get_by_text(text, exact=True)).to_be_visible()
+            assert theme_log() == ["Cell on mount dark", "Cell slow mount dark", "View mount dark"]
+
+
 def test_a_cell_gone_while_its_script_loads_is_never_drawn(
     browser: Browser, tmp_path: Path
 ) -> None:

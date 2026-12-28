@@ -77,6 +77,9 @@ class _Fields:
     kept: frozenset[str]
 
 
+#: what `widgets.js` adds to the `view` of a script: a field of the same name would hide it
+_GIVEN_BY_PAGE: Final = ("is_dark", "set")
+
 #: read once per class: a session has a renderer for each view
 _FIELDS: dict[type[View], _Fields] = {}
 
@@ -115,6 +118,13 @@ def _fields_of(cls: type[View]) -> _Fields:
             for field in view_fields(cls)
             if field.name in given - left_out and not field.name.startswith("_")
         ]
+        for field in shown:
+            if field.name in _GIVEN_BY_PAGE:
+                msg = (
+                    f"{cls.__name__}.{field.name}: the page gives the script its own"
+                    f" view.{field.name}. Give the field another name"
+                )
+                raise TypeError(msg)
         fields = _Fields(
             {field.name: bool(field.metadata.get(JS_TWO_WAY)) for field in shown},
             {field.name: field.type for field in shown},

@@ -101,7 +101,8 @@ the script can't do without, give `WebWidget(needs=PageNeeds(images_from=[...]))
 `WebCell` takes the `folder` and `script` of a `WebWidget`. The script exports
 `mount(element, cell)` and reads `cell.value` (JSON) and `cell.text`. It only shows the cell: no
 `update`, no `set`, and the column can't be `editable` or have a `widget`. Qt and Textual show the
-`text`.
+`text`. For a library with a dark theme, read `view.is_dark` or `cell.is_dark`. When the page
+changes theme, a view's `update` gets `"is_dark"` in `changed`, and each cell is mounted again.
 
 ## Find what ComposeUI already has
 
