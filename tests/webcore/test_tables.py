@@ -10,6 +10,7 @@ import sys
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, NamedTuple, cast
 
+import attrs
 import pytest
 from typing_extensions import override
 
@@ -1362,6 +1363,28 @@ def test_the_search_swaps_the_body_and_the_count_never_its_field(
     ]
     assert no_match["colspan"] == "4"
     assert "No rows match the filters" in body
+
+
+def test_the_filter_editor_is_the_page_s_own_until_its_columns_change_or_it_opens_again(
+    sorted_rooms: _SortedRooms,
+) -> None:
+    rooms = sorted_rooms.view.rooms
+
+    def form_key(body: str) -> str | None:
+        """Get what tells the page that it may keep the form that the user fills in."""
+        return _element(body, f"{sorted_rooms.table_id}-editor").attributes["data-filter-editor"]
+
+    key = form_key(sorted_rooms.post("open_editor", column="1"))
+    sorted_rooms.post("add_filter", column="1", value="warm")  # refused, its message alone swapped
+    rooms.records = rooms.records[:2]
+    assert form_key(sorted_rooms.client.get("/").text) == key
+
+    # another type of column under the same header, which other values filter
+    name, temperature = rooms.columns[:2]
+    rooms.columns = [name, attrs.evolve(name, header=temperature.header)]
+    assert form_key(sorted_rooms.client.get("/").text) != key
+    opened = form_key(sorted_rooms.post("open_editor", column="1"))
+    assert form_key(sorted_rooms.post("open_editor", column="1")) != opened
 
 
 def test_the_search_s_clear_button_shows_while_the_search_holds_text(

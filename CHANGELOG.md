@@ -90,6 +90,9 @@ backends' modules included, can change in any release without an entry here.
 - On the web, a table's search keeps the text that the user types while the table's rows change,
   such as in a table of measures that the app updates each second. Before, each change of the rows
   erased the keys typed in the last 300 ms.
+- On the web, the editor of "+ Filter" above a table keeps what the user fills in while the table's
+  rows change. Before, each change of the rows emptied the editor, and moved the focus to it while
+  the user typed elsewhere.
 - On the web, a click that selects a row of a long `TableView` or `RecordTableView` no longer moves
   the page. Before, the row clicked could leave the screen.
 - On the web, Ctrl+C in a `SourceTableView` writes the clipboard again after a copy that the server
