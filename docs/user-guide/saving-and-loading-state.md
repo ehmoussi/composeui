@@ -405,6 +405,7 @@ Open leaves out a saved value that the views no longer take, rather than refuse 
   text no longer fits its column.
 - **The selected rows** that a table no longer has, and those after the first in a table that
   selects one row. A table's selection counts as one value.
+- **A slider's value** out of its limits. The slider then has the nearest limit.
 
 Open logs each value that it leaves out. After `loaded`, it shows a warning in the
 [notification bar](main-view.md#notifications) with their count, such as "Opened study.pipe, but 1
