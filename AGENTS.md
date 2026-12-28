@@ -574,9 +574,10 @@ document owns what, and the checks.
   on the pushed branch.
 - When pull requests depend on each other, open one at a time. Push the next once the
   previous one merges, rebased on `origin/main` and checked again.
-- When your pull request conflicts with another open one, open it as a draft. Once the other
-  merges, rebase, push, and take yours out of draft.
-- Of two pull requests that conflict, the one with the lower number goes first.
+- Of two pull requests that conflict, the one with the lower number goes first. Rebase yours on
+  the other's branch at once, and open it as a draft on `main`. Rebase it again when that branch
+  changes. Once the other merges, rebase only your commits on `origin/main`, push, and take yours
+  out of draft.
 - When the wait gets too long, ask the user what to do.
 - The title is the commit's subject, or for several commits, one subject that covers them.
   The body says what was wrong or missing, what changes, and which tests cover it, commit by
