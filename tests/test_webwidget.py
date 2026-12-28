@@ -1,0 +1,101 @@
+"""Tests of the declaration of a widget that a script draws on the web (`WebWidget`)."""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+import attrs
+import pytest
+
+import composeui as cui
+from composeui.core.registry import web_widget
+
+
+@pytest.fixture
+def folder(tmp_path: Path) -> Path:
+    """Give a folder that holds a script, a stylesheet and a hidden script."""
+    (tmp_path / "dial.js").write_text("export function mount() {}", encoding="utf-8")
+    (tmp_path / "dial.css").write_text("", encoding="utf-8")
+    (tmp_path / ".hidden.js").write_text("", encoding="utf-8")
+    return tmp_path
+
+
+@pytest.mark.parametrize("script", ["missing.js", "dial.css", ".hidden.js", "../dial.js"])
+def test_a_web_widget_needs_a_script_of_its_folder(folder: Path, script: str) -> None:
+    with pytest.raises(ValueError, match=r"isn't a \.js or \.mjs file of the widget's folder"):
+        cui.WebWidget(folder=folder, script=script)
+
+
+def test_a_web_widget_needs_the_stylesheets_it_names(folder: Path) -> None:
+    widget = cui.WebWidget(folder=folder, script="dial.js", stylesheets=("dial.css",))
+    assert widget.stylesheets == ("dial.css",)
+    with pytest.raises(ValueError, match=r"'dial\.js' isn't a \.css file"):
+        cui.WebWidget(folder=folder, script="dial.js", stylesheets=("dial.js",))
+
+
+def test_a_view_with_a_script_needs_a_renderer_key_with_a_dot(folder: Path) -> None:
+    """A key without one is of a view of ComposeUI, whose renderer would show it instead."""
+    widget = cui.WebWidget(folder=folder, script="dial.js")
+    with pytest.raises(TypeError, match="web needs a renderer_key"):
+        cui.define_view(web=widget)
+
+    with pytest.raises(ValueError, match="'label' of a web widget needs a dot"):
+
+        @cui.define_view(renderer_key="label", web=widget)
+        class _Dial(cui.View):
+            pass
+
+
+def test_an_editable_field_needs_its_signal_and_a_public_name(folder: Path) -> None:
+    """Else the app would never know that the page changed it."""
+    widget = cui.WebWidget(folder=folder, script="dial.js")
+
+    with pytest.raises(TypeError, match="add the signal angle_changed"):
+
+        @cui.define_view(renderer_key="tests_dial.silent", web=widget)
+        class _Silent(cui.View):
+            angle: int = attrs.field(default=0, metadata={cui.JS_TWO_WAY: True})
+
+    with pytest.raises(TypeError, match="_angle is private"):
+
+        @cui.define_view(renderer_key="tests_dial.private", web=widget)
+        class _Private(cui.View):
+            _angle: int = attrs.field(default=0, metadata={cui.JS_TWO_WAY: True})
+
+    assert web_widget("tests_dial.silent") is None
+
+
+def test_the_same_view_defined_again_replaces_its_script_and_another_view_is_refused(
+    folder: Path,
+) -> None:
+    """A reload defines the views again; two packages can't share a key."""
+    (folder / "other.js").write_text("", encoding="utf-8")
+
+    def define(script: str) -> cui.WebWidget:
+        widget = cui.WebWidget(folder=folder, script=script)
+
+        @cui.define_view(renderer_key="tests_dial.again", web=widget)
+        class _Dial(cui.View):
+            pass
+
+        return widget
+
+    define("dial.js")
+    again = define("other.js")
+    assert web_widget("tests_dial.again") == again
+
+    with pytest.raises(ValueError, match="both give a web widget for the renderer key"):
+
+        @cui.define_view(
+            renderer_key="tests_dial.again", web=cui.WebWidget(folder=folder, script="dial.js")
+        )
+        class _Other(cui.View):
+            pass
+
+
+def test_a_web_widget_takes_a_folder_relative_to_where_the_app_starts(
+    folder: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.chdir(folder.parent)
+    widget = cui.WebWidget(folder=Path(folder.name), script="dial.js")
+    assert widget.folder == folder.resolve()

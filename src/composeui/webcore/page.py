@@ -56,7 +56,7 @@ _PAGE = Template(
 <link href="$css_url" rel="stylesheet" type="text/css" />
 $style_links<script src="$page_url" data-uplot="$uplot_url" data-cally="$cally_url"
   data-deckgl="$deckgl_url" data-charts="$charts_url" data-maps="$maps_url"
-  data-vtk="$vtk_url" data-meshes="$meshes_url"></script>
+  data-vtk="$vtk_url" data-meshes="$meshes_url" data-widgets="$widgets_url"></script>
 <script src="$tables_url"></script>
 </head>
 
@@ -96,6 +96,8 @@ _STATIC_URLS = {
     "charts_url": _static_url("charts.js"),
     "maps_url": _static_url("maps.js"),
     "meshes_url": _static_url("meshes.js"),
+    # the one that calls the scripts of the app's own widgets, once the page shows one
+    "widgets_url": _static_url("widgets.js"),
     # uPlot 1.6.32 (https://github.com/leeoniya/uPlot), its stylesheet in css/uPlot.min.css,
     # its license in uPlot.LICENSE
     "uplot_url": _static_url("uPlot.iife.min.js"),

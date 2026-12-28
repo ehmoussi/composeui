@@ -25,6 +25,8 @@ declare global {
     maps?: { sync(): void };
     /* added by `meshes.js` */
     meshes?: { sync(): void; repaint(): void };
+    /* added by `widgets.js` */
+    widgets?: { sync(): void };
   }
   interface Window {
     ComposeUI: ComposeUI;

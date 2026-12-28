@@ -123,6 +123,7 @@ from composeui.webcore.streaming import StreamPlaces
 from composeui.webcore.style import StyleFiles, style_file, theme
 from composeui.webcore.uploads import study_limit, upload_limit
 from composeui.webcore.users import UserHeaderMiddleware, UserHeaders
+from composeui.webcore.widgetfiles import web_widget_file
 
 if TYPE_CHECKING:
     import datetime
@@ -268,6 +269,7 @@ def create_starlette_app(  # noqa: PLR0913 (each sets a part of the server)
                     Route("/jobs", jobs_poll),
                     Route("/style/theme.css", theme, methods=["GET"]),
                     Route("/style/files/{name:path}", style_file, methods=["GET"]),
+                    Route("/widget-files/{key}/{name:path}", web_widget_file, methods=["GET"]),
                     Mount(
                         "/static",
                         app=CompressedStaticFiles(Path(__file__).parent / "static"),

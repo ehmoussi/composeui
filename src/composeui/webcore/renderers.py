@@ -96,6 +96,7 @@ from composeui.webcore._renderers.navigation import (
     WebSidebarRenderer,
 )
 from composeui.webcore._renderers.tables import WebSourceTableRenderer, WebTableRenderer
+from composeui.webcore._renderers.webwidget import WebWidgetRenderer
 
 if TYPE_CHECKING:
     from composeui.core.renderer import Renderer
@@ -175,4 +176,5 @@ RENDERERS: Final[dict[str, Callable[[Any], Renderer[Any, Any]]]] = {
     "toolbar": WebToolBarRenderer,
     "tree": WebTreeRenderer,
     "vertical": WebVerticalRenderer,
+    "web_widget": WebWidgetRenderer,
 }

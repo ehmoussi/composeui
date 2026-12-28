@@ -20,9 +20,16 @@ from attrs import Factory
 
 from composeui.core._views.base import _added_fields
 from composeui.core.application import logs_in_file
-from composeui.core.registry import RendererType, _entry_points, create_renderer
+from composeui.core.registry import (
+    WEB_WIDGET_KEY,
+    RendererType,
+    _entry_points,
+    create_renderer,
+    has_renderer,
+)
 from composeui.core.reload import rerun_program
 from composeui.core.view import FormInputView, LabelView, MainView, StatusBar, View, define_view
+from tests.knob import KnobMainView
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -53,9 +60,21 @@ def test_importing_the_core_does_not_import_any_backend_toolkit() -> None:
 
 
 def test_every_backend_registers_the_same_renderer_keys_except_graphical_views() -> None:
-    """Textual omits street maps and 3D meshes; the rest render everywhere."""
-    assert set(QT_RENDERERS) == set(WEB_RENDERERS) == set(TEXTUAL_RENDERERS) | {"map", "mesh"}
+    """Textual omits street maps and 3D meshes; the rest render everywhere.
+
+    Only the web shows a view with a script of the app's own.
+    """
+    shown_on_web = set(WEB_RENDERERS) - {WEB_WIDGET_KEY}
+    assert set(QT_RENDERERS) == shown_on_web == set(TEXTUAL_RENDERERS) | {"map", "mesh"}
     assert "markdown" in QT_RENDERERS
+
+
+def test_the_web_shows_a_view_with_a_script_and_the_other_backends_leave_it_out() -> None:
+    assert has_renderer(RendererType.WEB, "tests_knob.knob")
+    assert not has_renderer(RendererType.QT, "tests_knob.knob")
+    main_view = KnobMainView()
+    main_view.render(RendererType.TEXTUAL)
+    assert main_view.knob.renderer is None
 
 
 def test_a_view_of_composeui_that_adds_fields_sets_its_renderer_key_again() -> None:

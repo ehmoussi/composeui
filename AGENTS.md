@@ -111,7 +111,9 @@ docs/            # user guide, widget pages, deploying, examples guide, technica
   backend that doesn't register a key simply doesn't render that view (returns `None`), so partial
   backends are fine. A package outside ComposeUI adds renderers with an entry point of the
   `composeui.renderers` group per backend (`core/registry.py`); a backend loads a package's
-  renderers only for a key it lacks whose first part names that package.
+  renderers only for a key it lacks whose first part names that package. On the
+  web, a view defined with `define_view(web=WebWidget(...))` gets the `"web_widget"` renderer
+  before its package's renderers are searched.
 - **Adding a widget:** define the view in the `core/_views/` module of its family (set
   `_renderer_key`) and export it in the `__all__` of `core/view.py`, then add a
   renderer + `RENDERERS` entry in each backend that should support it, plus tests per backend.
@@ -244,7 +246,8 @@ docs/            # user guide, widget pages, deploying, examples guide, technica
   stop the whole process. No code of `webcore` calls `json.loads` (`tests/test_code_rules.py`).
 - The page's scripts in `webcore/static/` are classic scripts with JSDoc types, each one
   closure that shares only `window.ComposeUI`. Put a feature's
-  code in the script of its domain (`page.js`, `tables.js`, `charts.js`, `maps.js`).
+  code in the script of its domain (`page.js`, `tables.js`, `charts.js`, `maps.js`,
+  `meshes.js`, `widgets.js`).
   `make js-check` must pass: type what you add, with a JSDoc cast rather than a runtime check
   that changes what the code does.
 - Put imports only needed for typing under `if TYPE_CHECKING:`.

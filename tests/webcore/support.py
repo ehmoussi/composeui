@@ -77,6 +77,7 @@ from tests.grid import GridMainView
 from tests.heatmaps import HeatmapsMainView
 from tests.hello import HelloMainView
 from tests.horizontal import HorizontalMainView
+from tests.knob import KnobMainView
 from tests.links import LinksMainView
 from tests.listview import PipesMainView
 from tests.lonerows import LoneRowsMainView
@@ -329,8 +330,8 @@ class _HostileFinder(HTMLParser):
 
 
 def _json_strings(value: str) -> list[str]:
-    """Get the strings in `value` if it is a JSON object or array, else `value` itself."""
-    if not value.startswith(("{", "[")):
+    """Get the strings in `value` if it is a JSON object, array or string, else `value` itself."""
+    if not value.startswith(("{", "[", '"')):
         return [value]
     try:
         data = json.loads(value)
@@ -428,6 +429,7 @@ _MAIN_VIEW_TYPES: list[type[MainView]] = [
     ToolBarMainView,
     RibbonMainView,
     MenuButtonMainView,
+    KnobMainView,
     WorkersMainView,
     OpacityMainView,
     LoneRowsMainView,

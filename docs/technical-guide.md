@@ -48,6 +48,7 @@ This guide explains how ComposeUI works and how to contribute to it. To build an
   - [How the scripts load](technical-guide/web-scripts.md#how-the-scripts-load)
   - [Charts](technical-guide/web-scripts.md#charts)
   - [Maps, the text editor, and notifications](technical-guide/web-scripts.md#maps-the-text-editor-and-notifications)
+  - [Widgets of an app's own script](technical-guide/web-scripts.md#widgets-of-an-apps-own-script)
   - [Listeners, tables, and types](technical-guide/web-scripts.md#listeners-tables-and-types)
 - [The mesh view on the web](technical-guide/web-mesh-view.md)
 - [Pages, dialogs, and the header on the web](technical-guide/web-pages-and-header.md)

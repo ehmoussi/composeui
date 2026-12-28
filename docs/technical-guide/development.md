@@ -434,7 +434,8 @@ files, and delete `js/vendor/`.
   stop the whole process. No code of `webcore` calls `json.loads` (`tests/test_code_rules.py`).
 - The page's scripts in `webcore/static/` are classic scripts with JSDoc types, each one
   closure that shares only `window.ComposeUI`. Put a feature's
-  code in the script of its domain (`page.js`, `tables.js`, `charts.js`, `maps.js`).
+  code in the script of its domain (`page.js`, `tables.js`, `charts.js`, `maps.js`,
+  `meshes.js`, `widgets.js`).
   `make js-check` must pass: type what you add, with a JSDoc cast rather than a runtime check
   that changes what the code does.
 - Put imports that only typing needs under `if TYPE_CHECKING:`.

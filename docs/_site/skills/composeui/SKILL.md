@@ -87,6 +87,12 @@ from `composeui.core.webstyle`, and the Qt app's to `run(..., qt_style=QtStyle(.
 attribute, never by ComposeUI's classes. A Qt stylesheet selects the widgets by their Qt class,
 such as `QPushButton`.
 
+For a web widget that ComposeUI lacks, draw a view with a script:
+`define_view(renderer_key="my_app.dial", web=WebWidget(folder=..., script="dial.js"))`, from
+`composeui.core.webwidget`. The key needs a dot. Mark each field that the script changes with
+`metadata={JS_TWO_WAY: True}`, and give it its `<name>_changed` signal. Qt and Textual don't show
+the view: check `renders(DialView)`.
+
 ## Find what ComposeUI already has
 
 Look before you design a screen, and before you tell the user that ComposeUI lacks a

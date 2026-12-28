@@ -51,6 +51,7 @@ from composeui.core.chartcolors import series_color
 from composeui.core.client import ClientCapabilities
 from composeui.core.colorscale import ColorScale
 from composeui.core.jobs import DisplayDelay, Jobs
+from composeui.core.signal import Signal
 from composeui.core.sqlitemodel import DatabaseModel, SqliteDatabase, SqliteTable, shared, table
 from composeui.core.view import (
     FILL,
@@ -143,6 +144,7 @@ from composeui.core.view import (
     grid_cell,
 )
 from composeui.core.webstyle import Palette, Theme, WebStyle
+from composeui.core.webwidget import JS_TWO_WAY, WebWidget
 from composeui.webcore import order
 from composeui.webcore.order import ORDER_TIMEOUT
 from composeui.webcore.page import ANSWER_HEADER, PAGE_VERSION
@@ -212,6 +214,7 @@ from tests.horizontal import (
     ImportMainView,
     ManyButtonsMainView,
 )
+from tests.knob import KnobMainView, KnobView
 from tests.leftpages import LeftPagesMainView
 from tests.links import LinksMainView
 from tests.listview import PIPES, PipesMainView
@@ -19695,3 +19698,513 @@ def test_a_click_on_a_large_table_s_row_before_a_sort_shows_acts_on_that_row(
             route.continue_()
         expect(page.get_by_text("Kept:")).to_have_text("Kept: 0;")
         expect(page.locator("tr[aria-current=true]")).to_contain_text("Kitchen")
+
+
+@pytest.fixture
+def knob_page(browser: Browser) -> Iterator[Page]:
+    """Open the app whose knob a script of its own draws."""
+    app = WebApplication(build_main_view=KnobMainView).create_starlette_app()
+    with _serve(app) as url, browser.new_context(base_url=url) as context:
+        page = context.new_page()
+        page.goto("/")
+        yield page
+
+
+def _knob_log(page: Page) -> list[str]:
+    log: list[str] = page.evaluate("window.knobLog")
+    return log
+
+
+def test_a_script_draws_a_view_and_exchanges_its_values(knob_page: Page) -> None:
+    page = knob_page
+    knob = page.get_by_role("slider", name="Knob")
+    expect(knob).to_have_value("3")
+    expect(page.get_by_text("3 bar", exact=True)).to_be_visible()
+
+    with _posted(page):
+        knob.press("ArrowRight")
+    expect(page.get_by_text("Turned to 4")).to_be_visible()
+
+    page.get_by_role("button", name="Double").click()
+    expect(knob).to_have_value("8")
+    expect(page.get_by_text("8 bar", exact=True)).to_be_visible()
+    # drawn once, told the change of the app's code alone, not the user's own
+    assert _knob_log(page) == ["mount", "update value"]
+
+
+def test_the_last_value_that_a_script_sets_wins(knob_page: Page) -> None:
+    """Many changes in a row, such as a drag's, while the first post waits for its answer."""
+    page = knob_page
+    knob = page.get_by_role("slider", name="Knob")
+    expect(knob).to_have_value("3")
+    for _ in range(20):
+        knob.press("ArrowRight")
+    expect(page.get_by_text("Turned to 23")).to_be_visible()
+    # a click sends the last value first
+    knob.press("ArrowRight")
+    page.get_by_role("button", name="Double").click()
+    expect(page.get_by_text("48 bar", exact=True)).to_be_visible()
+    expect(knob).to_have_value("48")
+
+
+def test_a_script_waits_for_its_stylesheets_to_draw(knob_page: Page) -> None:
+    """It may measure what it draws."""
+    page = knob_page
+    held: list[Route] = []
+
+    def hold(route: Route) -> None:
+        held.append(route)
+
+    page.route("**/knob.css", hold)
+    page.reload(wait_until="commit")  # its load waits for the stylesheet
+    _wait_for_held(page, held, 1)
+    # the script itself could run by now
+    page.evaluate("import('/_composeui/widget-files/tests_knob.knob/knob.js').then(() => null)")
+    assert page.get_by_role("slider", name="Knob").count() == 0
+    held[0].continue_()
+    expect(page.get_by_role("slider", name="Knob")).to_be_visible()
+    assert page.evaluate("window.knobOutline") == "rgb(1, 2, 3)"
+
+
+def test_a_script_and_its_stylesheet_load_again_after_the_network_fails(knob_page: Page) -> None:
+    """A short cut of the network, with nothing for the user to do."""
+    page = knob_page
+    expect(page.get_by_role("slider", name="Knob")).to_be_visible()
+    asked: list[str] = []
+
+    def fail_twice(route: Route) -> None:
+        name = route.request.url.rsplit("/", 1)[1]
+        asked.append(name)
+        if name.endswith("?retry=2"):
+            route.continue_()
+        else:
+            route.abort()
+
+    page.route(re.compile(r"/knob\.(js|css)"), fail_twice)
+    page.reload()
+    expect(page.get_by_role("slider", name="Knob")).to_be_visible(timeout=15_000)
+    assert asked == [
+        f"knob.{kind}{retry}" for kind in ("css", "js") for retry in ("", "?retry=1", "?retry=2")
+    ]
+    assert page.evaluate("window.knobOutline") == "rgb(1, 2, 3)"
+    expect(page.get_by_text("This widget can't be shown.")).to_be_hidden()
+
+
+def test_an_answer_keeps_the_value_set_since_its_request(knob_page: Page) -> None:
+    """The app changes the field that the user is changing: the user's last value stays."""
+    page = knob_page
+    knob = page.get_by_role("slider", name="Knob")
+    expect(knob).to_have_value("3")
+    held: list[tuple[Route, APIResponse]] = []
+
+    def hold(route: Route) -> None:
+        if len(held) == 0:
+            held.append((route, route.fetch()))  # the server has it, the page not its answer
+        else:
+            route.continue_()
+
+    page.route("**/_composeui/widget/*", hold)
+    page.get_by_role("button", name="Double").click()
+    _wait_for_held(page, held, 1)
+    knob.press("ArrowRight")
+    expect(page.get_by_text("Turned to 4")).to_be_visible()
+    field = page.locator("[data-field=value]").element_handle()
+    ((route, answer),) = held
+    route.fulfill(response=answer)
+    page.wait_for_function("(field) => !field.isConnected", arg=field)  # the answer is shown
+
+    expect(knob).to_have_value("4")
+    assert _knob_log(page) == ["mount"]
+
+
+@define_view
+class _KnobPage(PageView):
+    route = "knob"
+    page_title = "Knob"
+    knob: KnobView = child(KnobView, value=3)
+
+
+@define_view
+class _KnoblessPage(PageView):
+    route = "other"
+    page_title = "Other"
+    note: LabelView = child(LabelView, text="No knob here")
+
+
+@define_view
+class _KnobRouter(Router):
+    knob: _KnobPage = child(_KnobPage)
+    other: _KnoblessPage = child(_KnoblessPage)
+
+
+@define_view
+class _KnobPagesMainView(MainView):
+    router: _KnobRouter = child(_KnobRouter)
+
+
+def test_a_script_ends_with_its_page_and_starts_again_with_the_view_s_values(
+    browser: Browser,
+) -> None:
+    app = WebApplication(build_main_view=_KnobPagesMainView).create_starlette_app()
+    with _serve(app) as url, browser.new_context(base_url=url) as context:
+        page = context.new_page()
+        page.goto("/knob")
+        knob = page.get_by_role("slider", name="Knob")
+        with _posted(page):
+            knob.press("ArrowRight")
+
+        page.get_by_role("link", name="Other").click()
+        expect(page.get_by_text("No knob here")).to_be_visible()
+        page.get_by_role("link", name="Knob").click()
+
+        expect(knob).to_have_value("4")
+        assert _knob_log(page) == ["mount", "remove", "mount"]
+
+
+#: a script whose steps a test holds or breaks: `window.release` ends its `mount`
+_DIAL = """
+export async function mount(element, view) {
+  const log = (window.dialLog = window.dialLog || []);
+  log.push("mount " + view.value);
+  if (view.value === 13) throw new Error("no 13 on this dial");
+  if (view.is_slow) await new Promise((resolve) => { window.release = resolve; });
+  const button = document.createElement("button");
+  button.textContent = "Dial";
+  button.onclick = () => {
+    for (const [name, value] of [["value", view.value + 1], ["is_slow", true]]) {
+      try { view.set(name, value); } catch (error) { log.push(error.message); }
+    }
+    log.push("shown " + view.value);
+  };
+  element.append(button);
+  return {
+    update(view, changed) {
+      if (view.value === 13) throw new Error("no 13 on this dial");
+      log.push(`update ${[...changed]} ${view.value}`);
+    },
+    remove() { log.push("remove"); },
+  };
+}
+"""
+
+
+@define_view
+class _DialPage(PageView):
+    route = "dial"
+    page_title = "Dials"
+    dial: View = child(LabelView)
+
+
+@define_view
+class _DialRouter(Router):
+    area: _DialPage = child(_DialPage)
+    other: _KnoblessPage = child(_KnoblessPage)
+
+
+def _dial_app(
+    folder: Path, *, script: str = _DIAL, value: int = 1, is_slow: bool = False
+) -> Starlette:
+    """Build an app whose dial `script` draws, with buttons that change the view."""
+    (folder / "dial.js").write_text(script, encoding="utf-8")
+
+    @define_view(renderer_key="tests_browser.dial", web=WebWidget(folder=folder, script="dial.js"))
+    class _DialView(View):
+        value: int = attrs.field(default=1, metadata={JS_TWO_WAY: True})
+        is_slow: bool = False
+        value_changed: Signal[int] = attrs.field(factory=Signal)
+
+    @define_view
+    class _DialMainView(MainView):
+        router: _DialRouter = attrs.field(
+            factory=lambda: _DialRouter(
+                area=_DialPage(dial=_DialView(value=value, is_slow=is_slow))
+            )
+        )
+        thirteen: ButtonView = child(ButtonView, text="Thirteen")
+        seven: ButtonView = child(ButtonView, text="Seven")
+        hide: ButtonView = child(ButtonView, text="Hide")
+        lock: ButtonView = child(ButtonView, text="Lock")
+        answer: LabelView = child(LabelView, text="none")
+
+        @override
+        def __attrs_post_init__(self) -> None:
+            super().__attrs_post_init__()
+            dial = cast("Any", self.router.area.dial)
+            dial.value_changed.connect(lambda value: setattr(self.answer, "text", f"Got {value}"))
+            self.thirteen.clicked.connect(lambda: setattr(dial, "value", 13))
+            self.seven.clicked.connect(lambda: setattr(dial, "value", 7))
+            self.hide.clicked.connect(lambda: setattr(dial, "is_visible", not dial.is_visible))
+            self.lock.clicked.connect(lambda: setattr(dial, "is_enabled", not dial.is_enabled))
+
+    return WebApplication(build_main_view=_DialMainView).create_starlette_app()
+
+
+def _expect_dial_log(page: Page, log: list[str]) -> None:
+    for _ in range(600):  # frames, not time: the wait ends once the script wrote its lines
+        if page.evaluate("window.dialLog") == log:
+            break
+        page.evaluate("new Promise(requestAnimationFrame)")
+    assert page.evaluate("window.dialLog") == log
+
+
+def test_a_hidden_or_disabled_script_s_view_stays_drawn_and_sets_nothing(
+    browser: Browser, tmp_path: Path
+) -> None:
+    with _serve(_dial_app(tmp_path)) as url, browser.new_context(base_url=url) as context:
+        page = context.new_page()
+        page.goto("/")
+        dial = page.get_by_role("button", name="Dial")
+        expect(dial).to_be_visible()
+        page.get_by_role("button", name="Hide").click()
+        expect(dial).to_be_hidden()
+        page.get_by_role("button", name="Hide").click()
+        with _posted(page):
+            dial.click()  # once shown again
+        # a field that isn't JS_TWO_WAY is the script author's mistake, which `set` says
+        refused = "is_slow isn't a JS_TWO_WAY field of the view"
+        log = ["mount 1", refused, "shown 2"]
+        _expect_dial_log(page, log)
+        expect(page.get_by_text("Got 2")).to_be_visible()
+
+        page.get_by_role("button", name="Lock").click()
+        log.append("update is_enabled 2")
+        _expect_dial_log(page, log)
+        dial.click()
+        # told again of the view's value, which its own drawing may have left
+        _expect_dial_log(page, [*log, refused, "shown 2", "update value 2"])
+
+
+@pytest.mark.parametrize(
+    ("script", "value"),
+    [
+        ("export function mount( {", 1),
+        ('import "./missing.js"; export function mount() {}', 1),
+        ("export function draw() {}", 1),
+        (_DIAL, 13),
+    ],
+    ids=["syntax", "import", "no mount", "mount raises"],
+)
+def test_a_script_that_fails_leaves_a_message_in_its_place_and_the_page_works(
+    browser: Browser, tmp_path: Path, script: str, value: int
+) -> None:
+    app = _dial_app(tmp_path, script=script, value=value)
+    with _serve(app) as url, browser.new_context(base_url=url) as context:
+        page = context.new_page()
+        page.goto("/")
+        # after the last try, for a file that never comes
+        expect(page.get_by_text("This widget can't be shown.")).to_be_visible(timeout=15_000)
+        page.get_by_role("button", name="Seven").click()  # a change raises no error
+        page.get_by_role("button", name="Hide").click()
+        expect(page.get_by_text("This widget can't be shown.")).to_be_hidden()
+
+
+@pytest.mark.parametrize("update", ["update(", "async update("])
+def test_a_script_that_fails_to_show_a_change_ends(
+    browser: Browser, tmp_path: Path, update: str
+) -> None:
+    """Rather than go on showing a value that the view no longer holds."""
+    app = _dial_app(tmp_path, script=_DIAL.replace("update(", update))
+    with _serve(app) as url, browser.new_context(base_url=url) as context:
+        page = context.new_page()
+        page.goto("/")
+        expect(page.get_by_role("button", name="Dial")).to_be_visible()
+        page.get_by_role("button", name="Thirteen").click()
+        expect(page.get_by_text("This widget can't be shown.")).to_be_visible()
+        expect(page.get_by_role("button", name="Dial")).to_have_count(0)
+        assert page.evaluate("window.dialLog") == ["mount 1", "remove"]
+
+
+def test_a_script_slow_to_draw_gets_what_changed_meanwhile(
+    browser: Browser, tmp_path: Path
+) -> None:
+    app = _dial_app(tmp_path, is_slow=True)
+    with _serve(app) as url, browser.new_context(base_url=url) as context:
+        page = context.new_page()
+        page.goto("/")
+        _expect_dial_log(page, ["mount 1"])
+        with _posted(page):
+            page.get_by_role("button", name="Seven").click()
+        expect(page.locator("[data-field=value]")).to_have_value("7")
+        assert page.evaluate("window.dialLog") == ["mount 1"]
+        page.evaluate("window.release()")
+        _expect_dial_log(page, ["mount 1", "update value 7"])
+
+
+def test_a_script_whose_view_left_before_it_drew_ends_or_never_draws(
+    browser: Browser, tmp_path: Path
+) -> None:
+    app = _dial_app(tmp_path, is_slow=True)
+    with _serve(app) as url, browser.new_context(base_url=url) as context:
+        page = context.new_page()
+        held: list[Route] = []
+
+        def hold(route: Route) -> None:
+            held.append(route)
+
+        page.route("**/dial.js", hold)
+        with page.expect_request("**/dial.js"):
+            page.goto("/")
+        shown, left = (page.get_by_role("link", name=name) for name in ("Dials", "Other"))
+        drawn_in = page.locator("[data-web-widget]")
+        left.click()
+        expect(drawn_in).to_have_count(0)
+        held[0].continue_()
+        # over once the page's own import of the script is
+        page.evaluate(
+            "import('/_composeui/widget-files/tests_browser.dial/dial.js').then(() => null)"
+        )
+        assert page.evaluate("window.dialLog") is None
+
+        # shown again, then left while its `mount` waits
+        shown.click()
+        _expect_dial_log(page, ["mount 1"])
+        left.click()
+        expect(drawn_in).to_have_count(0)
+        page.evaluate("window.release()")
+        _expect_dial_log(page, ["mount 1", "remove"])
+
+
+#: a script that sets several fields at once, in an order of its own
+_PICKER = """
+export function mount(element, view) {
+  const button = document.createElement("button");
+  button.textContent = "Pick";
+  button.onclick = () => { view.set("picked", "b"); view.set("clicks", view.clicks + 1); };
+  const drag = document.createElement("button");
+  drag.textContent = "Drag";
+  drag.onclick = () => {
+    window.drag = setInterval(() => view.set("clicks", view.clicks + 1), 50);
+  };
+  element.append(button, drag);
+}
+"""
+
+
+@define_view
+class _PickerNotes(MainView):
+    picker: View = child(LabelView)
+    note: LabelView = child(LabelView)
+
+
+def _picker_app(folder: Path, clicks: list[tuple[int, str]]) -> Starlette:
+    """Build an app that notes, at each change of `clicks`, what it reads in `picked`."""
+    (folder / "pick.js").write_text(_PICKER, encoding="utf-8")
+
+    @define_view(
+        renderer_key="tests_browser.picker", web=WebWidget(folder=folder, script="pick.js")
+    )
+    class _PickerView(View):
+        clicks: int = attrs.field(default=0, metadata={JS_TWO_WAY: True})
+        picked: str = attrs.field(default="a", metadata={JS_TWO_WAY: True})
+        clicks_changed: Signal[int] = attrs.field(factory=Signal)
+        picked_changed: Signal[str] = attrs.field(factory=Signal)
+
+    def build() -> _PickerNotes:
+        picker = _PickerView()
+        main_view = _PickerNotes(picker=picker)
+        picker.clicks_changed.connect(lambda count: clicks.append((count, picker.picked)))
+        picker.clicks_changed.connect(
+            lambda count: setattr(main_view.note, "text", f"Click {count}")
+        )
+        return main_view
+
+    return WebApplication(build_main_view=build).create_starlette_app()
+
+
+def test_fields_set_in_a_row_reach_the_app_in_their_order(browser: Browser, tmp_path: Path) -> None:
+    """A callback of the last one reads the others, such as a selection beside a click."""
+    clicks: list[tuple[int, str]] = []
+    app = _picker_app(tmp_path, clicks)
+    with _serve(app) as url, browser.new_context(base_url=url) as context:
+        page = context.new_page()
+        page.goto("/")
+        page.get_by_role("button", name="Pick").click()
+        expect(page.get_by_text("Click 1", exact=True)).to_be_visible()
+        assert clicks == [(1, "b")]
+
+
+def test_the_app_follows_a_long_drag_over_a_slow_network(browser: Browser, tmp_path: Path) -> None:
+    clicks: list[tuple[int, str]] = []
+    app = _picker_app(tmp_path, clicks)
+    with _serve(app) as url, browser.new_context(base_url=url) as context:
+        page = context.new_page()
+        page.goto("/")
+
+        def slow(route: Route) -> None:
+            response = route.fetch()
+            # longer than the page takes for a slow answer
+            page.evaluate("new Promise((resolve) => setTimeout(resolve, 200))")
+            route.fulfill(response=response)
+
+        page.route("**/_composeui/widget/*", slow)
+        page.get_by_role("button", name="Drag").click()
+        # each answer lets the next value go, while the script goes on setting others
+        for _ in range(3):
+            with _posted(page):
+                pass
+        page.evaluate("clearInterval(window.drag)")
+        page.unroute_all(behavior="wait")
+        assert len(clicks) >= 3
+
+
+def test_a_hidden_widget_s_script_sets_nothing(browser: Browser, tmp_path: Path) -> None:
+    """The server refuses its post: the script gets the view's value again, not a silence."""
+    script = _DIAL.replace("  element.append(button);", "  window.dial = button;")
+    with (
+        _serve(_dial_app(tmp_path, script=script)) as url,
+        browser.new_context(base_url=url) as context,
+    ):
+        page = context.new_page()
+        page.goto("/")
+        _expect_dial_log(page, ["mount 1"])
+        page.get_by_role("button", name="Hide").click()
+        expect(page.locator("[data-field=value]")).to_be_disabled()
+        page.evaluate("window.dial.click()")
+        refused = "is_slow isn't a JS_TWO_WAY field of the view"
+        _expect_dial_log(page, ["mount 1", refused, "shown 1", "update value 1"])
+
+
+def test_a_widget_runs_only_a_script_of_a_widget_s_folder(knob_page: Page) -> None:
+    """Markup that slipped in the page doesn't choose another file of the server to run."""
+    page = knob_page
+    expect(page.get_by_role("slider", name="Knob")).to_be_visible()
+    page.evaluate(
+        """() => document.body.insertAdjacentHTML("beforeend",
+          `<div><div data-web-widget="x" data-stylesheets="[]"
+            data-script="/_composeui/widget-files/../static/cally.js"></div>
+          <div role="alert" hidden>Refused</div>
+          <div data-hidden="false" data-enabled="true" hidden></div></div>`)"""
+    )
+    expect(page.get_by_text("Refused")).to_be_visible()
+    assert page.evaluate("customElements.get('calendar-date') === undefined")
+
+
+def test_a_value_whose_post_failed_reaches_the_app_before_the_next_click(
+    browser: Browser, tmp_path: Path
+) -> None:
+    with _serve(_dial_app(tmp_path)) as url, browser.new_context(base_url=url) as context:
+        page = context.new_page()
+        page.goto("/")
+        dial = page.get_by_role("button", name="Dial")
+        expect(dial).to_be_visible()
+        context.set_offline(offline=True)
+        with page.expect_event("requestfailed"):
+            dial.click()
+        context.set_offline(offline=False)
+        page.get_by_role("button", name="Lock").click()
+        expect(page.get_by_text("Got 2")).to_be_visible()
+
+
+def test_a_value_of_the_wrong_type_is_refused_and_the_console_says_why(
+    browser: Browser, tmp_path: Path
+) -> None:
+    script = _DIAL.replace("view.value + 1", "'high'")
+    app = _dial_app(tmp_path, script=script)
+    with _serve(app) as url, browser.new_context(base_url=url) as context:
+        page = context.new_page()
+        page.goto("/")
+        with page.expect_console_message(
+            lambda message: '_DialView.value can\'t hold the value "high"' in message.text
+        ):
+            page.get_by_role("button", name="Dial").click()
+        expect(page.get_by_text("none", exact=True)).to_be_visible()

@@ -17,6 +17,7 @@ application
 client
 theme
 webstyle
+webwidget
 qtstyle
 model
 sqlitemodel

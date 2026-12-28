@@ -4,17 +4,19 @@ from __future__ import annotations
 
 import hashlib
 import posixpath
-from pathlib import Path, PurePosixPath
 from typing import TYPE_CHECKING, Final
 from urllib.parse import quote, unquote
 
 from markupsafe import Markup
 from starlette.responses import FileResponse, PlainTextResponse, Response
 
+from composeui.core._files import folder_file
 from composeui.core._stylesheets import COMMENT, IMPORT, SCHEME, URL
 from composeui.webcore.markup import Html
 
 if TYPE_CHECKING:
+    from pathlib import Path
+
     from starlette.requests import Request
 
     from composeui.core.theme import Palette, Theme
@@ -132,17 +134,7 @@ class StyleFiles:
         """Get the file of the folder served as `name`; None for any other name."""
         if self._folder is None:
             return None
-        parts = PurePosixPath(name).parts
-        if any(part.startswith(".") for part in parts) or "\\" in name or "\0" in name:
-            return None  # a hidden file, a way out of the folder, or no file's name
-        path = (self._folder / name).resolve()
-        if (
-            not path.is_relative_to(self._folder)
-            or path.suffix.lower() not in _SERVED_SUFFIXES
-            or not path.is_file()
-        ):
-            return None
-        return path
+        return folder_file(self._folder, name, _SERVED_SUFFIXES)
 
 
 def _link(url: str) -> Markup:
