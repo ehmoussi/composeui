@@ -70,10 +70,12 @@
         }
       }));
     }
+    /* in the colors, not the layer's own `opacity`, to which deck.gl applies a gamma */
+    var alpha = Math.round(255 * spec.opacity);
     /* each point's color once, not at each call of the accessor */
     var fills = spec.colors && spec.colors.map(function (color) {
       return [parseInt(color.slice(1, 3), 16), parseInt(color.slice(3, 5), 16),
-        parseInt(color.slice(5, 7), 16), 140];
+        parseInt(color.slice(5, 7), 16), alpha];
     });
     layers.push(new deck.ScatterplotLayer({
       id: "pickups", data: spec.points,
@@ -86,7 +88,7 @@
       getFillColor: fills ? function (/** @type {[number, number]} */ _point,
         /** @type {{index: number}} */ info) {
         return /** @type {number[][]} */ (fills)[info.index];
-      } : [37, 99, 235, 140]
+      } : [37, 99, 235, alpha]
     }));
     /** @type {number | undefined} */
     var timer;

@@ -99,11 +99,15 @@ class TurbinesMainView(cui.MainView):
   `None`. Infinity raises `ValueError`.
 - **Colors.** `color_scale` is a [`ColorScale`](color-scales.md), viridis by default. A
   scale without its own `low` or `high` takes the lowest or the highest value of the points.
-  The points are translucent: their color is paler than in the legend, and points that overlap
-  are darker.
+  The points are translucent by default: their color is paler than in the legend.
+  `point_opacity` changes it.
 - **Radius.** `radius` is in pixels, 3 by default, as a `MapPoint`'s. It stays the same at
   every zoom. Compute it from your data, such as a magnitude. It is a positive, finite number:
   zero, a negative number or infinity raises `ValueError`.
+- **Opacity.** `point_opacity` of the map goes from 0, invisible, to 1, opaque, and is 0.55 by
+  default. It applies to every point, also to those without a value. Set it to 1 to give each point
+  the color of the legend. An opaque point hides the points under it. With translucent points, the
+  places where many points overlap are darker. A number out of range raises `ValueError`.
 - **Text.** `text` shows in a box beside the pointer, while the pointer is over the point, as
   plain text: markup such as `<b>` shows as it is written. The points are drawn in the order of
   the list, so the last one is on top. Where points overlap, the box shows the text of the
@@ -121,8 +125,8 @@ class TurbinesMainView(cui.MainView):
   without a radius takes the radius of 3 pixels, and a row without a text shows none. A radius
   that is not positive raises `ValueError`. A text that is not a string, such as a number, shows
   as `str` writes it.
-- **State.** The study does not save `color_scale`, `legend_title`, or `value_format`, nor the
-  points.
+- **State.** The study does not save `color_scale`, `legend_title`, `value_format`, or
+  `point_opacity`, nor the points.
 
 ## Tiles and network access
 

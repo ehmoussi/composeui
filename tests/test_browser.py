@@ -1058,6 +1058,8 @@ def test_map_colors_and_sizes_its_points_and_shows_their_text(
         region = page.get_by_role("region", name="Depths")
         expect(region).to_have_attribute("aria-busy", "false")
         pixels = image.open(io.BytesIO(region.locator("canvas").screenshot())).convert("RGB")
+        # opaque: the very color of the legend's first value
+        assert pixels.getpixel((pixels.width // 2, pixels.height // 2)) == (255, 0, 0)
         # 12 pixels right of the center: inside the point of radius 16, outside one of 3
         for x in (pixels.width // 2, pixels.width // 2 + 12):
             red, green, blue = pixels.getpixel((x, pixels.height // 2))

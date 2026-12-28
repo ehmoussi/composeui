@@ -88,6 +88,7 @@ class MapViewLike(ViewLike, Protocol):
     color_scale: ColorScale
     legend_title: str
     value_format: str
+    point_opacity: float
     height: int
     tiles: bool
     user_agent: str
@@ -111,6 +112,7 @@ class WebMapRenderer(WebRenderer[MapViewLike]):
                     "color_scale",
                     "legend_title",
                     "value_format",
+                    "point_opacity",
                     "height",
                     "tiles",
                     "user_agent",
@@ -141,6 +143,7 @@ class WebMapRenderer(WebRenderer[MapViewLike]):
                 ),
                 # None: no point shows a text on hover
                 "texts": marks.texts if any(marks.texts) else None,
+                "opacity": view.point_opacity,
                 "tiles": view.tiles,
                 "enabled": self.is_enabled,
             },

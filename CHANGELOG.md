@@ -32,6 +32,9 @@ backends' modules included, can change in any release without an entry here.
   mesh was shown. With `needs_opengl = True` on the view's renderer, the window no longer disappears
   and comes back when the user first opens the view's page. See
   [Add a widget from another package](https://ehmoussi.github.io/composeui/technical-guide/extending.html#add-a-widget-from-another-package).
+- `MapView.point_opacity` sets the opacity of a map's points, on Qt and the web. With 1, each point
+  has the color that the legend gives to its value. By default, the points stay translucent, at
+  0.55, as before.
 
 ### Changed
 

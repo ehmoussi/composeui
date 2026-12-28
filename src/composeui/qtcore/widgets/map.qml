@@ -9,6 +9,8 @@ Item {
     property var colors: []
     // each point's radius, in pixels, or a single radius for all of them
     property var radii: []
+    // the opacity of every point, from 0 to 1
+    property real pointOpacity: 1
     // each point's text on hover, in the order of the points; empty: no point has one
     property var texts: []
     // the text of the point under the pointer, shown beside it; "": none
@@ -129,7 +131,7 @@ Item {
         onPaint: {
             const ctx = getContext("2d")
             ctx.clearRect(0, 0, width, height)
-            ctx.globalAlpha = 0.55
+            ctx.globalAlpha = root.pointOpacity
             const world = 256 * Math.pow(2, root.zoom)
             function mercator(latitude) {
                 const sine = Math.sin(latitude * Math.PI / 180)
@@ -200,4 +202,5 @@ Item {
     onColorsChanged: overlay.requestPaint()
     onRadiiChanged: overlay.requestPaint()
     onTextsChanged: overlay.requestPaint()
+    onPointOpacityChanged: overlay.requestPaint()
 }

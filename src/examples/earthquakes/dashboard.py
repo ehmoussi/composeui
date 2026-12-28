@@ -1,6 +1,10 @@
 # /// script
 # requires-python = ">=3.9"
 # dependencies = ["composeui[web]>=0.7", "polars>=1.36.1", "typing-extensions>=4.12"]
+#
+# [tool.uv.sources.composeui]
+# git = "https://github.com/ehmoussi/composeui.git"
+# branch = "main"
 # ///
 """Explore the world's earthquakes of 2025, filtered by magnitude, period, depth and type.
 
@@ -113,6 +117,7 @@ class Overview(cui.HorizontalView):
         color_scale=cui.ColorScale.sequential(low=0, high=300),
         legend_title=cui.T("Depth (km)"),
         value_format="{:.0f}",
+        point_opacity=0.8,  # near the legend's colors, and darker where events overlap
     )
     charts: Charts = cui.child(Charts)
 
