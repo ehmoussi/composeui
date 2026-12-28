@@ -42,9 +42,11 @@ from composeui.core.view import (
     NodeMark,
     View,
 )
+from composeui.core.webwidget import NO_NEEDS
 from composeui.webcore.changes import _DIRTY, collect_dirty
 from composeui.webcore.icons import icon_url
 from composeui.webcore.markup import Html
+from composeui.webcore.pagefiles import is_agreed
 from composeui.webcore.rendertarget import (
     _RENDER_TARGET,
     RenderTarget,
@@ -57,7 +59,9 @@ if TYPE_CHECKING:
     from collections.abc import Callable, Iterable, Mapping
 
     from composeui.core._views.base import FilledView
+    from composeui.core.webwidget import PageNeeds
     from composeui.webcore._renderers.forms import WebFormLabelRenderer
+    from composeui.webcore.pagefiles import WebFiles
 
 
 TView = TypeVar("TView", bound=ViewLike)
@@ -142,6 +146,9 @@ class WebRenderer(Renderer[TView, str]):
     #: whether it draws a part of a form row other than its field, such as its label: the
     #: row's `tooltip` is its field's
     _is_row_part: ClassVar[bool] = False
+    #: the scripts and the stylesheets that its HTML needs, for a package's renderer. The page
+    #: loads them once it shows an element with the `_root_attributes`
+    page_files: ClassVar[WebFiles | None] = None
 
     def __init__(self, view: TView) -> None:
         super().__init__(view)
@@ -256,6 +263,22 @@ class WebRenderer(Renderer[TView, str]):
             and (self.parent is None or self.parent.passes_events(self))
             and self._is_held
         )
+
+    @property
+    def has_agreement(self) -> bool:
+        """Whether the app agreed to what its scripts need, and those of its containers.
+
+        Else the page shows a message in its place. Apart from `takes_events`, which a renderer
+        can write again: the session checks both.
+        """
+        return (
+            self.page_files is None or is_agreed(self.page_files.needs, self._agreed_needs)
+        ) and (self.parent is None or self.is_drawn_apart or self.parent.has_agreement)
+
+    @property
+    def _agreed_needs(self) -> PageNeeds:
+        """Get what the app lets the page's scripts do."""
+        return NO_NEEDS if self._target is None else self._target.page_needs
 
     def passes_events(self, _child: WebRenderer[Any]) -> bool:
         """Tell whether `_child` takes the browser's events itself, not this renderer for it."""
@@ -525,6 +548,7 @@ class WebRenderer(Renderer[TView, str]):
             and not title
             and not self._can_enlarge
             and not self._shows_refusal
+            and self.page_files is None
         ):
             if not oob:
                 return _PLAIN_ROOT.format(self.widget_id, self._role)
@@ -547,6 +571,11 @@ class WebRenderer(Renderer[TView, str]):
         if self._can_enlarge:
             # what the page's script lifts over the page (`page.js`)
             attributes.append(Markup("data-enlargeable"))
+        if self.page_files is not None:
+            name = type(self._view).__name__
+            attributes.append(
+                self.page_files.attribute(name, self._agreed_needs, cast("View", self._view).tr)
+            )
         return Markup(" ").join(attributes)
 
     @property

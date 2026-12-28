@@ -821,13 +821,14 @@ class WebSession(RenderTarget):
         """Get the widget that a browser's `event` acts on; None if it isn't one of the session's.
 
         Raises `UnsupportedEventError` if the page doesn't let it act (`takes_events`), such
-        as a widget disabled or hidden: a stale or crafted post can't reach it. Raises
+        as a widget disabled or hidden, or if it shows a message in the widget's place
+        (`has_agreement`): a stale or crafted post can't reach it. Raises
         `FreedWidgetError` for one whose page was freed since the page showed it.
         """
         renderer = None if widget_id is None else self._known(widget_id)
         if renderer is not None:
             renderer.follow_view()
-            if not renderer.takes_events:
+            if not (renderer.takes_events and renderer.has_agreement):
                 raise UnsupportedEventError(renderer, event)
         return renderer
 

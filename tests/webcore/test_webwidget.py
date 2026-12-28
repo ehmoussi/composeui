@@ -584,7 +584,7 @@ def _errors(caplog: pytest.LogCaptureFixture) -> list[str]:
 def test_a_widget_shows_once_the_app_agrees_to_what_its_script_needs(
     caplog: pytest.LogCaptureFixture, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr("composeui.webcore._renderers.webwidget._REFUSED", set())
+    monkeypatch.setattr("composeui.webcore.pagefiles._REFUSED", set())
 
     # a part of it isn't enough
     html, policy, zoom = _map_page(cui.PageNeeds(workers=True, webassembly=True))
@@ -722,7 +722,7 @@ def test_a_cell_s_script_gets_numpy_s_values() -> None:
 def test_a_cell_shows_its_text_until_the_app_agrees_to_what_its_script_needs(
     caplog: pytest.LogCaptureFixture, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr("composeui.webcore._renderers.webwidget._REFUSED", set())
+    monkeypatch.setattr("composeui.webcore.pagefiles._REFUSED", set())
 
     html = _sensors_page(cui.PageNeeds())
     assert "data-web-cell" not in html

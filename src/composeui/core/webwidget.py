@@ -81,8 +81,8 @@ _IS_BOOL = attrs.validators.instance_of(bool)
 class PageNeeds:
     """What a script needs that the page refuses by default, such as images of another site.
 
-    A `WebWidget` says what its script needs, and the app agrees with the same in
-    `WebSettings.page_needs`. A site is an address without a path, such as
+    A `WebWidget`, or the web renderer of a package, says what its scripts need. The app agrees
+    with the same in `WebSettings.page_needs`. A site is an address without a path, such as
     ``"https://tiles.example.org"``. ``"https://*.example.org"`` names every site under
     ``example.org``. The app agrees to each site as the widget writes it. What the app agrees to
     holds for the whole page, not for one widget.
@@ -161,6 +161,18 @@ def _resolved(folder: str | Path) -> Path:
     return Path(folder).resolve()
 
 
+def check_files(folder: Path, scripts: tuple[str, ...], stylesheets: tuple[str, ...]) -> None:
+    """Raise `ValueError` unless `folder` holds each of the files, of its kind."""
+    for name, suffixes in (
+        *((script, frozenset({".js", ".mjs"})) for script in scripts),
+        *((stylesheet, frozenset({".css"})) for stylesheet in stylesheets),
+    ):
+        if folder_file(folder, name, suffixes) is None:
+            kinds = " or ".join(sorted(suffixes))
+            msg = f"{name!r} isn't a {kinds} file of the widget's folder {folder}"
+            raise ValueError(msg)
+
+
 @attrs.frozen(kw_only=True)
 class WebWidget:
     """The script that draws a view on the web, and the files that the script uses.
@@ -168,7 +180,7 @@ class WebWidget:
     Raise `ValueError` when the folder doesn't hold the script or a stylesheet.
     """
 
-    #: the folder whose scripts, styles, fonts and images the page can load. Anyone who
+    #: the folder whose scripts, styles, JSON, fonts and images the page can load. Anyone who
     #: reaches the server can read them: keep nothing else in it
     folder: Path = attrs.field(converter=_resolved)
     #: the script, by its path in `folder`: a JavaScript module that exports ``mount``
@@ -180,14 +192,7 @@ class WebWidget:
     needs: PageNeeds = attrs.field(factory=PageNeeds)
 
     def __attrs_post_init__(self) -> None:
-        for name, suffixes in (
-            (self.script, frozenset({".js", ".mjs"})),
-            *((stylesheet, frozenset({".css"})) for stylesheet in self.stylesheets),
-        ):
-            if folder_file(self.folder, name, suffixes) is None:
-                kinds = " or ".join(sorted(suffixes))
-                msg = f"{name!r} isn't a {kinds} file of the widget's folder {self.folder}"
-                raise ValueError(msg)
+        check_files(self.folder, (self.script,), self.stylesheets)
 
 
 @attrs.frozen

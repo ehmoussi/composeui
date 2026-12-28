@@ -38,20 +38,18 @@ from composeui.core.view import (
     Tone,
     as_pattern,
 )
-from composeui.core.webwidget import NO_NEEDS
 from composeui.webcore._renderers.actions import _between_items
 from composeui.webcore._renderers.files import _PATH_KINDS, _FilesTexts, _ServerFiles
 from composeui.webcore._renderers.webwidget import (
     RefusedValueError,
     cell_json,
     files_html,
-    is_agreed,
-    log_refused,
     posted_value,
     set_field_html,
 )
 from composeui.webcore.changes import _DIRTY
 from composeui.webcore.markup import Html
+from composeui.webcore.pagefiles import is_agreed, log_refused
 from composeui.webcore.serverfiles import resolve_roots
 from composeui.webcore.webrenderer import (
     _MARK_ICONS,
@@ -1253,13 +1251,13 @@ class WebTableRenderer(WebFilterBarRenderer[TableViewLike]):
     def _scripts(self) -> dict[int, Markup]:
         """Get the scripts to load for the cells, by column, without those that the app refuses."""
         cells = self._view._web_cells()  # noqa: SLF001 (its renderer)
-        agreed = NO_NEEDS if self._target is None else self._target.page_needs
+        agreed = self._agreed_needs
         scripts: dict[int, Markup] = {}
         for column, cell in cells.items():
-            if is_agreed(cell, agreed):
+            if is_agreed(cell.needs, agreed):
                 scripts[column] = files_html(cell.key, cell)
             else:  # the cells show their text
-                log_refused(f"The WebCell {cell.key!r}", cell.key, cell, agreed)
+                log_refused(f"The WebCell {cell.key!r}", cell.key, cell.needs, agreed)
         return scripts
 
     def _check_all_html(self, column: int) -> Markup:

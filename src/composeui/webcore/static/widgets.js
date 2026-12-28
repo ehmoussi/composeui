@@ -16,7 +16,11 @@
    In a column that isn't editable, a new value or another theme makes a new drawing: there is no
    `update`. In an editable one, `cell.set(value)` changes the value, `cell.is_editable` tells
    whether the user can, and the drawing stays on its record: `update(cell, changed)` shows what
-   the app changed. Without an `update`, that makes a new drawing. */
+   the app changed. Without an `update`, that makes a new drawing.
+
+   A web renderer of a package writes its own HTML, and names the files that it needs
+   (`WebFiles`): the page only runs them, once, and shows a message in the place of the HTML when
+   its scripts don't load. */
 (function () {
   /**
    * @typedef {{update?: (view: WidgetView, changed: Set<string>) => unknown,
@@ -70,6 +74,19 @@
   var RETRY_PAUSES_MS = [500, 1000, 2000];
   /** @type {Map<string, number>} how many times each file didn't load, by address */
   var loadFailures = new Map();
+  /** @type {WeakSet<object>} the errors that a script itself threw as it ran */
+  var ownErrors = new WeakSet();
+  /* a `TypeError` can be the script's own, which must not run again: a module that ran gives the
+     same error each time, and a file that didn't come a new one */
+  /** @param {string} address @returns {Promise<any>} */
+  function importScript(address) {
+    return import(address).catch(function (error) {
+      return import(address).catch(function (again) {
+        if (again === error && error instanceof Object) ownErrors.add(error);
+        throw error;
+      });
+    });
+  }
   /**
    * @template T
    * @param {string} url @param {(address: string) => Promise<T>} load @param {number} [failures]
@@ -84,7 +101,7 @@
     return load(address).catch(function (error) {
       /* `import` gives a `TypeError` for a file that didn't come: another error is the
          script's own, which comes again */
-      if (!(error instanceof TypeError)) throw error;
+      if (!(error instanceof TypeError) || ownErrors.has(error)) throw error;
       loadFailures.set(url, failed + 1);
       if (count === RETRY_PAUSES_MS.length) throw error;
       return new Promise(function (resolve) {
@@ -115,6 +132,93 @@
         reject(new TypeError(address + " didn't load"));
       };
       document.head.append(link);
+    });
+  }
+  /** @type {Map<string, "loading" | "loaded">} by the files that a renderer names together */
+  var pageFiles = new Map();
+  /** @type {WeakSet<HTMLElement>} the elements whose files didn't load, or are refused */
+  var withoutFiles = new WeakSet();
+  /** @type {WeakSet<HTMLElement>} the elements shown since their files loaded */
+  var withFiles = new WeakSet();
+  function syncPageFiles() {
+    document.querySelectorAll("[data-page-files]").forEach(function (found) {
+      var element = /** @type {HTMLElement} */ (found);
+      var files = /** @type {string} */ (element.dataset.pageFiles);
+      if (files === "") withoutFiles.add(element);  // the app doesn't agree to what they need
+      if (withoutFiles.has(element)) {
+        showMessage(element);
+      } else if (!pageFiles.has(files)) {
+        loadPageFiles(files);
+      } else if (pageFiles.get(files) === "loaded" && !withFiles.has(element)) {
+        withFiles.add(element);
+        loadStylesheets(JSON.parse(files));  // one that didn't load is asked again
+      }
+    });
+  }
+  /** @param {{stylesheets: string[]}} named @returns {Promise<unknown>} */
+  function loadStylesheets(named) {
+    return Promise.all(named.stylesheets.map(checkedUrl).map(loadStylesheet));
+  }
+  /** @param {string} files */
+  function loadPageFiles(files) {
+    pageFiles.set(files, "loading");
+    /** @type {{scripts: string[], stylesheets: string[]}} */
+    var named = JSON.parse(files);
+    Promise.resolve().then(function () {
+      return loadStylesheets(named);
+    }).then(function () {
+      /* before the scripts: they draw in the elements as they load, and can measure them */
+      elementsOf(files).forEach(hideMessage);
+      /* one after the other: a script can use what the one before defines */
+      return named.scripts.map(checkedUrl).reduce(function (before, url) {
+        return before.then(function () {
+          return loadRetrying(url, importScript);
+        });
+      }, /** @type {Promise<unknown>} */ (Promise.resolve()));
+    }).then(function () {
+      pageFiles.set(files, "loaded");
+      elementsOf(files).forEach(function (element) { withFiles.add(element); });
+    }, function (error) {
+      console.error("The files " + files + " failed:", error);
+      pageFiles.delete(files);  // the next element that needs them asks again
+      elementsOf(files).forEach(function (element) {
+        withoutFiles.add(element);
+        showMessage(element);
+      });
+    });
+  }
+  /** @param {string} files @returns {HTMLElement[]} */
+  function elementsOf(files) {
+    return Array.from(document.querySelectorAll("[data-page-files]")).map(function (element) {
+      return /** @type {HTMLElement} */ (element);
+    }).filter(function (element) { return element.dataset.pageFiles === files; });
+  }
+  /* rather than HTML that nothing draws or listens to. Again at each change of the page: an
+     answer can have swapped a part of the element */
+  /** @param {HTMLElement} element */
+  function showMessage(element) {
+    Array.from(element.children).forEach(function (child) {
+      if (child.matches("[data-files-alert], [hidden]")) return;
+      child.setAttribute("hidden", "");
+      child.setAttribute("data-hidden-without-files", "");
+    });
+    if (element.querySelector(":scope > [data-files-alert]") !== null) return;
+    var alert = document.createElement("div");
+    alert.role = "alert";
+    alert.className = "alert alert-error alert-soft";
+    alert.dataset.filesAlert = "";
+    alert.textContent = /** @type {string} */ (element.dataset.pageFilesMessage);
+    element.append(alert);
+  }
+  /** @param {HTMLElement} element */
+  function hideMessage(element) {
+    if (!withoutFiles.delete(element)) return;
+    element.querySelectorAll(":scope > [data-files-alert]").forEach(function (alert) {
+      alert.remove();
+    });
+    element.querySelectorAll(":scope > [data-hidden-without-files]").forEach(function (child) {
+      child.removeAttribute("hidden");
+      child.removeAttribute("data-hidden-without-files");
     });
   }
   /** @param {Widget} widget @param {string} name @param {unknown} value */
@@ -228,7 +332,7 @@
       return Promise.all(styles.map(checkedUrl).map(loadStylesheet));
     }).then(function () {
       var url = checkedUrl(/** @type {string} */ (element.dataset.script));
-      return loadRetrying(url, function (address) { return import(address); });
+      return loadRetrying(url, importScript);
     }).then(function (module) {
       if (widget.state === "removed") return {};
       /* `mount` draws them all: `update` gets those that change from now on */
@@ -254,7 +358,7 @@
       /** @type {string[]} */
       var styles = JSON.parse(/** @type {string} */ (element.dataset.stylesheets));
       loading = Promise.all(styles.map(checkedUrl).map(loadStylesheet)).then(function () {
-        return loadRetrying(url, function (address) { return import(address); });
+        return loadRetrying(url, importScript);
       });
       cellModules.set(url, loading);
       loading.catch(function () { cellModules.delete(url); });  // the next cells ask again
@@ -468,6 +572,7 @@
   }
   darkPreference.addEventListener("change", followTheme);
   function sync() {
+    syncPageFiles();
     syncCells();
     widgets.forEach(function (widget, element) {
       if (element.isConnected) return;

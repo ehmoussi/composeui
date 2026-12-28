@@ -34,6 +34,10 @@ backends' modules included, can change in any release without an entry here.
   cell's text. In an `editable` column, the script also changes the value, with
   `cell.set(value)`. Both scripts get `is_dark`, to follow the page's theme. See
   [Writing a JavaScript widget](https://ehmoussi.github.io/composeui/user-guide/javascript-widgets.html).
+- On the web, a renderer class of a package can add scripts and stylesheets to the page, with
+  `page_files = WebFiles(folder=..., scripts=("knob.js",))`. The page loads them when it shows the
+  first widget that needs them. See
+  [Add scripts to a web renderer](https://ehmoussi.github.io/composeui/technical-guide/extending.html#add-scripts-to-a-web-renderer).
 - On Qt, a view of another package that draws with OpenGL can share an app with a `MeshView`, on the
   same page or on another one. A Qt app now imports the packages of its views before its first
   widget, so that a package can choose how Qt uses OpenGL. Before, such a view could fail once a
