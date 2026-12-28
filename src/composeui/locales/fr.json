@@ -189,5 +189,13 @@
   "the folder's files are larger than {size} MiB together": "les fichiers du dossier dépassent {size} Mio ensemble",
   "the folder's {types} files are larger than {size} MiB together": "les fichiers {types} du dossier dépassent {size} Mio ensemble",
   "Another version of the app updated the data. Restart the app, or ask the person who runs it to.": "Une autre version de l'application a mis à jour les données. Redémarrez l'application, ou demandez à la personne qui la gère de le faire.",
-  "The data was updated": "Les données ont été mises à jour"
+  "The data was updated": "Les données ont été mises à jour",
+  "At least {minimum}": "Au moins {minimum}",
+  "At most {maximum}": "Au plus {maximum}",
+  "{minimum} or later": "À partir du {minimum}",
+  "{maximum} or earlier": "Jusqu'au {maximum}",
+  "Not a number": "Ce n'est pas un nombre",
+  "Not a whole number": "Ce n'est pas un nombre entier",
+  "Not a date": "Ce n'est pas une date",
+  "Not a valid value": "Valeur non valide"
 }

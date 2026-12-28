@@ -23,6 +23,8 @@ from composeui.core.view import (
     ExpanderView,
     FilePathInputView,
     FloatInputView,
+    FormIntInputView,
+    FormView,
     InputView,
     IntInputView,
     MainView,
@@ -92,7 +94,7 @@ def test_age_is_validated_and_summarised(main_view: HelloMainView, client: TestC
     assert main_view.summary.text == "Nobody is 41 years old."
 
 
-def test_leaving_the_age_field_with_unparsable_text_shows_the_age_again(
+def test_leaving_the_age_field_with_unparsable_text_keeps_it_and_says_why(
     main_view: HelloMainView, client: TestClient
 ) -> None:
     age_id = _field_id(main_view.form.age)
@@ -102,10 +104,11 @@ def test_leaving_the_age_field_with_unparsable_text_shows_the_age_again(
 
     body = client.post(f"/_composeui/widget/{age_id}", data={"value": "4a", "event": "change"}).text
 
-    # the field, otherwise never swapped back, now shows the age its messages describe
-    assert main_view.form.age.value == 4.0
-    assert _swapped(body, age_id).attributes["value"] == "4"  # its 0 decimals
-    assert finished == [None]  # the 4 is new: a check of the row must run
+    assert main_view.form.age.value is None
+    assert _find(body, age_id) is None  # never swapped back: the user fixes the text
+    log_id = _widget_id(_part(main_view.form.age, "log"))
+    assert _swapped(body, log_id).text == "Not a number"
+    assert finished == [None]
 
 
 def test_change_event_applies_the_text_and_finishes_editing_once(
@@ -128,11 +131,11 @@ def test_change_event_applies_the_text_and_finishes_editing_once(
     assert len(finished) == 1
 
 
-def test_float_input_ignores_transient_text(rows: _RowsMainView) -> None:
+def test_float_input_has_no_value_for_transient_text(rows: _RowsMainView) -> None:
     field = _part(rows.length, "field")
 
     handle_event(field, "input", {"value": "-"})
-    assert rows.length.value == 20.0
+    assert rows.length.value is None
 
     handle_event(field, "input", {"value": "-5.5"})
     assert rows.length.value == -5.5
@@ -157,27 +160,6 @@ def test_a_number_typed_with_a_comma_then_left_is_one_edit(rows: _RowsMainView) 
     assert 'value="1.234"' in field.to_html()  # every decimal typed
     handle_event(field, "input", {"value": "1,234"})
     assert seen == ["1,234", "finished", "1,234"]  # typed again: a new edit
-
-
-def test_a_number_field_left_on_no_number_reports_a_value_changed_on_the_way(
-    rows: _RowsMainView,
-) -> None:
-    field = _part(rows.length, "field")
-    finished: list[float | None] = []
-    rows.length.editing_finished.connect(lambda: finished.append(rows.length.value))
-
-    handle_event(field, "input", {"value": "1"})
-    handle_event(field, "input", {"value": "1e"})
-    handle_event(field, "change", {"value": "1e"})
-    assert finished == [1.0]  # so that the app's check of the row runs
-
-    handle_event(field, "input", {"value": "-"})
-    handle_event(field, "change", {"value": "-"})
-    assert finished == [1.0]  # no value changed
-
-    handle_event(field, "change", {"value": "3"})
-    handle_event(field, "change", {"value": "-"})
-    assert finished == [1.0, 3.0]  # the 3 is already reported
 
 
 def test_change_after_input_finishes_editing_without_re_emitting(rows: _RowsMainView) -> None:
@@ -328,15 +310,16 @@ def test_a_date_input_is_typed_in_the_language_s_format_or_picked_in_the_browser
     assert (len(changes), texts.count("24/12/2026")) == (2, 1)
     swapped = _swapped(fragments, field.widget_id)
     assert next(a["value"] for tag, a in swapped.descendants if tag == "input") == "24/12/2026"
-    fragments = handle_event(field, "change", {"value": "31/02/2026"})  # no such day
-    swapped = _swapped(fragments, field.widget_id)
-    assert next(a["value"] for tag, a in swapped.descendants if tag == "input") == "24/12/2026"
-    handle_event(field, "change", {"value": ""})
+    handle_event(field, "change", {"value": "31/02/2026"})  # no such day: the text stays
+    left = _element(field.to_html(), field.widget_id)
+    assert next(a["value"] for tag, a in left.descendants if tag == "input") == "31/02/2026"
     assert (arrival.value, changes[-1]) == (None, None)
+    handle_event(field, "change", {"value": ""})
+    assert arrival.value is None
     assert len(changes) == 3
 
 
-def test_int_input_takes_whole_numbers_and_puts_the_value_back_on_anything_else(
+def test_int_input_takes_whole_numbers_and_keeps_any_other_text(
     rows: _RowsMainView,
 ) -> None:
     field = _part(rows.hour, "field")
@@ -346,16 +329,13 @@ def test_int_input_takes_whole_numbers_and_puts_the_value_back_on_anything_else(
     assert attributes["value"] == "8"
 
     handle_event(field, "input", {"value": "-"})
-    assert rows.hour.value == 8
+    assert rows.hour.value is None
     handle_event(field, "input", {"value": "15"})
     assert rows.hour.value == 15
-    handle_event(field, "input", {"value": "15.5"})
-    assert rows.hour.value == 15
+    handle_event(field, "change", {"value": "15.5"})
 
-    fragments = handle_event(field, "change", {"value": "15.5"})
-
-    # left with a decimal: the field, otherwise never swapped back, shows 15 again
-    assert _swapped(fragments, field.widget_id).attributes["value"] == "15"
+    assert rows.hour.value is None
+    assert _element(field.to_html(), field.widget_id).attributes["value"] == "15.5"
 
 
 def test_a_parsed_field_writes_its_value_again_once_left_or_keeps_text_it_can_t_read() -> None:
@@ -372,7 +352,7 @@ def test_a_parsed_field_writes_its_value_again_once_left_or_keeps_text_it_can_t_
 
     fragments = handle_event(field, "change", {"value": "4 XB"})
     assert (memory.text, memory.value) == ("4 XB", None)
-    # not put back, as an int field's is: the user fixes it
+    # not put back: the user fixes it
     assert _find(fragments, field.widget_id) is None
 
 
@@ -414,8 +394,8 @@ def test_a_text_half_typed_comes_again_with_the_view_around_its_field_until_the_
         section.title = "Renamed"
 
     assert _element(render_dirty(dirty), field_id + part).attributes["value"] == text
-    # a page that loads has no edit under way: nothing would put the value back
-    shown = "1.0" if name == "ratio" else before
+    # a page that loads has no edit under way: nothing would finish it. The "-" gave no value
+    shown = {"ratio": "1.0", "count": ""}.get(name, before)
     assert _element(session.page_html(), field_id + part).attributes["value"] == shown
 
 
@@ -469,6 +449,7 @@ def test_a_date_range_swaps_the_end_that_followed_never_the_one_typed_in() -> No
     answer = handle_event(field, "change", {"end": "1", "value": "8/31/2014"})  # left
     _swapped(answer, end_id)
     assert _element(answer, f"{end_id}-field").attributes["value"] == "08/31/2014"
+    handle_event(field, "pick", {"end": "1", "picked": ""})  # no day picked
     handle_event(field, "pick", {"end": "1", "picked": "2014-09-09"})
     handle_event(field, "input", {"end": "0", "value": "09/0"})  # not a date yet
     assert days.value == (august, datetime.date(2014, 9, 9))
@@ -731,3 +712,42 @@ def _editor_body(markup: str) -> str:
     match = re.search(r'<div class="cui-editor-body"[^>]*>', markup)
     assert match is not None
     return match.group()
+
+
+@define_view
+class _FinsForm(FormView):
+    fins: FormIntInputView = child(FormIntInputView, minimum=5, value=7)
+
+
+@define_view
+class _FinsMainView(MainView):
+    form: _FinsForm = child(_FinsForm)
+
+
+def test_loading_the_page_as_the_user_types_runs_none_of_the_app_s_code() -> None:
+    main_view = _FinsMainView()
+    session = WebSession(main_view)
+    fins = main_view.form.fins
+    checked = _count(fins.checked)
+    session.page_html()
+    session.handle_event(_field_id(fins), "input", {"value": "3"})
+
+    session.page_html()  # another site's link can load it
+
+    assert (fins.value, fins.log_message, checked) == (3, "", [])
+    main_view.form.check()
+    assert fins.log_message == "At least 5"
+
+
+def test_a_page_loaded_while_a_field_refuses_its_text_shows_it_with_its_message() -> None:
+    main_view = _FinsMainView()
+    session = WebSession(main_view)
+    fins = main_view.form.fins
+    session.page_html()
+    session.handle_event(_field_id(fins), "change", {"value": "3"})
+    session.handle_event(_field_id(fins), "input", {"value": "-"})  # typed over it, not left
+
+    page = session.page_html()
+
+    assert _element(page, _field_id(fins)).attributes["value"] == "-"
+    assert _element(page, _widget_id(_part(fins, "log"))).text == "Not a whole number"

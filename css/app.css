@@ -425,7 +425,8 @@ body:has(.cui-sidebar[hidden]) [data-sidebar-toggle] {
 }
 
 /* A field followed by a log showing an error is invalid too, as is one a failing check
-   of its form names (`data-form-error`); text the browser itself rejects (a float
+   of its form names (`data-form-error`), and one outside a form that refuses its value
+   (`data-refused`); text the browser itself rejects (a float
    field's pattern) as well, once the user has interacted with it. A field inside what
    the log follows is found by `aria-invalid`, which `page.js` keeps in step with the log: named
    after a `:has()`, each such field of the page would be restyled at each change (see
@@ -435,6 +436,8 @@ body:has(.cui-sidebar[hidden]) [data-sidebar-toggle] {
 .select:has(+ [data-log="error"]:not([hidden])),
 .select:has(+ [data-form-error]),
 [data-file-path] > .input[aria-invalid="true"],
+.input[data-refused],
+[role="group"][aria-invalid="true"] > .input,
 .input:user-invalid,
 .input:has(> input:user-invalid) {
   --input-color: var(--color-error);

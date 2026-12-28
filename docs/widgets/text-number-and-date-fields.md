@@ -32,11 +32,14 @@ an hour of the day. Its [`unit`](../user-guide/forms.md#a-numbers-unit) shows at
 | --- | --- | --- |
 | ![The number 12 has spin buttons beside it](../images/widgets/IntInputView-qt.png) | ![The number 12 appears in a terminal text field](../images/widgets/IntInputView-textual.png) | ![The number 12 appears in a browser field](../images/widgets/IntInputView-web.png) |
 
-- **Qt** shows a spin box, which keeps the number in range. When the user leaves it on a text that
-  isn't a number, such as a lone `-`, it shows its `value` again, or nothing if it is `None`.
-- **The other backends** show a text field for digits. They do not refuse a number out of
-  range (Textual marks it), so validate the number. On the web, the field keeps a number half typed
-  while the user is in another window, as a
+The field [refuses](../user-guide/forms.md#values-that-a-field-refuses) a number out of its range,
+and a text that isn't a whole number, such as a lone `-`: the text stays, and the field shows as
+invalid. A `FormIntInputView` says why.
+
+- **Qt** shows a spin box. Its arrows stay in the range. From a number out of it, both arrows go to
+  the nearest limit.
+- **The other backends** show a text field for digits. On the web, the field shows no message about
+  a number half typed while the user is in another window, as a
   [decimal field](../user-guide/forms.md#decimal-numbers) does.
 
 ## Text read by the app
@@ -73,7 +76,12 @@ def memory_text(value: int) -> str:
 @cui.define_view
 class LimitsForm(cui.FormView):
     memory: cui.FormParsedInputView[int] = cui.child(
-        cui.FormParsedInputView, label="Memory", parse=memory_mb, format=memory_text, value=4096
+        cui.FormParsedInputView,
+        label="Memory",
+        parse=memory_mb,
+        format=memory_text,
+        value=4096,
+        invalid_text="Type a memory, e.g. 4 GB",
     )
 
     def __attrs_post_init__(self) -> None:
@@ -81,9 +89,10 @@ class LimitsForm(cui.FormView):
         self.memory.set_validator(self._check_memory, self.memory.editing_finished)
 
     def _check_memory(self) -> Optional[str]:
-        if self.memory.value is None:
-            return "Type a memory, e.g. 4 GB" if self.memory.text.strip() else "Required"
-        return None if self.memory.value >= 128 else "At least 128 MB"
+        if self.memory.text.strip() == "":
+            return "Required"
+        value = self.memory.value  # None for a text that `parse` can't read
+        return "At least 128 MB" if value is not None and value < 128 else None
 ```
 
 The view keeps the `text` as the user types it. `value` is what `parse` reads from the text:
@@ -92,10 +101,10 @@ runs `parse` again, so keep `parse` quick. Set `value`, or give it when the view
 the field shows the text that `format` writes.
 
 When the user finishes editing, the field writes the value again with `format`: "4gb" becomes
-"4 GB". A text that `parse` can't read stays in the field, so the user sees what to fix. Check
-`value` with [a row's own check](../user-guide/forms.md#check-a-form), and `text` to tell an empty
-field from a text that the app can't read. The view has no `minimum` or `maximum`: check the
-range too.
+"4 GB". A text that `parse` can't read stays in the field, which
+[refuses it](../user-guide/forms.md#values-that-a-field-refuses) with the message `invalid_text`, or
+"Not a valid value". The view has no `minimum` or `maximum`: check the range with
+[a row's own check](../user-guide/forms.md#check-a-form), and `text` for a required field.
 
 A study saves the `text`, not `value`, and reads `value` from it when it loads. Give `parse`
 and `format` when the view is built: they can't change after.
@@ -124,10 +133,13 @@ The user can also pick the date from a calendar beside the field:
 - **Textual** shows ComposeUI's own calendar. It names the months and days with the view's
   `month_names` and `day_names`.
 
-The calendar offers only the dates from `minimum` to `maximum`. But not every backend
-refuses a typed date out of range, so validate the date. `value_changed` reports the dates
-that the user enters. On Textual and the web, the field keeps a date half typed while the user is
-in another window, as a [decimal field](../user-guide/forms.md#decimal-numbers) does.
+The calendar offers only the dates from `minimum` to `maximum`. The field
+[refuses](../user-guide/forms.md#values-that-a-field-refuses) a date typed out of them, and a text
+that isn't a date, such as February 31: the text stays, and the field shows as invalid. A form row
+says why. `value_changed` reports the dates that the user enters, also out of the limits. It reports
+`None` for a field emptied, and once the user leaves the field on a text that isn't a date. On
+Textual and the web, the field shows no message about a date half typed while the user is in another
+window, as a [decimal field](../user-guide/forms.md#decimal-numbers) does.
 
 ### Date range
 
@@ -158,7 +170,7 @@ assert cui.DateRangeInputView.with_end(days.value, 1, first) == (first, first)
 - **In code.** A `value` that ends before it starts raises `ValueError`. `value_changed`
   reports the user's changes only, with both ends.
 - **The limits.** As for a date input, the calendars offer only the dates from `minimum` to
-  `maximum`, but not every backend refuses a date typed out of them: validate the range.
+  `maximum`, and the view refuses a date typed out of them, for either end.
 
 Qt shows two of its date fields, with a dash between them, as Textual does with its own. The
 web shows two daisyUI fields, each with its Cally calendar.

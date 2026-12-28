@@ -215,7 +215,7 @@ class ComposeDateRangeInput(Horizontal):
     """Two date fields, the start and the end of a range, with a dash between them.
 
     `end_edited` reports the user's dates for an end: its index (0 the start, 1 the end)
-    and the date, None once the field is emptied.
+    and the date, None for no date (see `ComposeDateInput`).
     """
 
     DEFAULT_CSS = """
@@ -226,6 +226,12 @@ class ComposeDateRangeInput(Horizontal):
         }
         & > Label {
             padding: 1 1;
+        }
+        &.-row-invalid ComposeInput {
+            border: tall $error 60%;
+            &:focus {
+                border: tall $error;
+            }
         }
     }
     """

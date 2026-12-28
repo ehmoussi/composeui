@@ -10,7 +10,20 @@ cover a form combining several independent cross-field checks into its shared
 
 from __future__ import annotations
 
-from composeui.core.view import CONVERTER, FormInputView, FormView, LogType
+import pytest
+
+from composeui.core._views.base import finish_edit, take_typed
+from composeui.core.view import (
+    CONVERTER,
+    FormInputView,
+    FormIntInputView,
+    FormView,
+    LogType,
+    MainView,
+    VerticalView,
+    child,
+    define_view,
+)
 
 
 def test_set_validator_pushes_a_failing_message_to_the_rows_own_log() -> None:
@@ -143,3 +156,142 @@ def test_a_row_is_invalid_while_its_own_check_fails_too() -> None:
     row.text = "hi"
     row.text_edited.emit("hi")
     assert not row.is_invalid
+
+
+@define_view
+class _Section(VerticalView):
+    fins: FormIntInputView = child(FormIntInputView, minimum=5, value=3)
+
+
+@define_view
+class _SectionForm(FormView):
+    section: _Section = child(_Section)
+
+
+@define_view
+class _OuterForm(FormView):
+    inner: _SectionForm = child(_SectionForm)
+
+
+def test_a_value_out_of_range_in_a_hidden_form_doesn_t_fail_the_form_around_it() -> None:
+    form = _OuterForm()
+    fins = form.inner.section.fins
+    form.inner.is_visible = False
+
+    fins.value = 4  # by code
+    assert (fins.log_message, form.is_valid) == ("At least 5", True)
+
+    form.inner.is_visible = True
+    assert not form.is_valid
+
+
+@pytest.mark.parametrize("field", ["is_visible", "is_enabled"])
+@pytest.mark.parametrize("is_row", [True, False])
+def test_a_value_out_of_range_that_the_user_can_t_change_doesn_t_fail_the_form(
+    field: str, is_row: bool
+) -> None:
+    form = _SectionForm()
+    fins = form.section.fins
+    form.check()
+    assert (form.is_valid, fins.log_message) == (False, "At least 5")
+
+    view = fins if is_row else form.section
+    setattr(view, field, False)
+    assert (form.is_valid, fins.log_message) == (True, "")
+
+    fins.minimum = 6
+    assert form.is_valid
+    form.check()
+    assert (form.is_valid, fins.log_message) == (True, "")
+
+    setattr(view, field, True)
+    assert (form.is_valid, fins.log_message) == (False, "At least 6")
+
+
+def test_a_message_that_the_app_wrote_in_a_row_stays_while_the_value_is_good() -> None:
+    row = FormIntInputView(minimum=5, value=7)
+    row.log_message = "From the last study"
+
+    row.value = 6
+    assert row.log_message == "From the last study"
+
+    row.value = 3
+    row.value = 8
+    assert row.log_message == ""
+
+    row.value = 3
+    row.log_message = "From the last study"
+    row.value = 8
+    assert row.log_message == "From the last study"
+
+
+def test_a_text_that_is_no_number_goes_with_the_value_that_code_sets() -> None:
+    row = FormIntInputView()
+    take_typed(row, None, is_unread=True)  # as its renderer tells it
+    finish_edit(row)
+    assert row.log_message == "Not a whole number"
+
+    row.value = None
+
+    assert row.log_message == ""
+
+
+@pytest.mark.parametrize(
+    "text", ["At least {min}", "At least {", "{}", "{minimum.real}", "{minimum:{maximum}}"]
+)
+def test_an_invalid_text_that_can_t_be_shown_is_refused_as_it_is_set(text: str) -> None:
+    row = FormIntInputView(minimum=5, value=3)
+
+    with pytest.raises(ValueError, match="it can only name"):
+        row.invalid_text = text
+
+
+@define_view
+class _SectionMainView(MainView):
+    form: _SectionForm = child(_SectionForm)
+
+
+def test_the_message_of_a_value_refused_is_no_change_of_the_study() -> None:
+    view = _SectionMainView()
+    view._mark_saved()  # noqa: SLF001 (as a save does)
+
+    view.form.section.fins.run_validator()
+
+    assert view.form.section.fins.log_message == "At least 5"
+    assert not view.has_unsaved_changes()
+
+
+def test_a_new_study_shows_no_message_about_its_own_first_values() -> None:
+    view = _SectionMainView()
+    fins = view.form.section.fins
+    view.form.check()
+    assert fins.log_message == "At least 5"
+
+    view.reset_state()
+
+    assert (fins.value, fins.log_message) == (3, "")
+
+
+def test_a_limit_moved_after_a_check_that_passes_fails_the_form() -> None:
+    form = _SectionForm()
+    fins = form.section.fins
+    checked: list[bool] = []
+    fins.set_validator(lambda: None, fins.editing_finished)
+    fins.value = 6
+    fins.checked.connect(lambda: checked.append(form.is_valid))
+    fins.run_validator()
+
+    fins.minimum = 7
+
+    assert not form.is_valid
+    assert checked == [True, False]  # what a dialog's OK follows
+
+
+def test_a_disabled_row_shows_no_message_about_the_value_that_code_sets() -> None:
+    row = FormIntInputView(minimum=5, value=7, is_enabled=False)
+
+    row.value = 3
+    assert row.log_message == ""
+
+    row.is_enabled = True
+    assert row.log_message == "At least 5"

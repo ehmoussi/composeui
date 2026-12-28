@@ -176,6 +176,14 @@ def notify_renderer(instance: View, attribute: Any, value: Any) -> Any:
     return value
 
 
+def _follow_use(view: View, attribute: attrs.Attribute[Any], value: Any) -> Any:
+    """Tell a view, and those in it, that the user can use it or no longer; the last hook."""
+    if attribute.name in ("is_visible", "is_enabled") and getattr(view, attribute.name) != value:
+        set_value(view, attribute.name, value)
+        view._change_use(is_usable=view.is_visible and view.is_enabled)  # noqa: SLF001 (the hook of its field)
+    return value
+
+
 _ADDED_FIELDS: dict[type[View], frozenset[str]] = {}
 
 
@@ -762,7 +770,13 @@ def define_view(
         hooks = list(own) if isinstance(own, Sequence) else [own]
         defined = attrs.define(
             cls,
-            on_setattr=[_fix_collections, attrs.setters.validate, *hooks, notify_renderer],
+            on_setattr=[
+                _fix_collections,
+                attrs.setters.validate,
+                *hooks,
+                notify_renderer,
+                _follow_use,
+            ],
             field_transformer=_fix_collections_on_set,
             **options,
         )
@@ -979,6 +993,17 @@ class View:
         `MainView.set_language` calls it after `retranslate`. A view with a check sets it.
         """
 
+    def _change_use(self, *, is_usable: bool) -> None:
+        """Follow this view or one around it, shown and enabled, or no longer (`_follow_use`)."""
+        if not self._is_laid_out:
+            return  # a dialog, which shows apart
+        for view in self.children_views:
+            if view.is_visible and view.is_enabled:  # else nothing changes for it
+                view._change_use(is_usable=is_usable)  # noqa: SLF001 (View's own)
+
+    def _end_typed(self) -> None:
+        """Follow a change of the user's, which the view holds now (`Renderer.stop_refresh`)."""
+
     def _keep_model(self, model: Optional[Model]) -> None:
         """Keep `model` for the views that the view builds later (see `set_references`)."""
 
@@ -1076,6 +1101,238 @@ def write_view_text(view: View, path: Path, text: str, done: str) -> None:
         return
     if main_view is not None:
         main_view.status_bar.show_message(done.format(name=path.name))
+
+
+def _follow_refusal(view: Any, attribute: attrs.Attribute[Any], value: Any) -> Any:
+    """Check a value or a limit that code sets, at once; the last hook of its field.
+
+    The user's own change is checked once the view holds it (`View._end_typed`).
+    """
+    name = attribute.name
+    renderer = view.renderer
+    is_typed = renderer is not None and renderer.is_updating_state()
+    if getattr(view, name) == value:
+        if name == "value" and not is_typed:
+            view._drop_unread_text(value)  # noqa: SLF001 (the hook of its field)
+        return value
+    if is_typed:
+        view._is_edited = True  # noqa: SLF001 (the hook of its field)
+        return value
+    # the view holds it for the check, which can run the app's callbacks
+    set_value(view, name, value)
+    if name == "value":  # shown in place of what the user typed
+        view._is_edited, view._unread_parts = False, frozenset()  # noqa: SLF001 (the hook of its field)
+    view._show_refusal(shows=True)  # noqa: SLF001 (the hook of its field)
+    return value
+
+
+def _tell_refusal(view: Any, attribute: attrs.Attribute[Any], message: str) -> str:
+    """Have the field of a view outside a form show or hide its mark, also as the user types."""
+    renderer = view.renderer
+    is_shown = isinstance(renderer, Renderer) and renderer.has_attr(attribute.name)
+    if is_shown and getattr(view, attribute.name) != message:
+        renderer.refresh_attribute(attribute.name, message)
+    return message
+
+
+#: the hooks of a field that the check of a refused value reads
+_CHECKED_FIELD: list[Callable[[Any, attrs.Attribute[Any], Any], Any]] = [
+    attrs.setters.validate,
+    notify_renderer,
+    _follow_refusal,
+]
+
+
+@define_view
+class _RefusingInput:
+    """What the fields that can refuse a value share: the reason, and when it shows.
+
+    A value refused stays in the field, which shows as invalid. A form row shows the reason as its
+    message; a field outside a form has none (`_RefusingRowView`). It shows once the user has
+    finished the edit, or at once for a value or a limit that code sets, and goes as soon as the
+    value is good. A renderer gives the user's text with `take_typed` or in the view's `text`,
+    inside `stop_refresh`, and calls `finish_edit` as the edit ends.
+    """
+
+    #: the text that isn't a value
+    _unread_text: ClassVar[str] = T("Not a valid value")
+
+    #: why the field refuses what it holds, as shown: a form row's message, and the mark of a field
+    #: outside a form; "" for a value that it takes
+    _refused_text: str = attrs.field(
+        default="",
+        init=False,
+        repr=False,
+        eq=False,
+        on_setattr=[_tell_refusal],
+        metadata={OMIT: True},
+    )
+    #: the parts of the field whose text isn't a value: 0, or 1 for the end of a range
+    _unread_parts: frozenset[int] = attrs.field(
+        default=frozenset(), init=False, repr=False, eq=False, metadata={OMIT: True}
+    )
+    #: the user's edit isn't finished
+    _is_edited: bool = attrs.field(
+        default=False, init=False, repr=False, eq=False, metadata={OMIT: True}
+    )
+
+    def _refused_as(self) -> str:
+        """Get why the field refuses what it holds, a text to translate; "" if it doesn't."""
+        return self._unread_text if self._unread_parts else ""
+
+    def _limit_texts(self) -> dict[str, str]:
+        """Get the texts of the limits, for the message."""
+        return {"minimum": "", "maximum": ""}
+
+    def _find_refusal(self) -> str:
+        """Get the message of what the field holds now, "" for a value that it takes."""
+        reason = self._refused_as()
+        if reason == "":
+            return ""
+        return self._refusal_text(reason).format(**self._limit_texts())
+
+    def _refusal_text(self, reason: str) -> str:
+        """Get the text of the message that says `reason`, before the limits are written in it."""
+        return cast("View", self).tr(reason)
+
+    def _show_refusal(self, *, shows: bool) -> None:
+        """Show the message of what the field holds now, or none for a value that it takes.
+
+        Without `shows`, only change or hide the message on show: the user is typing.
+        """
+        if shows or self._refused_text != "":
+            refusal = self._find_refusal()
+            if refusal != self._refused_text or not self._is_on_show(refusal):
+                self._put_refusal(refusal)
+
+    def _is_on_show(self, _refusal: str) -> bool:
+        """Tell whether the message kept is still the one shown."""
+        return True
+
+    def _put_refusal(self, refusal: str) -> None:
+        self._refused_text = refusal
+
+    def _drop_unread_text(self, value: Any) -> None:
+        """Show `value`, the view's own, in place of a text that the user left and isn't a value.
+
+        Not while they type: a callback of the text can set the same value again.
+        """
+        if self._unread_parts and not self._is_edited:
+            self._unread_parts = frozenset()
+            renderer = cast("View", self).renderer
+            if renderer is not None:
+                renderer.refresh_attribute("value", value)
+            self._show_refusal(shows=False)
+
+    def _reset_refusal(self, *, shows: bool) -> None:
+        """Forget what the user typed: the study was replaced. Check its value if `shows`."""
+        self._is_edited = False
+        if self._unread_parts:
+            self._drop_unread_text(getattr(self, "value"))  # noqa: B009 (a text that isn't a value)
+        if shows:
+            self._show_refusal(shows=True)
+        elif self._refused_text != "":
+            self._put_refusal("")
+
+    def _end_typed(self) -> None:
+        self._show_refusal(shows=False)
+
+
+@define_view
+class _LimitedInput(_RefusingInput):
+    """What the fields with a `minimum` and a `maximum` share: they refuse a value outside."""
+
+    _under_text: ClassVar[str] = T("At least {minimum}")
+    _over_text: ClassVar[str] = T("At most {maximum}")
+
+    def _checked_values(self) -> tuple[Any, ...]:
+        """Get the values to compare with the limits: one, or a range's two ends."""
+        return (getattr(self, "value"),)  # noqa: B009 (the field of each subclass)
+
+    def _limits(self) -> tuple[Any, Any]:
+        return getattr(self, "minimum"), getattr(self, "maximum")  # noqa: B009 (as above)
+
+    @override
+    def _refused_as(self) -> str:
+        reason = super()._refused_as()
+        if reason != "":
+            return reason
+        minimum, maximum = self._limits()
+        values = [value for value in self._checked_values() if value is not None]
+        if minimum is not None and any(value < minimum for value in values):
+            return self._under_text
+        if maximum is not None and any(value > maximum for value in values):
+            return self._over_text
+        return ""
+
+    def _limit_text(self, limit: Any) -> str:
+        """Show a limit in the message: a whole number of a decimal field without its ".0"."""
+        text = str(limit)
+        return text.removesuffix(".0")
+
+    @override
+    def _limit_texts(self) -> dict[str, str]:
+        minimum, maximum = self._limits()
+        return {
+            "minimum": "" if minimum is None else self._limit_text(minimum),
+            "maximum": "" if maximum is None else self._limit_text(maximum),
+        }
+
+
+def take_typed(view: Any, value: Any, *, is_unread: bool = False, part: int = 0) -> None:
+    """Give `view` the `value` of the text that the user typed, inside `Renderer.stop_refresh`.
+
+    With `is_unread`, the text isn't a value, and `value` is None. `part` is the end of a range.
+    """
+    parts: frozenset[int] = view._unread_parts  # noqa: SLF001 (what its renderer tells it)
+    view._unread_parts = parts | {part} if is_unread else parts - {part}  # noqa: SLF001 (same)
+    view._is_edited = True  # noqa: SLF001 (same)
+    view.value = value
+
+
+def is_unread(view: Any, part: int = 0) -> bool:
+    """Tell whether the `part` of the field of `view` holds a text that isn't a value."""
+    return part in view._unread_parts  # noqa: SLF001 (what its renderer told it)
+
+
+def is_edited(view: object) -> bool:
+    """Tell whether the user is typing in the field of `view`, a view that can refuse a value."""
+    return isinstance(view, _RefusingInput) and view._is_edited  # noqa: SLF001 (of this module)
+
+
+def is_refusing(view: object) -> bool:
+    """Tell whether the field of `view` shows that it refuses what it holds."""
+    return isinstance(view, _RefusingInput) and view._refused_text != ""  # noqa: SLF001 (of this module)
+
+
+def finish_edit(view: object) -> None:
+    """Check what the field of `view` holds: the user has finished the edit."""
+    if isinstance(view, _RefusingInput):
+        view._is_edited = False  # noqa: SLF001 (of this module)
+        view._show_refusal(shows=True)  # noqa: SLF001 (same)
+
+
+def abandon_edit(view: object) -> None:
+    """End the edit of the field of `view`, if any, without the text half typed: it is lost.
+
+    It runs none of the app's code, as a page that loads must not: a value out of the limits shows
+    its message at the form's next check. A text whose message shows stays, with it.
+    """
+    if isinstance(view, _RefusingInput) and view._is_edited:  # noqa: SLF001 (of this module)
+        view._is_edited = False  # noqa: SLF001 (same)
+        if view._refused_text == "":  # noqa: SLF001 (same)
+            view._unread_parts = frozenset()  # noqa: SLF001 (same)
+
+
+def reset_refusals(root: View, *, shows: bool) -> None:
+    """Check again the fields under `root`, whose study was replaced (`_reset_refusal`)."""
+    views = deque([root])
+    while len(views) > 0:
+        view = views.popleft()
+        views.extend(view.children_views)
+        field: object = view  # mypy finds no view that is also this mixin
+        if isinstance(field, _RefusingInput):
+            field._reset_refusal(shows=shows)  # noqa: SLF001 (of this module)
 
 
 def _unstructure_date(value: datetime.date) -> str:

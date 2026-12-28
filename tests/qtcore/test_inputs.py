@@ -28,9 +28,14 @@ from composeui.core.registry import RendererType
 from composeui.core.theme import Theme
 from composeui.core.view import (
     FloatInputView,
+    FormDateRangeInputView,
+    FormView,
     InputView,
     IntInputView,
+    MainView,
     TextAreaView,
+    child,
+    define_view,
 )
 from composeui.qtcore.widgets.qdatefield import QDateField, QDateRangeField
 from composeui.qtcore.widgets.qtexteditor import QTextEditorBox
@@ -433,8 +438,8 @@ def test_a_float_input_finishes_once_each_edit_that_leaves_a_number(qtbot: QtBot
     view.editing_finished.connect(lambda: finished.append(view.value))
 
     for typed, shown, value, expected in [
-        ("-", "2.5", 2.5, []),
-        ("1e", "1.0", 1.0, [1.0]),  # its 1 changed the value: a check of the row must run
+        ("-", "-", None, [None]),  # no number: the text stays, for the user to fix
+        ("1e", "1e", None, [None]),
         ("1,5", "1.5", 1.5, [1.5]),
         ("1.50", "1.50", 1.5, [1.5]),  # typed with a point: left as the user wrote it
         ("\b", "", None, [None]),
@@ -476,10 +481,10 @@ def test_a_float_input_finishes_once_each_edit_that_leaves_a_number(qtbot: QtBot
 
 @pytest.mark.parametrize(
     ("typed", "more", "value"),
-    [("7e", "1", 70.0), ("7e", "", 7.0), ("1,", "5", 1.5), ("1,5", "", 1.5), ("1.2", "5", 1.25)],
+    [("7e", "1", 70.0), ("7e", "", None), ("1,", "5", 1.5), ("1,5", "", 1.5), ("1.2", "5", 1.25)],
 )
 def test_a_float_input_keeps_its_text_while_the_user_is_in_another_window(
-    qtbot: QtBot, typed: str, more: str, value: float
+    qtbot: QtBot, typed: str, more: str, value: float | None
 ) -> None:
     view = FloatInputView()
     view.render(RendererType.QT)
@@ -514,7 +519,8 @@ def test_a_float_input_keeps_its_text_while_the_user_is_in_another_window(
 
     qtbot.keyClicks(field, more)
     qtbot.keyClick(field, Qt.Key.Key_Tab)
-    assert (float(field.text()), view.value, finished) == (value, value, [value])
+    assert (view.value, finished) == (value, [value])
+    assert field.text() == (typed + more).replace(",", ".")
 
     # the focus goes to another field of the window meanwhile, as a job's callback can do
     finished.clear()
@@ -582,8 +588,8 @@ def test_a_float_input_finishes_its_edit_at_enter(qtbot: QtBot) -> None:
     field.setCursorPosition(1)
     qtbot.keyClick(field, Qt.Key.Key_Return)
     assert (field.text(), field.cursorPosition(), finished) == ("12.55", 1, [12.55])
-    enter("1e")  # no number: the value again
-    assert (field.hasFocus(), field.text(), finished) == (True, "1.0", [1.0])
+    enter("1e")  # no number: the text stays
+    assert (field.hasFocus(), field.text(), finished) == (True, "1e", [None])
     view.maximum = 10
     view.value = 12.0
     enter("12")  # out of the range, and the value already
@@ -717,14 +723,14 @@ def test_a_parsed_field_writes_its_value_again_once_editing_ends(
     assert (field.text(), memory.value) == ("4 GB", 4000)
 
 
-def test_int_input_is_a_spin_box_keeping_its_value_within_its_range(qtbot: QtBot) -> None:
+def test_int_input_is_a_spin_box_whose_arrows_keep_to_its_range(qtbot: QtBot) -> None:
     view = HoursMainView()
     view.render(RendererType.QT)
     opening = view.form.opening
     spin_box = _field_widget(opening)
     assert isinstance(spin_box, QSpinBox)
     qtbot.addWidget(spin_box)
-    assert (spin_box.minimum(), spin_box.maximum(), spin_box.value()) == (0, 23, 8)
+    assert spin_box.value() == 8
 
     spin_box.show()
     spin_box.setFocus()
@@ -735,14 +741,20 @@ def test_int_input_is_a_spin_box_keeping_its_value_within_its_range(qtbot: QtBot
     assert opening.value == 16
     spin_box.selectAll()
     qtbot.keyClicks(spin_box, "99")
-    assert opening.value == 9  # the second 9 would take it past 23
+    assert opening.value == 99  # refused, not replaced
+    for key in (Qt.Key.Key_Down, Qt.Key.Key_Up):  # past 23, both go to it, and stay there
+        opening.value = 99
+        qtbot.keyClick(spin_box, key)
+        assert opening.value == 23
+    qtbot.keyClick(spin_box, Qt.Key.Key_Up)
+    assert opening.value == 23
 
     opening.value = None
     assert spin_box.text() == ""
-    opening.minimum = 10  # Qt would show it, as it raises the 9 still held to 10
-    assert (spin_box.minimum(), spin_box.text()) == (10, "")
+    opening.minimum = 10
+    assert spin_box.text() == ""
     qtbot.keyClicks(spin_box, "1")
-    assert opening.value is None  # on the way to a value in range, not one yet
+    assert opening.value == 1
     qtbot.keyClicks(spin_box, "2")
     assert opening.value == 12
     spin_box.selectAll()
@@ -750,7 +762,7 @@ def test_int_input_is_a_spin_box_keeping_its_value_within_its_range(qtbot: QtBot
     assert opening.value is None
 
 
-def test_an_int_input_keeps_its_value_while_a_minus_sign_is_typed(qtbot: QtBot) -> None:
+def test_an_int_input_has_no_value_while_a_minus_sign_is_typed(qtbot: QtBot) -> None:
     view = IntInputView(value=3, minimum=-5)
     view.render(RendererType.QT)
     spin_box = _widget(view)
@@ -761,10 +773,10 @@ def test_an_int_input_keeps_its_value_while_a_minus_sign_is_typed(qtbot: QtBot) 
     spin_box.selectAll()
 
     qtbot.keyClicks(spin_box, "-")
-    kept = view.value
+    on_the_way = view.value
     qtbot.keyClicks(spin_box, "2")
 
-    assert (kept, view.value) == (3, -2)
+    assert (on_the_way, view.value) == (None, -2)
 
 
 def test_an_int_input_reads_the_minus_sign_that_qt_writes_in_the_system_s_language(
@@ -864,26 +876,27 @@ def _go_to_another_window(qtbot: QtBot) -> None:
 
 
 @pytest.mark.parametrize(
-    ("act", "value"),
+    ("act", "value", "left"),
     [
         # Qt shows its last number again without a signal
-        (lambda qtbot, box, _view: qtbot.keyClick(box, Qt.Key.Key_Up), 3),
-        (lambda qtbot, box, _view: (qtbot.keyClicks(box, "-"), box.clearFocus()), None),
-        (lambda qtbot, box, _view: qtbot.keyClicks(box, "-\r"), None),
-        (lambda qtbot, box, _view: qtbot.keyClicks(box, "3"), 3),
+        (lambda qtbot, box, _view: qtbot.keyClick(box, Qt.Key.Key_Up), 3, ""),
+        (lambda qtbot, box, _view: (qtbot.keyClicks(box, "-"), box.clearFocus()), None, "-"),
+        (lambda qtbot, box, _view: qtbot.keyClicks(box, "-\r"), None, "-"),
+        (lambda qtbot, box, _view: qtbot.keyClicks(box, "3"), 3, ""),
         (
             lambda qtbot, box, _view: qtbot.keyClick(box, "z", Qt.KeyboardModifier.ControlModifier),
             3,
+            "",
         ),
-        (_type_minus_then_disable, None),
-        (_type_minus_then_hide, None),
-        (_leave_then_undo, 3),
-        (_enter_then_undo, 3),
-        (lambda _qtbot, _box, view: setattr(view, "is_enabled", False), None),
-        (lambda _qtbot, _box, view: setattr(view, "is_visible", False), None),
-        (lambda _qtbot, box, _view: _show_other_page(box), None),
-        (lambda qtbot, _box, _view: _go_to_another_window(qtbot), None),
-        (lambda qtbot, box, _view: qtbot.keyClick(box, Qt.Key.Key_Enter), None),
+        (_type_minus_then_disable, None, "-"),
+        (_type_minus_then_hide, None, "-"),
+        (_leave_then_undo, 3, ""),
+        (_enter_then_undo, 3, ""),
+        (lambda _qtbot, _box, view: setattr(view, "is_enabled", False), None, ""),
+        (lambda _qtbot, _box, view: setattr(view, "is_visible", False), None, ""),
+        (lambda _qtbot, box, _view: _show_other_page(box), None, ""),
+        (lambda qtbot, _box, _view: _go_to_another_window(qtbot), None, ""),
+        (lambda qtbot, box, _view: qtbot.keyClick(box, Qt.Key.Key_Enter), None, ""),
     ],
     ids=[
         "arrow",
@@ -903,7 +916,10 @@ def _go_to_another_window(qtbot: QtBot) -> None:
     ],
 )
 def test_an_emptied_int_input_shows_the_number_that_it_gives_the_app(
-    qtbot: QtBot, act: Callable[[QtBot, QSpinBox, IntInputView], object], value: int | None
+    qtbot: QtBot,
+    act: Callable[[QtBot, QSpinBox, IntInputView], object],
+    value: int | None,
+    left: str,
 ) -> None:
     view = IntInputView(value=3)
     _pages, spin_box = _shown_int_input(qtbot, view)
@@ -913,7 +929,8 @@ def test_an_emptied_int_input_shows_the_number_that_it_gives_the_app(
 
     act(qtbot, spin_box, view)
 
-    shown = "" if value is None else str(value)
+    # the "-" of an edit stays, for the user to fix
+    shown = left if value is None else str(value)
     assert (spin_box.text(), view.value) == (shown, value)
     assert changes == ([] if value is None else [(shown, value)])
 
@@ -969,6 +986,25 @@ def test_an_int_input_keeps_the_first_digit_typed_when_a_callback_takes_its_focu
     qtbot.keyClicks(spin_box, "7")
 
     assert (spin_box.text(), view.value, changes) == ("7", 7, ["7"])
+
+
+def test_the_field_being_edited_shows_its_refusal_over_the_border_of_the_focus(
+    qtbot: QtBot,
+) -> None:
+    view = IntInputView(minimum=5, value=7)
+    _, box = _shown_int_input(qtbot, view)
+    box.setFocus()
+    qtbot.waitUntil(box.hasFocus)
+
+    view.value = 3
+
+    image = box.grab().toImage()
+    red = QColor("red").rgb()
+    assert [image.pixelColor(image.width() // 3, y).rgb() == red for y in range(3)] == [
+        True,
+        True,
+        False,
+    ]
 
 
 def _unit_label(field: QLineEdit) -> QUnitLabel:
@@ -1126,16 +1162,30 @@ def test_a_date_input_is_typed_or_picked_in_the_language_s_format(qtbot: QtBot) 
 
     field.line_edit.selectAll()
     qtbot.keyClicks(field.line_edit, "31/02")
-    qtbot.keyClick(field.line_edit, Qt.Key.Key_Return)  # left as no date: the date back
-    assert field.line_edit.text() == "03/11/2026"
+    assert len(changes) == 2  # the date stays while the user types
+    qtbot.keyClick(field.line_edit, Qt.Key.Key_Return)  # left as no date: the text stays
+    assert (field.line_edit.text(), arrival.value, changes[2:]) == ("31/02", None, [None])
     field.line_edit.selectAll()
-    qtbot.keyClicks(field.line_edit, "03/11/2026")  # the same date typed again: nothing new
+    qtbot.keyClicks(field.line_edit, "03/11/2026")
     qtbot.mouseClick(field.button, Qt.MouseButton.LeftButton)
     qtbot.keyClick(days, Qt.Key.Key_Return)  # the same day again: nothing to report
-    assert len(changes) == 2
+    assert changes[3:] == [datetime.date(2026, 11, 3)]
     field.line_edit.selectAll()
     qtbot.keyClick(field.line_edit, Qt.Key.Key_Backspace)  # cleared: no date
     assert (arrival.value, changes[-1]) == (None, None)
+
+
+def test_a_date_input_without_a_date_opens_its_calendar_on_the_nearest_month(qtbot: QtBot) -> None:
+    view = BookingMainView()
+    view.render(RendererType.QT)
+    view.set_language("fr")
+    arrival = view.form.arrival
+    field = _field_widget(arrival)
+    assert isinstance(field, QDateField)
+    qtbot.addWidget(field)
+    field.show()
+    calendar = field.calendar
+    arrival.value = None
     # without a date, the calendar opens on the nearest month it allows to today's: the days
     # of today's month couldn't be picked
     arrival.minimum, arrival.maximum = datetime.date(2014, 9, 1), datetime.date(2014, 9, 30)
@@ -1146,8 +1196,6 @@ def test_a_date_input_is_typed_or_picked_in_the_language_s_format(qtbot: QtBot) 
     arrival.value = datetime.date(2014, 9, 3)
     arrival.value = None  # cleared by the app: the hint kept too
     assert (field.line_edit.text(), field.line_edit.placeholderText()) == ("", "dd/mm/yyyy")
-    # each date once: the clear's too, and nothing for the bounds set on the empty field
-    assert changes == [datetime.date(2026, 10, 25), datetime.date(2026, 11, 3), None]
 
 
 def test_a_date_picked_in_qt_s_calendar_shows_before_the_app_hears_of_it(qtbot: QtBot) -> None:
@@ -1194,7 +1242,7 @@ def test_a_date_input_reports_the_text_typed_or_picked_not_the_text_code_sets(
     qtbot.keyClicks(field.line_edit, "4")
     assert texts == ["4", "typed 4"]
     qtbot.keyClick(field.line_edit, Qt.Key.Key_Return)
-    assert finished == [datetime.date(2026, 11, 3)]
+    assert finished == [None]
     qtbot.mouseClick(field.button, Qt.MouseButton.LeftButton)
     field.calendar.setSelectedDate(QDate(2026, 11, 5))
     days = field.calendar.findChild(QTableView)
@@ -1248,3 +1296,32 @@ def test_a_text_editor_takes_its_height_until_enlarged(qtbot: QtBot) -> None:
     qtbot.waitUntil(lambda: box.text.height() == DECK_HEIGHT // 2)
     view.deck.height = None
     qtbot.waitUntil(lambda: box.text.height() > DECK_HEIGHT)
+
+
+def test_a_date_half_typed_that_the_other_end_replaces_is_refused_no_more(qtbot: QtBot) -> None:
+    view = _TripMainView()
+    view.render(RendererType.QT)
+    days = view.form.days
+    field = _field_widget(days)
+    assert isinstance(field, QDateRangeField)
+    qtbot.addWidget(_widget(view))
+    qtbot.keyClick(field.start.line_edit, Qt.Key.Key_Backspace)  # the start isn't a date
+
+    field.end.calendar.clicked.emit(QDate(2026, 5, 3))  # before the start, which follows
+
+    may = datetime.date(2026, 5, 3)
+    assert days.value == (may, may)
+    view.form.check()
+    assert (view.form.is_valid, days.log_message) == (True, "")
+
+
+@define_view
+class _TripForm(FormView):
+    days: FormDateRangeInputView = child(
+        FormDateRangeInputView, value=(datetime.date(2026, 10, 5), None)
+    )
+
+
+@define_view
+class _TripMainView(MainView):
+    form: _TripForm = child(_TripForm)

@@ -165,6 +165,10 @@ renderers that register the same methods for the same attributes then share one 
 Inside `stop_refresh()`, `is_updating_state()` is true. `notify_renderer` then does not
 refresh the toolkit with the values that came from it.
 
+A field that can refuse its value, such as a number or a date, needs two more calls. Its renderer
+gives the user's text with `take_typed` inside `stop_refresh()`, and calls `finish_edit` when the
+edit ends (`core/_views/base.py`). The view then shows or hides its message.
+
 `call_on_main_thread(callback)` calls the callback directly by default. Each backend of this
 repo overrides it: Qt and Textual run the callback on their main thread, and the web runs it
 under the session's lock. See [A button click](#a-button-click).

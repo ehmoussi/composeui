@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import contextlib
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, TypeVar, cast
 
@@ -17,6 +16,7 @@ from qtpy.QtWidgets import (
 )
 from typing_extensions import Protocol, override
 
+from composeui.core._views.base import finish_edit, take_typed
 from composeui.core._views.inputs import date_hint, parse_decimal
 from composeui.core.renderer import ViewLike
 from composeui.core.view import DateRangeInputMixin
@@ -65,6 +65,7 @@ class QtLineRenderer(QtWidgetRenderer[TInputView, TInputWidget]):
     def _finish_editing(self) -> None:
         if self._is_edited:
             self._is_edited = False
+            finish_edit(self._view)
             self._view.editing_finished.call_callbacks()
 
 
@@ -300,13 +301,13 @@ class QtFloatInputRenderer(QtLineRenderer[FloatInputViewLike, QDecimalEdit]):
 
     def __init__(self, view: FloatInputViewLike) -> None:
         super().__init__(view)
-        self._value_before: float | None = None  # the edit
         self._refresh_dispatcher.update(
             {
                 "value": self._refresh_value,
                 "placeholder": self._refresh_placeholder,
-                "minimum": self._refresh_minimum,
-                "maximum": self._refresh_maximum,
+                # the view checks them: a number out of range stays in the field
+                "minimum": lambda _view, _rendered_object, _value: None,
+                "maximum": lambda _view, _rendered_object, _value: None,
                 "decimals": self._refresh_decimals,
                 "unit": self._refresh_unit,
             }
@@ -347,22 +348,6 @@ class QtFloatInputRenderer(QtLineRenderer[FloatInputViewLike, QDecimalEdit]):
         rendered_object.setPlaceholderText(value)
 
     @staticmethod
-    def _refresh_minimum(
-        _view: FloatInputViewLike, rendered_object: QLineEdit, value: float | None
-    ) -> None:
-        validator = rendered_object.validator()
-        assert isinstance(validator, QDoubleValidator)
-        validator.setBottom(float("-inf") if value is None else value)
-
-    @staticmethod
-    def _refresh_maximum(
-        _view: FloatInputViewLike, rendered_object: QLineEdit, value: float | None
-    ) -> None:
-        validator = rendered_object.validator()
-        assert isinstance(validator, QDoubleValidator)
-        validator.setTop(float("inf") if value is None else value)
-
-    @staticmethod
     def _refresh_decimals(
         view: FloatInputViewLike, rendered_object: QLineEdit, value: int | None
     ) -> None:
@@ -387,12 +372,16 @@ class QtFloatInputRenderer(QtLineRenderer[FloatInputViewLike, QDecimalEdit]):
         assert self._rendered_object is not None
         if text != self._rendered_object.text():
             return  # a callback of `text_edited` set the value, which the field shows
-        if not self._is_edited:
-            self._is_edited = True
-            self._value_before = self._view.value
-        # transient text while typing (e.g. "-", "1e") is ignored
-        with self.stop_refresh(), contextlib.suppress(ValueError):
-            self._view.value = parse_decimal(text) if text != "" else None
+        self._is_edited = True
+        is_number = True
+        value = None
+        if text != "":
+            try:
+                value = parse_decimal(text)
+            except ValueError:  # such as "1e", maybe on the way to "1e5"
+                is_number = False
+        with self.stop_refresh():
+            take_typed(self._view, value, is_unread=not is_number)
 
     @override
     def _finish_editing(self) -> None:
@@ -404,27 +393,14 @@ class QtFloatInputRenderer(QtLineRenderer[FloatInputViewLike, QDecimalEdit]):
         assert field is not None
         if field.is_away or not self._is_edited:
             return
-        if not field.hasAcceptableInput():
-            if not field.is_menu_opening:  # else the user comes back to it
-                self._put_value_back()
-            return
+        if field.is_menu_opening and not field.hasAcceptableInput():
+            return  # the user comes back to a number half typed
         if "," in field.text():
             caret = field.cursorPosition()
             with QSignalBlocker(field):  # not the user's text
                 field.setText(field.text().replace(",", "."))
                 field.setCursorPosition(caret)
         super()._finish_editing()
-
-    def _put_value_back(self) -> None:
-        """Show the value again in a field left on a text that isn't a number, e.g. "1e".
-
-        The edit is reported only if it changed the value on its way, such as to 1.
-        """
-        is_changed = self._is_edited and self._view.value != self._value_before
-        self._is_edited = False
-        self.refresh_attribute("value", self._view.value)
-        if is_changed:
-            self._view.editing_finished.call_callbacks()
 
 
 def _show_unit(field: QLineEdit, unit: str) -> None:
@@ -455,17 +431,14 @@ class IntInputViewLike(_InputViewLike, Protocol):
     unit: str
 
 
-#: a spin box's widest range: Qt's spin box holds a 32-bit int
-_INT_MINIMUM, _INT_MAXIMUM = -(2**31), 2**31 - 1
-
-
 class QtIntInputRenderer(QtLineRenderer[IntInputViewLike, QUnitSpinBox]):
-    """A spin box, keeping its value within `minimum`/`maximum`.
+    """A spin box, whose arrows stay within `minimum` and `maximum`.
 
-    It shows no value while the view's is `None`, also once the user emptied it.
+    A number typed out of them stays: the view refuses it. The box shows no number while the
+    view's value is `None`: it is empty, or keeps a text that isn't a number, such as "-".
     """
 
-    _invalid_style = "QSpinBox {{ border: 1px solid {error}; }}"
+    _invalid_style = ""  # drawn by the box: a style sheet's border takes its arrows away
 
     def __init__(self, view: IntInputViewLike) -> None:
         super().__init__(view)
@@ -485,7 +458,6 @@ class QtIntInputRenderer(QtLineRenderer[IntInputViewLike, QUnitSpinBox]):
     def render(self) -> None:
         if self._rendered_object is None:
             self._rendered_object = QUnitSpinBox()
-            self._rendered_object.setRange(_INT_MINIMUM, _INT_MAXIMUM)
             # not its `textChanged`: it comes before the value, and at each Enter
             self._connect(self._rendered_object.valueChanged, self._take_value)
             self._connect(self._rendered_object.editingFinished, self._finish_editing)
@@ -505,6 +477,7 @@ class QtIntInputRenderer(QtLineRenderer[IntInputViewLike, QUnitSpinBox]):
     ) -> None:
         self._reported_value = value
         rendered_object.has_number = value is not None
+        rendered_object.unread_text = ""
         if value is None:
             rendered_object.clear()
         else:
@@ -516,18 +489,17 @@ class QtIntInputRenderer(QtLineRenderer[IntInputViewLike, QUnitSpinBox]):
     ) -> None:
         _line_edit(rendered_object).setPlaceholderText(value)
 
+    @staticmethod
     def _refresh_minimum(
-        self, view: IntInputViewLike, rendered_object: QUnitSpinBox, value: int | None
+        view: IntInputViewLike, rendered_object: QUnitSpinBox, value: int | None
     ) -> None:
-        rendered_object.setMinimum(_INT_MINIMUM if value is None else value)
-        # the view's value again, such as one that the last range refused
-        self._refresh_value(view, rendered_object, view.value)
+        rendered_object.set_limits(value, view.maximum)
 
+    @staticmethod
     def _refresh_maximum(
-        self, view: IntInputViewLike, rendered_object: QUnitSpinBox, value: int | None
+        view: IntInputViewLike, rendered_object: QUnitSpinBox, value: int | None
     ) -> None:
-        rendered_object.setMaximum(_INT_MAXIMUM if value is None else value)
-        self._refresh_value(view, rendered_object, view.value)
+        rendered_object.set_limits(view.minimum, value)
 
     @staticmethod
     def _refresh_unit(_view: IntInputViewLike, rendered_object: QUnitSpinBox, value: str) -> None:
@@ -536,13 +508,17 @@ class QtIntInputRenderer(QtLineRenderer[IntInputViewLike, QUnitSpinBox]):
         # the spin box's, not its field's: a screen reader doesn't see that one
         rendered_object.setAccessibleDescription(value)
 
+    @override
+    def _mark_invalid(self, renderer_object: QUnitSpinBox, *, is_invalid: bool) -> None:
+        renderer_object.set_invalid(is_invalid=is_invalid)
+
     def _take_value(self, value: int) -> None:
         """Give the view the spin box's new value, unless a callback replaced the text typed."""
         box = self._rendered_object
         assert box is not None
         text = box.cleanText()
-        if text == "":
-            return  # Qt reports its last number at Enter, also in an emptied field
+        if text in ("", box.unread_text):
+            return  # Qt reports its last number at Enter, also in a field without one
         if box.valueFromText(text) != value:
             # Qt read the text typed after a callback of it set the view's value, which is shown
             with QSignalBlocker(box):
@@ -557,13 +533,14 @@ class QtIntInputRenderer(QtLineRenderer[IntInputViewLike, QUnitSpinBox]):
             self._mark_edited()
         assert self._rendered_object is not None
         self._rendered_object.has_number = True
+        self._rendered_object.unread_text = ""
         with self.stop_refresh():
-            self._view.value = value
+            take_typed(self._view, value)
 
     def _report_change(self, text: str) -> None:
         """Report `text`, unless the view's value was already reported or set by code.
 
-        So never for a transient "-", nor for the same value that Qt reports at Enter.
+        So never for the same value that Qt reports at Enter.
         """
         if self._view.value != self._reported_value:
             self._reported_value = self._view.value
@@ -573,13 +550,12 @@ class QtIntInputRenderer(QtLineRenderer[IntInputViewLike, QUnitSpinBox]):
     def _finish_editing(self) -> None:
         box = self._rendered_object
         assert box is not None
-        if self._is_edited and box.cleanText() != "":
+        if self._is_edited and box.has_number:
             # a callback of the text typed took the focus: Qt had not read that text yet
             value = self._view.value
             if value is not None and value != box.value():
                 with QSignalBlocker(box):
                     box.setValue(value)
-            # Qt keeps the number in the range, which a callback can have changed
             self._take_value(box.value())
         super()._finish_editing()
 
@@ -591,21 +567,19 @@ class QtIntInputRenderer(QtLineRenderer[IntInputViewLike, QUnitSpinBox]):
             self._finish_editing()
 
     def _update_edited(self, _text: str) -> None:
-        """Give the view the value edited, a whole number in range, before the spin box does."""
+        """Give the view the value edited, before the spin box does."""
         assert self._rendered_object is not None
         text = self._rendered_object.cleanText()
-        if text == "":
-            self._rendered_object.has_number = False
-            with self.stop_refresh():
-                self._view.value = None
-            return
         try:
             # Qt writes this minus sign on a system in Swedish or Finnish, which `int` refuses
             value = int(text.replace("\N{MINUS SIGN}", "-"))
-        except ValueError:
-            return  # transient text, e.g. "-": the spin box keeps its value
-        if self._rendered_object.minimum() <= value <= self._rendered_object.maximum():
-            self._update_value(value)
+        except ValueError:  # emptied, or a "-", maybe on the way to "-5"
+            self._rendered_object.has_number = False
+            self._rendered_object.unread_text = text
+            with self.stop_refresh():
+                take_typed(self._view, None, is_unread=text != "")
+            return
+        self._update_value(value)
 
 
 class DateInputViewLike(_InputViewLike, Protocol):
@@ -649,7 +623,9 @@ class QtDateInputRenderer(QtLineRenderer[DateInputViewLike, QDateField]):
         if self._rendered_object is None:
             self._rendered_object = QDateField()
             # first, so the view's callbacks see the new date
+            self._connect(self._rendered_object.unread_changed, self._update_unread)
             self._connect(self._rendered_object.date_edited, self._update_value)
+            self._connect(self._rendered_object.edit_finished, self._finish_date)
             line_edit = self._rendered_object.line_edit
             self._connect(line_edit.editingFinished, self._finish_editing)
             # not the line edit's `textChanged`: it also reports the dates set by code
@@ -698,10 +674,17 @@ class QtDateInputRenderer(QtLineRenderer[DateInputViewLike, QDateField]):
         rendered_object.button.setToolTip(plain_tool_tip(value))
         rendered_object.button.setAccessibleName(value)
 
+    def _update_unread(self, is_unread: bool) -> None:
+        with self.stop_refresh():
+            take_typed(self._view, self._view.value, is_unread=is_unread)
+
     def _update_value(self, value: datetime.date | None) -> None:
         with self.stop_refresh():
             self._view.value = value
         self._view.value_changed.emit(value)
+
+    def _finish_date(self) -> None:
+        finish_edit(self._view)
 
 
 class DateRangeInputViewLike(ViewLike, Protocol):
@@ -745,6 +728,8 @@ class QtDateRangeInputRenderer(QtWidgetRenderer[DateRangeInputViewLike, QDateRan
     def render(self) -> None:
         if self._rendered_object is None:
             self._rendered_object = QDateRangeField()
+            self._connect(self._rendered_object.unread_changed, self._update_unread)
+            self._connect(self._rendered_object.edit_finished, self._finish_date)
             self._connect(self._rendered_object.end_edited, self._update_end)
             self.refresh()
 
@@ -802,13 +787,26 @@ class QtDateRangeInputRenderer(QtWidgetRenderer[DateRangeInputViewLike, QDateRan
             field.button.setToolTip(plain_tool_tip(value))
             field.button.setAccessibleName(value)
 
+    def _update_unread(self, index: int, is_unread: bool) -> None:
+        with self.stop_refresh():
+            take_typed(self._view, self._view.value, is_unread=is_unread, part=index)
+
+    def _finish_date(self) -> None:
+        finish_edit(self._view)
+
     def _update_end(self, index: int, date: datetime.date | None) -> None:
         view = self._view
+        before = view.value
         # the field reports only a new date, so the range changes
         value = DateRangeInputMixin.with_end(view.value, index, date)
-        with self.stop_refresh():
-            view.value = value
-        # the other field, if it followed; not the one typed in, whose text the user writes
         other = 1 - index
-        cast("QDateRangeField", self._rendered_object).fields[other].set_date(value[other])
+        has_followed = value[other] != before[other]
+        with self.stop_refresh():
+            if has_followed:
+                take_typed(view, value, part=other)  # it shows a date, whatever was typed there
+            else:
+                view.value = value
+        # the other field, if it followed; not the one typed in, whose text the user writes
+        if has_followed:
+            cast("QDateRangeField", self._rendered_object).fields[other].set_date(value[other])
         view.value_changed.emit(value)

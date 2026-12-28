@@ -15,6 +15,7 @@ from textual.content import Content
 from textual.types import NoActiveAppError
 from typing_extensions import override
 
+from composeui.core._views.base import _RefusingInput
 from composeui.core.renderer import Renderer, RendererContainer, ViewLike
 from composeui.core.view import EnlargeMixin, FormRowView, View
 from composeui.textualcore.widgets.composeenlarge import Enlargeable, put_back_inside
@@ -140,6 +141,9 @@ class TextualWidgetRenderer(Renderer[TView, TWidget]):
                     for name in ("log_message", "log_type", "has_form_error")
                 }
             )
+        elif self._marks_invalid and isinstance(cast("object", view), _RefusingInput):
+            # outside a form, a field has no message: it only shows as invalid
+            self._refresh_dispatcher["_refused_text"] = self._refresh_refused_text
 
     def fill(self, minimum_height: int | None = None) -> None:
         """Take the spare height of the column holding the view (`FILL`), whatever its height.
@@ -241,6 +245,10 @@ class TextualWidgetRenderer(Renderer[TView, TWidget]):
     def _refresh_tooltip(_view: TView, rendered_object: TWidget, value: str) -> None:
         # as text, not markup: a "[" in it shows as it is
         rendered_object.tooltip = Content(value) if value else None
+
+    @staticmethod
+    def _refresh_refused_text(_view: TView, rendered_object: TWidget, value: str) -> None:
+        rendered_object.set_class(value != "", ROW_INVALID_CLASS)
 
     @staticmethod
     def _invalid_refresher(name: str) -> Callable[[TView, TWidget, Any], None]:

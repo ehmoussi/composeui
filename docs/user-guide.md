@@ -55,6 +55,7 @@ not in the package: run them from a clone of the repository (see
     - [A number's unit](user-guide/forms.md#a-numbers-unit)
     - [Choices in a row or a column](user-guide/forms.md#choices-in-a-row-or-a-column)
   - [Check a form](user-guide/forms.md#check-a-form)
+    - [Values that a field refuses](user-guide/forms.md#values-that-a-field-refuses)
 - [Reactive methods](user-guide/reactive-methods.md)
   - [Why didn't my method run?](user-guide/reactive-methods.md#why-didnt-my-method-run)
   - [What counts as a change](user-guide/reactive-methods.md#what-counts-as-a-change)

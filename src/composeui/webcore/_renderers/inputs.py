@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import contextlib
 import datetime
 import json
 from abc import abstractmethod
@@ -11,6 +10,7 @@ from typing import TYPE_CHECKING, Any, NamedTuple, TypeVar, cast
 from markupsafe import Markup
 from typing_extensions import Protocol, override
 
+from composeui.core._views.base import abandon_edit, is_unread, take_typed
 from composeui.core._views.controls import RANGE_DASH
 from composeui.core._views.inputs import (
     MAX_HIGHLIGHT_SIZE,
@@ -54,9 +54,9 @@ class _WebTextFieldRenderer(WebRenderer[TTextField]):
         """Get the `<input>` the user types in, with `attributes` and `classes`."""
         # `hx-swap="none"`: the answer to a post doesn't replace the field typed in, which
         # would reset the caret. What the app changed arrives out of band, the field too when
-        # the app set its text or changed a view around it, or when a number field is left on
-        # a text that isn't a number. The page's script says when the field posts its text
-        # (`data-typed-text`), and when it is left (`data-finished-text`, see `page.js`).
+        # the app set its text or changed a view around it. The page's script says when the
+        # field posts its text (`data-typed-text`), and when it is left (`data-finished-text`,
+        # see `page.js`).
         disabled = "" if self.is_enabled else " disabled"
         return Html(
             "<input {attributes}"
@@ -92,6 +92,7 @@ class _WebTextFieldRenderer(WebRenderer[TTextField]):
             self._view.text_changed.emit(text)
             self._view.text_edited.emit(text)
         if event == "change":
+            self._finish_edit()
             self._view.editing_finished.emit()
 
     @abstractmethod
@@ -376,13 +377,9 @@ class _WebNumberFieldRenderer(_WebTextFieldRenderer[TNumberField]):
     """A text field holding a number, parsed by `_parse`.
 
     Not `type="number"`: while typing e.g. "-5" its value reads "" for the transient
-    "-", indistinguishable from a cleared field. A text field posts the raw text and
-    unparsable text is ignored, the same as the Qt/Textual inputs. Like Textual,
-    `minimum`/`maximum` (and `decimals`) are tracked on the view but not enforced on input.
-
-    Leaving the field (`change`) with unparsable text puts the value back. Qt never
-    lets such text in at all, and a field showing "4a" while the view (and its
-    validators) still sees 4 would contradict every message around it.
+    "-", indistinguishable from a cleared field. A text field posts the raw text. A text that
+    `_parse` can't read stays in the field, and gives the view no value: the view refuses it, as
+    it does a number out of `minimum`/`maximum`.
 
     With a `unit`, daisyUI's frame holds the `<input>` and the unit at its right, as a date
     field's holds its button: the unit is no part of the text, and the browser keeps the
@@ -392,8 +389,6 @@ class _WebNumberFieldRenderer(_WebTextFieldRenderer[TNumberField]):
     def __init__(self, view: TNumberField) -> None:
         super().__init__(view)
         self._last_posted_text: str | None = None
-        #: whether the user has changed the value since the field was last left
-        self._has_new_value = False
         self._refresh_dispatcher.update(
             {
                 "value": self._refresh_value,
@@ -450,33 +445,11 @@ class _WebNumberFieldRenderer(_WebTextFieldRenderer[TNumberField]):
     def _parse(text: str) -> Any:
         """Parse a non-empty text into a value, raising `ValueError` if it can't."""
 
-    def _is_acceptable(self, text: str) -> bool:
-        """Tell whether `text` is an acceptable field value ("" meaning no value)."""
-        if text == "":
-            return True
-        try:
-            self._parse(text)
-        except ValueError:
-            return False
-        return True
-
-    @override
-    def dispatch(self, event: str, form: Mapping[str, str]) -> None:
-        if event == "change" and not self._is_acceptable(form.get("value", "")):
-            # the field itself is swapped back, which is safe now that it has been left.
-            # `editing_finished` only for a value changed on the way, such as by the 1 of "1e"
-            self._refresh_value(self._view, self.widget_id, self._view.value)
-            if self._has_new_value:
-                self._has_new_value = False
-                self._view.editing_finished.emit()
-            return
-        super().dispatch(event, form)
-        if event == "change":
-            self._has_new_value = False
-
     @override
     def page_loads(self) -> None:
-        self._last_posted_text = None
+        abandon_edit(self._view)
+        if not is_unread(self._view):  # else the text that the message is about
+            self._last_posted_text = None
 
     def _refresh_value(self, view: TNumberField, rendered_object: str, value: Any) -> None:
         self._last_posted_text = None  # the server's value wins over what was typed
@@ -493,11 +466,15 @@ class _WebNumberFieldRenderer(_WebTextFieldRenderer[TNumberField]):
     @override
     def _apply_text(self, text: str) -> None:
         self._last_posted_text = text
-        before = self._view.value
-        # transient invalid text while typing (e.g. "-", "1e"); ignore it
-        with self.stop_refresh(), contextlib.suppress(ValueError):
-            self._view.value = self._parse(text) if text != "" else None
-        self._has_new_value |= self._view.value != before
+        value: Any = None
+        is_number = True
+        if text != "":
+            try:
+                value = self._parse(text)
+            except ValueError:  # such as "-", maybe on the way to "-5"
+                is_number = False
+        with self.stop_refresh():
+            take_typed(self._view, value, is_unread=not is_number)
 
 
 class FloatInputViewLike(_NumberFieldViewLike, Protocol):
@@ -583,6 +560,16 @@ class DateInputViewLike(TextFieldViewLike, Protocol):
     value_changed: Signal[datetime.date | None]
 
     def shown_text(self, value: datetime.date | None) -> str: ...
+
+
+def _read_date(text: str, date_format: str) -> tuple[datetime.date | None, bool]:
+    """Read the text of a date field: its date, None for none, and whether it could be read."""
+    if text.strip() == "":
+        return None, True
+    try:
+        return parse_date(text, date_format), True
+    except ValueError:  # not a date yet, e.g. halfway through typing one
+        return None, False
 
 
 class _DateTextsLike(Protocol):
@@ -692,15 +679,15 @@ class WebDateInputRenderer(WebRenderer[DateInputViewLike]):
     every theme, and the field's border marks the row invalid (see `css/app.css`). A row's
     label names the text field with `aria-labelledby`, as a `<div>` can't be labelled. The
     text posts once the user stops typing, not at each key, and is read like a number's (see
-    `_WebNumberFieldRenderer`): text that isn't a date is ignored. Left (`change`), it is
-    swapped back showing the date as the format writes it, or the date back for text that
-    isn't one.
+    `_WebNumberFieldRenderer`): a text that isn't a date yet keeps the view's date. Left
+    (`change`), it is swapped back showing the date as the format writes it. A text that isn't
+    a date stays, and the view has no date.
 
     The button opens a popover holding Cally's calendar (`<calendar-date>`, which daisyUI
     styles in the theme's colors), its months and days in the page's language (see
-    `page.js`). The date picked posts as its change (`pick`), in ISO 8601. Like the number
-    fields, a date typed out of `minimum`/`maximum` isn't refused; the calendar offers only
-    those in range.
+    `page.js`). The date picked posts as its change (`pick`), in ISO 8601. As in the number
+    fields, a date typed out of `minimum`/`maximum` stays, and the view refuses it; the calendar
+    offers only those in range.
     """
 
     _role = "date_input"
@@ -716,7 +703,7 @@ class WebDateInputRenderer(WebRenderer[DateInputViewLike]):
                 "placeholder": self._mark_dirty,
                 "minimum": self._mark_dirty,
                 "maximum": self._mark_dirty,
-                "date_format": self._refresh_value,
+                "date_format": self._refresh_date_format,
                 "pick_text": self._mark_dirty,
                 "previous_month_text": self._mark_dirty,
                 "next_month_text": self._mark_dirty,
@@ -745,28 +732,34 @@ class WebDateInputRenderer(WebRenderer[DateInputViewLike]):
             try:
                 picked = datetime.date.fromisoformat(form.get("picked", ""))
             except ValueError:  # a date input posts a date, or nothing
-                picked = None
-            if picked is not None and self._edit(picked):
+                return
+            with self.stop_refresh():
+                take_typed(self._view, self._view.value)
+            if self._edit(picked):
                 # a picked date changes the text, but the user didn't type it
                 self._view.text_changed.emit(self._view.shown_text(picked))
             # the field shows it: swapped back, as the button had the focus, not the field
             self._refresh_value(self._view, self.widget_id, self._view.value)
+            self._finish_edit()
             return
         # `change` carries the text too: it can overtake an `input` not posted yet, which
         # then posts the same text again and must not report it again
         text = form.get("value", "")
         if text != self._posted_text():
             self._last_posted_text = text
-            if text.strip() == "":
-                self._edit(None)
-            else:
-                with contextlib.suppress(ValueError):  # not a date yet, e.g. halfway
-                    self._edit(parse_date(text, self._view.date_format))
+            date, is_date = _read_date(text, self._view.date_format)
+            with self.stop_refresh():
+                take_typed(self._view, self._view.value, is_unread=not is_date)
+            if is_date:
+                self._edit(date)
             self._view.text_changed.emit(text)
             self._view.text_edited.emit(text)
         if event == "change":
-            # left: the date as the format writes it, or back for text that isn't one
-            self._refresh_value(self._view, self.widget_id, self._view.value)
+            if is_unread(self._view):
+                self._edit(None)  # the text stays, for the message about it
+            else:  # the date as the format writes it
+                self._refresh_value(self._view, self.widget_id, self._view.value)
+            self._finish_edit()
             self._view.editing_finished.emit()
 
     def _edit(self, value: datetime.date | None) -> bool:
@@ -785,7 +778,18 @@ class WebDateInputRenderer(WebRenderer[DateInputViewLike]):
 
     @override
     def page_loads(self) -> None:
-        self._last_posted_text = None
+        abandon_edit(self._view)
+        self._forget_text()
+
+    def _forget_text(self) -> None:
+        if not is_unread(self._view):  # else the text that the message is about
+            self._last_posted_text = None
+
+    def _refresh_date_format(
+        self, view: DateInputViewLike, rendered_object: str, value: str
+    ) -> None:
+        self._forget_text()
+        self._mark_dirty(view, rendered_object, value)
 
     def _refresh_value(self, view: DateInputViewLike, rendered_object: str, value: Any) -> None:
         self._last_posted_text = None  # the server's date wins over what was typed
@@ -811,7 +815,6 @@ class DateRangeInputViewLike(ViewLike, Protocol):
 _DATE_RANGE_PARTS = ("start", "end")
 #: the attributes of a date range that swap it whole
 _DATE_RANGE_ATTRIBUTES = (
-    "value",
     "minimum",
     "maximum",
     "date_format",
@@ -844,6 +847,7 @@ class WebDateRangeInputRenderer(WebRenderer[DateRangeInputViewLike]):
         self._dirty_parts: set[int] = set()
         self._is_whole_dirty = False
         self._refresh_dispatcher.update(dict.fromkeys(_DATE_RANGE_ATTRIBUTES, self._mark_dirty))
+        self._refresh_dispatcher["value"] = self._refresh_value
         # the calendar names them, in the page's language (`Intl`'s names)
         self._refresh_dispatcher.update(
             dict.fromkeys(
@@ -854,12 +858,26 @@ class WebDateRangeInputRenderer(WebRenderer[DateRangeInputViewLike]):
     @override
     def _mark_dirty(self, view: DateRangeInputViewLike, rendered_object: str, value: Any) -> None:
         self._is_whole_dirty = True
-        self._last_posted_texts = [None, None]  # the server's dates win over what was typed
+        self._forget_texts()
         super()._mark_dirty(view, rendered_object, value)
+
+    def _refresh_value(
+        self, view: DateRangeInputViewLike, rendered_object: str, value: Any
+    ) -> None:
+        self._last_posted_texts = [None, None]  # the server's dates win over what was typed
+        self._mark_dirty(view, rendered_object, value)
 
     @override
     def page_loads(self) -> None:
-        self._last_posted_texts = [None, None]
+        abandon_edit(self._view)
+        self._forget_texts()
+
+    def _forget_texts(self) -> None:
+        """Show the view's dates, but for a text that isn't one, which the message is about."""
+        self._last_posted_texts = [
+            text if is_unread(self._view, index) else None
+            for index, text in enumerate(self._last_posted_texts)
+        ]
 
     def _mark_end(self, index: int) -> None:
         """Swap the field of the end `index`, as the view's date: only an event marks one."""
@@ -906,23 +924,32 @@ class WebDateRangeInputRenderer(WebRenderer[DateRangeInputViewLike]):
             super().dispatch(event, form)
         index = int(posted_end)
         if event == "pick":
-            with contextlib.suppress(ValueError):  # a date input posts a date, or nothing
-                self._edit(index, datetime.date.fromisoformat(form.get("picked", "")))
+            try:
+                picked = datetime.date.fromisoformat(form.get("picked", ""))
+            except ValueError:  # a date input posts a date, or nothing
+                return
+            with self.stop_refresh():
+                take_typed(self._view, self._view.value, part=index)
+            self._edit(index, picked)
             # the field shows it: swapped back, as the button had the focus, not the field
             self._mark_end(index)
+            self._finish_edit()
             return
         # `change` carries the text too: it can overtake an `input` not posted yet
         text = form.get("value", "")
         if text != self._posted_text(index):
             self._last_posted_texts[index] = text
-            if text.strip() == "":
-                self._edit(index, None)
-            else:
-                with contextlib.suppress(ValueError):  # not a date yet, e.g. halfway
-                    self._edit(index, parse_date(text, self._view.date_format))
+            date, is_date = _read_date(text, self._view.date_format)
+            with self.stop_refresh():
+                take_typed(self._view, self._view.value, is_unread=not is_date, part=index)
+            if is_date:
+                self._edit(index, date)
         if event == "change":
-            # left: the date as the format writes it, or back for text that isn't one
-            self._mark_end(index)
+            if is_unread(self._view, index):
+                self._edit(index, None)  # the text stays, for the message about it
+            else:  # the date as the format writes it
+                self._mark_end(index)
+            self._finish_edit()
 
     def _edit(self, index: int, date: datetime.date | None) -> None:
         view = self._view
@@ -932,7 +959,10 @@ class WebDateRangeInputRenderer(WebRenderer[DateRangeInputViewLike]):
         other = 1 - index
         followed = value[other] != view.value[other]
         with self.stop_refresh():
-            view.value = value
+            if followed:
+                take_typed(view, value, part=other)  # it shows a date, whatever was typed there
+            else:
+                view.value = value
         if followed:
             self._mark_end(other)
         view.value_changed.emit(value)

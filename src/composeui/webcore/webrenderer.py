@@ -28,6 +28,7 @@ from markupsafe import Markup
 from typing_extensions import override
 
 from composeui.core._toolicons import TOOL_ICONS
+from composeui.core._views.base import _RefusingInput, finish_edit, is_edited, is_refusing
 from composeui.core.model import DatabaseVersionError
 from composeui.core.renderer import (
     NoRenderedObjectError,
@@ -165,6 +166,10 @@ class WebRenderer(Renderer[TView, str]):
         )
         if not self._hides_tooltip:
             self._refresh_dispatcher["tooltip"] = self._mark_dirty
+        #: whether the field, outside a form, was last drawn as refusing its value
+        self._shows_refusal = False
+        if isinstance(cast("object", view), _RefusingInput) and not isinstance(view, FormRowView):
+            self._refresh_dispatcher["_refused_text"] = self._refresh_refused_text
         # a mixin of views that mypy can't see a view of the type variable take
         if isinstance(cast("object", view), EnlargeMixin):
             self._refresh_dispatcher.update(
@@ -444,7 +449,7 @@ class WebRenderer(Renderer[TView, str]):
         """Forget what only the page being replaced showed: the browser loads the whole page.
 
         Nothing by default. A number or date field forgets the text half typed, which no edit of
-        the new page would put back, and shows its value.
+        the new page would finish, and shows its value.
         """
 
     @override
@@ -514,7 +519,13 @@ class WebRenderer(Renderer[TView, str]):
         (`WebStyle`): it stays when the markup changes.
         """
         title = self._title()
-        if self._view.is_visible and not title and not self._can_enlarge:
+        self._shows_refusal = self._is_refusing
+        if (
+            self._view.is_visible
+            and not title
+            and not self._can_enlarge
+            and not self._shows_refusal
+        ):
             if not oob:
                 return _PLAIN_ROOT.format(self.widget_id, self._role)
             # made of its id and role, which never change: a fragment swapped once, such as a
@@ -531,6 +542,8 @@ class WebRenderer(Renderer[TView, str]):
         attributes.append(Html('data-cui="{}"').format(self._role))
         if title:
             attributes.append(Html('title="{}"').format(title))
+        if self._shows_refusal:
+            attributes.append(Markup("data-refused"))
         if self._can_enlarge:
             # what the page's script lifts over the page (`page.js`)
             attributes.append(Markup("data-enlargeable"))
@@ -544,6 +557,23 @@ class WebRenderer(Renderer[TView, str]):
     def _title(self) -> str:
         """Get the root tag's ``title``, the view's `tooltip`; empty for none."""
         return "" if self._hides_tooltip else self._view.tooltip
+
+    def _refresh_refused_text(self, view: TView, rendered_object: str, _value: str) -> None:
+        # not as the user types, which would reset the caret: the page's script takes the mark
+        # away, and `_finish_edit` draws the field again
+        if not is_edited(view):
+            self._mark_dirty(view, rendered_object, None)
+
+    def _finish_edit(self) -> None:
+        """Check the field as the user leaves it, and show the mark outside a form."""
+        finish_edit(self._view)
+        if self._shows_refusal or self._is_refusing:
+            self._mark_dirty(self._view, self.widget_id, None)
+
+    @property
+    def _is_refusing(self) -> bool:
+        """Whether the field, outside a form, shows as invalid; a row does it in one."""
+        return self.has_attr("_refused_text") and is_refusing(self._view)
 
     @property
     def _can_enlarge(self) -> bool:
@@ -595,7 +625,9 @@ class WebRenderer(Renderer[TView, str]):
             descriptions.append(log.widget_id)
         if descriptions:
             attributes.append(Html('aria-describedby="{}"').format(" ".join(descriptions)))
-        if log is not None and isinstance(self._view, FormRowView) and self._view.is_invalid:
+        if (
+            log is not None and isinstance(self._view, FormRowView) and self._view.is_invalid
+        ) or self._is_refusing:
             attributes.append(Markup('aria-invalid="true"'))
         if self.label_target != self.widget_id and label is not None and label.has_text():
             attributes.append(Html('aria-labelledby="{}"').format(label.text_id))

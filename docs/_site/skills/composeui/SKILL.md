@@ -205,6 +205,10 @@ See https://ehmoussi.github.io/composeui/user-guide/building-views.html#structur
   an error message or `None`; a plain `InputView` has no `set_validator`. For a check of
   several rows, `form.add_validator(check, *signals)`, with `rows=` for the rows it marks. Then
   call `form.check()` and read `form.is_valid`.
+- **Give a number or date field its `minimum` and `maximum`, not a validator for its range:** the
+  form row shows "At least 5" itself, and `form.is_valid` is `False`. It refuses a text that isn't a
+  number or a date too. `invalid_text="From {minimum} to {maximum} fins"` replaces the message.
+  `value` is still the number typed, so read `form.is_valid` before you use it.
 - **Take a user's file with `FileUploadView`**, not a file path input, on a public app: it has no
   text field, so the user cannot type a path of the server. Connect `uploaded`, which gives an
   `UploadedFile`, and read its `path`. On the web, that copy stays for a job that reads it, until
@@ -510,9 +514,10 @@ See https://ehmoussi.github.io/composeui/user-guide/building-views.html#structur
   again from the model after a load. Qt and the web draw it, Textual doesn't.
   See https://ehmoussi.github.io/composeui/widgets/meshes.html and
   https://ehmoussi.github.io/composeui/widgets/meshes-from-other-libraries.html
-- **Read an empty number field as `None`,** such as for no limit. A `FloatInputView` takes no
-  "inf", "nan" or "1_000" from the user, and reads a comma as a decimal point.
-  See https://ehmoussi.github.io/composeui/user-guide/forms.html#decimal-numbers
+- **Read an empty number field as `None`,** such as for no limit, once `form.is_valid`: a text that
+  isn't a number gives `None` too. A `FloatInputView` takes no "inf", "nan" or "1_000" from the
+  user, and reads a comma as a decimal point. See
+  https://ehmoussi.github.io/composeui/user-guide/forms.html#decimal-numbers
 - **Mark user-visible text for translation** with `T("...")` or `self.tr("...")`
   (`cui.T`). Join translated text with `join_text(separator, parts)`,
   not `str.join`, whose result stays in its language. A catalog translates the text of the code,

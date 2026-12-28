@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from string import Formatter
 from typing import (
     TYPE_CHECKING,
     Any,
@@ -19,6 +20,7 @@ from composeui.core._views.base import (
     UI_TEXT,
     LogType,
     View,
+    _RefusingInput,
     define_view,
     emit_if_made,
     notify_renderer,
@@ -55,6 +57,7 @@ from composeui.core._views.inputs import (
     TextAreaMixin,
     TParsed,
 )
+from composeui.core.reactivity import set_value
 from composeui.core.registry import RendererType, create_renderer
 from composeui.core.renderer import Renderer, RendererContainer
 from composeui.core.signal import Signal, SignalNoArgs
@@ -185,22 +188,128 @@ class FormTextAreaView(FormRowView, TextAreaMixin):
     _field_renderer_key = "text_area"
 
 
+def _follow_invalid_text(view: Any, attribute: attrs.Attribute[Any], value: str) -> str:
+    """Show the new `invalid_text` in the message on show, if any."""
+    set_value(view, attribute.name, value)
+    view._show_refusal(shows=False)  # noqa: SLF001 (the hook of its field)
+    return value
+
+
+#: what `Formatter.parse` gives for ``{minimum}`` and ``{maximum}``: a name, without a format
+_LIMIT_FIELDS = (("minimum", "", None), ("maximum", "", None))
+
+
+def _check_invalid_text(view: Any, _attribute: attrs.Attribute[Any], text: str) -> None:
+    """Refuse a text that can't be shown now, rather than once the user types a wrong value."""
+    try:
+        # a name alone: a format of its own could fail for some limits only
+        is_shown = all(
+            name is None or (name, spec, conversion) in _LIMIT_FIELDS
+            for _, name, spec, conversion in Formatter().parse(text)
+        )
+    except ValueError:  # an open brace alone
+        is_shown = False
+    if not is_shown:
+        msg = (
+            f"Cannot set {type(view).__name__}.invalid_text to {text!r}: it can only name"
+            " {minimum} and {maximum}."
+        )
+        raise ValueError(msg)
+
+
 @define_view
-class FormFloatInputView(FormRowView, FloatInputMixin):
+class _RefusingRowView(FormRowView, _RefusingInput):
+    """A form row of a field that can refuse a value: the row's message says why.
+
+    The row's `validator` comes first: the message of the field's own check shows only while the
+    validator gives none. A hidden or disabled row refuses nothing, as the user can't change it.
+    """
+
+    #: the message of a value that the field refuses, in place of ComposeUI's own, such as
+    #: "At least 5". It can hold ``{minimum}`` and ``{maximum}``
+    invalid_text: str = attrs.field(
+        default="",
+        validator=_check_invalid_text,
+        on_setattr=[attrs.setters.validate, _follow_invalid_text],
+        metadata={UI_TEXT: True},
+    )
+
+    @override
+    def _change_use(self, *, is_usable: bool) -> None:
+        if is_usable:
+            self._show_refusal(shows=not self._is_edited)
+        elif self._refused_text != "":
+            self._put_refusal("")
+
+    @override
+    def _find_refusal(self) -> str:
+        if not (self.is_visible and self.is_enabled):
+            return ""
+        return _RefusingInput._find_refusal(self)  # noqa: SLF001 (its base, after `View`)
+
+    @override
+    def _refusal_text(self, reason: str) -> str:
+        return self.invalid_text or self.tr(reason)
+
+    @property
+    def _shows_refusal(self) -> bool:
+        """Whether the row's message is the field's own check's, not the app's."""
+        return self._refused_text != "" and self.log_message == self._refused_text
+
+    @override
+    def _is_on_show(self, refusal: str) -> bool:
+        return refusal in ("", self.log_message)  # else a study, or the app, set it
+
+    @override
+    def _put_refusal(self, refusal: str) -> None:
+        shows_refusal = self._shows_refusal
+        if self.validator is not None and _shows_error(self) and not shows_refusal:
+            self._refused_text = ""  # the app's message stays: `run_validator` shows this one after
+            return
+        self._refused_text = refusal
+        if refusal != "":
+            self.log_message = refusal
+            self.log_type = LogType.ERROR
+        elif shows_refusal:
+            self.log_message = ""
+        emit_if_made(self, "checked")
+
+    @override
+    def run_validator(self, *_args: Any) -> None:
+        """Run the `validator`, then the field's own check if it passes."""
+        # a check at each key doesn't show the message of a value half typed
+        shows = self._refused_text != "" or not self._is_edited
+        if self.validator is None:
+            self._show_refusal(shows=shows)
+            return
+        message = self.validator()
+        refusal = self._find_refusal() if shows and not message else ""
+        self._refused_text = refusal
+        self.log_message = message or refusal
+        self.log_type = LogType.ERROR if self.log_message != "" else LogType.INFO
+        emit_if_made(self, "checked")
+
+    @override
+    def _end_typed(self) -> None:
+        _RefusingInput._end_typed(self)  # noqa: SLF001 (its base, after `View`)
+
+
+@define_view
+class FormFloatInputView(_RefusingRowView, FloatInputMixin):
     """A form row with a field for a decimal number."""
 
     _field_renderer_key = "float_input"
 
 
 @define_view
-class FormIntInputView(FormRowView, IntInputMixin):
+class FormIntInputView(_RefusingRowView, IntInputMixin):
     """A form row with a field for a whole number."""
 
     _field_renderer_key = "int_input"
 
 
 @define_view
-class FormParsedInputView(FormRowView, ParsedInputMixin[TParsed]):
+class FormParsedInputView(_RefusingRowView, ParsedInputMixin[TParsed]):
     """A form row with a field whose text the app reads, e.g. "4 GB"."""
 
     _field_renderer_key = "input"
@@ -212,7 +321,7 @@ class FormParsedInputView(FormRowView, ParsedInputMixin[TParsed]):
 
 
 @define_view
-class FormDateInputView(FormRowView, DateInputMixin):
+class FormDateInputView(_RefusingRowView, DateInputMixin):
     """A form row with a date field."""
 
     _field_renderer_key = "date_input"
@@ -303,7 +412,7 @@ class FormFloatRangeSliderView(FormRowView, FloatRangeSliderMixin):
 
 
 @define_view
-class FormDateRangeInputView(FormRowView, DateRangeInputMixin):
+class FormDateRangeInputView(_RefusingRowView, DateRangeInputMixin):
     """A form row with a date range."""
 
     _field_renderer_key = "date_range_input"
@@ -442,8 +551,28 @@ class FormView(View):
             if isinstance(row, FormView):
                 row.check()
             else:
+                if isinstance(row, _RefusingRowView):
+                    row._is_edited = False  # noqa: SLF001 (a row's own check)
                 row.run_validator()
+        self._drop_hidden_refusals()
         self.validate()
+
+    def _drop_hidden_refusals(self) -> None:
+        """Hide the message of a value refused in a hidden or disabled part of the form.
+
+        The user can't change the value there, nor see why the form fails.
+        """
+        usable = {id(row) for _, row in _rows_in(self, hidden=False, disabled=False)}
+        for row in self.field_rows:
+            if id(row) in usable:
+                continue
+            forms: list[Union[FormRowView, FormView]] = [row]
+            while len(forms) > 0:
+                hidden = forms.pop()
+                if isinstance(hidden, FormView):
+                    forms.extend(hidden.field_rows)
+                elif isinstance(hidden, _RefusingRowView) and hidden._refused_text != "":  # noqa: SLF001 (a row's own check)
+                    hidden._put_refusal("")  # noqa: SLF001 (same)
 
     def _check_errors_again(self) -> None:
         """Run again each check that shows an error, in the order of `check`, and no other."""
@@ -461,12 +590,29 @@ class FormView(View):
 
         As last checked: a check that hasn't run yet passes (see `check`).
         """
+        return self._passes(is_usable=True)
+
+    def _passes(self, *, is_usable: bool) -> bool:
+        """Get `is_valid`; not `is_usable`, the form is in a hidden or disabled view.
+
+        Code can set a value that a field refuses there, where the user can't change it: it counts
+        for nothing.
+        """
         if _shows_error(self.log_view):
             return False
-        return all(
-            row.is_valid if isinstance(row, FormView) else not row.is_invalid
-            for row in self.field_rows
-        )
+        usable: set[int] = set()
+        if is_usable:
+            usable = {id(row) for _, row in _rows_in(self, hidden=False, disabled=False)}
+        for row in self.field_rows:
+            if isinstance(row, FormView):
+                passes = row.is_valid if id(row) in usable else row._passes(is_usable=False)  # noqa: SLF001 (a nested form)
+            else:
+                passes = not row.is_invalid or (
+                    id(row) not in usable and _fails_by_refusal_only(row)
+                )
+            if not passes:
+                return False
+        return True
 
     def _show_failing_check(self) -> None:
         """Show the first failing check when none shows, e.g. by showing its row's tab.
@@ -482,25 +628,33 @@ class FormView(View):
             parent._show_view(child)  # noqa: SLF001 (View's hook for this)
 
 
+def _fails_by_refusal_only(row: FormRowView) -> bool:
+    """Tell whether `row` is invalid for a value that its field refuses, not for an app's check."""
+    return isinstance(row, _RefusingRowView) and row._shows_refusal and not row.has_form_error  # noqa: SLF001 (a row's own check)
+
+
 def _shows_error(log: LogMixin) -> bool:
     """Tell whether the message of `log` is an error, such as a failing check's."""
     return log.log_type is LogType.ERROR and log.log_message != ""
 
 
-def _rows_in(view: View, *, hidden: bool) -> list[tuple[list[View], Union[FormRowView, FormView]]]:
+def _rows_in(
+    view: View, *, hidden: bool, disabled: bool = True
+) -> list[tuple[list[View], Union[FormRowView, FormView]]]:
     """Get each row or form in `view`'s views, in order, after the views down to it.
 
     The views start with `view`. Not the rows of a nested form, nor of a dialog; nor, unless
-    `hidden`, those in a hidden view.
+    `hidden`, those in a hidden view, nor, unless `disabled`, those in a disabled one.
     """
     rows: list[tuple[list[View], Union[FormRowView, FormView]]] = []
     for child in view.children_views:
-        if not hidden and not child.is_visible:
+        if (not hidden and not child.is_visible) or (not disabled and not child.is_enabled):
             continue
         if isinstance(child, (FormRowView, FormView)):
             rows.append(([view], child))
         elif child._is_laid_out:  # noqa: SLF001 (View's hook for this)
-            rows.extend(([view, *parents], row) for parents, row in _rows_in(child, hidden=hidden))
+            inner = _rows_in(child, hidden=hidden, disabled=disabled)
+            rows.extend(([view, *parents], row) for parents, row in inner)
     return rows
 
 

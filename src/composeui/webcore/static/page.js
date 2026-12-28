@@ -620,6 +620,13 @@
   document.addEventListener("input", function (event) {
     var field = /** @type {HTMLInputElement} */ (event.target);
     if (!("typedText" in field.dataset)) return;
+    /* outside a form, a field refusing its value: the server marks it again once left */
+    var refused = field.closest("[data-refused]");
+    if (refused !== null) {
+      refused.removeAttribute("data-refused");
+      refused.removeAttribute("aria-invalid"); /* a date range's */
+      field.removeAttribute("aria-invalid");
+    }
     var text = typedTexts.get(field.id);
     if (text === undefined) {
       text = {sent: field.defaultValue, known: field.defaultValue, posts: [], hasFailed: false,

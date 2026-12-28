@@ -159,13 +159,12 @@ a form. `jobs_poll` runs no event: its response sends the changes that the threa
   general path, which writes the root each time.
 - **Updates.** When a rendered attribute changes, the renderer can mark itself dirty.
   `collect_dirty` records dirty renderers during a request or a handover from a worker thread.
-  `render_dirty` returns out-of-band (OOB) swaps for their fragments that are in the page,
-  even if they are hidden. It omits a fragment if another swap already includes it. It looks
-  for the other fragments' ids only in a fragment with an `id="` besides its own.
-  `hx-swap="none"` prevents the normal swap, but an OOB swap can still replace the sender.
-  A text field handles a user edit inside `stop_refresh()` to avoid replacing the field while
-  the user types. If the user leaves a numeric field with text that does not parse, the
-  renderer marks the field dirty so the response restores the view's value.
+  `render_dirty` returns out-of-band (OOB) swaps for their fragments that are in the page, even if
+  they are hidden. It omits a fragment if another swap already includes it. It looks for the other
+  fragments' ids only in a fragment with an `id="` besides its own. `hx-swap="none"` prevents the
+  normal swap, but an OOB swap can still replace the sender. A text field handles a user edit inside
+  `stop_refresh()` to avoid replacing the field while the user types. If the user leaves a number or
+  date field on a text that the field can't read, the text stays, and the view refuses it.
 - **What the page shows.** The session records the language, the title and the jobs' poller as the
   page last got them (`_page_parts`), and the page's address (`_address`). Each answer sends those
   that changed since: an event's, a jobs poll's and a widget's fragment's alike. After a lost

@@ -98,8 +98,9 @@ dialog.form.name.text = "Main pipe"
   constructor or in an assignment. A subclass of `FormDialogView` with its own `form`
   works too, but a type checker reads its `form` as a `FormView`.
 - **The same dialog.** Both classes have the same renderers and the same behavior.
-- **OK follows the checks.** The user cannot press OK while a check of the form fails.
-  `is_accept_enabled` follows the checks as they run.
+- **OK follows the checks.** The user cannot press OK while a check of the form fails, or while a
+  field [refuses its value](../user-guide/forms.md#values-that-a-field-refuses). `is_accept_enabled`
+  follows the checks as they run.
 - **OK runs every check.** Accepting runs every check first, even a check that the user
   has not triggered yet. The dialog stays open while a check fails. `FormView.check` runs
   all the checks, and `is_valid` tells whether they pass.

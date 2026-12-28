@@ -405,6 +405,11 @@ class WebDriver:
             renderer = renderer.get_renderer(part)
         return _element(self._page(), _widget_id(renderer)).attributes.get("title") or ""
 
+    def is_invalid(self, view: View) -> bool:
+        field = _element(self._page(), _widget_id(view.renderer))
+        marks = [field.attributes, *(attributes for _, attributes in field.descendants)]
+        return any(attributes.get("aria-invalid") == "true" for attributes in marks)
+
     def row_label(self, view: View) -> Optional[str]:
         renderer = view.renderer
         assert isinstance(renderer, RendererContainer)  # a form row's

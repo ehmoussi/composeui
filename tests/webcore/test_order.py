@@ -1306,7 +1306,7 @@ class _PartsMainView(MainView):
         ("site", {"event": "search", "search": "ha"}, "list"),
         ("mesh", {"event": "browse"}, "files"),
         ("script", {"event": "input", "value": "x = 1"}, "colors"),
-        ("days", {"event": "change", "end": "0", "value": "soon"}, "start"),
+        ("days", {"event": "change", "end": "0", "value": "2026-01-02"}, "start"),
         # by the app's code
         ("tabs", {"event": "click"}, "tab-0-label"),
         ("dataset", {"event": "click"}, "name"),

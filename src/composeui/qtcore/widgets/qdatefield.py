@@ -30,12 +30,16 @@ class QDateField(QWidget):
     """A field typing a date as `date_format` says, then a button opening a calendar.
 
     Qt's date edit can't be empty: this field can, meaning no date. `date_edited` reports
-    the user's dates, typed or picked, and None once the field is emptied; text that isn't
-    a date reports nothing, and leaving the field puts the date back. The calendar, a
-    popup, offers the dates from `minimum` to `maximum`, named in the system's language.
-    `text_changed` reports the user's text, typed or picked, not the dates set by code.
+    the user's dates, typed or picked, and None once the field is emptied, or left on a text
+    that isn't a date, which stays (`is_unread`). The calendar, a popup, offers the dates from
+    `minimum` to `maximum`, named in the system's language. `text_changed` reports the user's
+    text, typed or picked, not the dates set by code.
     """
 
+    #: `is_unread` changed as the user typed or picked, before `date_edited` reports the date
+    unread_changed = QtSignal(bool)
+    #: the user left the field, pressed Enter or picked a date, after the other signals
+    edit_finished = QtSignal()
     #: the user typed or picked a date (a `datetime.date`), or emptied the field (None)
     date_edited = QtSignal(object)
     #: the user changed the text: typed it, or picked a date that the field now shows
@@ -45,13 +49,16 @@ class QDateField(QWidget):
         super().__init__(*args, **kwargs)
         self._date: Optional[datetime.date] = None
         self._date_format = ISO_DATE_FORMAT
+        #: whether the user's text isn't a date, maybe half typed: `date_edited` still reported
+        #: the date before it, until the user leaves the field
+        self.is_unread = False
         layout = QHBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(2)
         self.line_edit = QLineEdit()
         self.line_edit.textEdited.connect(self._read_text)
         self.line_edit.textEdited.connect(self.text_changed)
-        self.line_edit.editingFinished.connect(self._show_date)
+        self.line_edit.editingFinished.connect(self._leave)
         layout.addWidget(self.line_edit)
         self.button = QToolButton()
         self.button.setArrowType(Qt.ArrowType.DownArrow)
@@ -64,11 +71,13 @@ class QDateField(QWidget):
 
     def set_date(self, value: Optional[datetime.date]) -> None:
         self._date = value
+        self.is_unread = False
         self._show_date()
 
     def set_date_format(self, date_format: str) -> None:
         self._date_format = date_format
-        self._show_date()
+        if not self.is_unread:
+            self._show_date()
 
     def set_range(self, minimum: Optional[datetime.date], maximum: Optional[datetime.date]) -> None:
         first = _CALENDAR_FIRST if minimum is None else _qdate(minimum)
@@ -95,21 +104,40 @@ class QDateField(QWidget):
 
     def _read_text(self, text: str) -> None:
         if text.strip() == "":
+            self._set_unread(is_unread=False)
             self._edit(None)
             return
         try:
             value = parse_date(text, self._date_format)
         except ValueError:
-            return  # not a date yet, e.g. halfway through typing one
+            # not a date yet, e.g. halfway through typing one: the date stays until the user
+            # leaves the field, so that an app filtering its rows doesn't show them all
+            self._set_unread(is_unread=True)
+            return
+        self._set_unread(is_unread=False)
         self._edit(value)
+
+    def _set_unread(self, *, is_unread: bool) -> None:
+        if is_unread != self.is_unread:
+            self.is_unread = is_unread
+            self.unread_changed.emit(is_unread)
+
+    def _leave(self) -> None:
+        if self.is_unread:
+            self._edit(None)
+        else:
+            self._show_date()
+        self.edit_finished.emit()
 
     def _pick(self, value: QDate) -> None:
         # `close`, not `hide`: it also releases the popup's window, which WSLg's
         # compositor could otherwise keep drawing (see `release_when_hidden`)
         self.calendar.close()
         picked = datetime.date(value.year(), value.month(), value.day())
+        self._set_unread(is_unread=False)
         if picked == self._date:
             self._show_date()  # e.g. over a date half typed
+            self.edit_finished.emit()
             return
         self._date = picked
         # the date shown at once, before the app's work on it: Qt would paint the field only
@@ -120,6 +148,7 @@ class QDateField(QWidget):
         text = self.line_edit.text()
         self.date_edited.emit(picked)
         self.text_changed.emit(text)
+        self.edit_finished.emit()
 
     def _edit(self, value: Optional[datetime.date]) -> None:
         if value != self._date:
@@ -136,11 +165,15 @@ class QDateRangeField(QWidget):
     """Two date fields, the start and the end of a range, with a dash between them.
 
     `end_edited` reports the user's dates for an end: its index (0 the start, 1 the end)
-    and the date, None once the field is emptied.
+    and the date, None for no date (see `QDateField`).
     """
 
     #: the user typed or picked a date for an end: its index and the date, or None
     end_edited = QtSignal(int, object)
+    #: a field's `is_unread` changed: its end's index and the new state, before `end_edited`
+    unread_changed = QtSignal(int, bool)
+    #: the user finished the edit of an end (see `QDateField`)
+    edit_finished = QtSignal()
 
     def __init__(self, *args: Any, **kwargs: Any) -> None:
         super().__init__(*args, **kwargs)
@@ -153,6 +186,10 @@ class QDateRangeField(QWidget):
         layout.addWidget(self.end)
         self.start.date_edited.connect(self._start_edited)
         self.end.date_edited.connect(self._end_edited)
+        self.start.unread_changed.connect(self._start_unread_changed)
+        self.end.unread_changed.connect(self._end_unread_changed)
+        self.start.edit_finished.connect(self.edit_finished)
+        self.end.edit_finished.connect(self.edit_finished)
 
     @property
     def fields(self) -> tuple[QDateField, QDateField]:
@@ -163,3 +200,9 @@ class QDateRangeField(QWidget):
 
     def _end_edited(self, value: Optional[datetime.date]) -> None:
         self.end_edited.emit(1, value)
+
+    def _start_unread_changed(self, is_unread: bool) -> None:
+        self.unread_changed.emit(0, is_unread)
+
+    def _end_unread_changed(self, is_unread: bool) -> None:
+        self.unread_changed.emit(1, is_unread)
