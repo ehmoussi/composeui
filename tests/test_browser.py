@@ -17009,6 +17009,84 @@ def test_typing_in_a_table_s_search_keeps_the_caret_while_its_rows_update(
     expect(search).to_have_js_property("selectionStart", 2)
 
 
+@define_view
+class _MeasuredRoomsMainView(SortedRoomsMainView):
+    """The sorted rooms, whose temperatures change without the user searching them."""
+
+    measure: ButtonView = child(ButtonView, text="Measure")
+
+    @override
+    def __attrs_post_init__(self) -> None:
+        super().__attrs_post_init__()
+        self.measures = 0
+        self.measure.clicked.connect(self._measure)
+
+    def _measure(self) -> None:
+        self.measures += 1
+        self.rooms.records = [
+            attrs.evolve(room, temperature=30 + self.measures) for room in self.rooms.records
+        ]
+
+
+def test_a_table_s_search_keeps_what_the_user_types_as_new_rows_come(browser: Browser) -> None:
+    with _page_of(browser, _MeasuredRoomsMainView()) as page:
+        search = page.get_by_label("Search", exact=True)
+        clear = page.get_by_role("button", name="Clear the search")
+        rows = page.get_by_role("row")
+        posts: list[str] = []
+        page.on("request", lambda request: posts.append(request.post_data or ""))
+        _pause_clock(page)
+        held = _hold_the_first(page)
+        page.get_by_role("button", name="Measure").click()
+        _wait_for_held(page, held, 1)
+        search.press_sequentially("Bdroom")
+        search.press("Home")
+        search.press("ArrowRight")  # not posted yet: the clock is stopped
+
+        _let_go(page, held, is_paused=True)
+        expect(rows.filter(has_text="31")).to_have_count(4)
+        expect(search).to_have_value("Bdroom")
+        expect(search).to_be_focused()
+        expect(search).to_have_js_property("selectionStart", 1)
+        expect(clear).to_be_visible()
+
+        search.press("e")
+        with _received(page):
+            search.press("Enter")  # at once
+        expect(rows.filter(has_text="31")).to_have_count(1)
+        expect(search).to_have_value("Bedroom")
+
+        # emptied by its button while the rows that the search found are on their way
+        page.unroute("**/_composeui/widget/**")
+        held = _hold_the_first(page)
+        page.get_by_role("button", name="Measure").click()
+        _wait_for_held(page, held, 1)
+        with _received(page):
+            clear.click()
+        _let_go(page, held, is_paused=True)
+        expect(rows.filter(has_text="32")).to_have_count(4)
+        expect(search).to_have_value("")
+        expect(clear).to_be_hidden()
+        page.clock.run_for(1000)
+        # each text once: a user who leaves the search posts nothing more
+        searches = [parse_qs(post, keep_blank_values=True).get("search") for post in posts]
+        assert [search for search in searches if search is not None] == [["Bedroom"], [""]]
+
+
+def test_enter_in_a_table_s_search_posts_again_a_text_that_the_network_lost(
+    browser: Browser,
+) -> None:
+    with _page_of(browser, _MeasuredRoomsMainView()) as page:
+        search = page.get_by_label("Search", exact=True)
+        _pause_clock(page)
+        search.press_sequentially("Bedroom")
+        with _cut(page), _received(page):
+            search.press("Enter")
+        with _received(page):
+            search.press("Enter")
+        expect(page.get_by_text("1 of 4")).to_be_visible()
+
+
 def test_a_table_s_search_button_or_escape_empties_it_and_shows_every_row(rooms_page: Page) -> None:
     page = rooms_page
     page.goto("/")
