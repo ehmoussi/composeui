@@ -33,6 +33,8 @@ from composeui.core.view import (
     MeshPick,
     MeshView,
     OtherCells,
+    UndeformedEdges,
+    UndeformedSurface,
 )
 from composeui.webcore._renderers import graphics
 from composeui.webcore.session import WebSession
@@ -1104,6 +1106,30 @@ def test_a_mesh_view_gives_its_page_the_fit_of_the_deformed_mesh(
     assert _mesh_spec(beam_client, view)["fit"]["focal_point"] == [-3, 0.5, 0.5]
     view.deformation = None
     assert _mesh_spec(beam_client, view)["fit"] == undeformed
+
+
+def test_a_mesh_view_gives_its_page_how_to_draw_the_mesh_before_its_deformation_and_fits_both(
+    beam: BeamMainView, beam_client: TestClient
+) -> None:
+    view = beam.beam
+    view.mesh = _fielded_pair()
+    view.deformation = "Displacement"
+    # x along x, turned back: the two cubes go from -4 to 0, and were from 0 to 2
+    view.deformation_scale = -3
+    alone = _mesh_spec(beam_client, view)
+    assert alone["undeformed"] is None
+    assert alone["fit"]["focal_point"] == [-2, 0.5, 0.5]
+    view.undeformed = UndeformedEdges()
+    beside = _mesh_spec(beam_client, view)
+    assert beside["undeformed"] == {
+        "shape": "edges",
+        "opacity": 1,
+        "colors": ["#a0a0a0", "#707070"],  # in the light theme, and the dark one
+    }
+    assert beside["fit"]["focal_point"] == [-1, 0.5, 0.5]
+    view.undeformed = UndeformedSurface(opacity=0.4)
+    beside = _mesh_spec(beam_client, view)
+    assert (beside["undeformed"]["shape"], beside["undeformed"]["opacity"]) == ("surface", 0.4)
 
 
 def test_a_mesh_view_at_the_user_s_camera_lets_go_of_the_mesh_that_it_fitted_before(

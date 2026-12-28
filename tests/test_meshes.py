@@ -16,6 +16,7 @@ from hypothesis import strategies as st
 from composeui.core._views import meshes
 from composeui.core._views.meshes import (
     MeshHoverText,
+    MeshMove,
     MeshSpot,
     cells_outside,
     corner_numbers,
@@ -38,6 +39,8 @@ from composeui.core.view import (
     MeshField,
     MeshView,
     OtherCells,
+    UndeformedEdges,
+    UndeformedSurface,
     child,
     define_view,
 )
@@ -436,19 +439,40 @@ def test_a_fit_fills_the_view_with_the_cells_where_a_deformation_moves_them() ->
     # down by x: at a scale of 5, the free end goes from 0 to -15
     displacement = np.column_stack([np.zeros((len(points), 2)), -points[:, 0]])
     moved = points + 5 * displacement
-    whole = mesh_fit(mesh, [], OtherCells.HIDDEN, CameraPreset.FRONT, (displacement, 5))
+    whole = mesh_fit(mesh, [], OtherCells.HIDDEN, CameraPreset.FRONT, MeshMove(displacement, 5))
     assert whole.focal_point == (1.5, 0.5, -7)
     assert _share(whole.camera(1.0), moved) == pytest.approx(0.9)
     # the last cube alone, its points from x = 2 to 3
-    end = mesh_fit(mesh, ["end"], OtherCells.HIDDEN, CameraPreset.FRONT, (displacement, 5))
+    end = mesh_fit(mesh, ["end"], OtherCells.HIDDEN, CameraPreset.FRONT, MeshMove(displacement, 5))
     assert end.focal_point == (2.5, 0.5, -12)
     assert _share(end.camera(1.0), moved[points[:, 0] >= 2]) == pytest.approx(0.9)
+
+
+def test_a_fit_holds_the_cells_before_and_after_a_deformation_moves_them() -> None:
+    # two triangles far from each other: the second one alone in the group "end"
+    points = np.array(
+        [[0, 0, 0], [1, 0, 0], [0, 1, 0], [6, 0, 0], [8, 0, 0], [6, 1, 0]], dtype=float
+    )
+    mesh = Mesh(points, {CellType.TRIANGLE: [[0, 1, 2], [3, 4, 5]]}, {"end": [1]})
+    # the second triangle alone moves, by -3, 2 and -1: along each axis, the box goes from an
+    # end of the points before to an end of the points moved
+    displacement = np.zeros((6, 3))
+    displacement[3:] = [-3, 2, -1]
+    move = MeshMove(displacement, 1, fits_undeformed=True)
+    whole = mesh_fit(mesh, [], OtherCells.HIDDEN, CameraPreset.ISO, move)
+    assert whole.focal_point == (4, 1.5, -0.5)
+    end = mesh_fit(mesh, ["end"], OtherCells.HIDDEN, CameraPreset.ISO, move)
+    assert end.focal_point == (5.5, 1.5, -0.5)
+    # the other way: the other end of each
+    back = MeshMove(displacement, -1, fits_undeformed=True)
+    fit = mesh_fit(mesh, ["end"], OtherCells.HIDDEN, CameraPreset.ISO, back)
+    assert fit.focal_point == (8.5, -0.5, 0.5)
 
 
 def test_a_deformation_out_of_a_flat_mesh_s_plane_keeps_its_side() -> None:
     plate = Mesh([[0, 0, 0], [2, 0, 0], [2, 2, 0]], {CellType.TRIANGLE: [[0, 1, 2]]})
     displacement = np.array([[0, 0, 0], [0, 0, 0], [0, 0, 1.0]])
-    fit = mesh_fit(plate, [], OtherCells.TRANSPARENT, None, (displacement, 4))
+    fit = mesh_fit(plate, [], OtherCells.TRANSPARENT, None, MeshMove(displacement, 4))
     assert fit.direction == (0, 0, 1)
     assert fit.focal_point == (1, 1, 2)
 
@@ -463,13 +487,13 @@ def test_a_deformation_too_large_to_draw_keeps_the_fit_of_the_mesh(
 ) -> None:
     mesh = Mesh([[0, 0, 0], [2, 2, 2]], {CellType.LINE: [[0, 1]]})
     displacement = np.array([[-value, 0, 0], [value, 0, 0]])
-    fit = mesh_fit(mesh, [], OtherCells.TRANSPARENT, None, (displacement, scale))
+    fit = mesh_fit(mesh, [], OtherCells.TRANSPARENT, None, MeshMove(displacement, scale))
     assert fit == mesh_fit(mesh, [], OtherCells.TRANSPARENT, None)
 
 
 def test_a_mesh_without_points_has_the_same_fit_with_a_deformation() -> None:
     mesh = Mesh(np.zeros((0, 3)), {})
-    fit = mesh_fit(mesh, [], OtherCells.TRANSPARENT, None, (np.zeros((0, 3)), 2))
+    fit = mesh_fit(mesh, [], OtherCells.TRANSPARENT, None, MeshMove(np.zeros((0, 3)), 2))
     assert fit == mesh_fit(mesh, [], OtherCells.TRANSPARENT, None)
 
 
@@ -538,12 +562,14 @@ def test_a_mesh_view_state_keeps_its_camera_groups_field_and_deformation_but_not
     original.mesh.field_range = (0, 1)
     original.mesh.deformation = "Displacement"
     original.mesh.deformation_scale = 50
+    original.mesh.undeformed = UndeformedSurface()
     path = tmp_path / "mesh.json"
     original.save_state(path)
     saved = json.loads(path.read_text())["views"]["mesh"]
     assert "mesh" not in saved
     assert "field_range" not in saved
     assert "color_scale" not in saved
+    assert "undeformed" not in saved
     restored = MeshMainView()
     restored.load_state(path)
     assert restored.mesh.camera == camera
@@ -1123,6 +1149,15 @@ def test_a_mesh_view_refuses_a_range_it_cannot_color_by(field_range: tuple[float
 def test_a_mesh_view_refuses_edges_it_cannot_draw(arguments: dict[str, Any], message: str) -> None:
     with pytest.raises(ValueError, match=message):
         MeshView(**arguments)
+
+
+@pytest.mark.parametrize("look", [UndeformedEdges, UndeformedSurface])
+@pytest.mark.parametrize("opacity", [-0.1, 1.1, math.nan])
+def test_the_mesh_before_its_deformation_refuses_an_opacity_out_of_0_to_1(
+    look: type[Union[UndeformedEdges, UndeformedSurface]], opacity: float
+) -> None:
+    with pytest.raises(ValueError, match="opacity"):
+        look(opacity=opacity)
 
 
 def _mixed_block() -> tuple[Any, dict[CellType, Any]]:

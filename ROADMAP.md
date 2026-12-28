@@ -262,9 +262,6 @@ Not on Textual.
 - **Groups of a dataset of blocks** (Next). `Mesh.from_vtk` of a `vtkMultiBlockDataSet` or a
   `vtkPartitionedDataSetCollection`, as ParaView's readers of MED and Exodus files make one: each
   block, a group of the file, becomes a group of the mesh, and the blocks share their points.
-- **The mesh as it is beside its deformation** (Later). With `deformation`, the edges of the
-  mesh before it moves, in grey, as ParaView's reference outline: the user sees how far each
-  part moved.
 - **A deformation scale that the view picks** (Later). A scale that makes the largest
   displacement a share of the mesh's size, such as a tenth, as a solver's viewer offers: the app
   then needs no scale of its own for each result.

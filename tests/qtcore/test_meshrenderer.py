@@ -55,6 +55,8 @@ from composeui.core.view import (
     OtherCells,
     PageView,
     Router,
+    UndeformedEdges,
+    UndeformedSurface,
     View,
     child,
     define_view,
@@ -1303,9 +1305,18 @@ def _wheel(canvas: QWidget, position: QPoint, delta: QPoint) -> None:
     QApplication.sendEvent(canvas, event)
 
 
+def _shown_beside(qtbot: QtBot) -> tuple[_MeshMainView, Any]:
+    """Show two deformed cubes in a window, with their edges before the deformation."""
+    view, widget = _shown_mesh(qtbot)
+    view.mesh.mesh = _fielded_cubes()
+    view.mesh.deformation = "Displacement"
+    view.mesh.undeformed = UndeformedEdges()
+    return view, widget
+
+
 @pytest.mark.usefixtures("vtk_shown")
 def test_a_mesh_view_follows_a_dark_palette(qtbot: QtBot) -> None:
-    view, widget = _shown_mesh(qtbot)
+    view, widget = _shown_beside(qtbot)
     view.mesh.shown_groups = ["left"]
     light_grey = _actor_faces_and_colors(widget)[1][1]
     palette = widget.palette()
@@ -1316,6 +1327,8 @@ def test_a_mesh_view_follows_a_dark_palette(qtbot: QtBot) -> None:
     assert group_color == _rgb(series_color(0, is_dark=True))
     assert _is_grey(other_color)
     assert other_color != light_grey
+    before = widget.undeformed.drawn[0][1].GetProperty().GetColor()
+    assert before == pytest.approx(_rgb(MESH_OTHER_GREY[True]), abs=1e-3)
 
 
 @pytest.mark.usefixtures("vtk_shown")
@@ -1633,6 +1646,88 @@ def test_a_mesh_view_fits_the_deformed_mesh_until_the_user_moves_it(qtbot: QtBot
     assert widget.camera().focal_point == pytest.approx((3, 0.5, 0.5))
 
 
+def _undeformed_x_spans(widget: Any) -> list[tuple[float, float]]:
+    """Get the lowest and the highest x of what is drawn of the mesh before its deformation."""
+    actors = [actor for _surface, actor in widget.undeformed.drawn]
+    # these and the mesh's own: nothing that was drawn before stays
+    shown = widget.renderer.GetActors()
+    assert shown.GetNumberOfItems() == len(widget.actors) + len(actors)
+    assert all(shown.IsItemPresent(actor) for actor in actors)
+    return [actor.GetBounds()[:2] for actor in actors if actor.GetVisibility()]
+
+
+@pytest.mark.usefixtures("vtk_shown")
+def test_the_mesh_before_its_deformation_stays_where_it_was_beside_the_deformed_one(
+    qtbot: QtBot,
+) -> None:
+    view, widget = _shown_mesh(qtbot)
+    mesh = view.mesh
+    mesh.mesh = _fielded_cubes()
+    mesh.undeformed = UndeformedEdges()
+    assert _undeformed_x_spans(widget) == []  # nothing moves
+    # the displacement is x along x: a point at x moves to x + scale * x
+    mesh.deformation = "Displacement"
+    assert _undeformed_x_spans(widget) == [(0, 2)]
+    # another scale, field or look: the same actors, whose surfaces the GPU has
+    drawn = list(widget.undeformed.drawn)
+    mesh.deformation_scale = 3
+    mesh.shown_field = "Cell"
+    assert _x_spans(widget) == [(0, 8)]
+    prop = drawn[0][1].GetProperty()
+    assert (prop.GetRepresentationAsString(), prop.GetOpacity()) == ("Wireframe", 1)
+    mesh.edge_width = 2.5
+    assert prop.GetLineWidth() == 2.5
+    mesh.undeformed = UndeformedSurface(opacity=0.4)
+    assert (prop.GetRepresentationAsString(), prop.GetOpacity()) == ("Surface", 0.4)
+    assert prop.GetColor() == pytest.approx(_rgb(MESH_OTHER_GREY[False]), abs=1e-3)
+    assert widget.undeformed.drawn == drawn
+    # the groups shown, not the other cells
+    mesh.shown_groups = ["right"]
+    assert _undeformed_x_spans(widget) == [(1, 2)]
+    mesh.shown_groups = []
+    # an animation through a scale of 0 makes nothing again
+    drawn = list(widget.undeformed.drawn)
+    mesh.deformation_scale = 0
+    assert _undeformed_x_spans(widget) == []
+    mesh.deformation_scale = 1
+    assert _undeformed_x_spans(widget) == [(0, 2)]
+    assert widget.undeformed.drawn == drawn
+    mesh.deformation = None
+    assert _undeformed_x_spans(widget) == []
+    mesh.deformation = "Displacement"
+    assert _undeformed_x_spans(widget) == [(0, 2)]
+    mesh.undeformed = None
+    assert _undeformed_x_spans(widget) == []
+    mesh.undeformed = UndeformedEdges()
+    mesh.mesh = None
+    assert _undeformed_x_spans(widget) == []
+
+
+@pytest.mark.usefixtures("vtk_shown")
+def test_a_mesh_view_fits_the_mesh_before_its_deformation_too_while_it_shows(qtbot: QtBot) -> None:
+    view, widget = _shown_mesh(qtbot)
+    view.mesh.mesh = _fielded_cubes()
+    view.mesh.deformation = "Displacement"
+    view.mesh.deformation_scale = -3  # the two cubes go from -4 to 0, and were from 0 to 2
+    assert widget.camera().focal_point == pytest.approx((-2, 0.5, 0.5))
+    view.mesh.undeformed = UndeformedSurface()
+    assert widget.camera().focal_point == pytest.approx((-1, 0.5, 0.5))
+    view.mesh.deformation_scale = -4
+    assert widget.camera().focal_point == pytest.approx((-2, 0.5, 0.5))
+    view.mesh.camera = CameraPreset.TOP
+    assert widget.camera().focal_point == pytest.approx((-2, 0.5, 0.5))
+    view.mesh.undeformed = None
+    assert widget.camera().focal_point == pytest.approx((-3, 0.5, 0.5))
+    # the camera of the app stays, and the image is deep enough for what comes beside
+    camera = MeshCamera(position=(20, 0.5, 0.5), focal_point=(-3, 0.5, 0.5))
+    view.mesh.camera = camera
+    view.mesh.undeformed = UndeformedSurface()
+    assert _same_camera(widget.camera(), camera)
+    nearest, _farthest = widget.renderer.GetActiveCamera().GetClippingRange()
+    # the mesh before goes up to x = 2, the deformed one to 0: VTK adds a margin to both
+    assert nearest < 15
+
+
 def _colors_in(image: QImage, top: int, bottom: int) -> list[QColor]:
     """Get the colors of every other pixel of `image`'s rows from `top` to `bottom`."""
     return [
@@ -1679,7 +1774,7 @@ def test_a_user_saves_the_mesh_view_s_image_light_and_twice_as_large_under_a_dar
     monkeypatch: pytest.MonkeyPatch,
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    view, widget = _shown_mesh(qtbot)
+    view, widget = _shown_beside(qtbot)
     window = _dark_window(qtbot, widget)
     picked = ["", "beam", "beam field.png", "missing/beam.png"]
     asked: list[tuple[str, str, str]] = []

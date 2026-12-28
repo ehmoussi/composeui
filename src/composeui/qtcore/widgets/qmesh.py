@@ -81,7 +81,14 @@ from composeui.core._views.meshes import (
     mesh_faces,
 )
 from composeui.core.chartcolors import series_color
-from composeui.core.view import FieldLocation, Mesh, MeshCamera, OtherCells
+from composeui.core.view import (
+    FieldLocation,
+    Mesh,
+    MeshCamera,
+    OtherCells,
+    UndeformedEdges,
+    UndeformedSurface,
+)
 from composeui.qtcore.widgets.qcolorlegend import QColorLegend
 from composeui.qtcore.widgets.qopengl import use_vtk_profile_by_default, with_vtk_profile
 from composeui.qtcore.widgets.qplaintext import plain_label
@@ -866,6 +873,68 @@ class HoverLabel(QLabel):
         return max(0, round(at - MESH_HOVER_GAP - size if past + size > room else past))
 
 
+class _Undeformed:
+    """The surfaces of a mesh before its deformation, drawn in grey beside the deformed ones."""
+
+    def __init__(self, renderer: vtkRenderer) -> None:
+        self._renderer = renderer
+        #: None: nothing is drawn
+        self.look: UndeformedEdges | UndeformedSurface | None = None
+        #: each surface drawn, with its actor
+        self.drawn: list[tuple[vtkPolyData, vtkActor]] = []
+
+    def show(self, surfaces: list[vtkPolyData], *, is_moved: bool) -> None:
+        """Draw `surfaces` as `QMesh` made them: without a displacement or a field's values.
+
+        Unless the deformation moves the mesh, `is_moved`, they stay hidden: the GPU keeps
+        them for an animation that goes through a scale of 0.
+        """
+        if self.look is None:
+            surfaces = []
+        self._draw(surfaces)
+        for _surface, actor in self.drawn:
+            actor.SetVisibility(is_moved)
+
+    def _draw(self, surfaces: list[vtkPolyData]) -> None:
+        # the same actors for the same surfaces, such as at another scale: the GPU has theirs
+        if [id(surface) for surface, _actor in self.drawn] == [id(surface) for surface in surfaces]:
+            return
+        for _surface, actor in self.drawn:
+            self._renderer.RemoveActor(actor)
+        self.drawn = [(surface, self._add_actor(surface)) for surface in surfaces]
+
+    def _add_actor(self, surface: vtkPolyData) -> vtkActor:
+        mapper = vtkPolyDataMapper()
+        mapper.SetInputData(surface)
+        mapper.ScalarVisibilityOff()
+        actor = vtkActor()
+        actor.SetMapper(mapper)
+        actor.GetProperty().SetAmbient(MESH_AMBIENT)
+        actor.GetProperty().SetDiffuse(1 - MESH_AMBIENT)
+        self._renderer.AddActor(actor)
+        return actor
+
+    def style(self, color: str, edge_width: float, line_width: float) -> None:
+        """Draw what shows in `color`, its edges and its line cells as wide as these pixels."""
+        look = self.look
+        if look is None:
+            return
+        for _surface, actor in self.drawn:
+            prop = actor.GetProperty()
+            prop.SetColor(*_rgb(color))
+            prop.SetOpacity(look.opacity)
+            if isinstance(look, UndeformedEdges):
+                prop.SetRepresentationToWireframe()
+                prop.LightingOff()  # an edge has no side for the lamp
+                prop.SetLineWidth(edge_width)
+            elif isinstance(look, UndeformedSurface):
+                prop.SetRepresentationToSurface()
+                prop.LightingOn()
+                prop.SetLineWidth(line_width)
+            else:
+                assert_never(look)
+
+
 class QMesh(QWidget):
     """A title above a VTK view of a mesh's surface, which the user rotates, pans and zooms."""
 
@@ -938,6 +1007,8 @@ class QMesh(QWidget):
         self._picked: list[_PickSurface] | None = None
         #: each actor's filter that moves its points, while a deformation shows
         self._warps: list[vtkWarpVector] = []
+        #: draws the mesh before its deformation, in grey
+        self.undeformed = _Undeformed(self.renderer)
         #: the field's colors, which the groups' actors map its positions through
         self.lookup_table: vtkLookupTable | None = None
         self._edges = True
@@ -1001,6 +1072,7 @@ class QMesh(QWidget):
                 _fill_table(self.lookup_table, scale)
             for warp in self._warps:
                 warp.SetScaleFactor(deformation_scale)
+            self._show_undeformed()
             self.canvas.update()
             return
         self._shown = shown
@@ -1015,7 +1087,30 @@ class QMesh(QWidget):
             self._surfaces = self._picked = None  # let go of a mesh that no longer shows
         else:
             self._add_actors(mesh, groups, other_cells, coloring)
+        self._show_undeformed()
         self.canvas.update()
+
+    def set_undeformed(self, undeformed: UndeformedEdges | UndeformedSurface | None) -> None:
+        """Draw the mesh before its deformation in grey too, as `undeformed` says, or not."""
+        self.undeformed.look = undeformed
+        self._show_undeformed()
+        # the camera of the app or the user stays: nothing else shows it what came
+        self.renderer.ResetCameraClippingRange()
+        self.canvas.update()
+
+    def _show_undeformed(self) -> None:
+        """Draw the surfaces of the mesh or its groups where they are without the deformation."""
+        displacement, scale = self._deformation
+        drawn = [] if self._surfaces is None or displacement is None else self._surfaces[2]
+        self.undeformed.show(
+            [surface for surface, index in drawn if index is not None], is_moved=scale != 0
+        )
+        self._style_undeformed()
+
+    def _style_undeformed(self, scale: int = 1) -> None:
+        """Give the mesh before its deformation its look, its lines `scale` times as wide."""
+        grey = MESH_OTHER_GREY[self._is_dark()]
+        self.undeformed.style(grey, self._edge_width * scale, MESH_LINE_WIDTH * scale)
 
     def _add_actors(
         self,
@@ -1086,6 +1181,7 @@ class QMesh(QWidget):
         for actor in self.actors:
             actor.GetProperty().SetEdgeWidth(width)
             actor.GetProperty().SetEdgeColor(*_rgb(color))
+        self._style_undeformed()
         self.canvas.update()
 
     def set_orientation_axes(self, *, shown: bool) -> None:
@@ -1240,6 +1336,7 @@ class QMesh(QWidget):
         for actor in self.actors:  # lines and edges as thick as on the screen
             actor.GetProperty().SetLineWidth(MESH_LINE_WIDTH * IMAGE_SCALE)
             actor.GetProperty().SetEdgeWidth(self._edge_width * IMAGE_SCALE)
+        self._style_undeformed(IMAGE_SCALE)
         # the axes are a control of the screen, not part of the figure
         axes = None if self.orientation_axes is None else self.orientation_axes.GetDefaultRenderer()
         if axes is not None:
@@ -1255,6 +1352,7 @@ class QMesh(QWidget):
             for actor in self.actors:
                 actor.GetProperty().SetLineWidth(MESH_LINE_WIDTH)
                 actor.GetProperty().SetEdgeWidth(self._edge_width)
+            self._style_undeformed()
             state.Pop()
             canvas.doneCurrent()
             canvas.update()
@@ -1401,4 +1499,5 @@ class QMesh(QWidget):
             self._show_background()
             for actor, color in zip(self.actors, self._colors):
                 self._color_actor(actor, color)
+            self._style_undeformed()
             self.canvas.update()

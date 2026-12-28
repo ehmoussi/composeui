@@ -45,7 +45,7 @@ from starlette.routing import Route as StarletteRoute
 
 from composeui.core import chartimage
 from composeui.core._views.files import DOWNLOAD_CHUNK_SIZE
-from composeui.core._views.meshes import MESH_REST_DELAY, mesh_displacement, mesh_fit
+from composeui.core._views.meshes import MESH_REST_DELAY, MeshDisplacements, mesh_fit
 from composeui.core.application import WebSettings
 from composeui.core.chartcolors import series_color
 from composeui.core.client import ClientCapabilities
@@ -141,6 +141,8 @@ from composeui.core.view import (
     ToolBar,
     TreeNode,
     TypedFormDialogView,
+    UndeformedEdges,
+    UndeformedSurface,
     VerticalView,
     View,
     child,
@@ -1689,15 +1691,18 @@ def _place_in(region: Locator, case: PickCase) -> tuple[float, float]:
     assert box is not None
     camera = case.options.get("camera")
     if not isinstance(camera, MeshCamera):
-        displacement = mesh_displacement(case.mesh, case.options.get("deformation"))
+        move = MeshDisplacements().move(
+            case.mesh,
+            case.options.get("deformation"),
+            case.options.get("deformation_scale", 1.0),
+            fits_undeformed=False,
+        )
         camera = mesh_fit(
             case.mesh,
             case.options.get("shown_groups", []),
             case.options.get("other_cells", OtherCells.TRANSPARENT),
             camera,
-            None
-            if displacement is None
-            else (displacement, case.options.get("deformation_scale", 1.0)),
+            move,
         ).camera(box["width"] / box["height"])
     x, y = on_screen(camera, box["width"], box["height"], case.target)
     return box["x"] + x + case.offset[0], box["y"] + y + case.offset[1]
@@ -3014,6 +3019,7 @@ def _grouped_mesh_app(*, has_field: bool) -> Starlette:
         if has_field:
             view.shown_field = view.deformation = "Displacement"
             view.deformation_scale = 50
+            view.undeformed = UndeformedSurface()
         return main_view
 
     return WebApplication(build_main_view=build).create_starlette_app()
@@ -4271,6 +4277,150 @@ def test_a_deformation_moves_the_drawn_points_and_its_scale_moves_them_without_a
             page.get_by_role("button", name="Straighten").click()
         _eventually(straight_again)
         assert fetched == ["mesh", "mesh-deformation"]
+
+
+@define_view
+class _BesideMeshMainView(_BentMeshMainView):
+    edges: ButtonView = child(ButtonView, text="Edges before")
+    surface: ButtonView = child(ButtonView, text="Surface before")
+    rest: ButtonView = child(ButtonView, text="Scale of 0")
+    clamped: ButtonView = child(ButtonView, text="Clamped end")
+
+    @override
+    def __attrs_post_init__(self) -> None:
+        super().__attrs_post_init__()
+        self.edges.clicked.connect(self._show_edges)
+        self.surface.clicked.connect(self._show_surface)
+        self.rest.clicked.connect(self._rest)
+        self.clamped.clicked.connect(self._show_clamped)
+
+    def _show_edges(self) -> None:
+        self.mesh.undeformed = UndeformedEdges()
+
+    def _show_surface(self) -> None:
+        self.mesh.undeformed = UndeformedSurface(opacity=0.5)
+
+    def _rest(self) -> None:
+        self.mesh.deformation_scale = 0
+
+    def _show_clamped(self) -> None:
+        self.mesh.other_cells = OtherCells.HIDDEN
+        self.mesh.shown_groups = ["fixed"]
+
+
+def _beside_mesh_app() -> Starlette:
+    """Get an app of a beam that bends, whose user shows it before too: the only grey drawn."""
+    pytest.importorskip("numpy")  # the mesh extra's
+    from tests.beam import beam  # noqa: PLC0415 (NumPy's)
+
+    def build() -> _BesideMeshMainView:
+        main_view = _BesideMeshMainView()
+        main_view.mesh.mesh = beam(8)
+        main_view.mesh.edges = False  # grey too
+        return main_view
+
+    return WebApplication(build_main_view=build).create_starlette_app()
+
+
+def _blue_and_grey(region: Locator) -> tuple[list[tuple[int, int]], list[tuple[int, int]]]:
+    """Get the column and the row of each pixel of the mesh's blue, and of each grey one."""
+    image = pytest.importorskip("PIL.Image")
+    pixels = image.open(io.BytesIO(region.locator("canvas").screenshot())).convert("RGB")
+    blue: list[tuple[int, int]] = []
+    grey: list[tuple[int, int]] = []
+    for index, color in enumerate(pixels.getdata()):
+        place = (index % pixels.width, index // pixels.width)
+        if color[2] > color[0] + 60:
+            blue.append(place)
+        elif max(color) - min(color) < 12 and max(color) < 225:  # the background is lighter
+            grey.append(place)
+    return blue, grey
+
+
+def _top_right(places: list[tuple[int, int]]) -> tuple[int, int]:
+    return max(column for column, _row in places), min(row for _column, row in places)
+
+
+def _shows_grey_beside(region: Locator, straight: tuple[int, int], least: float) -> None:
+    """Check the bent beam and `least` grey pixels, up to the top right of the `straight` one."""
+    blue, grey = _blue_and_grey(region)
+    # the free end goes down and to the right: the grey one stays
+    assert _top_right(blue)[0] > straight[0] + 10
+    assert len(grey) > least
+    assert _top_right(grey) == pytest.approx(straight, abs=3)
+
+
+def _shows_grey_surface(region: Locator, straight: tuple[int, int]) -> None:
+    """Check that grey fills the faces too, near the top right of the `straight` beam."""
+    _shows_grey_beside(region, straight, 500)
+    _blue, grey = _blue_and_grey(region)
+    column, row = straight
+    block = itertools.product(range(column - 30, column - 10), range(row + 8, row + 20))
+    assert set(block) <= set(grey)
+
+
+def test_the_mesh_before_its_deformation_shows_in_grey_where_it_was_without_a_fetch(
+    browser: Browser,
+) -> None:
+    with (
+        _serve(_beside_mesh_app()) as url,
+        # high enough for the whole page: a scroll would put the app's bar over the canvas
+        browser.new_context(base_url=url, viewport={"width": 1280, "height": 1200}) as context,
+    ):
+        page = context.new_page()
+        fetched: list[str] = []
+
+        def record(request: PageRequest) -> None:
+            if request.method == "GET" and "/widget/" in request.url:
+                fetched.append(request.url.split("?")[0].rsplit("/", 1)[1])
+
+        page.on("request", record)
+        page.goto("/")
+        region = page.get_by_role("region", name="Bent beam")
+        expect(region).to_have_attribute("aria-busy", "false")
+
+        def click(name: str) -> None:
+            with _posted(page):
+                page.get_by_role("button", name=name).click()
+
+        def drawn() -> None:
+            assert _lowest_drawn_row(region) > 0
+
+        _eventually(drawn)
+        blue, grey = _blue_and_grey(region)
+        straight = _top_right(blue)
+        few = len(grey)  # a few pixels where the dark face below ends
+        assert few < 20
+        click("Edges before")
+        click("Deform")
+        _eventually(functools.partial(_shows_grey_beside, region, straight, 500))
+        click("Magnify")
+        _eventually(functools.partial(_shows_grey_beside, region, straight, 500))
+
+        def shows_the_mesh_alone() -> None:
+            blue, grey = _blue_and_grey(region)
+            assert _top_right(blue) == straight
+            assert len(grey) == few
+
+        click("Scale of 0")  # where the edges before would show on the mesh
+        _eventually(shows_the_mesh_alone)
+        click("Magnify")
+        click("Surface before")
+        _eventually(functools.partial(_shows_grey_surface, region, straight))
+        click("Straighten")
+        _eventually(shows_the_mesh_alone)
+        assert fetched == ["mesh", "mesh-deformation"]
+        # another geometry, of the group's cells: the grey of the free end goes
+        click("Deform")
+        _eventually(functools.partial(_shows_grey_beside, region, straight, 500))
+        click("Clamped end")
+
+        def shows_the_clamped_end() -> None:
+            blue, grey = _blue_and_grey(region)
+            assert blue
+            assert max(blue + grey)[0] < straight[0] - 50
+
+        _eventually(shows_the_clamped_end)
 
 
 def test_a_fitted_mesh_stays_whole_and_centered_as_its_deformation_grows(

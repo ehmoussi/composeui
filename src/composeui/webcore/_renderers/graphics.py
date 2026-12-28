@@ -27,6 +27,7 @@ from composeui.core._views.meshes import (
     MeshDisplacements,
     MeshFit,
     MeshHoverText,
+    MeshMove,
     MeshSpot,
     cells_outside,
     corner_numbers,
@@ -60,6 +61,8 @@ from composeui.core.view import (
     PolygonShape,
     TextAnchor,
     TextShape,
+    UndeformedEdges,
+    UndeformedSurface,
 )
 from composeui.webcore._renderers.charts import color_legend_html
 from composeui.webcore._renderers.content import _ROLE_MARKUP
@@ -241,6 +244,7 @@ class MeshViewLike(ViewLike, Protocol):
     value_format: str
     deformation: str | None
     deformation_scale: float
+    undeformed: UndeformedEdges | UndeformedSurface | None
     save_image_text: str
     hover_texts: dict[str, str]
     camera_changed: SignalNoArgs
@@ -564,16 +568,17 @@ class _MeshResults:
         groups: tuple[str, ...],
         other_cells: OtherCells,
         camera: CameraPreset | CameraSide | None,
-        deformation: tuple[NDArray[Any], float] | None,
+        move: MeshMove | None,
     ) -> MeshFit:
         """Get `mesh_fit` of these values, the one kept if they didn't change."""
-        displacement, scale = (None, None) if deformation is None else deformation
-        inputs = (groups, other_cells, camera, scale)
+        displacement = None if move is None else move.displacement
+        rest = None if move is None else (move.scale, move.fits_undeformed)
+        inputs = (groups, other_cells, camera, rest)
         kept = self._fit
         # the mesh and the displacement by identity: a mesh has no equality, and an array
         # compares its values
         if kept is None or kept[0] is not mesh or kept[1] is not displacement or kept[2] != inputs:
-            fit = mesh_fit(mesh, groups, other_cells, camera, deformation)
+            fit = mesh_fit(mesh, groups, other_cells, camera, move)
             kept = self._fit = (mesh, displacement, inputs, fit)
         return kept[3]
 
@@ -709,6 +714,7 @@ class WebMeshRenderer(WebRenderer[MeshViewLike]):
                     "value_format",
                     "deformation",
                     "deformation_scale",
+                    "undeformed",
                     "save_image_text",
                     "hover_texts",
                 ),
@@ -786,6 +792,23 @@ class WebMeshRenderer(WebRenderer[MeshViewLike]):
             return None
         return {"version": shown[0], "scale": self._view.deformation_scale}
 
+    def _undeformed_spec(self) -> dict[str, Any] | None:
+        """Get how the page draws the mesh before its deformation, from the geometry it has."""
+        undeformed = self._view.undeformed
+        if undeformed is None:
+            return None
+        if isinstance(undeformed, UndeformedEdges):
+            shape = "edges"
+        elif isinstance(undeformed, UndeformedSurface):
+            shape = "surface"
+        else:
+            assert_never(undeformed)
+        return {
+            "shape": shape,
+            "opacity": undeformed.opacity,
+            "colors": [MESH_OTHER_GREY[False], MESH_OTHER_GREY[True]],
+        }
+
     def _legend(self) -> Markup:
         coloring = self._coloring()
         if coloring is None or coloring.title == "":
@@ -861,13 +884,18 @@ class WebMeshRenderer(WebRenderer[MeshViewLike]):
                 },
                 "fit": None,
             }
-        displacement = self._results.displacements.displacement(view.mesh, view.deformation)
+        move = self._results.displacements.move(
+            view.mesh,
+            view.deformation,
+            view.deformation_scale,
+            fits_undeformed=view.undeformed is not None,
+        )
         fit = self._results.fit(
             view.mesh,
             tuple(view.shown_groups),
             view.other_cells,
             camera,
-            None if displacement is None else (displacement, view.deformation_scale),
+            move,
         )
         return {
             "camera": None,
@@ -891,6 +919,7 @@ class WebMeshRenderer(WebRenderer[MeshViewLike]):
                 "parts": self._parts(),
                 "field": self._field_spec(),
                 "deformation": self._deformation_spec(),
+                "undeformed": self._undeformed_spec(),
                 "edge_color": view.edge_color,
                 "edge_width": view.edge_width,
                 "line_width": MESH_LINE_WIDTH,

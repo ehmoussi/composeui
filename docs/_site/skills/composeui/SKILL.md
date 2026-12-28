@@ -527,7 +527,9 @@ See https://ehmoussi.github.io/composeui/user-guide/building-views.html#structur
   order); `shown_field`, `shown_component` (`None`: the magnitude), `field_range` and
   `color_scale` color the mesh by one, with a legend, whose values `value_format` writes.
   `deformation` names a field on the
-  points, of 2 or 3 components, that moves the points, times `deformation_scale`. The study
+  points, of 2 or 3 components, that moves the points, times `deformation_scale`.
+  `undeformed=cui.UndeformedEdges()` or `cui.UndeformedSurface(opacity=0.3)` draws the mesh before
+  its deformation too, in grey. The study
   saves the camera, `shown_groups`, `other_cells`, `shown_field`, `shown_component`,
   `deformation` and `deformation_scale`, not the mesh: build it
   again from the model after a load. Qt and the web draw it, Textual doesn't.
