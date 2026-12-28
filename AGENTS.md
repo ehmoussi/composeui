@@ -570,16 +570,10 @@ document owns what, and the checks.
   on the pushed branch.
 - When pull requests depend on each other, open one at a time. Push the next once the
   previous one merges, rebased on `origin/main` and checked again.
-- Wait in the same way for an open pull request that conflicts with your branch, if it is not a
-  draft and was updated in the last 7 days. The pull request that merges second would need a
-  rebase and a new CI run. `main` does not require an up-to-date branch, so a pull request
-  without a conflict merges as it is. Find them with
-  `gh pr list --search "draft:false updated:>=YYYY-MM-DD"`, and leave out your own. Test each
-  with `git fetch origin pull/N/head` and
-  `git merge-tree --write-tree --name-only --no-messages FETCH_HEAD HEAD`, which exits with 1 on
-  a conflict and lists the files in conflict after the tree's id. When only `CHANGELOG.md`
-  conflicts, move your line next to a line on the same topic and test again. Tell the user
-  which pull request you wait for.
+- When your pull request conflicts with another open one, open it as a draft. Once the other
+  merges, rebase, push, and take yours out of draft.
+- Of two pull requests that conflict, the one with the lower number goes first.
+- When the wait gets too long, ask the user what to do.
 - The title is the commit's subject, or for several commits, one subject that covers them.
   The body says what was wrong or missing, what changes, and which tests cover it, commit by
   commit, without AI attribution (see "Commits").
