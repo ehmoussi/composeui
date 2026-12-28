@@ -901,6 +901,16 @@ def _sql_value(value: Any) -> Any:
     return value  # an enum's column filters as text: never compared
 
 
+def _sql_bound(value: Any) -> Any:
+    """Get what a filter compares a cell with, as SQLite takes it.
+
+    An int past the 64 bits that SQLite holds is an infinity, which compares alike with each cell.
+    """
+    if isinstance(value, int) and not -(1 << 63) <= value < 1 << 63:
+        return math.inf if value > 0 else -math.inf
+    return _sql_value(value)
+
+
 @functools.lru_cache(maxsize=32)
 def _compiled(pattern: str) -> re.Pattern[str]:
     return re.compile(pattern, re.IGNORECASE)
@@ -1232,8 +1242,8 @@ class SqliteSource:
         if operator is FilterOperator.MATCHES:
             return f"regexp(?, {name})", [value.pattern]
         if operator is FilterOperator.RANGE:
-            return f"{name} BETWEEN ? AND ?", [_sql_value(value), _sql_value(row_filter.upper)]
-        return f"{name} {_COMPARISONS[operator]} ?", [_sql_value(value)]
+            return f"{name} BETWEEN ? AND ?", [_sql_bound(value), _sql_bound(row_filter.upper)]
+        return f"{name} {_COMPARISONS[operator]} ?", [_sql_bound(value)]
 
 
 class _DeclaredTable(Generic[SqliteTableT]):

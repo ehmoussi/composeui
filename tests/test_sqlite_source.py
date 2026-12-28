@@ -171,6 +171,23 @@ def test_each_filter_keeps_the_rows_a_list_source_keeps(
     assert found == expected, text  # in the source's order: unsorted, by id
 
 
+@pytest.mark.parametrize("operator", ["", "!=", ">", "<", ">=", "<="])
+@pytest.mark.parametrize("number", [2**63 - 1, 2**63, -(2**63), -(2**63) - 1, 10**400])
+def test_a_filter_by_an_int_that_sqlite_can_t_hold_keeps_the_rows_a_list_source_keeps(
+    model: PlacesModel, operator: str, number: int
+) -> None:
+    listed = ListSource(Place, {"id": "Id"}, PLACES, id_field="id")
+    sql = SqliteSource(
+        model.study.places,
+        "SELECT * FROM place",
+        id_column="id",
+        columns=[SourceColumn("id", "Id", int)],
+    )
+    for text in (f"{operator}{number}", f"1..{number}" if number > 0 else f"{number}..2"):
+        found, expected = _both(sql, listed, filters={"id": parse_filter(text, int)})
+        assert found == expected, text
+
+
 @pytest.mark.parametrize("column", ["name", "depth", "surveyed", "kind"])
 @pytest.mark.parametrize("descending", [False, True])
 def test_a_sort_orders_as_a_list_source_empty_cells_last(

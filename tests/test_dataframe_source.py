@@ -158,6 +158,12 @@ CASES: list[tuple[Optional[Sort], str, dict[str, str]]] = [
     ],
     *[(None, "", {"at": text}) for text in [">2024-01-01T12:00", "2024-01-01..2024-01-03", "="]],
     *[(None, "", {"ok": text}) for text in ["true", "false", "="]],
+    # past what the library's ints hold
+    *[
+        (None, "", {"count": text.format(number)})
+        for number in (2**63, 2**64, 10**25, 10**400)
+        for text in ("{}", "!={}", ">{}", "<={}", ">-{}", "<-{}", "2..{}")
+    ],
     (Sort("name", descending=True), "", {"value": ">15", "count": "<10"}),
 ]
 
@@ -180,6 +186,40 @@ def test_a_dataframe_source_orders_its_rows_as_a_list_source_does(
 
     # the ids are the rows' positions, or the lazy frame's key holding them
     assert list(source.ordered_ids(sort, search, filters)) == expected
+
+
+@pytest.mark.parametrize(
+    ("dtype", "highest"),
+    [(pl.Int64, 2**63 - 1), (pl.UInt64, 2**64 - 1), (pl.Int128, 2**127 - 1)],
+)
+def test_a_filter_by_the_highest_int_of_a_column_finds_it(dtype: Any, highest: int) -> None:
+    source = DataFrameSource(pl.DataFrame({"count": [1, highest]}, schema={"count": dtype}))
+
+    def kept(text: str) -> list[Hashable]:
+        return list(source.ordered_ids(None, "", {"count": parse_filter(text, int)}))
+
+    assert kept(f"{highest}") == [1]
+    assert kept(f"<{highest}") == [0]
+    assert kept(f"<={highest + 1}") == [0, 1]
+    assert kept(f">{highest + 1}") == []
+    # beside a limit out of the column's, the other one stays exact
+    assert kept(f"{highest}..{2 * highest}") == [1]
+    assert kept(f"{highest - 1}..{2 * highest}") == [1]
+    assert kept(f"-{4 * highest}..{highest - 1}") == [0]
+    assert kept(f"{2 * highest + 2}..{4 * highest}") == []
+    assert kept(f"-{4 * highest}..-{3 * highest}") == []
+    assert kept(">-5") == kept("!=-5") == [0, 1]
+
+
+@pytest.mark.parametrize("library", ["polars", "pandas", "pyarrow"])
+def test_an_id_too_long_for_a_float_filters_as_an_int(library: str) -> None:
+    first = 2**60 + 1  # as a message's id of a chat's service
+    frame = pl.DataFrame({"count": [first - 1, first, first + 1]})
+    native = {"polars": frame, "pandas": frame.to_pandas(), "pyarrow": frame.to_arrow()}[library]
+    source = DataFrameSource(native)
+    for text, expected in {f"<{2**70}": [0, 1, 2], f"{first}..{2**70}": [1, 2]}.items():
+        filters = {"count": parse_filter(text, int)}
+        assert list(source.ordered_ids(None, "", filters)) == expected
 
 
 # Generated readings, from few values so that cells are often equal, or equal but for
