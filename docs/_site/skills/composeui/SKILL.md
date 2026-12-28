@@ -93,6 +93,9 @@ For a web widget that ComposeUI lacks, draw a view with a script:
 `metadata={JS_TWO_WAY: True}`, and give it its `<name>_changed` signal. Qt and Textual show
 the ComposeUI view that the class subclasses, such as `SliderView`, or `FormSliderView` for a form
 row. They don't show a direct subclass of `View` or `FormRowView`: check `renders(DialView)`.
+The page refuses other sites, `eval` and WebAssembly by default: copy libraries into the folder. If
+the script can't do without, give `WebWidget(needs=PageNeeds(images_from=[...]))`, and the same in
+`WebSettings(page_needs=...)`. Ask the user before you add a need there.
 
 ## Find what ComposeUI already has
 

@@ -168,6 +168,7 @@ not in the package: run them from a clone of the repository (see
   - [Draw the field of a form row](user-guide/javascript-widgets.md#draw-the-field-of-a-form-row)
     - [Show a widget of ComposeUI on Qt and Textual](user-guide/javascript-widgets.md#show-a-widget-of-composeui-on-qt-and-textual)
   - [Serve the script's files](user-guide/javascript-widgets.md#serve-the-scripts-files)
+    - [Ask for what the page refuses](user-guide/javascript-widgets.md#ask-for-what-the-page-refuses)
   - [Write the script in TypeScript](user-guide/javascript-widgets.md#write-the-script-in-typescript)
   - [Know what the page does with the widget](user-guide/javascript-widgets.md#know-what-the-page-does-with-the-widget)
   - [Share the widget in a package](user-guide/javascript-widgets.md#share-the-widget-in-a-package)

@@ -33,8 +33,8 @@ class WebStyle:
     their rules win over its. They select the parts of the page by their ``data-cui``
     attribute, such as ``[data-cui="header"]``: ComposeUI's classes are not part of the API.
     The server checks them as it starts. A missing file, an ``@import``, or a ``url(...)`` that
-    names an address or a file the folder doesn't serve stops it: the page's policy would block
-    them.
+    names an address or a file the folder doesn't serve stops it: by default,
+    the page's policy would block them.
     """
 
     theme: Theme = attrs.field(factory=Theme)

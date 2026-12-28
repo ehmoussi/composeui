@@ -60,6 +60,7 @@ from composeui.core.view import (
     View,
     join_text,
 )
+from composeui.core.webwidget import NO_NEEDS, PageNeeds
 from composeui.webcore._renderers.actions import WebActionRenderer
 from composeui.webcore._renderers.charts import (
     WebChartRenderer,
@@ -499,6 +500,7 @@ class WebSession(RenderTarget):
         field_ids: FieldIds | None = None,
         *,
         kept_pages: int | None = _KEPT_PAGES,
+        page_needs: PageNeeds = NO_NEEDS,
     ) -> None:
         """Render `main_view`, its views in fields numbered by `field_ids`, the app's.
 
@@ -507,6 +509,7 @@ class WebSession(RenderTarget):
         """
         super().__init__(FieldIds(main_view) if field_ids is None else field_ids, main_view)
         self.main_view = main_view
+        self.page_needs = page_needs
         self._kept_pages = kept_pages
         #: where `_uploads` is made: a session folder's, so that uploads outlive the server,
         #: else (None) the system's temporary folder
@@ -2232,6 +2235,7 @@ class SessionStore:
         per_tab: bool = False,
         field_ids: FieldIds | None = None,
         kept_pages: int | None = _KEPT_PAGES,
+        page_needs: PageNeeds = NO_NEEDS,
     ) -> None:
         self._build_session = build_session
         #: numbers the views in the sessions' fields (`FieldIds`), the same in each: the
@@ -2243,6 +2247,8 @@ class SessionStore:
         self._logout_url = logout_url
         #: how many pages each router keeps built (`WebSettings.kept_pages`)
         self._kept_pages = kept_pages
+        #: what the app lets the page's scripts do (`WebSettings.page_needs`)
+        self.page_needs = page_needs
         self._ttl = ttl
         #: when the next request checks every session's expiry (`time.monotonic`). The
         #: requests before it check only their own: a check of all holds the lock, which
@@ -2599,6 +2605,7 @@ class SessionStore:
                 self._logout_url,
                 field_ids,
                 kept_pages=self._kept_pages,
+                page_needs=self.page_needs,
             )
         except BaseException:
             if model is not None:

@@ -38,6 +38,7 @@ from composeui.core.signal import LOGGER as SIGNAL_LOGGER
 from composeui.core.signal import Signal
 from composeui.core.study import open_study
 from composeui.core.webstyle import WebStyle
+from composeui.core.webwidget import PageNeeds
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable, Iterator, Sequence
@@ -697,6 +698,11 @@ class WebSettings:
     #: environment variable ``COMPOSEUI_ALLOWED_HOSTS`` adds more, separated by commas.
     #: ``"*"`` answers every name, which lets other sites reach the app.
     allowed_hosts: tuple[str, ...] = attrs.field(default=(), converter=_host_names)
+    #: What the app lets the scripts of its page do beyond the page's security policy, such as
+    #: ``PageNeeds(images_from=["https://tiles.example.org"])``: what its widgets with a script
+    #: say that they need (`WebWidget.needs`). A widget whose needs aren't all here doesn't show,
+    #: and the log gives what to write.
+    page_needs: PageNeeds = attrs.field(factory=PageNeeds)
 
     @allowed_hosts.validator
     def _check_allowed_hosts(

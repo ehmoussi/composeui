@@ -176,6 +176,11 @@
       state: "loading", parts: new Map(), changed: new Set(),
       view: {is_enabled: true, set: function (name, value) { set(widget, name, value); }}
     };
+    if (element.dataset.script === undefined) {
+      /* the app doesn't agree to what the script needs: the server's message shows */
+      widget.state = "failed";
+      return widget;
+    }
     /** @type {string[]} */
     var styles = JSON.parse(/** @type {string} */ (element.dataset.stylesheets));
     Promise.resolve().then(function () {
