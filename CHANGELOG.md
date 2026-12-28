@@ -43,6 +43,9 @@ backends' modules included, can change in any release without an entry here.
   unsaved changes were lost.
 - On the web, a click that selects a row of a long `TableView` or `RecordTableView` no longer moves
   the page. Before, the row clicked could leave the screen.
+- On the web, Ctrl+C in a `SourceTableView` writes the clipboard again after a copy that the server
+  refused, such as in a disabled table, or whose answer the network lost. Before, each later copy
+  left the clipboard as it was, until the page was loaded again.
 - On the web, a hidden `SourceTableView` refuses a click, a sort or a search that still arrives,
   such as one the user made as a job hid the table. Before, the click selected its row, and
   `selection_changed` was emitted.

@@ -17888,6 +17888,76 @@ def test_ctrl_c_writes_many_rows_to_the_clipboard_and_keeps_its_text_without_the
         assert _clipboard_becomes(page, "Million")
 
 
+@define_view
+class _LockedRows(VerticalView):
+    lock: ButtonView = child(ButtonView, text="Lock")
+    table: SourceTableView = child(SourceTableView, selection_mode=SelectionMode.MULTIPLE)
+
+
+@define_view
+class _LockedRowsMainView(MainView):
+    rows: _LockedRows = child(_LockedRows)
+
+
+def test_ctrl_c_copies_again_after_a_copy_without_an_answer(browser: Browser) -> None:
+    """Refused by a table disabled, then lost by the network: each later copy still works."""
+
+    class LockedRowsApp(WebApplication[_LockedRowsMainView]):
+        @override
+        def setup_session(self, main_view: _LockedRowsMainView) -> None:
+            table = main_view.rows.table
+            table.source = MillionSource()
+
+            def lock() -> None:
+                table.is_enabled = not table.is_enabled
+
+            main_view.rows.lock.clicked.connect(lock)
+
+    app = LockedRowsApp(build_main_view=_LockedRowsMainView)
+    permissions = ["clipboard-read", "clipboard-write"]
+    with (
+        _serve(app.create_starlette_app()) as url,
+        browser.new_context(base_url=url, permissions=permissions) as context,
+    ):
+        page = context.new_page()
+        page.goto("/")
+        frame = page.locator("[data-virtual-scroll]")
+        lock = page.get_by_role("button", name="Lock")
+        rows = page.locator("tr[data-window-row]")
+        with _posted(page):
+            rows.nth(1).click()
+        with _posted(page):
+            lock.click()
+        # the table is enabled, and its rows copied again, before the refusal comes
+        held: list[Route] = []
+
+        def hold(route: Route) -> None:
+            held.append(route)
+
+        page.route("**/_composeui/widget/*", hold, times=1)
+        frame.focus()
+        with page.expect_request("**/_composeui/widget/*"):
+            page.keyboard.press("ControlOrMeta+c")
+        lock.click()
+        frame.focus()
+        with (
+            page.expect_response(lambda response: response.status == 400),
+            page.expect_response(lambda response: "data-copy-answer" in response.text()),
+        ):
+            page.keyboard.press("ControlOrMeta+c")
+            held[0].continue_()
+        assert _clipboard_becomes(page, "2\t0.5")
+
+        page.route("**/_composeui/widget/*", lambda route: route.abort(), times=1)
+        with page.expect_event("requestfailed"):
+            page.keyboard.press("ControlOrMeta+c")
+        with _posted(page):
+            rows.nth(2).click()
+        with _posted(page):
+            page.keyboard.press("ControlOrMeta+c")
+        assert _clipboard_becomes(page, "2\t0.5\n4\t1.0")
+
+
 @pytest.fixture(scope="module")
 def drawing_base_url() -> Iterator[str]:
     """Serve an app whose slider moves a drawing, for the whole module."""
