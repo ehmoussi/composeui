@@ -2584,6 +2584,17 @@ def mesh_displacement(mesh: Optional[Mesh], name: Optional[str]) -> Optional[NDA
     return values
 
 
+class MeshMove(NamedTuple):
+    """How a deformation moves the points of a mesh, and what of them a camera then fits."""
+
+    #: what `mesh_displacement` gives
+    displacement: NDArray[Any]
+    #: what the displacement is multiplied by
+    scale: float
+    #: the points before the move too, for a view that draws them
+    fits_undeformed: bool = False
+
+
 class MeshDisplacements:
     """The last displacement that `mesh_displacement` made, kept at its mesh and field's name.
 
@@ -2601,6 +2612,13 @@ class MeshDisplacements:
         if kept is None or kept[0] is not mesh or kept[1] != name:
             kept = self._kept = (mesh, name, mesh_displacement(mesh, name))
         return kept[2]
+
+    def move(
+        self, mesh: Optional[Mesh], name: Optional[str], scale: float, *, fits_undeformed: bool
+    ) -> Optional[MeshMove]:
+        """Get how the field `name` times `scale` moves `mesh`; None without a displacement."""
+        displacement = self.displacement(mesh, name)
+        return None if displacement is None else MeshMove(displacement, scale, fits_undeformed)
 
 
 def _field_range(value: Optional[Iterable[float]]) -> Optional[tuple[float, float]]:
@@ -2640,6 +2658,36 @@ def _check_edge_color(_instance: Any, _attribute: attrs.Attribute[Any], value: s
         raise ValueError(msg)
 
 
+@attrs.frozen
+class UndeformedEdges:
+    """The edges of a mesh before its deformation, which a mesh view draws in grey beside it.
+
+    The edges leave the colors of a field shown on the deformed mesh as they are.
+    """
+
+    #: 0 is invisible, and 1 opaque
+    opacity: float = attrs.field(
+        default=1.0,
+        converter=float,
+        validator=attrs.validators.and_(attrs.validators.ge(0), attrs.validators.le(1)),
+    )
+
+
+@attrs.frozen
+class UndeformedSurface:
+    """The surface of a mesh before its deformation, which a mesh view draws in grey beside it.
+
+    Where it stands in front of the deformed mesh, it greys the colors of a field shown there.
+    """
+
+    #: 0 is invisible, and 1 opaque
+    opacity: float = attrs.field(
+        default=0.3,
+        converter=float,
+        validator=attrs.validators.and_(attrs.validators.ge(0), attrs.validators.le(1)),
+    )
+
+
 @define_view
 class MeshView(EnlargeMixin, View):
     """An interactive 3D view of a mesh, its groups shown in their own colors, or a field.
@@ -2657,7 +2705,8 @@ class MeshView(EnlargeMixin, View):
     the view colors the cells, of the shown groups only if any, by one of the mesh's fields, through
     `color_scale`, and shows the scale's legend. With `deformation`, the view moves each point by a
     field on the points, such as a displacement, times `deformation_scale`: the deformed shape
-    shows, magnified, and the view fits it. A button saves the view's image as a PNG file: the
+    shows, magnified, and the view fits it. `undeformed` draws the mesh before its deformation
+    too, in grey, and the view then fits both. A button saves the view's image as a PNG file: the
     title, the mesh as shown, twice its size on the screen, and the legend, on a light background
     whatever the theme.
     A study saves `camera`, `shown_groups`, `other_cells`, `shown_field`, `shown_component`,
@@ -2704,6 +2753,12 @@ class MeshView(EnlargeMixin, View):
     #: what the deformation's values are multiplied by, to see a small one; 0 moves no point
     deformation_scale: float = attrs.field(
         default=1.0, converter=float, validator=_check_deformation_scale
+    )
+    #: how the mesh before its deformation is drawn beside the deformed one, in grey: its
+    #: edges or its surface, of the shown groups only if any; None: not drawn. Nothing without a
+    #: deformation, or at a scale of 0
+    undeformed: Union[UndeformedEdges, UndeformedSurface, None] = attrs.field(
+        default=None, metadata={OMIT: True}
     )
     #: the legend's name of the magnitude, e.g. "Displacement (Magnitude)"
     magnitude_text: str = attrs.field(default=T("Magnitude"), metadata={UI_TEXT: True})
@@ -2849,13 +2904,13 @@ def mesh_fit(
     groups: Sequence[str],
     other_cells: OtherCells,
     side: Union[CameraPreset, CameraSide, None],
-    deformation: Optional[tuple[NDArray[Any], float]] = None,
+    move: Optional[MeshMove] = None,
 ) -> MeshFit:
     """Get the fit of the cells that a view draws from `side`, or from its default side.
 
     With `OtherCells.HIDDEN`, the box of the shown groups' cells; otherwise, of the mesh. With
-    `deformation`, the displacement that `mesh_displacement` gives and its scale, the box of the
-    points moved. The default side is the one of the mesh as it is: a deformation that moves a
+    `move`, the box of the points moved, and with its `fits_undeformed`, of the points before
+    too. The default side is the one of the mesh as it is: a deformation that moves a
     flat mesh out of its plane doesn't turn the view.
     """
     bounds = _bounds(mesh)
@@ -2863,7 +2918,7 @@ def mesh_fit(
         side = _default_preset(bounds)
     if isinstance(side, CameraPreset):
         side = _preset_side(side)
-    return _fit(_drawn_bounds(mesh, groups, other_cells, bounds, deformation), side)
+    return _fit(_drawn_bounds(mesh, groups, other_cells, bounds, move), side)
 
 
 def _drawn_bounds(
@@ -2871,30 +2926,41 @@ def _drawn_bounds(
     groups: Sequence[str],
     other_cells: OtherCells,
     bounds: tuple[float, float, float, float, float, float],
-    deformation: Optional[tuple[NDArray[Any], float]],
+    move: Optional[MeshMove],
 ) -> tuple[float, float, float, float, float, float]:
     """Get the box of the cells that a view draws, as `Mesh.bounds` gives it.
 
     The shown groups' cells with `OtherCells.HIDDEN`, or the whole mesh, whose box is `bounds`
-    without a deformation, also when the groups have no cell: a view then draws nothing.
+    without a move, also when the groups have no cell: a view then draws nothing.
     """
     if mesh is None or len(mesh.points) == 0:
         return bounds
     drawn = _drawn_points(mesh, groups, other_cells)
     points = mesh.points if drawn is None else mesh.points[drawn]
     box = bounds if drawn is None else _points_box(points)
-    if deformation is None:
+    if move is None:
         return box
     import numpy as np  # noqa: PLC0415 (the mesh extra's: the core imports without it)
 
-    displacement, scale = deformation
+    displacement, scale, fits_undeformed = move
     with np.errstate(over="ignore", invalid="ignore"):  # the check below
         moved = _points_box(
             points + scale * (displacement if drawn is None else displacement[drawn])
         )
     # past the 32-bit numbers that the backends draw, no camera can show the points moved
     largest = float(np.finfo(np.float32).max)
-    return moved if all(abs(end) <= largest for end in moved) else box
+    if not all(abs(end) <= largest for end in moved):
+        return box
+    if not fits_undeformed:
+        return moved
+    return (
+        min(box[0], moved[0]),
+        max(box[1], moved[1]),
+        min(box[2], moved[2]),
+        max(box[3], moved[3]),
+        min(box[4], moved[4]),
+        max(box[5], moved[5]),
+    )
 
 
 def _drawn_points(

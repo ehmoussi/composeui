@@ -97,7 +97,8 @@ Then open http://127.0.0.1:8000 in a browser. For a Qt window, add `--backend qt
   seen from the side of +x, -y and +z, or from +z for a flat mesh. They take 90% of the view's
   width or height, whichever they reach first. With `OtherCells.HIDDEN`, the view fits the shown
   groups alone; otherwise, the whole mesh. It fits again when the mesh, the shown groups,
-  `other_cells`, the [deformation](#deformation), its scale or the view's size changes.
+  `other_cells`, the [deformation](#deformation), its scale or the view's size changes. It also
+  fits again when `undeformed` goes from `None` to a value, or back.
 - **Preset views.** Set `camera` to a `CameraPreset` to fit the cells from one side, for buttons
   such as Front, Top and Iso. `CameraPreset.FRONT` looks from -y, `BACK` from +y, `LEFT` from
   -x and `RIGHT` from +x, with +z up. `TOP` looks from +z and `BOTTOM` from -z, with +y up.
@@ -158,9 +159,9 @@ Then open http://127.0.0.1:8000 in a browser. For a Qt window, add `--backend qt
   `other_cells`, `shown_field`, `shown_component`, `deformation` and `deformation_scale`. A saved
   `None`, `CameraPreset` or `CameraSide` fits the mesh again. A version of ComposeUI before
   `CameraSide` doesn't open a study that saved one. The study doesn't save `mesh`, `edges`,
-  `edge_width`, `edge_color`, `orientation_axes`, `height`, `field_range`, `color_scale`,
-  `value_format`, the title or the description. After a study opens, build the mesh again from the
-  model. An app that picks a scale for each field sets `color_scale` again too.
+  `edge_width`, `edge_color`, `undeformed`, `orientation_axes`, `height`, `field_range`,
+  `color_scale`, `value_format`, the title or the description. After a study opens, build the mesh
+  again from the model. An app that picks a scale for each field sets `color_scale` again too.
 
 ## What the user clicks
 
@@ -481,7 +482,7 @@ The view can draw the mesh deformed by a field on its points, such as the displa
 solver computes. A displacement is often small beside the mesh: a scale magnifies it, so that
 the deformed shape shows.
 
-![A cantilever beam bent down by 30 times its displacement, in a rainbow by it, with the legend](../images/guide/mesh-deformation-web.png)
+![A cantilever beam bent down by 30 times its displacement, in a rainbow by it, with the legend, and the edges of the straight beam in grey](../images/guide/mesh-deformation-web.png)
 
 ```python
 import numpy as np
@@ -514,6 +515,7 @@ view = cui.MeshView(
     color_scale=cui.ColorScale.rainbow(),
     deformation="Displacement",
     deformation_scale=30,  # the free end 6 down, 1.5 times the beam's height
+    undeformed=cui.UndeformedEdges(),  # the straight beam, in grey
     # from the side of the free end, above it: the bend and the section
     camera=cui.MeshCamera(position=(34, -26, 16), focal_point=(10, 2, -1)),
 )
@@ -533,12 +535,28 @@ view = cui.MeshView(
   0 draws the mesh as it is, and a negative scale moves the points the other way. A change of
   the scale alone makes no surface again: the view moves the points that it draws, so a slider
   can set it.
+- **The mesh before its deformation.** `undeformed` draws the mesh as it is beside the deformed
+  one, in grey, so that the user sees how far each part moved. It is `None` by default: the view
+  draws the deformed mesh alone.
+  - `UndeformedEdges()` draws the edges of the cells, `edge_width` wide, also with `edges=False`.
+    The colors of a field stay true between them. On a fine mesh, the edges are dense.
+  - `UndeformedSurface()` draws the surface, which stays clear on a fine mesh. Where it stands in
+    front of the deformed mesh, it changes the colors of a field, which then no longer match the
+    legend.
+  - `opacity` goes from 0, invisible, to 1, opaque: 1 by default for the edges, and 0.3 for the
+    surface. For example, `view.undeformed = cui.UndeformedSurface(opacity=0.5)`.
+
+  With shown groups, only these groups are drawn before their deformation, not the other cells.
+  Without a deformation, or with a scale of 0, the view draws nothing more. A deformed mesh that
+  grows on all sides, such as a part that heats up, hides the mesh before it. A click and the text
+  at the mouse find the deformed mesh only.
 - **With a field and groups.** The deformation moves the cells of the shown groups and the other
   cells. A field colors the deformed mesh as it colors the mesh. The deformation and the field
   shown can be the same field or two others.
 - **The fit.** The automatic fit, the preset views and a `CameraSide` fit the deformed mesh, again
   at each change of the deformation or of its scale: the deformed shape stays whole and centered,
-  and the camera moves away as it grows. The side of the automatic fit is the one of the mesh as
+  and the camera moves away as it grows. With `undeformed`, the fit holds the mesh before its
+  deformation too. The side of the automatic fit is the one of the mesh as
   it is: a flat mesh that bends out of its plane stays seen from +z. A `MeshCamera`, such as the
   user's after a move, stays: call `fit_camera()` to fit the deformed mesh from its side. To keep
   the view still while the scale changes, set `camera` to a `MeshCamera`.
@@ -587,7 +605,8 @@ the other built-in text. A disabled view disables its button too.
   again, not the surface. A field on the cells' corners sends a number per corner of each face: a
   surface of 2,000,000 triangles sends 24 MB, which the server makes in about 0.3 s. A deformation
   sends 12 bytes per point of the surface, apart from the surface too, and a change of its scale
-  sends no points: the browser moves them. Without a graphics card, as on a virtual
+  sends no points: the browser moves them. `undeformed` sends no points either: the browser has
+  them. Without a graphics card, as on a virtual
   machine, the browser turns such a mesh more slowly, and shows steps during a drag (see
   [Camera, groups, and edges](#camera-groups-and-edges)).
 - **Textual** doesn't show a `MeshView`. The other views of the app still show.

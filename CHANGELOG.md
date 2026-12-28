@@ -39,6 +39,11 @@ backends' modules included, can change in any release without an entry here.
   web, such as 160 for the Pacific. It applies when the points spread over more than half of the
   world. Without it, as before, the middle follows the points, and can move far when a filter
   changes them.
+- `MeshView.undeformed` draws the mesh before its deformation beside the deformed one, in grey, on
+  Qt and the web: the user sees how far each part moved. `UndeformedEdges()` draws its edges, and
+  `UndeformedSurface()` its surface, translucent. Each has an `opacity`. The automatic fit and the
+  preset views then fit both. See
+  [Deformation](https://ehmoussi.github.io/composeui/widgets/meshes.html#deformation).
 
 ### Changed
 

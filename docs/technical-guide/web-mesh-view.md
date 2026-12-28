@@ -137,7 +137,15 @@ renderer (`WebMeshRenderer`) and `meshes.js` keep it out of the fragments, which
   displacement times the scale. It moves them again only when one of the two versions or the scale
   changes, so a swap such as a camera's answer moves nothing. The fit is of the points moved, which
   the server computes at each change of the scale: about 20 ms for a million points, and 45 ms for
-  groups shown alone.
+  groups shown alone. With `undeformed`, the fit is of the points before the move too.
+- **The mesh before its deformation, from what the page has.** `undeformed` changes the JSON alone:
+  its shape, its opacity and its grey in both themes. `showUndeformed` in `meshes.js` makes actors
+  of the geometry's own points and of the triangles, edges and segments of the parts of the groups,
+  or of the whole mesh. It makes them again only for other surfaces or another
+  shape, not for another scale or opacity. At a scale of 0, it hides them, so that an animation
+  through 0 sends nothing to the GPU again. They have no depth offset, so the deformed mesh hides
+  them where it didn't move. A click searches the parts only. Qt does the same with the surfaces
+  that the widget keeps (`_Undeformed` in `qmesh.py`).
 - **The user's camera.** `meshes.js` posts the camera once a move ends, after a pause
   (`camera` event). The server sets it inside `stop_refresh()` and emits `camera_changed`, so
   the page gets no fragment back. A camera in the JSON that differs from the one the script
@@ -155,8 +163,9 @@ renderer (`WebMeshRenderer`) and `meshes.js` keep it out of the fragments, which
   code does the geometry, the script one line. It fits again at each size that the
   `ResizeObserver` reports, until the user moves the camera: a drag stops it from its start, as a
   key does. The renderer keeps the last fit, by the mesh, the groups, `other_cells`, the
-  preset, the displacement and its scale: the box of a large mesh's groups takes a while, and
-  each change of the view draws the fragment again.
+  preset, the displacement, its scale and whether `undeformed` draws the mesh before the move: the
+  box of a large mesh's groups takes a while, and each change of the view draws the fragment
+  again.
 - **One lamp, as on Qt.** The JSON holds the faces' ambient share and the lamp's place
   (`MESH_AMBIENT`, `MESH_LIGHT_POSITION`). `meshes.js` removes the light on the camera that
   vtk.js made at its first draw, which lights the three sides of a box seen from the iso side

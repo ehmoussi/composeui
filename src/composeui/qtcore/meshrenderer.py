@@ -12,7 +12,14 @@ from typing_extensions import Protocol, override
 
 from composeui.core._views.meshes import MeshDisplacements, MeshHoverText, mesh_fit, mesh_pick
 from composeui.core.chartimage import image_name
-from composeui.core.view import CameraPreset, CameraSide, MeshCamera, OtherCells
+from composeui.core.view import (
+    CameraPreset,
+    CameraSide,
+    MeshCamera,
+    OtherCells,
+    UndeformedEdges,
+    UndeformedSurface,
+)
 from composeui.qtcore._renderers.graphics import (
     MESH_COLORING_FIELDS,
     MeshColoringLike,
@@ -46,6 +53,7 @@ class MeshViewLike(MeshColoringLike, Protocol):
     orientation_axes: bool
     deformation: str | None
     deformation_scale: float
+    undeformed: UndeformedEdges | UndeformedSurface | None
     camera: MeshCamera | CameraPreset | CameraSide | None
     height: int
     save_image_text: str
@@ -67,6 +75,7 @@ class QtMeshRenderer(QtWidgetRenderer[MeshViewLike, QMesh]):
                 "edge_width": self._refresh_edge_width,
                 "edge_color": self._refresh_edge_color,
                 "orientation_axes": self._refresh_orientation_axes,
+                "undeformed": self._refresh_undeformed,
                 "camera": self._refresh_camera,
                 "height": self._refresh_height,
                 "save_image_text": self._refresh_save_image_text,
@@ -136,8 +145,13 @@ class QtMeshRenderer(QtWidgetRenderer[MeshViewLike, QMesh]):
         )
         show_field_legend(widget.legend, shown, view.value_format)
         if name in _FITTED_FIELDS and not isinstance(view.camera, MeshCamera):
-            moved = None if displacement is None else (displacement, deformation_scale)
-            widget.set_fit(mesh_fit(shown.mesh, groups, other_cells, view.camera, moved))
+            move = self._displacements.move(
+                shown.mesh,
+                deformation,
+                deformation_scale,
+                fits_undeformed=view.undeformed is not None,
+            )
+            widget.set_fit(mesh_fit(shown.mesh, groups, other_cells, view.camera, move))
 
     def _refresh_value_format(self, view: MeshViewLike, widget: QMesh, value: str) -> None:
         shown = self._colorings.coloring(view, "value_format", value)
@@ -172,9 +186,32 @@ class QtMeshRenderer(QtWidgetRenderer[MeshViewLike, QMesh]):
         if isinstance(value, MeshCamera):
             widget.set_camera(value)
         else:
-            displacement = self._displacements.displacement(view.mesh, view.deformation)
-            moved = None if displacement is None else (displacement, view.deformation_scale)
-            widget.set_fit(mesh_fit(view.mesh, view.shown_groups, view.other_cells, value, moved))
+            self._fit_side(view, widget, value, fits_undeformed=view.undeformed is not None)
+
+    def _fit_side(
+        self,
+        view: MeshViewLike,
+        widget: QMesh,
+        side: CameraPreset | CameraSide | None,
+        *,
+        fits_undeformed: bool,
+    ) -> None:
+        move = self._displacements.move(
+            view.mesh, view.deformation, view.deformation_scale, fits_undeformed=fits_undeformed
+        )
+        widget.set_fit(mesh_fit(view.mesh, view.shown_groups, view.other_cells, side, move))
+
+    def _refresh_undeformed(
+        self,
+        view: MeshViewLike,
+        widget: QMesh,
+        value: UndeformedEdges | UndeformedSurface | None,
+    ) -> None:
+        widget.set_undeformed(value)
+        # not for another opacity, such as a slider's: the box of a large mesh takes a while
+        is_other_box = (value is None) != (view.undeformed is None)
+        if is_other_box and not isinstance(view.camera, MeshCamera):
+            self._fit_side(view, widget, view.camera, fits_undeformed=value is not None)
 
     @override
     def fill(self, minimum_height: int | None = None) -> None:

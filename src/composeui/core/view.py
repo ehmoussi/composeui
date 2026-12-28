@@ -241,6 +241,8 @@ from composeui.core._views.meshes import (
     MeshPick,
     MeshView,
     OtherCells,
+    UndeformedEdges,
+    UndeformedSurface,
 )
 from composeui.core._views.navigation import (
     BreadcrumbView,
@@ -500,6 +502,8 @@ __all__ = [
     "TreePath",
     "TreeView",
     "TypedFormDialogView",
+    "UndeformedEdges",
+    "UndeformedSurface",
     "UploadedFile",
     "Validator",
     "ValuesGroupMixin",

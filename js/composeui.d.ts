@@ -269,12 +269,20 @@ declare global {
     version: string;
     scale: number;
   }
+  /* how the mesh before its deformation is drawn, while one moves the points: in grey, in the
+     light theme, then the dark one */
+  interface MeshUndeformedSpec {
+    shape: "edges" | "surface";
+    opacity: number;
+    colors: [string, string];
+  }
   interface MeshSpec {
     /* the geometry's, which the route gives; null without a mesh */
     version: string | null;
     parts: MeshPartSpec[];
     field: MeshFieldSpec | null;
     deformation: MeshDeformationSpec | null;
+    undeformed: MeshUndeformedSpec | null;
     edge_color: string;
     edge_width: number;
     line_width: number;
@@ -422,6 +430,9 @@ declare global {
     moved: string | null;
     /* the deformation's values shown, at their version */
     deformation: {version: string; displacement: Float32Array} | null;
+    /* the actors of the mesh before its deformation, and what of the parts they show: null
+       while not drawn */
+    undeformed: {shape: "edges" | "surface"; actors: any[]} | null;
     /* the axes in the corner, while shown: their SVG, what redraws it with the camera, and
        what ends the user's drag of them, while one lasts */
     axes: {

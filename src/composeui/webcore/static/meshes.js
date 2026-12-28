@@ -233,6 +233,10 @@
     var data = vtk.Common.DataModel.vtkPolyData.newInstance();
     data.setPoints(points);
     (size === 3 ? data.getPolys() : data.getLines()).setData(cellArray(indices, size));
+    return addActorOf(entry, data);
+  }
+  /** @param {MeshEntry} entry @param {any} data the actor's `vtkPolyData` */
+  function addActorOf(entry, data) {
     var mapper = vtkMapper.newInstance();
     mapper.setInputData(data);
     var actor = vtk.Rendering.Core.vtkActor.newInstance();
@@ -242,19 +246,82 @@
     entry.renderer.addActor(actor);
     return actor;
   }
+  /** @param {MeshEntry} entry @param {any} actor */
+  function removeActor(entry, actor) {
+    entry.renderer.removeActor(actor);
+    actor.getMapper().delete();
+    actor.delete();
+  }
   /** @param {MeshEntry} entry */
   function removeParts(entry) {
     entry.colored = null; // new actors: without the field's values
+    removeUndeformed(entry); // of these parts
     entry.parts.forEach(function (part) {
       [part.faces, part.edges, part.lines].forEach(function (actor) {
-        if (actor !== null) {
-          entry.renderer.removeActor(actor);
-          actor.getMapper().delete();
-          actor.delete();
-        }
+        if (actor !== null) removeActor(entry, actor);
       });
     });
     entry.parts = [];
+  }
+  /** @param {MeshEntry} entry */
+  function removeUndeformed(entry) {
+    if (entry.undeformed === null) return;
+    entry.undeformed.actors.forEach(function (actor) { removeActor(entry, actor); });
+    entry.undeformed = null;
+  }
+  /* the mesh before its deformation, of the groups shown only if any, as the JSON drawn has it:
+     nothing without a deformation. It is made of what the page has: the
+     geometry's points, and each part's own triangles, edges and segments */
+  /** @param {MeshEntry} entry @param {boolean} isDark @param {number} lineScale */
+  function showUndeformed(entry, isDark, lineScale) {
+    var spec = entry.drawn;
+    var look = spec.undeformed;
+    // `movePoints` moved them, unless what moves them could not be fetched
+    if (look === null || entry.moved === null || spec.deformation === null) {
+      removeUndeformed(entry);
+      return;
+    }
+    // the same actors for another scale or opacity: the GPU has theirs
+    var shape = look.shape;
+    if (entry.undeformed === null || entry.undeformed.shape !== shape) {
+      removeUndeformed(entry);
+      var points = vtk.Common.Core.vtkPoints.newInstance();
+      points.setData(/** @type {Float32Array} */ (entry.base), 3);
+      /** @type {any[]} */
+      var actors = [];
+      entry.parts.forEach(function (part, index) {
+        var own = spec.parts[index];
+        if (own === undefined || !own.group) return; // the other cells
+        if (shape === "surface") {
+          var faces = addActor(entry, points, part.triangles, 3);
+          faces.getProperty().setInterpolationToFlat();
+          actors.push(faces);
+        } else if (part.edges !== null) {
+          var data = vtk.Common.DataModel.vtkPolyData.newInstance();
+          data.setPoints(points);
+          data.setLines(part.edges.getMapper().getInputData().getLines()); // no second copy
+          actors.push(addActorOf(entry, data));
+        }
+        if (part.segments.length > 0) actors.push(addActor(entry, points, part.segments, 2));
+      });
+      actors.forEach(function (actor) { actor.setVisibility(false); });
+      entry.undeformed = {shape: shape, actors: actors};
+    }
+    // hidden at a scale of 0, not removed: an animation goes through it, and the GPU keeps them
+    var isMoved = spec.deformation.scale !== 0;
+    var isShown = entry.undeformed.actors.map(function (actor) { return actor.getVisibility(); });
+    entry.undeformed.actors.forEach(function (actor) { actor.setVisibility(isMoved); });
+    // the camera of the app or the user stays: nothing else shows it what came
+    if (isShown.indexOf(!isMoved) >= 0) entry.renderer.resetCameraClippingRange();
+    var color = rgb(look.colors[isDark ? 1 : 0]);
+    var opacity = look.opacity;
+    var width = (shape === "edges" ? spec.edge_width : spec.line_width) * lineScale;
+    entry.undeformed.actors.forEach(function (actor) {
+      actor.getProperty().setColor(color);
+      actor.getProperty().setOpacity(opacity);
+      actor.getProperty().setLineWidth(width);
+      actor.getProperty().setLighting(shape === "surface"); // an edge has no side for the lamp
+    });
   }
   /* `count` rows of `width` numbers, as `_packed` in `graphics.py` writes them: each row's
      difference with the one before, column after column, the first byte of all, then the second,
@@ -518,6 +585,7 @@
         part.edges.setVisibility(look.edges);
       }
     });
+    showUndeformed(entry, isDark, lineScale);
     draw(entry);
   }
   /* the points moved by the deformation times its scale, or where the geometry has them while
@@ -1400,6 +1468,7 @@
       version: null, camera: null, timer: undefined, moves: 0, isMoving: false,
       isDragging: false, isFitted: false, isCameraDue: false, counts: null, field: null,
       colored: null, axes: null, base: null, points: null, moved: null, deformation: null,
+      undeformed: null,
       loads: {
         geometry: newLoad("mesh", readGeometry), field: newLoad("mesh-field", readFloats),
         deformation: newLoad("mesh-deformation", readFloats)
@@ -1515,12 +1584,12 @@
         return;
       }
       var glWindow = interactor.getView();
-      entry.parts.forEach(function (part) {
-        [part.faces, part.edges, part.lines].forEach(function (actor) {
-          // vtk.js sends a surface again for new data only, unless its own node lets go of it
-          var node = actor === null ? null : glWindow.getViewNodeFor(actor.getMapper());
-          if (node) node.releaseGraphicsResources(glWindow);
-        });
+      entry.parts.reduce(function (actors, part) {
+        return actors.concat([part.faces, part.edges, part.lines]);
+      }, entry.undeformed === null ? [] : entry.undeformed.actors).forEach(function (actor) {
+        // vtk.js sends a surface again for new data only, unless its own node lets go of it
+        var node = actor === null ? null : glWindow.getViewNodeFor(actor.getMapper());
+        if (node) node.releaseGraphicsResources(glWindow);
       });
       glWindow.releaseGraphicsResources();
       glWindow.setInitialized(false); // the context's settings: vtk.js sets them once
