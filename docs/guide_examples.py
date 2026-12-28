@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import atexit
 import re
 import sys
+import tempfile
 import types
 from pathlib import Path
 from typing import TYPE_CHECKING, cast
@@ -17,6 +19,19 @@ if TYPE_CHECKING:
     from collections.abc import Callable
 
 _DOCS = Path(__file__).parent
+#: a script of an example, which names its file in its first line
+_SCRIPT = re.compile(r"^```javascript\n(/\* ([\w./]+) \*/\n.*?)^```$", re.MULTILINE | re.DOTALL)
+
+
+def _script_folder(section: str) -> Path:
+    """Write the scripts of a section in a folder, until the program ends."""
+    folder = tempfile.TemporaryDirectory(prefix="composeui-guide-")
+    atexit.register(folder.cleanup)
+    for code, name in _SCRIPT.findall(section):
+        path = Path(folder.name, name)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(code, encoding="utf-8")
+    return Path(folder.name)
 
 
 def _namespace(
@@ -35,6 +50,9 @@ def _namespace(
         raise ValueError(msg)
     # attrs resolves each snippet's annotations from the module where it defines its views.
     module = types.ModuleType(f"_guide_{chapter}_{heading}")
+    if section is not None and _SCRIPT.search(section[1]) is not None:
+        # the example finds its scripts beside its own file
+        module.__file__ = str(_script_folder(section[1]) / "app.py")
     module.__dict__.update(context or {})
     sys.modules[module.__name__] = module
     exec(compile(snippet[1], str(page), "exec"), module.__dict__)  # noqa: S102 (the repo's examples)

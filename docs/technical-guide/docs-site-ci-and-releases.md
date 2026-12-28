@@ -70,7 +70,8 @@ uv sync --group dev --group docs --all-extras
 - **The user guide and the widget pages also show their Python examples.** Run
   `uv run --group browser python docs/guide_screenshots.py` to capture them in
   `docs/images/guide/`. Pass names such as `searchable-choice` to capture specific examples.
-  The script reads the Python snippets from the guide and supplies any sample data they need.
+  The script reads the Python snippets from the guide, with the JavaScript files that they name, and
+  supplies any sample data they need.
   Use the catalog images for comparisons that do not accompany a code example.
 
 ## Continuous integration
