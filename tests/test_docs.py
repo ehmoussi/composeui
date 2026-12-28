@@ -263,7 +263,8 @@ def test_each_complete_example_runs(
     monkeypatch.chdir(tmp_path)
     _write_scripts(tmp_path)
     # its scripts are in another folder at each run, which one key can't name twice
-    monkeypatch.setattr(registry, "_web_widgets", dict(registry._web_widgets))  # noqa: SLF001 (put back after the run)
+    given = {backend: dict(shown) for backend, shown in registry._given.items()}  # noqa: SLF001 (put back after the run)
+    monkeypatch.setattr(registry, "_given", given)
     # an example runs outside an app, whatever app a test built before it in this process
     monkeypatch.setattr("composeui.core.application._Running.backend", None)
     tests = [

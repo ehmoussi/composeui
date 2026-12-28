@@ -63,6 +63,11 @@ On Qt, `--reload` works like this:
    renders the new main view into the same `QMainWindow` (`QtMainRenderer(view, window)` removes the
    previous bars, menus, and sidebar). Then the app removes the `taken` file
    (`acknowledge_changes`), and the supervisor keeps it running.
+   Before `_Reloads` touches the window, it loads the renderers of the new main view's views
+   (`_check_renderers`): the program doesn't import the module that a view names with `qt`. An error
+   there counts as an error of the program, unless the same renderer failed for the app shown too.
+   The registry keeps what each view class gives, so `rerun_program` first forgets what the previous
+   modules gave, and takes it back on an error.
 6. **In a new process.** When the theme or ComposeUI's own code changes, the app exits after it
    saves the study. So does an app with [services](architecture.md#services), or one whose change
    adds or removes one: the new app's services would run beside the previous app's, which end

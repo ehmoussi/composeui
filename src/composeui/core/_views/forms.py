@@ -159,7 +159,7 @@ class FormRowView(LogMixin, View):
     @override
     @classmethod
     def _take_renderer_key(cls, key: str) -> Optional[str]:
-        replaced_key = cls._field_renderer_key
+        replaced_key = cls._key_before("_field_renderer_key", key)
         type.__setattr__(cls, "_field_renderer_key", key)
         type.__setattr__(cls, "_renderer_key", key)  # the class whose fields its renderer shows
         return replaced_key

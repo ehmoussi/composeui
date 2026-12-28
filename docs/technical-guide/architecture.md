@@ -57,29 +57,33 @@ import. On Python 3.9, the app imports them when it starts.
     dependencies, and their top-level modules. When the backend's import fails and one of
     these modules is missing, `run` stops and names the extra.
 - A view names its renderer with its `_renderer_key` class variable, for example
-  `"label"`. A view of another package sets it with `define_view(renderer_key=...)`.
+  `"label"`. A view of an app or of another package sets it with `define_view(renderer_key=...)`.
 - `create_renderer(renderer_type, key, view)` imports the renderers module of the backend
   and looks up the key. On the web, a view defined with a `WebWidget` then gets the
   renderer of the `"web_widget"` key, which has the page call its script (see
-  [Widgets of an app's own script](web-scripts.md#widgets-of-an-apps-own-script)). When the backend
-  does not register the key, it looks for it in the package that the key's first part names,
-  through the `composeui.renderers` entry points (see
+  [Widgets of an app's own script](web-scripts.md#widgets-of-an-apps-own-script)). A view that names
+  its own renderer class, such as `qt="my_app.qt_widgets:QtAngle"`, gets that class (see
+  [Give a view your own Qt and Textual widgets](extending.md#give-a-view-your-own-qt-and-textual-widgets)).
+  When neither the backend nor the view gives one, it looks for it in the package that the key's
+  first part names, through the `composeui.renderers` entry points (see
   [Add a widget from another package](extending.md#add-a-widget-from-another-package)). When no
-  package registers it either, a view with a script and a form row get the renderer of the view
-  that they subclass, such as `SliderView`. `_added_fields` counts the fields that the class adds as
-  data, so the renderer needs no handler for them. Without any renderer, `create_renderer` returns
-  `None`, and the backend leaves the view out. A missing renderer logs a warning once per backend
-  and key, but for a view with a script that another view replaces.
+  package registers it either, a view with a script or a class of its own, and a form row, get the
+  renderer of the view that they subclass, such as `SliderView`. `_added_fields` counts the fields
+  that the class adds as data, so the renderer needs no handler for them. Without any renderer,
+  `create_renderer` returns `None`, and the backend leaves the view out. A missing renderer logs a
+  warning once per backend and key, but for a view with a script or a class of its own that another
+  view replaces.
 - A renderer for the `"router"` or `"tabs"` key can set `renders_on_demand = True`. `Router` and
   `TabView` read this flag with `renders_on_demand(renderer_type, key)`. With this flag, the backend
   waits until a page or tab is first shown to render its content. Its navigation entry and dialogs
   are available before then. Qt and the web use this mode. Textual renders the content of every page
   and tab up front. See [Pages, tabs, and dialogs](web-pages-and-header.md#pages-tabs-and-dialogs)
   for the web backend.
-- A Qt renderer of another package can set `needs_opengl = True`. Before the app makes its first
-  widget, `prepare_opengl` loads the renderers of the packages that its views name, and sets the
-  default OpenGL format when a mesh or such a view needs it. The main window then gets its OpenGL
-  surface before it shows, unless these views are only in dialogs. See
+- A Qt renderer of an app or of another package can set `needs_opengl = True`. Before the app makes
+  its first widget, `prepare_opengl` loads the renderers of the packages of its views, and the
+  classes that these views name with `qt`. It sets the default OpenGL format when a mesh or such a
+  view needs it. The main window then gets its OpenGL surface before it shows, unless these views
+  are only in dialogs. See
   [Add a widget from another package](extending.md#add-a-widget-from-another-package).
 
 The three backends register the same keys, except for maps and meshes, which Textual omits, and for

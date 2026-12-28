@@ -10,8 +10,10 @@ a mapping like ``RENDERERS``. Each key starts with the package's name, such as
 ``composeui_cad.geometry``: a backend loads a package's renderers only to look for a key of
 that package that it doesn't have itself.
 
-A view that a script draws on the web (`composeui.core.webwidget`) needs no web renderer: the
-backend shows it with its own renderer of such views, `WEB_WIDGET_KEY`.
+A view of an app names its own renderer classes in `define_view`, such as
+``qt="my_app.qt_widgets:QtAngle"``, without a package. A view that a script draws on the web
+(`composeui.core.webwidget`) needs no web renderer: the backend shows it with its own renderer of
+such views, `WEB_WIDGET_KEY`.
 """
 
 from __future__ import annotations
@@ -26,7 +28,7 @@ from threading import Lock
 from typing import TYPE_CHECKING, Any, Callable, NamedTuple
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping
+    from collections.abc import Collection, Mapping
     from importlib.metadata import EntryPoint
 
     from composeui.core.renderer import Renderer
@@ -38,8 +40,8 @@ __all__ = ["Backend", "RendererType", "create_renderer"]
 RENDERERS_GROUP = "composeui.renderers"
 #: the web backend's renderer of each view that a script draws (`add_web_widget`)
 WEB_WIDGET_KEY = "web_widget"
-#: a key of such a view, which is also a part of its files' address
-_WEB_WIDGET_KEY_PATTERN = re.compile(r"\w[\w-]*(\.\w[\w-]*)+", re.ASCII)
+#: a key of a view that gives what shows it, which is also a part of its script's address
+_GIVEN_KEY_PATTERN = re.compile(r"\w[\w-]*(\.\w[\w-]*)+", re.ASCII)
 
 
 class Backend(NamedTuple):
@@ -84,8 +86,11 @@ _warned_missing_renderers: set[tuple[RendererType, str]] = set()
 _warning_lock = Lock()
 
 
-#: the scripts that draw views on the web, each with the view class that gave it, by key
-_web_widgets: dict[str, tuple[str, WebWidget]] = {}
+#: what each view class gives to show its views, by backend and key, with the class: a script of
+#: the web, or the path of a renderer class
+_given: dict[RendererType, dict[str, tuple[str, WebWidget | str]]] = {
+    renderer_type: {} for renderer_type in RendererType
+}
 #: the key of the view that shows on a backend without a renderer for a key, with the view class
 #: that said so, by key
 _replaced_keys: dict[str, tuple[str, str]] = {}
@@ -94,41 +99,110 @@ _replaced_keys: dict[str, tuple[str, str]] = {}
 def add_web_widget(key: str, widget: WebWidget, owner: str) -> None:
     """Show on the web the views of the renderer key `key` with the script of `widget`.
 
-    `owner` names the view class that gives it. The class defined again, as a reload does,
-    replaces its widget. Raise `ValueError` for a key without a dot, which only ComposeUI's
-    views have, and for another widget of another class.
+    `owner` names the view class that gives it (see `_give`).
     """
-    if _WEB_WIDGET_KEY_PATTERN.fullmatch(key) is None:
-        msg = f"the renderer key {key!r} of a web widget needs a dot, as 'acme_knob.knob'"
+    _give(RendererType.WEB, key, widget, owner)
+
+
+def add_renderer_path(renderer_type: RendererType, key: str, path: str, owner: str) -> None:
+    """Show the views of the renderer key `key` with the renderer class that `path` names.
+
+    `path` is a module and a class, such as ``"my_app.qt_widgets:QtAngle"``: the module is
+    imported when `renderer_type`'s backend looks for the renderer of such a view. Raise
+    `ValueError` for another text. `owner` names the view class that gives it (see `_give`).
+    """
+    module, _, name = path.partition(":")
+    if not all(part.isidentifier() for part in (*module.split("."), name)):
+        msg = (
+            f"{owner}: {renderer_type.name.lower()}={path!r} isn't a module and a renderer class,"
+            " such as 'my_app.qt_widgets:QtAngle'"
+        )
         raise ValueError(msg)
-    known = _web_widgets.get(key)
+    _give(renderer_type, key, path, owner)
+
+
+def _give(renderer_type: RendererType, key: str, shown: WebWidget | str, owner: str) -> None:
+    """Keep what shows the views of `key`, which the view class `owner` gives.
+
+    The class defined again, as a reload does, replaces it. Raise `ValueError` for a key without
+    a dot, which only ComposeUI's views have, and for something else than another class gave.
+    """
+    if _GIVEN_KEY_PATTERN.fullmatch(key) is None:
+        msg = f"the renderer key {key!r} of a widget needs a dot, as 'acme_knob.knob'"
+        raise ValueError(msg)
+    given = _given[renderer_type]
+    known = given.get(key)
     if known is None or known[0] == owner:
-        _web_widgets[key] = (owner, widget)
-    elif known[1] != widget:
-        msg = f"{known[0]} and {owner} both give a web widget for the renderer key {key!r}"
+        given[key] = (owner, shown)
+    elif known[1] != shown:
+        backend = renderer_type.name.lower()
+        msg = f"{known[0]} and {owner} both give a {backend} widget for the renderer key {key!r}"
         raise ValueError(msg)
 
 
-def add_replaced_key(key: str, replaced_key: str, owner: str) -> None:
+def forget_given(key: str, owner: str, kept: Collection[RendererType]) -> None:
+    """Forget what `owner`, defined again, gave for `key` on the backends that aren't in `kept`."""
+    for renderer_type, given in _given.items():
+        if renderer_type not in kept and given.get(key, ("",))[0] == owner:
+            del given[key]
+
+
+def set_replaced_key(key: str, replaced_key: str | None, owner: str) -> None:
     """Show the views of `key` as those of `replaced_key` on a backend without a renderer for it.
 
     `owner` names the view class that says so. The first one keeps its say when a subclass
-    takes the key back; defined again, as a reload does, it changes it.
+    takes the key back; defined again, as a reload does, it changes it, or takes it back with
+    a `replaced_key` of None.
     """
-    if replaced_key != key and _replaced_keys.get(key, (owner,))[0] == owner:
+    if replaced_key == key or _replaced_keys.get(key, (owner,))[0] != owner:
+        return
+    if replaced_key is None:
+        _replaced_keys.pop(key, None)
+    else:
         _replaced_keys[key] = (owner, replaced_key)
 
 
-def web_widget(key: str) -> WebWidget | None:
-    """Get the script that draws the views of `key` on the web; None if no view gave one.
+def forget_views_of(modules: Collection[str]) -> Callable[[], None]:
+    """Forget what the view classes of `modules` gave; return a function that takes it back.
 
-    A key without one shows as the key that it replaces (`_factory`), with the script of that one.
+    For a reload, which imports `modules` again: a class renamed there would keep its key. When
+    the new code fails, the previous classes show again as before.
+    """
+    given = {renderer_type: dict(shown) for renderer_type, shown in _given.items()}
+    replaced_keys = dict(_replaced_keys)
+    prefixes = tuple(f"{module}." for module in modules)
+    for key in [key for key, (owner, _) in _replaced_keys.items() if owner.startswith(prefixes)]:
+        del _replaced_keys[key]
+    for shown in _given.values():
+        for key in [key for key, (owner, _) in shown.items() if owner.startswith(prefixes)]:
+            del shown[key]
+
+    def take_back() -> None:
+        for renderer_type, previous in given.items():
+            _given[renderer_type].clear()
+            _given[renderer_type].update(previous)
+        _replaced_keys.clear()
+        _replaced_keys.update(replaced_keys)
+
+    return take_back
+
+
+def web_widget(key: str) -> WebWidget | None:
+    """Get the script that draws the views of `key` on the web; None if no view gave one."""
+    script_key = web_widget_key(key)
+    shown = None if script_key is None else _given[RendererType.WEB][script_key][1]
+    return None if isinstance(shown, str) else shown
+
+
+def web_widget_key(key: str) -> str | None:
+    """Get the key whose class shows the views of `key` on the web; None if no view gave one.
+
+    It is `key`, else the one that it replaces (`_factory`).
     """
     tried: set[str] = set()  # two views can replace each other
     while key not in tried:
-        known = _web_widgets.get(key)
-        if known is not None:
-            return known[1]
+        if key in _given[RendererType.WEB]:
+            return key
         tried.add(key)
         key = _replaced_keys.get(key, ("", key))[1]
     return None
@@ -141,14 +215,32 @@ def _built_in(renderer_type: RendererType) -> Mapping[str, _Factory]:
 def _own_factory(renderer_type: RendererType, key: str) -> _Factory | None:
     """Get the renderer class of `key`: the backend's own, else the one its package adds.
 
-    On the web, a view's own script comes before its package's renderers.
+    What the view class itself gives comes before its package's renderers.
     """
     built_in = _built_in(renderer_type)
     factory = built_in.get(key)
-    if factory is None and renderer_type is RendererType.WEB and key in _web_widgets:
-        factory = built_in.get(WEB_WIDGET_KEY)
+    given = _given[renderer_type].get(key)
+    if factory is None and given is not None:
+        owner, shown = given
+        if not isinstance(shown, str):
+            return built_in[WEB_WIDGET_KEY]
+        return _load_factory(renderer_type, shown, owner)
     if factory is None:
         factory = _package_renderers(renderer_type, key.partition(".")[0]).get(key)
+    return factory
+
+
+def _load_factory(renderer_type: RendererType, path: str, owner: str) -> _Factory:
+    """Import the renderer class that `path` names, given by the view class `owner`.
+
+    Not kept: each call takes the module as it is, imported again by a reload too.
+    """
+    module, _, name = path.partition(":")
+    try:
+        factory: _Factory = getattr(importlib.import_module(module), name)
+    except (ImportError, AttributeError) as error:
+        msg = f"{owner}: {renderer_type.name.lower()}={path!r} can't be imported: {error}"
+        raise ImportError(msg) from error
     return factory
 
 
@@ -258,12 +350,12 @@ def create_renderer(renderer_type: RendererType, key: str, view: Any) -> Rendere
 
     Without one for `key`, use the one of the view that it replaces. If there is none either,
     return ``None``. A missing renderer logs a warning once per backend and key, but for a view
-    with a script, whose replacement is meant.
+    that gives a script or a renderer of another backend, whose replacement is meant.
     """
     factory = _factory(renderer_type, key)
     if factory is None or (
         key in _replaced_keys
-        and key not in _web_widgets
+        and not any(key in given for given in _given.values())
         and _own_factory(renderer_type, key) is None
     ):
         _warn_missing_renderer(renderer_type, key, view)

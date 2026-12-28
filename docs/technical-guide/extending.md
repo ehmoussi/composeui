@@ -1,7 +1,7 @@
 # Extend ComposeUI
 
-This page explains how to add a widget or a backend to ComposeUI, and how a package outside
-ComposeUI adds a widget.
+This page explains how to add a widget or a backend to ComposeUI, how an app gives a view its own
+Qt and Textual widgets, and how a package outside ComposeUI adds a widget.
 
 ## Add a widget
 
@@ -103,6 +103,151 @@ ComposeUI adds a widget.
    [`ROADMAP.md`](../../ROADMAP.md). When an example app uses the widget, update the
    [examples guide](../examples-guide.md) too.
 
+## Give a view your own Qt and Textual widgets
+
+An app can show a view with its own Qt or Textual widget, without a package to install. Name the
+renderer classes in `define_view`, in `my_app/angle.py`:
+
+```python
+import attrs
+
+import composeui as cui
+
+
+@cui.define_view(
+    renderer_key="my_app.angle",
+    qt="my_app.qt_widgets:QtAngle",
+    textual="my_app.textual_widgets:TextualAngle",
+)
+class AngleView(cui.View):
+    """An angle in degrees that the user turns."""
+
+    value: int = 0
+    value_changed: cui.Signal[int] = attrs.field(factory=cui.Signal)
+```
+
+Each string names a module, then a class in it, with a colon between them. ComposeUI imports the
+module only when the app runs on that backend, so the web app needs no Qt. Keep the renderers out of
+the module that defines the view, and out of the script that starts the app.
+
+The `renderer_key` is a name that you choose, with a dot in it. Two views can't give different
+classes for one key: a subclass with a class of its own takes a new key.
+
+A Qt renderer makes the widget in `render`. Its handlers show the view's fields, and `_connect`
+sends the user's changes to the view. In `my_app/qt_widgets.py`:
+
+```python
+from qtpy.QtWidgets import QDial
+from typing_extensions import override
+
+from composeui.qtcore.qtrenderer import QtWidgetRenderer
+from my_app.angle import AngleView
+
+
+class QtAngle(QtWidgetRenderer[AngleView, QDial]):
+    def __init__(self, view: AngleView) -> None:
+        super().__init__(view)
+        self._refresh_dispatcher["value"] = self._refresh_value
+
+    @override
+    def render(self) -> None:
+        if self._rendered_object is None:
+            self._rendered_object = QDial()
+            self._rendered_object.setRange(0, 360)
+            self._connect(
+                self._rendered_object.valueChanged,
+                self._update_value,
+                self._view.value_changed.call_callbacks,
+            )
+            self.refresh()
+
+    @staticmethod
+    def _refresh_value(_view: AngleView, dial: QDial, value: int) -> None:
+        dial.setValue(value)
+
+    def _update_value(self, value: int) -> None:
+        with self.stop_refresh():
+            self._view.value = value
+```
+
+This Textual widget emits a signal of its own, `turned`, which the renderer connects. In
+`my_app/textual_widgets.py`:
+
+```python
+from textual.binding import Binding
+from textual.widgets import Static
+from typing_extensions import override
+
+from composeui.core.signal import Signal
+from composeui.textualcore.textualrenderer import TextualWidgetRenderer
+from my_app.angle import AngleView
+
+
+class AngleWidget(Static, can_focus=True):
+    """An angle that the left and right keys turn."""
+
+    BINDINGS = [Binding("left", "turn(-5)", "Less"), Binding("right", "turn(5)", "More")]
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.angle = 0
+        self.turned: Signal[int] = Signal()
+
+    def show(self, angle: int) -> None:
+        self.angle = angle
+        self.update(f"< {angle}° >")
+
+    def action_turn(self, step: int) -> None:
+        self.show(min(max(self.angle + step, 0), 360))
+        self.turned.emit(self.angle)
+
+
+class TextualAngle(TextualWidgetRenderer[AngleView, AngleWidget]):
+    def __init__(self, view: AngleView) -> None:
+        super().__init__(view)
+        self._refresh_dispatcher["value"] = self._refresh_value
+
+    @override
+    def render(self) -> None:
+        if self._rendered_object is None:
+            self._rendered_object = AngleWidget()
+            self._rendered_object.turned.connect(self._update_value)
+
+    @staticmethod
+    def _refresh_value(_view: AngleView, widget: AngleWidget, value: int) -> None:
+        widget.show(value)
+
+    def _update_value(self, value: int) -> None:
+        with self.stop_refresh():
+            self._view.value = value
+        self._view.value_changed.emit(value)
+```
+
+Show the view in the main view of a script, such as `my_app/app.py`. Start it from the folder that
+holds `my_app`, with `python -m my_app.app --backend qt`, so that Python finds the modules.
+
+- **A class for the web too.** `web="my_app.web_widgets:WebAngle"` names a web renderer class, such
+  as the one of [Add scripts to a web renderer](#add-scripts-to-a-web-renderer), without its
+  `RENDERERS`. For most widgets, give a `WebWidget` with a script instead (see
+  [Writing a JavaScript widget](../user-guide/javascript-widgets.md)).
+- **The view that yours subclasses.** On a backend that you give no class for, a subclass of
+  `SliderView` shows as a slider. A direct subclass of `View` doesn't show there, and the log has a
+  warning. Your class comes before the renderer of an installed package.
+- **The field of a form row.** Subclass a form row, such as `FormSliderView`: your widget replaces
+  its field, and ComposeUI still shows the label and the error.
+- **A handler for each field that changes.** Without one, the field raises
+  `MissingRefreshAttributeFunctionError`, also a field of the view that yours subclasses, such as
+  the `maximum` of a `SliderView`. In two cases, nothing raises and the widget keeps the old value:
+  a field that you add to such a view, and any field of a form row.
+- **OpenGL and slow imports, on Qt.** A Qt app imports the module as it starts, also for a view on a
+  page that the user never opens. The rules on OpenGL and on slow libraries of
+  [a package](#add-a-widget-from-another-package) apply to your class too.
+- **Wrong names.** `define_view` raises `ValueError` for a string that doesn't name a module and a
+  class. A module or a class that can't be imported raises `ImportError`, with the name of the view,
+  once the view shows or `renders` checks it.
+- **One minor version.** The renderers' base classes are not in the API and can change in any
+  release. Pin ComposeUI to one minor version, such as `composeui>=0.8,<0.9`.
+
 ## Add a widget from another package
 
 A package outside ComposeUI can add a view and its renderers without a change to ComposeUI. For
@@ -137,8 +282,9 @@ example, a view of CAD files needs a large native library that ComposeUI doesn't
 
 The backends then find the view's renderer:
 
-- **ComposeUI's keys first.** A backend looks for a key in its own renderers first. Else it
-  loads the renderers of the package that the key's first part names, such as `composeui_cad`.
+- **ComposeUI's keys first.** A backend looks for a key in its own renderers first, then takes the
+  script or the class that the view names. Else it loads the renderers of the package that the key's
+  first part names, such as `composeui_cad`.
   A view of ComposeUI never loads a package's renderers.
 - **Only the package of the view.** When a package's renderers fail to import, the error stops
   the rendering of its own views and their check by `renders`, not of other views. To make a
@@ -160,12 +306,12 @@ The backends then find the view's renderer:
   for a mesh. When the widget calls `setFormat`, keep the core profile: macOS can't show a widget of
   another profile in the window.
 - **Loaded before the first widget, on Qt.** At its start, a Qt app imports the packages of the
-  views that its main view holds, also those of a page that the user never opens. So a package can
-  choose how Qt uses OpenGL as it is imported, such as with the environment variable
-  `QT_XCB_GL_INTEGRATION=xcb_egl`, which selects EGL on X11. Qt reads this choice only once, before
-  its first OpenGL widget. Two packages that need different choices can't work in one app. Import a
-  library that is slow to load, and that doesn't change how Qt starts, when the renderer first needs
-  it.
+  views that its main view holds, and the modules that these views name with `qt`, also for a page
+  that the user never opens. So a package can choose how Qt uses OpenGL as it is imported, such as
+  with the environment variable `QT_XCB_GL_INTEGRATION=xcb_egl`, which selects EGL on X11. Qt reads
+  this choice only once, before its first OpenGL widget. Two packages that need different choices
+  can't work in one app. Import a library that is slow to load, and that doesn't change how Qt
+  starts, when the renderer first needs it.
 - **Too late for a view that comes after the start.** The app imports the package of a view built
   later, such as an item that the user adds to a list, only then. With `--reload`, a view of a new
   package in the changed code comes after the start too. If a mesh was already shown, the package's
@@ -174,9 +320,9 @@ The backends then find the view's renderer:
   package's renderers again for each lookup. So a reload shows a package installed from the
   program's folder as changed.
 - **A partial package.** A backend that no package gives the key to doesn't show the view, as
-  Textual doesn't show a `MapView`. `renders` tells the app. A view with a script and a form row
-  show as the view that they subclass instead, if any. For a row without a script, the log has a
-  warning.
+  Textual doesn't show a `MapView`. `renders` tells the app. A view with a script or a class of its
+  own, and a form row, show as the view that they subclass instead, if any. For a row without
+  either, the log has a warning.
 - **Refused keys.** When the backend loads a package's renderers, it raises `ValueError` for a
   key that ComposeUI has, for a key that doesn't start with the name of the entry point's
   top-level module, and for a key that two distributions add. Only the first copy of a
@@ -197,7 +343,7 @@ The backends then find the view's renderer:
   a value of which only the last one counts, such as a search.
 - **One minor version.** The renderers' base classes, such as `QtWidgetRenderer` and
   `WebRenderer`, are not in the API and can change in any release. Pin ComposeUI to one minor
-  version, such as `composeui>=0.7,<0.8`.
+  version, such as `composeui>=0.8,<0.9`.
 
 ### Add scripts to a web renderer
 

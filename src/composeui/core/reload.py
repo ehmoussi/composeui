@@ -39,6 +39,7 @@ from composeui.core._views.main import (
 )
 from composeui.core.jobs import starting_study
 from composeui.core.model import InvalidStateError
+from composeui.core.registry import forget_views_of
 from composeui.core.study import noting_opened, open_study, save_study
 
 if TYPE_CHECKING:
@@ -199,12 +200,13 @@ def _is_program_module(module: object) -> bool:
     return _is_program_file(path, Path.cwd().resolve()) and _COMPOSEUI_DIRECTORY not in path.parents
 
 
-def rerun_program() -> Any:
+def rerun_program(check: Callable[[Any], object] | None = None) -> Any:
     """Run the program again in this process, its code imported afresh; return its app.
 
     The modules of its code (`_is_program_module`) are imported again. The app the
     program runs is kept, unrun (`keep_rerun`). On an error, e.g. a syntax error, or
     when no app is kept, the program's previous modules come back and the error is raised.
+    `check` gets the app kept, and can raise such an error too.
     """
     previous = {
         name: module
@@ -214,6 +216,17 @@ def rerun_program() -> Any:
     main = previous["__main__"]
     for name in previous:
         del sys.modules[name]
+    take_back_views = forget_views_of(previous)
+
+    def take_back() -> None:
+        # also those that only the code that failed imported: imported again by the previous
+        # code, such as in a callback, they give their views again
+        for name, module in list(sys.modules.items()):
+            if name not in previous and _is_program_module(module):
+                del sys.modules[name]
+        sys.modules.update(previous)
+        take_back_views()
+
     reruns: list[Any] = []
     token = _RERUNS.set(reruns)
     pycache_prefix, dont_write_bytecode = sys.pycache_prefix, sys.dont_write_bytecode
@@ -226,24 +239,32 @@ def rerun_program() -> Any:
         # none written either: there's no file to remove, which Windows refuses while another
         # program reads it
         sys.dont_write_bytecode = True
-        _run_as_main(main)
-    except _AppKept:
-        pass
+        with contextlib.suppress(_AppKept):
+            _run_as_main(main)
+        if len(reruns) == 0:
+            msg = "the program didn't run an app"
+            raise RuntimeError(msg)  # noqa: TRY301 (the handler below takes the modules back)
+        if check is not None:
+            _check_app(check, reruns[0])
     except SystemExit as error:
-        sys.modules.update(previous)
+        take_back()
         msg = "the program exited instead of running an app"
         raise RuntimeError(msg) from error
     except BaseException:
-        sys.modules.update(previous)
+        take_back()
         raise
     finally:
         sys.pycache_prefix, sys.dont_write_bytecode = pycache_prefix, dont_write_bytecode
         _RERUNS.reset(token)
-    if len(reruns) == 0:
-        sys.modules.update(previous)
-        msg = "the program didn't run an app"
-        raise RuntimeError(msg)
     return reruns[0]
+
+
+def _check_app(check: Callable[[Any], object], app: object) -> None:
+    try:
+        check(app)
+    except _AppKept as error:  # not the end of the program, which nothing would catch
+        msg = "a module that a view names runs an app: put the renderer class in another module"
+        raise RuntimeError(msg) from error
 
 
 def _run_as_main(previous_main: types.ModuleType) -> None:

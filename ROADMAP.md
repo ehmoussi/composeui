@@ -169,7 +169,6 @@ sees. `composeui.core` depends on no LLM library: the app connects the model tha
   compact look for apps with many fields.
 - **A Python console** (Next). For apps that offer scripting. It runs on Qt and Textual only,
   never on the web.
-- **An app's own renderers** (Next). A public way to register a renderer.
 - **Catalogs of a library** (Next). A package of views adds its translation catalogs, after the
   app's and before ComposeUI's, so that the app's own translation wins. `composeui translations`
   checks the library's text too.

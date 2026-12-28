@@ -27,7 +27,7 @@ from composeui.core.reload import (
     start_following,
     take_changes,
 )
-from composeui.qtcore._renderers.graphics import prepare_opengl
+from composeui.qtcore._renderers.graphics import load_renderers, prepare_opengl
 from composeui.qtcore._renderers.navigation import QtMainRenderer, QtMainWindow
 from composeui.qtcore.style import AppStylesheet, load_fonts, read_stylesheets
 from composeui.qtcore.theme import apply_theme
@@ -193,6 +193,9 @@ class _Reloads:
         self._changed: list[Path] | None = None
         load_reloaded_state(run.main_view, run.model)
         _render(run)
+        #: the keys of the renderers that failed to load for the app shown last, such as one of a
+        #: page that the user never opens, whose library isn't installed
+        self._failed = set(load_renderers(run.main_view))
         self._timer = QTimer()
         self._timer.timeout.connect(self._follow_changes)
         self._timer.start(_CHANGES_CHECK_INTERVAL)
@@ -225,7 +228,7 @@ class _Reloads:
             _quit_without_asking()
             return
         try:
-            run = rerun_program()
+            run = rerun_program(self._check_renderers)
         except Exception:
             LOGGER.exception("The changed code fails: the window keeps the previous code")
             acknowledge_changes()
@@ -253,6 +256,23 @@ class _Reloads:
                 run.model.close()
         finally:
             _quit_without_asking()
+
+    def _check_renderers(self, run: _Run) -> None:
+        """Raise the error of a renderer that the changed code broke, once `run`'s app is ended.
+
+        Before the window changes: the module of a renderer class that a view names is one that
+        the program doesn't import itself. A renderer that failed for the app shown too stops
+        nothing.
+        """
+        errors = load_renderers(run.main_view)
+        error = next((errors[key] for key in errors if key not in self._failed), None)
+        if error is None:
+            self._failed = set(errors)
+            return
+        run.main_view.jobs._close()  # noqa: SLF001 (the app's own end)
+        if run.model is not None and run.model is not self.run.model:
+            run.model.close()
+        raise error
 
     def _show(self, run: _Run) -> None:
         """Show `run`'s main view in the window, in place of the previous one."""

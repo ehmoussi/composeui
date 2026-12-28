@@ -13,7 +13,7 @@ from qtpy.QtWidgets import QLabel, QVBoxLayout, QWidget
 from typing_extensions import Protocol, override
 
 from composeui.core._views.meshes import FieldColoring, FieldColorings
-from composeui.core.registry import RendererType, needs_opengl
+from composeui.core.registry import RendererType, has_renderer, needs_opengl
 from composeui.core.renderer import Renderer, ViewLike
 from composeui.core.view import DialogView, MeshView, View
 from composeui.qtcore.qtrenderer import _QWIDGETSIZE_MAX, QtWidgetRenderer
@@ -66,7 +66,7 @@ def _mesh_renderer(view: Any) -> Renderer[Any, Any]:
 
 
 def _needs_opengl(view: View) -> bool:
-    """Tell whether OpenGL draws `view` itself; this loads the renderers of its package, if any."""
+    """Tell whether OpenGL draws `view` itself; this loads its own renderer, or its package's."""
     is_drawn_by_vtk = isinstance(view, MeshView) and _draws_with_vtk()
     key = view._renderer_key  # noqa: SLF001 (the views' own rule)
     if key is None or "." not in key:  # a view of ComposeUI
@@ -74,8 +74,8 @@ def _needs_opengl(view: View) -> bool:
     try:
         # first: it loads the package, also for a mesh view that the package extends
         return needs_opengl(RendererType.QT, key) or is_drawn_by_vtk
-    except Exception:  # noqa: BLE001 (the package's error: the view raises it when it renders)
-        _LOGGER.debug("The package of the renderer key %r fails to load", key, exc_info=True)
+    except Exception:  # noqa: BLE001 (the renderer's error: the view raises it when it renders)
+        _LOGGER.debug("The renderer of the key %r fails to load", key, exc_info=True)
         return False
 
 
@@ -83,6 +83,22 @@ def _with_views_under(view: View) -> Iterator[View]:
     yield view
     for child in view.children_views:
         yield from _with_views_under(child)
+
+
+def load_renderers(main_view: View) -> dict[str, Exception]:
+    """Load the renderers of the views of `main_view`; get the error of each that fails, by key."""
+    views = _with_views_under(main_view)
+    keys = {key for view in views for key in view._renderer_keys()}  # noqa: SLF001 (their own rule)
+    errors = {key: _load_error(key) for key in keys}
+    return {key: error for key, error in errors.items() if error is not None}
+
+
+def _load_error(key: str) -> Exception | None:
+    try:
+        has_renderer(RendererType.QT, key)
+    except Exception as error:  # noqa: BLE001 (the renderer's error: the caller's to raise)
+        return error
+    return None
 
 
 def prepare_opengl(main_view: View) -> None:

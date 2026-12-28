@@ -113,8 +113,10 @@ docs/            # user guide, widget pages, deploying, examples guide, technica
   `composeui.renderers` group per backend (`core/registry.py`); a backend loads a package's
   renderers only for a key it lacks whose first part names that package. On the
   web, a view defined with `define_view(web=WebWidget(...))` gets the `"web_widget"` renderer
-  before its package's renderers are searched. On a backend without a renderer for its key, such a
-  view, as a form row, gets the renderer of the view that it subclasses, such as `SliderView`.
+  before its package's renderers are searched, and one that names its own renderer class, such as
+  `define_view(qt="my_app.qt_widgets:QtAngle")`, gets that class. On a backend without a renderer
+  for its key, such a view, as a form row, gets the renderer of the view that it subclasses, such
+  as `SliderView`.
 - **Adding a widget:** define the view in the `core/_views/` module of its family (set
   `_renderer_key`) and export it in the `__all__` of `core/view.py`, then add a
   renderer + `RENDERERS` entry in each backend that should support it, plus tests per backend.

@@ -31,7 +31,7 @@ from typing import (
 
 import attrs
 import cattrs
-from typing_extensions import ParamSpec, dataclass_transform, override
+from typing_extensions import ParamSpec, assert_never, dataclass_transform, override
 
 from composeui.core.jobs import Jobs, Task, _check_main_thread
 from composeui.core.model import Model, RefusedError
@@ -44,9 +44,11 @@ from composeui.core.reactivity import (
 )
 from composeui.core.registry import (
     RendererType,
-    add_replaced_key,
+    add_renderer_path,
     add_web_widget,
     create_renderer,
+    forget_given,
+    set_replaced_key,
 )
 from composeui.core.renderer import Renderer, RendererContainer
 from composeui.core.signal import Signal
@@ -198,8 +200,8 @@ def _added_fields(cls: type[View]) -> frozenset[str]:
 
     They hold data unless the renderer has a handler for them. A field of the class that sets
     the key needs a handler: a missing one raises. A subclass whose fields need one too sets the
-    key again. A class whose script replaces another view on the web adds its fields to that
-    view's, whose renderer knows none of them on the other backends.
+    key again. A class whose script or renderer replaces another view on a backend adds its fields
+    to that view's, whose renderer knows none of them on the other backends.
     """
     names = _ADDED_FIELDS.get(cls)
     if names is None:
@@ -742,8 +744,28 @@ def _fix_collections_on_set(_cls: type, fields: list[Any]) -> list[Any]:
 _ClassT = TypeVar("_ClassT", bound=type)
 
 
+def _path_of(
+    renderer_type: RendererType,
+    web: Union[WebWidget, str, None],
+    qt: Optional[str],
+    textual: Optional[str],
+) -> Optional[str]:
+    """Get the path of the renderer class that a view gives for `renderer_type`'s backend."""
+    if renderer_type is RendererType.WEB:
+        return web if isinstance(web, str) else None
+    if renderer_type is RendererType.QT:
+        return qt
+    if renderer_type is RendererType.TEXTUAL:
+        return textual
+    assert_never(renderer_type)
+
+
 def _add_key(
-    cls: type[Any], key: str, web: Optional[WebWidget], replaced_key: Optional[str]
+    cls: type[Any],
+    key: str,
+    web: Optional[WebWidget],
+    paths: dict[RendererType, str],
+    replaced_key: Optional[str],
 ) -> None:
     """Tell the registry what shows the views of `cls`, whose key was `replaced_key` before."""
     owner = f"{cls.__module__}.{cls.__qualname__}"
@@ -755,8 +777,11 @@ def _add_key(
             {f.name for f in fields if _LAZY_SIGNAL in f.metadata},
         )
         add_web_widget(key, web, owner)
-    if replaced_key is not None and (web is not None or cls._shows_replaced):
-        add_replaced_key(key, replaced_key, owner)
+    for renderer_type, path in paths.items():
+        add_renderer_path(renderer_type, key, path, owner)
+    forget_given(key, owner, [*paths, *([] if web is None else [RendererType.WEB])])
+    shows_replaced = web is not None or len(paths) > 0 or cls._shows_replaced
+    set_replaced_key(key, replaced_key if shows_replaced else None, owner)
 
 
 @overload
@@ -766,7 +791,9 @@ def define_view(
     cls: None = None,
     *,
     renderer_key: Optional[str] = None,
-    web: Optional[WebWidget] = None,
+    web: Union[WebWidget, str, None] = None,
+    qt: Optional[str] = None,
+    textual: Optional[str] = None,
     **kwargs: Any,
 ) -> Callable[[_ClassT], _ClassT]: ...
 @dataclass_transform(kw_only_default=True, field_specifiers=(attrs.field,))
@@ -774,7 +801,9 @@ def define_view(
     cls: Union[_ClassT, None] = None,
     *,
     renderer_key: Optional[str] = None,
-    web: Optional[WebWidget] = None,
+    web: Union[WebWidget, str, None] = None,
+    qt: Optional[str] = None,
+    textual: Optional[str] = None,
     **kwargs: Any,
 ) -> Union[_ClassT, Callable[[_ClassT], _ClassT]]:
     """Define a view class: an `attrs` class whose field changes reach its renderer.
@@ -802,17 +831,31 @@ def define_view(
     `composeui.core.webwidget`). It needs a `renderer_key` with a dot, such as
     ``"acme_knob.knob"``, which also names the view's renderers on the other backends. A backend
     without one shows a subclass of another view, such as `SliderView`, as that view.
+
+    `qt` and `textual` name the renderer class that shows the view on their backend, as a module
+    and a class, such as ``"my_app.qt_widgets:QtAngle"``. The module is imported only when the app
+    runs on that backend: as a Qt app starts, else once the view shows. `web` can name a web
+    renderer class in the same way. Each needs a `renderer_key` with a dot too, and comes before
+    the renderers of a package.
     """
-    if web is not None and renderer_key is None:
-        msg = "web needs a renderer_key too, such as 'acme_knob.knob'"
+    script = None if isinstance(web, str) else web
+    paths = {
+        renderer_type: path
+        for renderer_type in RendererType
+        if (path := _path_of(renderer_type, web, qt, textual)) is not None
+    }
+    if renderer_key is None and (web is not None or paths):
+        name = "web" if web is not None else next(iter(paths)).name.lower()
+        msg = f"{name} needs a renderer_key too, such as 'acme_knob.knob'"
         raise TypeError(msg)
 
     def wrap(cls: _ClassT) -> _ClassT:
         replaced_key = None
         if renderer_key is not None:
             replaced_key = cast("type[View]", cls)._take_renderer_key(renderer_key)  # noqa: SLF001 (the views' own rule)
-            if web is not None:
+            if script is not None or paths:
                 type.__setattr__(cls, "_replaced_key", replaced_key)
+                type.__setattr__(cls, "_gives_script", script is not None)
         options = {"kw_only": True, "slots": False, **kwargs}
         own = options.pop("on_setattr", [])
         hooks = list(own) if isinstance(own, Sequence) else [own]
@@ -838,7 +881,7 @@ def define_view(
             if factory is not None and not isinstance(defined.__dict__.get(f.name), _LazySignal):
                 type.__setattr__(defined, f.name, _LazySignal(f.name, factory))
         if renderer_key is not None:
-            _add_key(defined, renderer_key, web, replaced_key)
+            _add_key(defined, renderer_key, script, paths, replaced_key)
         register_view_class(defined)
         return defined
 
@@ -886,9 +929,11 @@ class View:
     #: key of this view's renderer in the backend's ``RENDERERS`` mapping
     #: (see `composeui.core.registry`); concrete views set it
     _renderer_key: ClassVar[Optional[str]] = None
-    #: the key of the view that this class's own script replaces on the web, if any; set by each
-    #: class that gives a script, and by no other
+    #: the key of the view that this class's own script or renderers replace, if any; set by each
+    #: class that gives one, and by no other
     _replaced_key: ClassVar[Optional[str]]
+    #: whether this class gives the script that draws it on the web; set with `_replaced_key`
+    _gives_script: ClassVar[bool]
     #: whether a class with a key and no script shows as the view that it subclasses too, on a
     #: backend without a renderer for its key
     _shows_replaced: ClassVar[bool] = False
@@ -1125,10 +1170,19 @@ class View:
 
     @classmethod
     def _take_renderer_key(cls, key: str) -> Optional[str]:
-        """Have the renderer of `key` show the class's views; get the key it had, if any."""
-        replaced_key = cls._renderer_key
+        """Have the renderer of `key` show the class's views; get the key it had, if any.
+
+        A class that takes its key again replaces the view of another key above it.
+        """
+        replaced_key = cls._key_before("_renderer_key", key)
         type.__setattr__(cls, "_renderer_key", key)
         return replaced_key
+
+    @classmethod
+    def _key_before(cls, name: str, key: str) -> Optional[str]:
+        """Get the key other than `key` that the nearest class holds in `name`, if any."""
+        keys = (vars(base).get(name) for base in cls.__mro__)
+        return next((held for held in keys if held is not None and held != key), None)
 
     @classmethod
     def _renderer_keys(cls) -> tuple[str, ...]:
