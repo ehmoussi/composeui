@@ -65,6 +65,7 @@ from composeui.core.view import (
     ChartRegion,
     ChartView,
     CheckBoxView,
+    Column,
     ComboBoxView,
     ConsoleView,
     ContentDialogView,
@@ -118,6 +119,7 @@ from composeui.core.view import (
     PageWidth,
     RadioGroupView,
     RangeSliderView,
+    RecordTableView,
     ReferenceLine,
     Router,
     SavePathInputView,
@@ -144,7 +146,7 @@ from composeui.core.view import (
     grid_cell,
 )
 from composeui.core.webstyle import Palette, Theme, WebStyle
-from composeui.core.webwidget import JS_TWO_WAY, PageNeeds, WebWidget
+from composeui.core.webwidget import JS_TWO_WAY, PageNeeds, WebCell, WebWidget
 from composeui.webcore import headers, order
 from composeui.webcore.order import ORDER_TIMEOUT
 from composeui.webcore.page import ANSWER_HEADER, PAGE_VERSION
@@ -20320,6 +20322,124 @@ def test_a_widget_runs_only_a_script_of_a_widget_s_folder(knob_page: Page) -> No
     )
     expect(page.get_by_text("Refused")).to_be_visible()
     assert page.evaluate("customElements.get('calendar-date') === undefined")
+
+
+#: a script that draws a cell's numbers in a button, and logs what it does
+_CELL = """
+window.cellLog = [];
+export function mount(element, cell) {
+  if (cell.value.length === 0) throw new Error("no measure");
+  window.cellLog.push("mount " + cell.text);
+  const drawing = document.createElement("span");
+  drawing.className = "tests-cell";
+  drawing.textContent = "Drawn " + cell.value.join("-");
+  element.append(drawing);
+  return {remove: () => window.cellLog.push("remove " + cell.text)};
+}
+"""
+
+
+@attrs.frozen
+class _Measures:
+    name: str
+    values: list[int]
+
+
+def _cells_app(folder: Path) -> Starlette:
+    """Build an app whose table has a column that a script draws."""
+    (folder / "cell.js").write_text(_CELL, encoding="utf-8")
+    (folder / "cell.css").write_text(".tests-cell { color: rgb(1, 2, 3); }", encoding="utf-8")
+    # a key names one folder in a process, and each test has its own
+    cell = WebCell(
+        f"tests_browser.{folder.name}", folder=folder, script="cell.js", stylesheets=("cell.css",)
+    )
+
+    @define_view
+    class _CellsMainView(MainView):
+        change: ButtonView = child(ButtonView, text="Change")
+        table: RecordTableView[_Measures] = child(
+            RecordTableView[_Measures],
+            columns=[
+                Column("name", "Name"),
+                Column("values", "Values", text=lambda values: f"{len(values)} values", web=cell),
+            ],
+            records=[_Measures("a", [1]), _Measures("b", [2, 3]), _Measures("c", [])],
+        )
+
+        @override
+        def __attrs_post_init__(self) -> None:
+            super().__attrs_post_init__()
+            self.change.clicked.connect(
+                lambda: setattr(
+                    self.table, "records", [_Measures("a", [1]), _Measures("b", [4, 5, 6])]
+                )
+            )
+
+    return WebApplication(build_main_view=_CellsMainView).create_starlette_app()
+
+
+def test_a_script_draws_the_cells_and_draws_again_only_those_that_changed(
+    browser: Browser, tmp_path: Path
+) -> None:
+    with _serve(_cells_app(tmp_path)) as url, browser.new_context(base_url=url) as context:
+        page = context.new_page()
+        page.goto("/")
+        expect(page.get_by_role("cell", name="Drawn 1", exact=True)).to_be_visible()
+        expect(page.get_by_text("Drawn 2-3")).to_have_css("color", "rgb(1, 2, 3)")
+        # the script raised: the cell shows its text again
+        expect(page.get_by_role("cell", name="0 values")).to_be_visible()
+        assert page.evaluate("window.cellLog") == ["mount 1 values", "mount 2 values"]
+
+        # a click on a row draws the whole table again: the drawings move to the new rows
+        with _posted(page):
+            page.get_by_role("cell", name="Drawn 2-3").click()
+        expect(page.locator("tr[aria-current=true]")).to_contain_text("Drawn 2-3")
+        assert page.evaluate("window.cellLog") == ["mount 1 values", "mount 2 values"]
+
+        page.get_by_role("button", name="Change").click()
+        expect(page.get_by_role("cell", name="Drawn 4-5-6")).to_be_visible()
+        expect(page.get_by_role("cell", name="Drawn 1", exact=True)).to_be_visible()
+        assert page.evaluate("window.cellLog") == [
+            "mount 1 values",
+            "mount 2 values",
+            "remove 2 values",
+            "mount 3 values",
+        ]
+
+
+def test_a_cell_gone_while_its_script_loads_is_never_drawn(
+    browser: Browser, tmp_path: Path
+) -> None:
+    with _serve(_cells_app(tmp_path)) as url, browser.new_context(base_url=url) as context:
+        page = context.new_page()
+        held: list[Route] = []
+        page.route("**/cell.js", lambda route: held.append(route))  # noqa: PLW0108 (Playwright sets an attribute on it)
+        with page.expect_request("**/cell.js"):
+            page.goto("/")
+        expect(page.get_by_role("cell", name="2 values")).to_be_visible()
+        page.get_by_role("button", name="Change").click()
+        expect(page.get_by_role("cell", name="3 values")).to_be_visible()
+        (route,) = held
+        route.continue_()
+        expect(page.get_by_role("cell", name="Drawn 4-5-6")).to_be_visible()
+        assert sorted(page.evaluate("window.cellLog")) == ["mount 1 values", "mount 3 values"]
+
+
+def test_cells_whose_script_did_not_load_ask_for_it_again_once_drawn_again(
+    browser: Browser, tmp_path: Path
+) -> None:
+    with _serve(_cells_app(tmp_path)) as url, browser.new_context(base_url=url) as context:
+        page = context.new_page()
+        page.route("**/cell.js*", lambda route: route.abort())
+        with page.expect_console_message(
+            lambda message: message.text.startswith("The cell "), timeout=15_000
+        ):
+            page.goto("/")  # after the last try
+        expect(page.get_by_role("cell", name="2 values")).to_be_visible()
+
+        page.unroute("**/cell.js*")
+        page.get_by_role("button", name="Change").click()
+        expect(page.get_by_role("cell", name="Drawn 4-5-6")).to_be_visible()
 
 
 def test_a_value_whose_post_failed_reaches_the_app_before_the_next_click(

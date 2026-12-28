@@ -302,6 +302,12 @@ swaps that the scripts handle.
   `removed` are final. A widget that leaves the page while its script loads never draws. One that
   leaves during its `mount` ends once `mount` gives its `remove`. The fields that change during
   `mount` go to `update` after it.
+- **The cells of a table.** `Column.web` gives a `WebCell`, and the table's renderer writes the
+  value as JSON beside the cell's text. The table is swapped whole at a click on a row, so
+  `widgets.js` moves the drawing of a cell gone to a new cell of the same script, value and text. It
+  does so in the page's `MutationObserver`, before the browser paints. One import serves all the
+  cells of a column. While the app doesn't agree to what the script needs, the cells are text cells,
+  and the log gives the line to copy.
 - **What a script needs beyond the policy.** `page_policy` (`headers.py`) opens the page's policy to
   the app's `WebSettings.page_needs`, once for all its sessions: a browser takes the policy with the
   page, and can't have one per widget. The renderer compares the needs of each `WebWidget` with it.
@@ -310,10 +316,12 @@ swaps that the scripts handle.
   package for one of its widgets and never show the others.
 - **A file that doesn't load.** `widgets.js` asks for the script or the stylesheet again after 0.5,
   1 and 2 seconds, each time at another address (`?retry=1`): a browser can keep a failed import at
-  its address. It doesn't ask again for a script whose own code is wrong, such as a syntax error.
-  A file that the script imports itself keeps its address, so it may not load again.
+  its address. A widget that shows later goes on from the last address. It doesn't ask again for a
+  script whose own code is wrong, such as a syntax error. A file that the script imports itself
+  keeps its address, so it may not load again.
 - **The files.** `GET /_composeui/widget-files/{key}/{name}` (`widgetfiles.py`) serves a file of the
-  folder of a view defined with a `WebWidget`. It refuses a hidden file, a file whose type isn't in
+  folder of a `WebWidget`, a view's or a `WebCell`, once Python builds it. It
+  refuses a hidden file, a file whose type isn't in
   a short list, and a path or a link out of the folder. The browser asks for the file again at each
   page and gets 304 when it didn't change: an address with a version would not reach the files that
   a script imports by their relative path.

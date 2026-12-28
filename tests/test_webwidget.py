@@ -158,3 +158,30 @@ def test_the_needs_that_an_app_didn_t_agree_to_and_the_code_that_agrees() -> Non
     assert code == (
         "cui.PageNeeds(images_from=['https://a.org', 'https://b.org'], webassembly=True, eval=True)"
     )
+
+
+def test_a_cell_s_key_names_one_folder(
+    folder: Path, tmp_path_factory: pytest.TempPathFactory
+) -> None:
+    """The page asks for a cell's files by its key: another folder would give other files."""
+    key = f"tests_webwidget.{folder.name}"  # no other run of the test in this process has it
+    cell = cui.WebCell(key, folder=folder, script="dial.js")
+    assert web_widget(key) is cell
+    # made again, as a reload does
+    again = cui.WebCell(key, folder=folder, script="dial.js")
+    assert web_widget(key) is again
+
+    other = tmp_path_factory.mktemp("other")
+    (other / "dial.js").write_text("", encoding="utf-8")
+    with pytest.raises(ValueError, match="both give a web widget"):
+        cui.WebCell(key, folder=other, script="dial.js")
+    with pytest.raises(ValueError, match="needs a dot"):
+        cui.WebCell("cell", folder=folder, script="dial.js")
+
+
+def test_a_column_that_a_script_draws_has_no_other_widget(folder: Path) -> None:
+    cell = cui.WebCell(f"tests_webwidget.{folder.name}", folder=folder, script="dial.js")
+    with pytest.raises(ValueError, match="a script only shows its cells"):
+        cui.Column("history", "History", editable=True, web=cell)
+    with pytest.raises(ValueError, match="a script only shows its cells"):
+        cui.Column("history", "History", widget=cui.CellWidget(cui.CellKind.BUTTON), web=cell)

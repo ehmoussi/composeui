@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import atexit
+import functools
 import re
 import sys
 import tempfile
@@ -23,8 +24,9 @@ _DOCS = Path(__file__).parent
 _SCRIPT = re.compile(r"^```javascript\n(/\* ([\w./]+) \*/\n.*?)^```$", re.MULTILINE | re.DOTALL)
 
 
+@functools.cache
 def _script_folder(section: str) -> Path:
-    """Write the scripts of a section in a folder, until the program ends."""
+    """Write the scripts of a section in a folder, the same at each build of the example."""
     folder = tempfile.TemporaryDirectory(prefix="composeui-guide-")
     atexit.register(folder.cleanup)
     for code, name in _SCRIPT.findall(section):

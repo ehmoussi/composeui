@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import json
 import logging
+import math
 import threading
 from typing import TYPE_CHECKING, Any, Final, cast
 from urllib.parse import quote
@@ -44,7 +45,7 @@ if TYPE_CHECKING:
 
     from attrs import AttrsInstance
 
-    from composeui.core.webwidget import PageNeeds
+    from composeui.core.webwidget import PageNeeds, WebWidget
 
 _LOGGER = logging.getLogger("COMPOSEUI")
 #: the views that the log said don't show, by key, each with what the app has to agree to
@@ -138,6 +139,60 @@ def _as_json(value: Any) -> str:
     return json.dumps(CONVERTER.unstructure(value), allow_nan=False, separators=(",", ":"))
 
 
+def is_agreed(widget: WebWidget, agreed: PageNeeds) -> bool:
+    """Tell whether the app agreed to all that the script of `widget` needs."""
+    return widget.needs == NO_NEEDS or missing_needs(widget.needs, agreed) == NO_NEEDS
+
+
+def log_refused(name: str, key: str, widget: WebWidget, agreed: PageNeeds) -> None:
+    """Log once what to write for the app to agree to what the script of `name` needs."""
+    # with what the app agreed to before: the line replaces its own
+    code = needs_code(joined_needs(agreed, widget.needs))
+    with _REFUSED_LOCK:
+        if (key, code) in _REFUSED:
+            return
+        _REFUSED.add((key, code))
+    _LOGGER.error(
+        "%s doesn't show: its script needs more than the page allows. If you agree, write"
+        " this in the app's WebSettings: page_needs=%s",
+        name,
+        code,
+    )
+
+
+def files_html(key: str, widget: WebWidget) -> Markup:
+    """Render the attributes that name the files of a script, which `widgets.js` loads."""
+    folder = f"/_composeui/widget-files/{key}/"
+    return Html(' data-script="{}" data-stylesheets="{}"').format(
+        folder + quote(widget.script),
+        json.dumps([folder + quote(name) for name in widget.stylesheets]),
+    )
+
+
+def cell_json(value: Any) -> str:
+    """Write the value of a cell that a script draws, for data that the app reads.
+
+    A number that JSON can't hold, such as a NaN for a missing measure, is null. A NumPy array or a
+    column of a dataframe is a list.
+    """
+    data = CONVERTER.unstructure(value)
+    try:
+        return json.dumps(data, allow_nan=False, separators=(",", ":"))
+    except (TypeError, ValueError):
+        return json.dumps(_plain(data), allow_nan=False, separators=(",", ":"))
+
+
+def _plain(data: Any) -> Any:
+    """Get `data` as JSON can hold it, with None for each number that isn't finite."""
+    if hasattr(data, "tolist"):  # an array or a number of NumPy, or a column of a dataframe
+        data = data.tolist()
+    if isinstance(data, dict):
+        return {key: _plain(value) for key, value in data.items()}
+    if isinstance(data, (list, tuple)):
+        return [_plain(value) for value in data]
+    return None if isinstance(data, float) and not math.isfinite(data) else data
+
+
 class WebWidgetRenderer(WebRenderer[View]):
     _role = "web_widget"
     is_labelable = False
@@ -196,15 +251,11 @@ class WebWidgetRenderer(WebRenderer[View]):
             names = [name for name in (_STATE, *self._fields) if name in changed]
             return Markup("").join(self._part_html(name, oob=True) for name in names)
         key, widget = self._key, self._widget
-        is_agreed = self._is_agreed
-        if not is_agreed:
-            self._log_refused(key, widget.needs)
-        folder = f"/_composeui/widget-files/{key}/"
+        has_agreement = self._is_agreed
+        if not has_agreement:
+            log_refused(type(self._view).__name__, key, widget, self._agreed_needs)
         # without its files, the page's script leaves the message in the widget's place
-        files = Html(' data-script="{}" data-stylesheets="{}" aria-busy="true"').format(
-            folder + quote(widget.script),
-            json.dumps([folder + quote(name) for name in widget.stylesheets]),
-        )
+        files = files_html(key, widget) + Markup(' aria-busy="true"')
         tr = self._view.tr
         return Html(
             '<div {root}{row}><div data-web-widget="{widget_id}"{files}></div>'
@@ -215,10 +266,10 @@ class WebWidgetRenderer(WebRenderer[View]):
             # a group, as a script can draw several controls: the row's label names it
             row=self._row_attributes() + Markup(' role="group"') if self._is_row else "",
             widget_id=self.widget_id,
-            files=files if is_agreed else "",
-            hidden=Markup(" hidden") if is_agreed else "",
+            files=files if has_agreement else "",
+            hidden=Markup(" hidden") if has_agreement else "",
             failed=tr("This widget can't be shown. Reload the page to try again.")
-            if is_agreed
+            if has_agreement
             else tr("This widget can't be shown: the app doesn't allow what it needs."),
             parts=Markup("").join(
                 self._part_html(name, oob=False) for name in (_STATE, *self._fields)
@@ -232,28 +283,12 @@ class WebWidgetRenderer(WebRenderer[View]):
     @property
     def _is_agreed(self) -> bool:
         """Whether the app agreed to all that the script needs: else the page draws nothing."""
-        needs = self._widget.needs
-        return needs == NO_NEEDS or missing_needs(needs, self._agreed_needs) == NO_NEEDS
+        return is_agreed(self._widget, self._agreed_needs)
 
     @property
     @override
     def takes_events(self) -> bool:
         return super().takes_events and self._is_agreed
-
-    def _log_refused(self, key: str, needs: PageNeeds) -> None:
-        """Log once what to write for the app to agree to the script's `needs`."""
-        # with what the app agreed to before: the line replaces its own
-        code = needs_code(joined_needs(self._agreed_needs, needs))
-        with _REFUSED_LOCK:
-            if (key, code) in _REFUSED:
-                return
-            _REFUSED.add((key, code))
-        _LOGGER.error(
-            "%s doesn't show: its script needs more than the page allows. If you agree, write"
-            " this in the app's WebSettings: page_needs=%s",
-            type(self._view).__name__,
-            code,
-        )
 
     def _part_html(self, name: str, *, oob: bool) -> Markup:
         """Get the element that holds the value of the field `name`, or the view's state."""

@@ -181,8 +181,8 @@ sees. `composeui.core` depends on no LLM library: the app connects the model tha
   folder or a slow database. The tree's search finds only the nodes already read.
 - **A workflow diagram** (When needed). Steps joined by arrows, a click starting a step.
 - **More for a package's widget** (When needed). A package's own web renderer adds scripts and
-  stylesheets to the page, its tests use the drivers of `tests/contracts/`, and a script draws the
-  cells of a table.
+  stylesheets to the page, its tests use the drivers of `tests/contracts/`, and the user changes the
+  value of a table's cell that a script draws.
 - **Help pages in Markdown** (To research). Folding sections, notes and keys that work on the
   three backends.
 

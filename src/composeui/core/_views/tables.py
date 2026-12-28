@@ -96,6 +96,7 @@ from composeui.core.translation import (
     Translate,
     translate_again,
 )
+from composeui.core.webwidget import WebCell
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Iterator
@@ -1524,6 +1525,14 @@ class TableMixin:
             return ""
         return address_of(widget.route, self._link_query(row, column))
 
+    def _web_cells(self) -> dict[int, WebCell]:
+        """Get the scripts that draw cells on the web, by column (`Column.web`)."""
+        return {}
+
+    def _web_value(self, row: int, column: int) -> Any:
+        """Get the value of a cell that a script draws, by the cell's index in `rows`."""
+        raise NotImplementedError(self._web_value)  # pragma: no cover (no script draws its cells)
+
     def _link_query(self, row: int, column: int) -> dict[str, str]:
         """Get `link_query`, checked as `query_columns` is: an address takes it as it is."""
         return _checked_query(self.link_query(row, column), f"{type(self).__name__}.link_query")
@@ -1898,8 +1907,15 @@ class Column:
     #: shows the field's value in its cell, e.g. a size in bytes as "3.4 KiB", while the
     #: column sorts and filters by the value; text built with `T` follows the language
     text: Optional[Callable[[Any], str]] = None
+    #: the script that draws the field's value on the web, such as a small curve of a list of
+    #: numbers. Qt and Textual show the cell's text, and so does the web when the script can't
+    web: Optional[WebCell] = None
 
     def __attrs_post_init__(self) -> None:
+        if self.web is not None and (self.editable or self.widget is not None):
+            msg = f"Column {self.field!r}: a script only shows its cells, so the column"
+            msg += " isn't editable and has no widget"
+            raise ValueError(msg)
         if self.text is None:
             return
         # the user's text can't go back to the value that `text` showed
@@ -1987,6 +2003,9 @@ class RecordTableView(TableView, Generic[RecordT]):
     column, in all the records, whatever the search and the filters show. A cell of
     `cell_styles` with a background keeps its own. `fill_legend` shows the scale in a
     `ColorLegendView`.
+
+    A column with a `Column.web` has its cells drawn on the web by a script, which gets the
+    field's value and the cell's text.
 
     A row can expand to show a detail under it, a view of its own, e.g. a table of the
     record's parts. A subclass builds a record's detail (`build_detail`), and `has_detail`
@@ -2431,6 +2450,14 @@ class RecordTableView(TableView, Generic[RecordT]):
         assert row < len(self.records)
         assert column < len(self.columns)
         return _sort_value(getattr(self.records[row], self.columns[column].field))
+
+    @override
+    def _web_cells(self) -> dict[int, WebCell]:
+        return {i: column.web for i, column in enumerate(self.columns) if column.web is not None}
+
+    @override
+    def _web_value(self, row: int, column: int) -> Any:
+        return getattr(self.records[row], self.columns[column].field)
 
     def _refuse_edit(self, message: str, column: int, text: str) -> None:
         """Tell the user why the table refuses their edit of `column` to `text`."""

@@ -38,8 +38,15 @@ from composeui.core.view import (
     Tone,
     as_pattern,
 )
+from composeui.core.webwidget import NO_NEEDS
 from composeui.webcore._renderers.actions import _between_items
 from composeui.webcore._renderers.files import _PATH_KINDS, _FilesTexts, _ServerFiles
+from composeui.webcore._renderers.webwidget import (
+    cell_json,
+    files_html,
+    is_agreed,
+    log_refused,
+)
 from composeui.webcore.changes import _DIRTY
 from composeui.webcore.markup import Html
 from composeui.webcore.serverfiles import resolve_roots
@@ -65,6 +72,7 @@ if TYPE_CHECKING:
 
     from composeui.core.signal import Signal
     from composeui.core.view import CellWidget, HeaderGroup, Menu, View
+    from composeui.core.webwidget import WebCell
 
 
 #: the rows of a large table the page draws at once, around those scrolled to
@@ -171,6 +179,8 @@ class TableViewLike(ViewLike, Protocol):
     def cell_widget(self, row: int, column: int) -> CellWidget | None: ...
     def click_cell(self, row: int, column: int) -> None: ...
     def link_address(self, row: int, column: int) -> str: ...
+    def _web_cells(self) -> dict[int, WebCell]: ...
+    def _web_value(self, row: int, column: int) -> Any: ...
     def cell_style(self, row: int, column: int) -> CellStyle: ...
     def header_group(self, column: int) -> HeaderGroup | None: ...
     def column_checked(self, column: int) -> bool | None: ...
@@ -606,6 +616,8 @@ class _BodyLooks:
     selected: set[int]
     #: the editable columns that have a header
     editable: frozenset[int]
+    #: the attributes naming the files of the script that draws a column's cells, by column
+    scripts: dict[int, Markup]
 
 
 class WebTableRenderer(WebFilterBarRenderer[TableViewLike]):
@@ -1117,7 +1129,20 @@ class WebTableRenderer(WebFilterBarRenderer[TableViewLike]):
             # a set: each row looks itself up, among up to all the rows
             selected=set(self._view.selected_rows),
             editable=frozenset(self._editable_columns()),
+            scripts=self._scripts(),
         )
+
+    def _scripts(self) -> dict[int, Markup]:
+        """Get the scripts to load for the cells, by column, without those that the app refuses."""
+        cells = self._view._web_cells()  # noqa: SLF001 (its renderer)
+        agreed = NO_NEEDS if self._target is None else self._target.page_needs
+        scripts: dict[int, Markup] = {}
+        for column, cell in cells.items():
+            if is_agreed(cell, agreed):
+                scripts[column] = files_html(cell.key, cell)
+            else:  # the cells show their text
+                log_refused(f"The WebCell {cell.key!r}", cell.key, cell, agreed)
+        return scripts
 
     def _check_all_html(self, column: int) -> Markup:
         """Render a check-all column's box, or "" for another column."""
@@ -1222,6 +1247,7 @@ class WebTableRenderer(WebFilterBarRenderer[TableViewLike]):
         columns = max(len(self._view.rows[index]), len(self._view.headers))
         return (
             not looks.editable
+            and not looks.scripts
             and position not in looks.last_styled
             and position not in looks.covered_rows
             and all(self._view.cell_widget(index, column) is None for column in range(columns))
@@ -1248,7 +1274,7 @@ class WebTableRenderer(WebFilterBarRenderer[TableViewLike]):
                 column,
                 row[column] if column < len(row) else "",
                 looks.styles.get((position, column), PLAIN_CELL),
-                looks.editable,
+                looks,
             )
             for column in range(width)
             if (position, column) not in looks.covered
@@ -1384,15 +1410,23 @@ class WebTableRenderer(WebFilterBarRenderer[TableViewLike]):
         ).format(widget_id=self.widget_id, row=row, columns=columns, content=_view_html(detail))
 
     def _body_cell_html(
-        self, row: int, column: int, text: str, style: CellStyle, editable: frozenset[int]
+        self, row: int, column: int, text: str, style: CellStyle, looks: _BodyLooks
     ) -> Markup:
         """Render a cell of the body, a cell of text alone in one step: `_cell_html`'s HTML.
 
         Three `Markup.format` per cell cost more than the text that they write (#501).
         """
+        script = looks.scripts.get(column)
+        if script is not None:
+            # the text shows until the script draws, and stays if it can't
+            value = cell_json(self._view._web_value(row, column))  # noqa: SLF001 (its renderer)
+            drawn = Html('<div data-web-cell class="{}"{} data-value="{}">{}</div>').format(
+                _TEXT_CELL, script, value, text
+            )
+            return Html("<td{}>{}</td>").format(self._look(style), self._badged(style, drawn))
         if (
             style is PLAIN_CELL
-            and column not in editable
+            and column not in looks.editable
             and self._view.cell_widget(row, column) is None
         ):
             return _PLAIN_TEXT_CELL.format(text)

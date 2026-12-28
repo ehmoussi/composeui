@@ -2,7 +2,8 @@
 
 A script of your own can draw a view on the web, for a widget that ComposeUI doesn't have. The view
 stays a Python class, and the script gets its fields. This page shows such a widget, then how the
-values go between the script and Python, and how to share the widget in a package.
+values go between the script and Python. It then shows how a script draws the field of a form row or
+the cells of a table, and how to share the widget in a package.
 
 ## Draw a view with your script
 
@@ -302,6 +303,106 @@ outside a form, such as with a subclass of `SliderView`.
   Textual then leave out the whole row, and the log has a warning. Its validator still runs: give
   the row one only when `cui.renders` is true for your class, or the user can't see what the form
   refuses.
+
+## Draw the cells of a table
+
+A script can also draw the cells of a column, such as a small curve of the last measures. Give a
+`WebCell` to the `web` of a `Column`, in a
+[table of records](../widgets/tables.md#a-table-of-records):
+
+```python
+from pathlib import Path
+
+import attrs
+
+import composeui as cui
+
+SPARKLINE = cui.WebCell(
+    "my_app.sparkline", folder=Path(__file__).parent / "static", script="sparkline.js"
+)
+
+
+@attrs.frozen
+class Sensor:
+    name: str
+    history: list[float]
+
+
+def last_value(history: list[float]) -> str:
+    return f"{history[-1]} bar"
+
+
+@cui.define_view
+class SensorsMainView(cui.MainView):
+    sensors: cui.RecordTableView[Sensor] = cui.child(
+        cui.RecordTableView[Sensor],
+        columns=[
+            cui.Column("name", "Sensor"),
+            cui.Column("history", "Last day", text=last_value, web=SPARKLINE),
+        ],
+        records=[
+            Sensor("Inlet", [2.1, 2.4, 2.2, 2.9, 3.4, 3.1]),
+            Sensor("Outlet", [1.9, 1.8, 1.8, 1.5, 1.2, 1.3]),
+        ],
+    )
+
+
+if __name__ == "__main__":
+    cui.run(SensorsMainView)
+```
+
+The script, `static/sparkline.js`, exports `mount(element, cell)`. `cell.value` holds the value of
+the record's field as JSON: a list or a NumPy array is an array, and an `attrs` class an object. A
+value that JSON can't hold, such as a set, raises `TypeError` in Python. `cell.text` holds the text
+of the cell:
+
+```javascript
+/* static/sparkline.js */
+const SVG = "http://www.w3.org/2000/svg";
+
+export function mount(element, cell) {
+  const low = Math.min(...cell.value);
+  const height = Math.max(...cell.value) - low || 1;
+  const points = cell.value.map(
+    (value, index) => `${index * 16},${22 - 20 * (value - low) / height}`,
+  );
+  const curve = document.createElementNS(SVG, "svg");
+  curve.setAttribute("role", "img");
+  curve.setAttribute("aria-label", cell.text);
+  curve.setAttribute("width", "90");
+  curve.setAttribute("height", "24");
+  const line = document.createElementNS(SVG, "polyline");
+  line.setAttribute("points", points.join(" "));
+  line.setAttribute("fill", "none");
+  line.setAttribute("stroke", "currentColor");
+  line.setAttribute("stroke-width", "2");
+  curve.append(line);
+  element.append(curve);
+}
+```
+
+![A table with a curve in each row, under the header Last day](../images/guide/javascript-cells-web.png)
+
+- **Qt and Textual show the cell's text,** here `"3.1 bar"`. So does the web until the script draws,
+  and when it fails. Without the `text` of the column, it is the value as Python writes it.
+- **The script only shows the cell.** Such a column can't be `editable` or have a `widget`. The
+  user still sorts and filters it by the value. The search finds the cell's text, which the drawing
+  hides on the web.
+- **The drawing takes the place of the text.** Give the text to a screen reader, as `role="img"` and
+  `aria-label` do here.
+- **A drawing stays as long as its cell shows the same value and text.** A click on the row doesn't
+  draw it again. For another value, the page calls `mount` again in a new element: there is no
+  `update`. `mount` can return an object whose `remove()` ends what it started, such as a timer.
+- **Give the script only what it draws.** The page gets the values of the column again each time the
+  table shows again, such as after a click on a row. For a small curve, 50 points are enough: keep
+  the thousands of measures behind it in another field.
+- **A number that isn't finite,** such as a NaN for a missing measure, reaches the script as
+  `null`.
+- **The key** names the script's files, such as `"my_app.sparkline"`. It needs a dot. In a
+  package, start it with the package's name. Two folders can't share a key, nor can a cell and a
+  view. A `WebCell` also takes the `stylesheets` and the `needs` of a `WebWidget`.
+  While the app doesn't agree to the needs, the cells show their text.
+- **Only a `RecordTableView`** has such columns: the cells of the other tables hold text alone.
 
 ## Serve the script's files
 
