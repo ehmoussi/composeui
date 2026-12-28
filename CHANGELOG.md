@@ -93,6 +93,8 @@ backends' modules included, can change in any release without an entry here.
   change about 6 times per second instead of 3, on a computer without a graphics card. The middle of
   a dense cloud of dots shows its dots. It looked empty, because the rings around the dots hid them.
   Each dot is now drawn over those before it, as on Qt.
+- On Qt, a `MeshView` shows the whole mesh when its deformation grows after the user turned it.
+  Before, the part that came nearer to the viewer was cut.
 - On the web, a map shows its points and its streets on both sides of the date line. Of two points
   at the longitudes 170 and -170, it showed only one. A map wider than the world shows the world
   again on each side, and its points too.
