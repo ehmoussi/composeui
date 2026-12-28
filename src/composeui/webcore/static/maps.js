@@ -94,6 +94,9 @@
     var timer;
     var map = new deck.Deck({
       parent: element, width: "100%", height: "100%",
+      /* the world drawn again on each side: else the points and the tiles across the date line
+         from the center are missing */
+      views: new deck.MapView({repeat: true}),
       initialViewState: Object.assign({minZoom: -1, maxZoom: 18}, state),
       controller: spec.enabled ? {dragRotate: false, touchRotate: false, keyboard: false} : false,
       layers: layers,
