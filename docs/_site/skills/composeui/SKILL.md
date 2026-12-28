@@ -516,8 +516,8 @@ See https://ehmoussi.github.io/composeui/user-guide/building-views.html#structur
   it has these fields only, and copies no points or cells.
   `Mesh.from_meshlane` makes one of a meshlane or meshio mesh, such as a MED file that it
   reads, `Mesh.from_medcoupling` one of a
-  MEDCoupling mesh, `Mesh.from_mefikit` one of a mefikit mesh, `Mesh.from_pyvista` one of
-  a PyVista dataset, and `Mesh.from_vtk` one of a VTK dataset, each with the other library's
+  MEDCoupling mesh, `Mesh.from_mefikit` one of a mefikit mesh, and
+  `Mesh.from_vtk` one of a VTK or PyVista dataset, each with the other library's
   fields (`fields=` names those to keep;
   `from_medcoupling(mesh, fields=[...])` takes `MEDCouplingFieldDouble`s). `camera=None` fits
   the cells drawn at the view's size, a `CameraPreset` or a `CameraSide` fits them from its

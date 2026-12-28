@@ -335,8 +335,8 @@ class Mesh:
     applies. `fields` maps a name to a `MeshField`, values on the points, the cells or their
     corners, which a `MeshView` colors the mesh by. The mesh copies the arrays and makes them
     read-only: assign a new mesh to change it. `with_fields` makes one with other fields, without
-    another copy of the points and cells. `from_meshlane`, `from_medcoupling`, `from_mefikit`,
-    `from_pyvista` and `from_vtk` make a mesh of the mesh of another library.
+    another copy of the points and cells. `from_meshlane`, `from_medcoupling`, `from_mefikit`
+    and `from_vtk` make a mesh of the mesh of another library.
 
     It needs NumPy, which the `mesh` extra installs.
     """
@@ -666,49 +666,6 @@ class Mesh:
         return _gathered(umesh.coords(), parts, first, groups, source_fields)
 
     @classmethod
-    def from_pyvista(
-        cls,
-        grid: Union[PyvistaGridLike, PyvistaDataSetLike],
-        groups: Iterable[str] = (),
-        fields: Optional[Iterable[str]] = None,
-    ) -> Mesh:
-        """Make a mesh of a PyVista dataset, such as an `UnstructuredGrid`.
-
-        Another dataset, such as a `PolyData` or an `ImageData`, becomes an `UnstructuredGrid`
-        first. Each name of `groups` names an array of the grid's `cell_data` that holds
-        booleans, or 0s and 1s: the group of the cells where it is true, or 1. `fields` names
-        the arrays of the grid's `point_data` and `cell_data` to keep as fields. None keeps each
-        one that holds numbers, but not the groups' arrays. It also leaves out VTK's own
-        arrays, whose names start with ``vtk``, such as ``vtkOriginalCellIds``. When the point
-        data and the cell data have the same name, the field is the point data.
-
-        A cell of higher order keeps its corners, and a vertex cell is left out. A polygon, a
-        polyhedron or another kind of cell raises a `ValueError`: split them into triangles and
-        tetrahedra first, with ``grid.triangulate()``. A wedge whose first triangle turns away
-        from its other triangle, as VTK 9.6 turns them, is turned over.
-        """
-        import numpy as np  # noqa: PLC0415 (the mesh extra's: the core imports without it)
-
-        _check_group_names(groups)
-        unstructured = grid if _is_unstructured_grid(grid) else grid.cast_to_unstructured_grid()
-        # cell_offsets: PyVista 0.48 and later, which deprecates offset
-        offsets = getattr(unstructured, "cell_offsets", None)
-        cells = _VtkCells(
-            np.asarray(unstructured.points),
-            np.asarray(unstructured.celltypes),
-            np.asarray(unstructured.cell_connectivity),
-            np.asarray(unstructured.offset if offsets is None else offsets)[:-1],
-        )
-        return _vtk_mesh(
-            cells,
-            unstructured.point_data,
-            unstructured.cell_data,
-            groups,
-            fields,
-            "grid.triangulate()",
-        )
-
-    @classmethod
     def from_vtk(
         cls,
         dataset: VtkDataSetLike,
@@ -728,9 +685,9 @@ class Mesh:
 
         A cell of higher order keeps its corners, and a vertex cell is left out. A polygon, a
         polyhedron or another kind of cell raises a `ValueError`: split them into triangles and
-        tetrahedra first, with a `vtkDataSetTriangleFilter`. A wedge whose first triangle turns
-        away from its other triangle, as VTK 9.6 turns them, is turned over. A dataset of
-        blocks, such as a `vtkMultiBlockDataSet`, raises a `TypeError`.
+        tetrahedra first, with a `vtkDataSetTriangleFilter`, or PyVista's ``triangulate()``. A
+        wedge whose first triangle turns away from its other triangle, as VTK 9.6 turns them, is
+        turned over. A dataset of blocks, such as a `vtkMultiBlockDataSet`, raises a `TypeError`.
 
         It needs VTK, which the `vtk` extra installs.
         """
@@ -800,7 +757,6 @@ class Mesh:
             arrays(grid.GetCellData()),
             groups,
             fields,
-            "a vtkDataSetTriangleFilter",
         )
 
 
@@ -918,29 +874,6 @@ class MefikitUMeshLike(Protocol):
     def groups(self) -> Mapping[str, MefikitGroupLike]: ...
     @property
     def fields(self) -> MefikitFieldsLike: ...
-
-
-class PyvistaGridLike(Protocol):
-    """A PyVista `UnstructuredGrid`: points, cells of VTK's types, and data on the cells."""
-
-    @property
-    def points(self) -> ArrayLike: ...
-    @property
-    def celltypes(self) -> ArrayLike: ...
-    @property
-    def cell_connectivity(self) -> ArrayLike: ...
-    @property
-    def offset(self) -> ArrayLike: ...
-    @property
-    def point_data(self) -> Mapping[str, ArrayLike]: ...
-    @property
-    def cell_data(self) -> Mapping[str, ArrayLike]: ...
-
-
-class PyvistaDataSetLike(Protocol):
-    """Another PyVista dataset, such as a `PolyData` or an `ImageData`."""
-
-    def cast_to_unstructured_grid(self, /) -> PyvistaGridLike: ...
 
 
 class VtkDataSetLike(Protocol):
@@ -1089,12 +1022,6 @@ _VTK_KINDS: Final = {
 _VTK_NAMES: Final = {4: "poly-line", 6: "triangle strip", 7: "polygon", 42: "polyhedron"}
 
 
-def _is_unstructured_grid(
-    grid: Union[PyvistaGridLike, PyvistaDataSetLike],
-) -> TypeIs[PyvistaGridLike]:
-    return hasattr(grid, "celltypes")
-
-
 class _VtkCells(NamedTuple):
     """The points and the cells of a VTK grid, as arrays."""
 
@@ -1114,15 +1041,14 @@ def _check_group_names(groups: Iterable[str]) -> None:
         raise TypeError(msg)
 
 
-def _vtk_mesh(  # noqa: PLR0913 (the grid's parts, and the arguments of from_vtk)
+def _vtk_mesh(
     cells: _VtkCells,
     point_data: Mapping[str, ArrayLike],
     cell_data: Mapping[str, ArrayLike],
     groups: Iterable[str],
     fields: Optional[Iterable[str]],
-    splitter: str,
 ) -> Mesh:
-    """Make a mesh of the arrays of a VTK grid; `splitter` splits the cells a mesh can't hold."""
+    """Make a mesh of the arrays of a VTK grid."""
     import numpy as np  # noqa: PLC0415 (the mesh extra's: the core imports without it)
 
     points, types = cells.points, cells.types
@@ -1130,7 +1056,11 @@ def _vtk_mesh(  # noqa: PLR0913 (the grid's parts, and the arguments of from_vtk
     for code in np.unique(types).tolist():
         if code not in _VTK_KINDS:
             name = f"VTK's {_VTK_NAMES.get(code, f'type {code}')}"
-            raise _unknown_cells(name, f"Split them first, with {splitter}.")
+            raise _unknown_cells(
+                name,
+                "Split them first, with a vtkDataSetTriangleFilter, or triangulate() of a"
+                " PyVista dataset.",
+            )
         kind, corners = _VTK_KINDS[code]
         if kind is not None:
             numbers = np.flatnonzero(types == code)
@@ -1176,7 +1106,7 @@ def _vtk_group(
             f" value per cell, of shape {shape}."
         )
         raise ValueError(msg)
-    # VTK keeps booleans as 0s and 1s, PyVista's too
+    # VTK keeps booleans as 0s and 1s
     if chosen.dtype != np.bool_ and (
         chosen.dtype.kind not in "iu" or not np.isin(chosen, (0, 1)).all()
     ):

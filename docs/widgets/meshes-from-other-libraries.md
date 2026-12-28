@@ -38,26 +38,23 @@ def read_part(path: str) -> cui.Mesh:
   for Linux on x86-64 and for Windows, up to Python 3.13 (`pip install medcoupling`).
 - **mefikit.** `Mesh.from_mefikit(umesh)` takes a mefikit `UMesh`, with its groups. mefikit
   has no pyramids (`pip install mefikit`).
-- **PyVista.** `Mesh.from_pyvista(grid, groups=())` takes an `UnstructuredGrid`, or another
-  dataset, such as a `PolyData` or an `ImageData`, which becomes an `UnstructuredGrid` first.
-  PyVista has no groups: each name of `groups` names a boolean array of `grid.cell_data`, and
-  the group holds the cells where the array is true. For example,
-  `grid.cell_data["fixed"] = grid.cell_centers().points[:, 0] < 1.0` and
-  `Mesh.from_pyvista(grid, groups=["fixed"])` (`pip install pyvista`). A grid's wedges can
-  follow VTK 9.6 or VTK 9.7: a wedge turned the way of VTK 9.6 is turned over.
 - **VTK.** `Mesh.from_vtk(dataset, groups=())` takes a `vtkUnstructuredGrid`, or another
   `vtkDataSet`, such as a `vtkPolyData` or a `vtkImageData`, which becomes a
-  `vtkUnstructuredGrid` first. It needs VTK only, which the `vtk` extra installs, not PyVista.
-  A PyVista dataset is a VTK dataset too. VTK keeps booleans as 0s and 1s: each name of
-  `groups` names an array of the cell data that holds booleans, or 0s and 1s. The group holds
-  the cells where the array is true, or 1. A dataset of blocks, such as a
+  `vtkUnstructuredGrid` first. The `vtk` extra installs VTK. VTK keeps booleans as 0s and 1s:
+  each name of `groups` names an array of the cell data that holds booleans, or 0s and 1s. The
+  group holds the cells where the array is true, or 1. A grid's wedges can follow VTK 9.6 or
+  VTK 9.7: a wedge turned the way of VTK 9.6 is turned over. A dataset of blocks, such as a
   `vtkMultiBlockDataSet`, raises an error: join its blocks first, with a `vtkMergeBlocks`.
+- **PyVista.** A PyVista dataset, such as an `UnstructuredGrid` or a `PolyData`, is a VTK
+  dataset: `Mesh.from_vtk` takes it too. A group comes from a boolean array of
+  `grid.cell_data`. For example, `grid.cell_data["fixed"] = grid.cell_centers().points[:, 0] < 1.0`
+  and `Mesh.from_vtk(grid, groups=["fixed"])` (`pip install pyvista`).
 - **Cells of higher order.** A cell of higher order, such as a quadratic tetrahedron or a
   Lagrange hexahedron, keeps its corners: the [mesh view](meshes.md) draws its straight edges.
 - **Cells left out.** A vertex cell is left out, as it has nothing to draw. A polygon, a
-  polyhedron or another kind of cell raises a `ValueError`. With PyVista, split them into
-  triangles and tetrahedra first, with `grid.triangulate()`. With VTK, use a
-  `vtkDataSetTriangleFilter`.
+  polyhedron or another kind of cell raises a `ValueError`. With VTK, split them into triangles
+  and tetrahedra first, with a `vtkDataSetTriangleFilter`. With PyVista, use
+  `grid.triangulate()`.
 - **Groups of points.** A mesh has groups of cells only, so the groups of points are left out.
 
 Each method also makes the other library's fields, such as a temperature or a displacement, the
@@ -75,7 +72,7 @@ def show_result(view: cui.MeshView, path: str) -> None:
     view.shown_field = "temperature"
 ```
 
-- **The fields kept.** For meshlane, mefikit and PyVista, `fields` names the fields to keep. A
+- **The fields kept.** For meshlane, mefikit and VTK, `fields` names the fields to keep. A
   name that the mesh doesn't have raises a `ValueError`. With `None`, the default, the method
   keeps every field of numbers. When the point data and the cell data have the same name, the
   field is the point data. For MEDCoupling, `fields` holds the fields themselves.
@@ -112,8 +109,10 @@ def show_result(view: cui.MeshView, path: str) -> None:
 - **mefikit.** The fields become fields of the mesh. mefikit has fields on the cells only:
   its MED reader leaves out the fields on the points. It makes a field per time step, such as
   `TEMP_step_1_time_1.5`.
-- **PyVista.** The arrays of numbers of `point_data` and `cell_data` become fields, except
-  VTK's own arrays, whose names start with `vtk`, such as `vtkOriginalCellIds`.
+- **VTK and PyVista.** The arrays of numbers of the point data and the cell data become fields,
+  except the arrays that `groups` names, and VTK's own arrays, whose names start with `vtk`, such
+  as `vtkOriginalCellIds`. VTK keeps a boolean array as 0s and 1s, so one that `groups` doesn't
+  name becomes a field too: leave it out with `fields`.
 - **Several values per cell.** A mesh holds a value per point, per cell, or per corner of each
   cell. `Mesh.from_medcoupling` reads a MED file's ELNO field, with a value per node of each
   cell. meshlane gives it as an array of several values per cell, as it gives a field per
