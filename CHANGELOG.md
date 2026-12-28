@@ -18,7 +18,9 @@ backends' modules included, can change in any release without an entry here.
   refuses its value, such as `invalid_text="From {minimum} to {maximum} fins"`.
 - On the web, a script of the app or of a package can draw a view:
   `define_view(renderer_key="my_app.dial", web=WebWidget(folder=..., script="dial.js"))`. The script
-  gets the view's fields, and can change those marked with `JS_TWO_WAY`. See
+  gets the view's fields, and can change those marked with `JS_TWO_WAY`. It can also draw the field
+  of a form row. A subclass of a view of ComposeUI, such as `FormSliderView`, shows as that view on
+  Qt and Textual. See
   [Writing a JavaScript widget](https://ehmoussi.github.io/composeui/user-guide/javascript-widgets.html).
 
 ### Changed

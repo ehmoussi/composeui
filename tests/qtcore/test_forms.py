@@ -12,6 +12,7 @@ from qtpy.QtWidgets import (
     QLabel,
     QLineEdit,
     QMainWindow,
+    QSlider,
     QToolTip,
     QWidget,
 )
@@ -25,6 +26,7 @@ from composeui.core.view import (
 from composeui.qtcore.qtrenderer import QtWidgetRenderer
 from composeui.qtcore.widgets.qformlabel import QFormLabel
 from tests.folderform import StudyMainView
+from tests.knob import KnobFormMainView
 from tests.lonerows import LoneRowsMainView
 from tests.pipeform import PipeMainView
 from tests.unlabelled import NoteMainView
@@ -230,3 +232,25 @@ def test_a_row_given_a_label_moves_its_field_beside_it_and_spans_again_without(
     assert row_of(label.qt_object)[0] == -1
     assert label.qt_object is not None
     assert label.qt_object.isHidden()
+
+
+def test_a_row_drawn_by_a_script_on_the_web_shows_composeui_s_field(qtbot: QtBot) -> None:
+    view = KnobFormMainView()
+    view.render(RendererType.QT)
+    qtbot.addWidget(_widget(view))
+    angle = view.form.angle
+    label = _qt_part(angle, "label")
+    assert isinstance(label, QFormLabel)
+    slider = _qt_part(angle, "field")
+    assert isinstance(slider, QSlider)
+    assert slider.value() == 45
+
+    slider.setValue(91)
+    assert (angle.value, view.status.text) == (91, "Angle of 91")
+    assert angle.log_message == "At most 90 deg"
+
+    # the fields that only the script shows: nothing to show here, and no error
+    angle.unit = "rad"
+    view.gain.unit = "%"
+    angle.value = 10
+    assert slider.value() == 10

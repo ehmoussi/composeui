@@ -12,6 +12,7 @@ pytest.importorskip("httpx2" if sys.version_info >= (3, 11) else "httpx")
 
 import contextlib
 import json
+from pathlib import Path
 from typing import TYPE_CHECKING, Any, Optional
 
 import attrs
@@ -20,16 +21,17 @@ from typing_extensions import override
 import composeui as cui
 from composeui.core._views.base import view_fields
 from composeui.core.registry import RendererType
+from composeui.core.renderer import RendererContainer
+from composeui.webcore._renderers.forms import WebFormLabelRenderer
 from composeui.webcore._renderers.webwidget import RefusedValueError, WebWidgetRenderer
 from composeui.webcore.changes import collect_dirty
 from composeui.webcore.webapplication import WebApplication
 from composeui.webcore.webrenderer import handle_event, render_dirty
-from tests.knob import KnobMainView, KnobView
+from tests.knob import KnobFormMainView, KnobMainView, KnobView
 from tests.webcore.support import _Browser, _element, _find, _swapped, _widget_id
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
-    from pathlib import Path
 
     from starlette.testclient import TestClient
 
@@ -266,6 +268,129 @@ def test_a_field_that_json_can_t_hold_and_a_view_that_holds_views_say_so(tmp_pat
         _renderer(ratio).to_html()
     with pytest.raises(TypeError, match="_BoxView holds views"):
         _BoxView().render(RendererType.WEB)
+
+
+def _row_field(row: cui.FormRowView) -> WebWidgetRenderer:
+    assert isinstance(row.renderer, RendererContainer)
+    field = row.renderer.get_renderer("field")
+    assert isinstance(field, WebWidgetRenderer)
+    return field
+
+
+def test_a_form_row_s_script_gets_its_own_fields_and_the_row_names_it() -> None:
+    main_view = KnobFormMainView()
+    main_view.render(RendererType.WEB)
+    row = main_view.form.angle
+    field = _row_field(row)
+    html = field.to_html()
+
+    names = {
+        name
+        for name in ("title", "value", "unit", "minimum", "maximum", "step", "is_filled", "label")
+        if _find(html, f"{field.widget_id}-field-{name}") is not None
+    }
+    # not the row's own, nor a setting of the slider that a study leaves out
+    assert names == {"title", "value", "unit", "minimum", "maximum", "step"}
+    root = _element(html, field.widget_id).attributes
+    assert isinstance(row.renderer, RendererContainer)
+    label, log = (_widget_id(row.renderer.get_renderer(part)) for part in ("label", "log"))
+    assert root["role"] == "group"
+    assert root["aria-labelledby"] == f"{label}-text"
+    assert root["aria-describedby"] == log
+
+
+def test_a_form_row_tells_its_script_its_error_its_label_and_its_help() -> None:
+    main_view = KnobFormMainView()
+    main_view.render(RendererType.WEB)
+    row = main_view.form.angle
+    field = _row_field(row)
+    field.to_html()
+    state_id = f"{field.widget_id}-state"
+
+    html = handle_event(field, "input", {"field": "value", "value": "91"})
+    assert _element(html, state_id).attributes["data-invalid"] == "true"
+    # the script's element stays, and the value that the page posted doesn't go back
+    assert _find(html, field.widget_id) is None
+    assert _find(html, f"{field.widget_id}-field-value") is None
+
+    with collect_dirty() as dirty:
+        row.value = 10
+        row.run_validator()
+        row.label = cui.FormLabel("Angle", help="From the wall")
+    state = _element(render_dirty(dirty), state_id).attributes
+    assert state["data-invalid"] == "false"
+    assert isinstance(row.renderer, RendererContainer)
+    label = row.renderer.get_renderer("label")
+    assert isinstance(label, WebFormLabelRenderer)
+    log_id = _widget_id(row.renderer.get_renderer("log"))
+    assert state["data-descriptions"] == f"{label.help_id} {log_id}"
+
+    with collect_dirty() as dirty:
+        row.label = None
+    assert _element(render_dirty(dirty), state_id).attributes["data-label"] == ""
+
+
+def test_a_setting_declared_again_by_a_class_with_a_script_reaches_the_scripts_below(
+    tmp_path: Path,
+) -> None:
+    """Also past a class without a script, whose own declaration keeps it on the server."""
+    (tmp_path / "bar.js").write_text("", encoding="utf-8")
+    widget = cui.WebWidget(folder=tmp_path, script="bar.js")
+
+    @cui.define_view(renderer_key="tests_bar.first", web=widget)
+    class _First(cui.FormFilePathInputView):
+        extensions: dict[str, tuple[str, ...]] = attrs.field(factory=dict)
+
+    @cui.define_view(renderer_key="tests_bar.plain")
+    class _Plain(_First):
+        server_roots: tuple[Path, ...] = (tmp_path,)
+
+    @cui.define_view(renderer_key="tests_bar.last", web=widget)
+    class _Last(_Plain):
+        pass
+
+    row = _Last()
+    row.render(RendererType.WEB)
+    html = _row_field(row).to_html()
+    assert _find(html, f"{_row_field(row).widget_id}-field-extensions") is not None
+    assert str(tmp_path) not in html
+
+
+def test_a_setting_that_the_script_doesn_t_get_changes_nothing_on_the_page() -> None:
+    main_view = KnobFormMainView()
+    main_view.render(RendererType.WEB)
+    with collect_dirty() as dirty:
+        main_view.gain.is_filled = False
+        main_view.form.angle.is_filled = False
+    assert dirty == {}
+
+
+def test_a_number_too_large_for_the_replaced_field_s_limits_is_refused() -> None:
+    main_view = KnobFormMainView()
+    main_view.render(RendererType.WEB)
+    row = main_view.form.angle
+    field = _row_field(row)
+    html = handle_event(field, "input", {"field": "value", "value": "9" * 400})
+    assert row.value == 45
+    assert _element(html, f"{field.widget_id}-field-value").attributes["value"] == "45"
+
+
+def test_the_server_s_folders_of_a_field_that_a_script_replaces_stay_on_the_server(
+    tmp_path: Path,
+) -> None:
+    (tmp_path / "path.js").write_text("", encoding="utf-8")
+    widget = cui.WebWidget(folder=tmp_path, script="path.js")
+
+    @cui.define_view(renderer_key="tests_path.path", web=widget)
+    class _PathView(cui.FormFilePathInputView):
+        # declared again: the script gets it
+        extensions: dict[str, tuple[str, ...]] = attrs.field(factory=dict)
+
+    row = _PathView(server_roots=(tmp_path,))
+    row.render(RendererType.WEB)
+    html = _row_field(row).to_html()
+    assert str(tmp_path) not in html
+    assert _find(html, f"{_row_field(row).widget_id}-field-extensions") is not None
 
 
 class _KnobApp(WebApplication[KnobMainView]):

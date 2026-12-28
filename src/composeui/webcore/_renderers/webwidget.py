@@ -23,11 +23,11 @@ from typing_extensions import override
 from composeui.core._json import read_json
 from composeui.core._views.base import (
     _BAD_STATE_ERRORS,
-    _added_fields,
+    OMIT,
     view_fields,
 )
 from composeui.core.registry import web_widget
-from composeui.core.view import CONVERTER, View
+from composeui.core.view import CONVERTER, FormRowView, View
 from composeui.core.webwidget import JS_TWO_WAY
 from composeui.webcore.markup import Html
 from composeui.webcore.webrenderer import _WHOLE, UnsupportedEventError, WebRenderer
@@ -40,6 +40,8 @@ if TYPE_CHECKING:
 _LOGGER = logging.getLogger("COMPOSEUI")
 #: what the page knows of the view beside its own fields: shown, enabled, its tooltip
 _STATE: Final = ""
+#: the fields of a form row that its script's element follows: its label, and its error
+_ROW_FIELDS: Final = ("label", "log_message", "log_type", "has_form_error")
 
 
 class RefusedValueError(UnsupportedEventError):
@@ -58,25 +60,52 @@ class _Fields:
     shown: dict[str, bool]
     #: the type of each, its annotation resolved
     types: dict[str, Any]
+    #: the settings of the view replaced that it doesn't get
+    kept: frozenset[str]
 
 
 #: read once per class: a session has a renderer for each view
 _FIELDS: dict[type[View], _Fields] = {}
 
 
+def _kept_fields(keyed: type[View]) -> set[str]:
+    """Get the settings of the view that a script replaces, which stay on the server.
+
+    They are its fields that a study leaves out. Some name folders of the server, such as
+    `server_roots`. One that a class with a script declares again goes to the page.
+    """
+    settings: set[str] = set()
+    declared: set[str] = set()
+    for base in keyed.__mro__:
+        if not attrs.has(base):
+            continue
+        fields = attrs.fields(base)
+        if "_replaced_key" in vars(base):  # it gives a script
+            declared.update(field.name for field in fields if not field.inherited)
+        else:
+            settings.update(field.name for field in fields if field.metadata.get(OMIT))
+    return settings - declared
+
+
 def _fields_of(cls: type[View]) -> _Fields:
     fields = _FIELDS.get(cls)
     if fields is None:
-        left_out = {field.name for field in view_fields(View)} | _added_fields(cls)
         attrs.resolve_types(cast("type[AttrsInstance]", cls))
+        # the class that gives the script: a subclass without a key of its own adds data
+        keyed = next(base for base in cls.__mro__ if "_renderer_key" in vars(base))
+        given = {field.name for field in view_fields(keyed)}
+        base = FormRowView if issubclass(cls, FormRowView) else View
+        kept = frozenset(_kept_fields(keyed))
+        left_out = kept.union(field.name for field in view_fields(base))
         shown = [
             field
             for field in view_fields(cls)
-            if field.name not in left_out and not field.name.startswith("_")
+            if field.name in given - left_out and not field.name.startswith("_")
         ]
         fields = _Fields(
             {field.name: bool(field.metadata.get(JS_TWO_WAY)) for field in shown},
             {field.name: field.type for field in shown},
+            kept,
         )
         _FIELDS[cls] = fields
     return fields
@@ -107,15 +136,24 @@ class WebWidgetRenderer(WebRenderer[View]):
         if len(view.children_views) > 0:
             msg = f"{type(view).__name__} holds views: its script can't show them"
             raise TypeError(msg)
-        self._fields = _fields_of(type(view)).shown
+        fields = _fields_of(type(view))
+        self._fields = fields.shown
+        self._kept = fields.kept
         #: the fields whose elements the next answer swaps, `_STATE` for the view's own state
         self._changed: set[str] = set()
         self._refresh_dispatcher.update(dict.fromkeys(self._fields, self._mark_dirty))
+        self._is_row = isinstance(view, FormRowView)
+        if self._is_row:
+            self._refresh_dispatcher.update(dict.fromkeys(_ROW_FIELDS, self._mark_dirty))
 
     @override
     def refresh_attribute(self, attr_name: str, value: Any) -> None:
+        if attr_name in self._kept:  # the script draws nothing of it
+            return
         if attr_name in self._fields:
             self._changed.add(attr_name)
+        elif attr_name in _ROW_FIELDS:
+            self._changed.add(_STATE)
         else:
             self._mark_state()
         super().refresh_attribute(attr_name, value)
@@ -145,12 +183,14 @@ class WebWidgetRenderer(WebRenderer[View]):
         assert widget is not None  # the registry gives this renderer to such views only
         folder = f"/_composeui/widget-files/{key}/"
         return Html(
-            '<div {root}><div data-web-widget="{widget_id}" data-script="{script}"'
+            '<div {root}{row}><div data-web-widget="{widget_id}" data-script="{script}"'
             ' data-stylesheets="{stylesheets}" aria-busy="true"></div>'
             '<div role="alert" class="alert alert-error alert-soft" hidden>{failed}</div>'
             "{parts}</div>"
         ).format(
             root=self._root_attributes(oob=False),
+            # a group, as a script can draw several controls: the row's label names it
+            row=self._row_attributes() + Markup(' role="group"') if self._is_row else "",
             widget_id=self.widget_id,
             script=folder + quote(widget.script),
             stylesheets=json.dumps([folder + quote(name) for name in widget.stylesheets]),
@@ -164,8 +204,12 @@ class WebWidgetRenderer(WebRenderer[View]):
         """Get the element that holds the value of the field `name`, or the view's state."""
         swap = Markup(' hx-swap-oob="true"') if oob else Markup()
         if name == _STATE:
+            label_id, descriptions = self._row_ids()
+            row = Html(' data-invalid="{}" data-label="{}" data-descriptions="{}"').format(
+                json.dumps(self._is_row_invalid), label_id or "", " ".join(descriptions)
+            )
             return Html(
-                '<div id="{}-state"{} data-hidden="{}" data-title="{}" data-enabled="{}"'
+                '<div id="{}-state"{} data-hidden="{}" data-title="{}" data-enabled="{}"{}'
                 " hidden></div>"
             ).format(
                 self.widget_id,
@@ -173,6 +217,7 @@ class WebWidgetRenderer(WebRenderer[View]):
                 json.dumps(not self._view.is_visible),
                 self._title(),
                 json.dumps(self.is_enabled),
+                row if self._is_row else "",
             )
         value = self._field_json(name)
         if not self._fields[name]:
@@ -223,7 +268,7 @@ class WebWidgetRenderer(WebRenderer[View]):
         try:
             if field.validator is not None:
                 field.validator(self._view, field, value)
-        except (ValueError, TypeError) as error:
+        except (ValueError, TypeError, ArithmeticError) as error:
             # the user's value, out of the field's limits: the page goes back to the view's
             _LOGGER.debug("%s.%s refused: %s", type(self._view).__name__, name, error)
             self._send(name)

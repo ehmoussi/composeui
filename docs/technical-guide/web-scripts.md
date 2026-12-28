@@ -283,6 +283,12 @@ swaps that the scripts handle.
 - **One element for each field, not one for all.** The page can drop an answer that a later one
   overtook, or lose one. Each field's element follows the rules of every swap: the marks of a lost
   answer go again (`_part_marks`), and an older answer never replaces a newer value.
+- **A form row.** The script's element is a group that the row's label names, as a script can draw
+  several controls. No answer swaps it, so the view's own element also holds the ids of the label,
+  the help and the error, and whether the value is refused. The script doesn't get the fields of
+  `FormRowView`. It doesn't get those of the view replaced that a study leaves out either
+  (`_kept_fields`): some name the server's folders. Such a field goes to the script once a class
+  with a script declares it again.
 - **`set` posts as a typed text does.** The element of a `JS_TWO_WAY` field is a hidden text field
   with `data-typed-text` and a pause of 0 (`data-moved-pause`). `page.js` then sends one value at a
   time and the last one always, sends it before the post of a click, several fields in the order of

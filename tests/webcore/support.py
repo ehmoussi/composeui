@@ -77,7 +77,7 @@ from tests.grid import GridMainView
 from tests.heatmaps import HeatmapsMainView
 from tests.hello import HelloMainView
 from tests.horizontal import HorizontalMainView
-from tests.knob import KnobMainView
+from tests.knob import KnobFormMainView, KnobMainView
 from tests.links import LinksMainView
 from tests.listview import PipesMainView
 from tests.lonerows import LoneRowsMainView
@@ -430,6 +430,7 @@ _MAIN_VIEW_TYPES: list[type[MainView]] = [
     RibbonMainView,
     MenuButtonMainView,
     KnobMainView,
+    KnobFormMainView,
     WorkersMainView,
     OpacityMainView,
     LoneRowsMainView,

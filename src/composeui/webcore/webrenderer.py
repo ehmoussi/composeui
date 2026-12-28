@@ -615,23 +615,32 @@ class WebRenderer(Renderer[TView, str]):
         would read out in the field's name.
         """
         attributes: list[Markup] = []
+        label_id, row_descriptions = self._row_ids()
+        descriptions = (*described_by, *row_descriptions)
+        if descriptions:
+            attributes.append(Html('aria-describedby="{}"').format(" ".join(descriptions)))
+        if self._is_row_invalid or self._is_refusing:
+            attributes.append(Markup('aria-invalid="true"'))
+        if self.label_target != self.widget_id and label_id is not None:
+            attributes.append(Html('aria-labelledby="{}"').format(label_id))
+        return Markup("").join(Html(" {}").format(attribute) for attribute in attributes)
+
+    def _row_ids(self) -> tuple[str | None, tuple[str, ...]]:
+        """Get the ids of the row's label, None without a text, and of its help and its log."""
         log = self._row_renderer("log")
         # a row's label is a form label's: a cast, so the base names no renderer at run time
         label = cast("WebFormLabelRenderer | None", self._row_renderer("label"))
-        descriptions = list(described_by)
-        if log is not None:
-            if label is not None and label.has_help():
-                descriptions.append(label.help_id)
-            descriptions.append(log.widget_id)
-        if descriptions:
-            attributes.append(Html('aria-describedby="{}"').format(" ".join(descriptions)))
-        if (
-            log is not None and isinstance(self._view, FormRowView) and self._view.is_invalid
-        ) or self._is_refusing:
-            attributes.append(Markup('aria-invalid="true"'))
-        if self.label_target != self.widget_id and label is not None and label.has_text():
-            attributes.append(Html('aria-labelledby="{}"').format(label.text_id))
-        return Markup("").join(Html(" {}").format(attribute) for attribute in attributes)
+        if log is None or label is None:
+            return None, ()
+        return (
+            label.text_id if label.has_text() else None,
+            (label.help_id, log.widget_id) if label.has_help() else (log.widget_id,),
+        )
+
+    @property
+    def _is_row_invalid(self) -> bool:
+        """Whether the view is a form row whose field shows as invalid."""
+        return isinstance(self._view, FormRowView) and self._view.is_invalid
 
     def _row_renderer(self, part: str) -> WebRenderer[Any] | None:
         """Get another renderer of the view's row, e.g. its "log"; None for a view outside a row."""

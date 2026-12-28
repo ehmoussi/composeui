@@ -82,8 +82,13 @@ _Factory = Callable[[Any], "Renderer[Any, Any]"]
 _logger = logging.getLogger("COMPOSEUI")
 _warned_missing_renderers: set[tuple[RendererType, str]] = set()
 _warning_lock = Lock()
+
+
 #: the scripts that draw views on the web, each with the view class that gave it, by key
 _web_widgets: dict[str, tuple[str, WebWidget]] = {}
+#: the key of the view that shows on a backend without a renderer for a key, with the view class
+#: that said so, by key
+_replaced_keys: dict[str, tuple[str, str]] = {}
 
 
 def add_web_widget(key: str, widget: WebWidget, owner: str) -> None:
@@ -97,10 +102,21 @@ def add_web_widget(key: str, widget: WebWidget, owner: str) -> None:
         msg = f"the renderer key {key!r} of a web widget needs a dot, as 'acme_knob.knob'"
         raise ValueError(msg)
     known = _web_widgets.get(key)
-    if known is not None and known[0] != owner and known[1] != widget:
+    if known is None or known[0] == owner:
+        _web_widgets[key] = (owner, widget)
+    elif known[1] != widget:
         msg = f"{known[0]} and {owner} both give a web widget for the renderer key {key!r}"
         raise ValueError(msg)
-    _web_widgets[key] = (owner, widget)
+
+
+def add_replaced_key(key: str, replaced_key: str, owner: str) -> None:
+    """Show the views of `key` as those of `replaced_key` on a backend without a renderer for it.
+
+    `owner` names the view class that says so. The first one keeps its say when a subclass
+    takes the key back; defined again, as a reload does, it changes it.
+    """
+    if replaced_key != key and _replaced_keys.get(key, (owner,))[0] == owner:
+        _replaced_keys[key] = (owner, replaced_key)
 
 
 def web_widget(key: str) -> WebWidget | None:
@@ -113,7 +129,7 @@ def _built_in(renderer_type: RendererType) -> Mapping[str, _Factory]:
     return importlib.import_module(renderer_type.value.renderers).RENDERERS  # type: ignore[no-any-return]
 
 
-def _factory(renderer_type: RendererType, key: str) -> _Factory | None:
+def _own_factory(renderer_type: RendererType, key: str) -> _Factory | None:
     """Get the renderer class of `key`: the backend's own, else the one its package adds.
 
     On the web, a view's own script comes before its package's renderers.
@@ -125,6 +141,19 @@ def _factory(renderer_type: RendererType, key: str) -> _Factory | None:
     if factory is None:
         factory = _package_renderers(renderer_type, key.partition(".")[0]).get(key)
     return factory
+
+
+def _factory(renderer_type: RendererType, key: str) -> _Factory | None:
+    """Get the renderer class of `key`, else the one of the view that it replaces."""
+    tried: set[str] = set()  # two views can replace each other
+    while key not in tried:
+        factory = _own_factory(renderer_type, key)
+        replaced = _replaced_keys.get(key)
+        if factory is not None or replaced is None:
+            return factory
+        tried.add(key)
+        key = replaced[1]
+    return None
 
 
 @functools.cache
@@ -213,11 +242,15 @@ def _warn_missing_renderer(renderer_type: RendererType, key: str, view: Any) -> 
 def create_renderer(renderer_type: RendererType, key: str, view: Any) -> Renderer[Any, Any] | None:
     """Create the renderer registered under `key` by `renderer_type`'s backend.
 
-    If no renderer is registered for `key`, return ``None`` and log a warning once per
-    backend and key.
+    Without one for `key`, use the one of the view that it replaces. If there is none either,
+    return ``None``. A missing renderer logs a warning once per backend and key, but for a view
+    with a script, whose replacement is meant.
     """
     factory = _factory(renderer_type, key)
-    if factory is None:
+    if factory is None or (
+        key in _replaced_keys
+        and key not in _web_widgets
+        and _own_factory(renderer_type, key) is None
+    ):
         _warn_missing_renderer(renderer_type, key, view)
-        return None
-    return factory(view)
+    return None if factory is None else factory(view)

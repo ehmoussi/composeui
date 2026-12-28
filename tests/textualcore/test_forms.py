@@ -29,7 +29,9 @@ from composeui.textualcore.widgets.composefiltertable import (
 )
 from composeui.textualcore.widgets.composeformdialog import ComposeFormDialog
 from composeui.textualcore.widgets.composelabel import ComposeLabel
+from composeui.textualcore.widgets.composeslider import ComposeSlider
 from tests.folderform import StudyMainView
+from tests.knob import KnobFormMainView
 from tests.lonerows import LoneRowsMainView
 from tests.pipeform import PipeMainView
 from tests.textualcore.support import _app_of, _field_widget, _widget
@@ -208,3 +210,29 @@ async def test_a_row_without_a_label_shows_its_field_and_its_message() -> None:
         assert not label.display  # no label above it: its place, for a label set later
         assert shown_field is field
         assert type(message) is ComposeLabel  # its message
+
+
+@pytest.mark.asyncio
+async def test_a_row_drawn_by_a_script_on_the_web_shows_composeui_s_field() -> None:
+    view = KnobFormMainView()
+    view.render(RendererType.TEXTUAL)
+    assert isinstance(view.renderer, TextualMainRenderer)
+    app = view.renderer.app
+    assert app is not None
+    angle = view.form.angle
+    slider = _textual_part(angle, "field")
+    assert isinstance(slider, ComposeSlider)
+
+    async with app.run_test(size=(80, 24)) as pilot:
+        await pilot.pause()
+        slider.focus()
+        await pilot.press("end")
+        assert (angle.value, view.status.text) == (100, "Angle of 100")
+        assert angle.log_message == "At most 90 deg"
+
+        # the fields that only the script shows: nothing to show here, and no error
+        angle.unit = "rad"
+        view.gain.unit = "%"
+        angle.value = 37
+        await pilot.pause()
+        assert "37" in str(slider.render())

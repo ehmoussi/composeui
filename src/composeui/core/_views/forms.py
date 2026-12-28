@@ -153,6 +153,17 @@ class FormRowView(LogMixin, View):
         if renderers is not None:
             self.renderer = RendererContainer(self, renderers)
 
+    # a form that left out the row would hide what its validator refuses
+    _shows_replaced = True
+
+    @override
+    @classmethod
+    def _take_renderer_key(cls, key: str) -> Optional[str]:
+        replaced_key = cls._field_renderer_key
+        type.__setattr__(cls, "_field_renderer_key", key)
+        type.__setattr__(cls, "_renderer_key", key)  # the class whose fields its renderer shows
+        return replaced_key
+
     @override
     @classmethod
     def _renderer_keys(cls) -> tuple[str, ...]:

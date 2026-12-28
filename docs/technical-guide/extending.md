@@ -157,7 +157,9 @@ The backends then find the view's renderer:
   package's renderers again for each lookup. So a reload shows a package installed from the
   program's folder as changed.
 - **A partial package.** A backend that no package gives the key to doesn't show the view, as
-  Textual doesn't show a `MapView`. `renders` tells the app.
+  Textual doesn't show a `MapView`. `renders` tells the app. A view with a script and a form row
+  show as the view that they subclass instead, if any. For a row without a script, the log has a
+  warning.
 - **Refused keys.** When the backend loads a package's renderers, it raises `ValueError` for a
   key that ComposeUI has, for a key that doesn't start with the name of the entry point's
   top-level module, and for a key that two distributions add. Only the first copy of a
@@ -166,7 +168,9 @@ The backends then find the view's renderer:
   `define_view(web=WebWidget(...))`, and leave out the `web` entry point (see
   [Writing a JavaScript widget](../user-guide/javascript-widgets.md)). The script comes before a web
   renderer of the same key. A web renderer of a package adds no script to the page: it writes HTML
-  that ComposeUI's scripts already handle.
+  that ComposeUI's scripts already handle. On Qt and Textual, the package's renderer comes before
+  the one of the view that the class subclasses. As the fields that the class adds are then data, a
+  forgotten handler raises no error.
 - **No `hx-sync` on a control that acts, nor on an element around it.** htmx reads it from the
   closest one that has it. The page sends each `hx-post` at once, and the server handles them in the
   order of the user's clicks. With `hx-sync="this:queue all"`, a button holds a click until the

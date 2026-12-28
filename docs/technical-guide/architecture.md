@@ -65,8 +65,11 @@ import. On Python 3.9, the app imports them when it starts.
   does not register the key, it looks for it in the package that the key's first part names,
   through the `composeui.renderers` entry points (see
   [Add a widget from another package](extending.md#add-a-widget-from-another-package)). When no
-  package registers the key either, it returns `None` and logs a warning once per backend
-  and key. The backend leaves the view out.
+  package registers it either, a view with a script and a form row get the renderer of the view
+  that they subclass, such as `SliderView`. `_added_fields` counts the fields that the class adds as
+  data, so the renderer needs no handler for them. Without any renderer, `create_renderer` returns
+  `None`, and the backend leaves the view out. A missing renderer logs a warning once per backend
+  and key, but for a view with a script that another view replaces.
 - A renderer for the `"router"` or `"tabs"` key can set `renders_on_demand = True`. `Router` and
   `TabView` read this flag with `renders_on_demand(renderer_type, key)`. With this flag, the backend
   waits until a page or tab is first shown to render its content. Its navigation entry and dialogs
