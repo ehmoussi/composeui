@@ -22,6 +22,12 @@ backends' modules included, can change in any release without an entry here.
   of a form row. A subclass of a view of ComposeUI, such as `FormSliderView`, shows as that view on
   Qt and Textual. See
   [Writing a JavaScript widget](https://ehmoussi.github.io/composeui/user-guide/javascript-widgets.html).
+- On Qt, a view of another package that draws with OpenGL can share an app with a `MeshView`, on the
+  same page or on another one. A Qt app now imports the packages of its views before its first
+  widget, so that a package can choose how Qt uses OpenGL. Before, such a view could fail once a
+  mesh was shown. With `needs_opengl = True` on the view's renderer, the window no longer disappears
+  and comes back when the user first opens the view's page. See
+  [Add a widget from another package](https://ehmoussi.github.io/composeui/technical-guide/extending.html#add-a-widget-from-another-package).
 
 ### Changed
 

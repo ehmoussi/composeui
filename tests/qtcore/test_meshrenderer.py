@@ -5,6 +5,7 @@ from __future__ import annotations
 import gc
 import logging
 import math
+import sys
 import weakref
 from importlib.util import find_spec
 from typing import TYPE_CHECKING, Any
@@ -20,8 +21,10 @@ from qtpy.QtGui import (
     QKeyEvent,
     QMouseEvent,
     QPalette,
+    QSurfaceFormat,
     QWheelEvent,
 )
+from qtpy.QtOpenGLWidgets import QOpenGLWidget
 from qtpy.QtWidgets import QApplication, QFileDialog, QToolButton, QVBoxLayout, QWidget
 from typing_extensions import override
 
@@ -52,17 +55,23 @@ from composeui.core.view import (
     OtherCells,
     PageView,
     Router,
+    View,
     child,
     define_view,
 )
-from composeui.qtcore._renderers.graphics import _VTK_PLATFORMS, QMeshDescription
+from composeui.qtcore._renderers.graphics import (
+    _OPENGL_PLATFORMS,
+    QMeshDescription,
+    prepare_opengl,
+)
 from composeui.qtcore.qtrenderer import QtWidgetRenderer
 from tests.meshlight import iso_shares
 from tests.meshpicks import PICK_CASES, TEXT_CASES, PickCase, on_screen
+from tests.packages import install_package
 from tests.skinnedmesh import skinned_cubes
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import Callable, Iterator
     from pathlib import Path
 
     from pytestqt.qtbot import QtBot
@@ -130,7 +139,7 @@ def _fielded_cubes() -> Mesh:
 def _shows_vtk() -> bool:
     """Tell whether VTK draws here: in a window of these Qt platforms only (`_mesh_renderer`)."""
     platform = QGuiApplication.platformName()  # once Qt has its application: pytest-qt's
-    return platform in _VTK_PLATFORMS and find_spec("vtkmodules") is not None
+    return platform in _OPENGL_PLATFORMS and find_spec("vtkmodules") is not None
 
 
 @pytest.fixture
@@ -252,6 +261,154 @@ def test_a_window_keeps_its_native_window_when_a_page_first_shows_a_mesh(qtbot: 
     qtbot.waitUntil(mesh.isVisible)
     qtbot.waitExposed(window)
     assert window.winId() == native
+
+
+#: a package's view, which Qt's own OpenGL widget draws, without VTK
+_CANVAS_RENDERERS = """
+from qtpy.QtOpenGLWidgets import QOpenGLWidget
+
+from composeui.qtcore.qtrenderer import QtWidgetRenderer
+
+
+class CanvasRenderer(QtWidgetRenderer):
+    needs_opengl = True
+
+    def render(self):
+        self._rendered_object = QOpenGLWidget()
+        self._rendered_object.setMinimumSize(200, 200)  # Qt draws no empty widget
+
+
+RENDERERS = {"fake_widgets.canvas": CanvasRenderer}
+"""
+
+
+@define_view(renderer_key="fake_widgets.canvas")
+class _CanvasView(View):
+    pass
+
+
+@define_view
+class _CanvasPage(PageView):
+    route = "canvas"
+    canvas: _CanvasView = child(_CanvasView)
+
+
+@define_view
+class _CanvasPages(Router):
+    home: _HomePage = child(_HomePage)
+    canvas: _CanvasPage = child(_CanvasPage)
+
+
+@define_view
+class _PagedCanvasMainView(MainView):
+    pages: _CanvasPages = child(_CanvasPages)
+
+
+@pytest.mark.usefixtures("packages")
+def test_a_window_keeps_its_native_window_when_a_page_first_shows_a_package_s_opengl_view(
+    qtbot: QtBot, tmp_path: Path
+) -> None:
+    # the package needs no VTK: its view alone makes the window's surface OpenGL
+    if QGuiApplication.platformName() not in _OPENGL_PLATFORMS:
+        pytest.skip("Qt has no OpenGL widget on this platform")  # ty: ignore[too-many-positional-arguments]
+    entry_point = "qt = fake_widgets:RENDERERS"
+    install_package(tmp_path, "fake-widgets", entry_point, {"fake_widgets": _CANVAS_RENDERERS})
+    sys.path.insert(0, str(tmp_path))
+    view = _PagedCanvasMainView()
+    view.render(RendererType.QT)
+    assert isinstance(view.renderer, QtWidgetRenderer)
+    window = view.renderer.qt_object
+    assert isinstance(window, QWidget)
+    qtbot.addWidget(window)
+    window.show()
+    qtbot.waitExposed(window)
+    native = window.winId()
+
+    view.pages.navigate("canvas")
+
+    assert isinstance(view.pages.canvas.canvas.renderer, QtWidgetRenderer)
+    canvas = view.pages.canvas.canvas.renderer.qt_object
+    assert isinstance(canvas, QOpenGLWidget)
+    qtbot.waitUntil(canvas.isValid)  # Qt gave it its OpenGL context
+    assert window.winId() == native
+
+
+@define_view
+class _CanvasThenMeshPages(Router):
+    canvas: _CanvasPage = child(_CanvasPage)
+    meshes: _MeshPage = child(_MeshPage)
+
+
+@define_view
+class _CanvasThenMeshMainView(MainView):
+    pages: _CanvasThenMeshPages = child(_CanvasThenMeshPages)
+
+
+@pytest.fixture
+def default_format() -> Iterator[None]:
+    """Start from Qt's own default OpenGL format, which the other tests' meshes changed."""
+    before = QSurfaceFormat.defaultFormat()
+    QSurfaceFormat.setDefaultFormat(QSurfaceFormat())
+    yield
+    QSurfaceFormat.setDefaultFormat(before)
+
+
+@pytest.mark.usefixtures("vtk_shown", "packages", "default_format")
+def test_a_package_s_opengl_view_shares_its_window_with_a_mesh_on_a_later_page(
+    qtbot: QtBot, tmp_path: Path
+) -> None:
+    # macOS shows a widget only in a window of its OpenGL profile, which a mesh sets
+    entry_point = "qt = fake_widgets:RENDERERS"
+    install_package(tmp_path, "fake-widgets", entry_point, {"fake_widgets": _CANVAS_RENDERERS})
+    sys.path.insert(0, str(tmp_path))
+    view = _CanvasThenMeshMainView()
+    view.pages.meshes.mesh.mesh = _two_cubes()
+    prepare_opengl(view)  # as the app does as it starts
+    view.render(RendererType.QT)
+    assert isinstance(view.renderer, QtWidgetRenderer)
+    window = view.renderer.qt_object
+    assert isinstance(window, QWidget)
+    qtbot.addWidget(window)
+    window.show()
+    assert isinstance(view.pages.canvas.canvas.renderer, QtWidgetRenderer)
+    canvas = view.pages.canvas.canvas.renderer.qt_object
+    assert isinstance(canvas, QOpenGLWidget)
+    qtbot.waitUntil(canvas.isValid)
+    core = QSurfaceFormat.OpenGLContextProfile.CoreProfile
+    assert canvas.format().profile() == core
+
+    view.pages.navigate("mesh")
+
+    assert isinstance(view.pages.meshes.mesh.renderer, QtWidgetRenderer)
+    box = view.pages.meshes.mesh.renderer.qt_object
+    assert isinstance(box, QWidget)
+    mesh = box.findChild(QOpenGLWidget)
+    assert isinstance(mesh, QOpenGLWidget)
+    qtbot.waitUntil(mesh.isValid)
+    image = mesh.grabFramebuffer()
+    assert image.pixelColor(image.rect().center()) != image.pixelColor(0, 0)  # the cubes
+
+
+@define_view(renderer_key="fake_widgets.mesh")
+class _PackageMeshView(MeshView):
+    pass
+
+
+@define_view
+class _PackageMeshMainView(MainView):
+    mesh: MeshView = child(MeshView)
+    package_mesh: _PackageMeshView = child(_PackageMeshView)
+
+
+@pytest.mark.usefixtures("vtk_shown", "packages", "default_format")
+def test_a_package_that_extends_the_mesh_view_loads_before_the_first_widget(tmp_path: Path) -> None:
+    entry_point = "qt = fake_widgets:RENDERERS"
+    install_package(tmp_path, "fake-widgets", entry_point, {"fake_widgets": "RENDERERS = {}"})
+    sys.path.insert(0, str(tmp_path))
+
+    prepare_opengl(_PackageMeshMainView())
+
+    assert "fake_widgets" in sys.modules
 
 
 def _shown_mesh(qtbot: QtBot, mesh: MeshView | None = None) -> tuple[_MeshMainView, Any]:

@@ -59,7 +59,7 @@ from composeui.qtcore._renderers.containers import (
 )
 from composeui.qtcore._renderers.content import QtStatusBarRenderer, QtStatusZonesRenderer
 from composeui.qtcore._renderers.files import _file_filters
-from composeui.qtcore._renderers.graphics import give_mesh_surface
+from composeui.qtcore._renderers.graphics import prepare_opengl_surface
 from composeui.qtcore.qtrenderer import QtWidgetRenderer
 from composeui.qtcore.widgets.qcolumnlayout import QColumnLayout
 from composeui.qtcore.widgets.qpagearea import QPageArea
@@ -388,7 +388,7 @@ class QtMainRenderer(
             if self._view.app_icon is not None:
                 self._rendered_object.setWindowIcon(QIcon(str(self._view.app_icon)))
             self._add_child_widgets(self._view, self._rendered_object)
-            give_mesh_surface(self._view, self._rendered_object)
+            prepare_opengl_surface(self._view, self._rendered_object)
             self.refresh()
             if self._view.jobs.follows_others:
                 # weak, as the window's slots: Python's collector can't see what Qt holds

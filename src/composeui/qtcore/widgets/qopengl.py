@@ -34,16 +34,17 @@ def use_vtk_profile_by_default() -> None:  # pragma: no cover (VTK: `make mesh-t
 
 
 def give_opengl_surface(window: QWidget) -> None:  # pragma: no cover (VTK: `make mesh-test`)
-    """Give `window` the OpenGL surface that VTK's canvas draws in, before the window shows.
+    """Give `window` the OpenGL surface that its OpenGL widgets need, before the window shows.
 
     Qt 6 makes a shown window's native window again when it gets its first OpenGL widget: the
     window vanishes and comes back where the window manager places it. A hidden empty OpenGL
     widget makes the surface OpenGL from the start, without VTK.
     """
-    # Qt's OpenGL modules are needed only by applications that show meshes
+    # Qt's OpenGL modules are needed only by applications that draw with OpenGL
     from qtpy.QtOpenGLWidgets import QOpenGLWidget  # noqa: PLC0415 (loaded when used)
 
-    if window.findChild(QOpenGLWidget) is not None:  # a window shown again, e.g. on a reload
-        return
+    # also for a window that has an OpenGL widget: a mesh can come later, on another page
     use_vtk_profile_by_default()
+    if window.findChild(QOpenGLWidget) is not None:  # on the first page, or before a reload
+        return
     QOpenGLWidget(window).hide()
