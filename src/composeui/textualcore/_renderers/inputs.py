@@ -2,15 +2,15 @@
 
 from __future__ import annotations
 
-import contextlib
-from typing import TYPE_CHECKING, cast
+from functools import partial
+from typing import TYPE_CHECKING, Any, cast
 
 from textual.content import Content
-from textual.validation import Integer, Number, ValidationResult
 from typing_extensions import Protocol, override
 
+from composeui.core._views.base import finish_edit, is_unread, take_typed
 from composeui.core._views.content import matches_text
-from composeui.core._views.inputs import date_hint, is_decimal, parse_decimal
+from composeui.core._views.inputs import date_hint, parse_decimal
 from composeui.core.renderer import ViewLike
 from composeui.core.view import DateRangeInputMixin
 from composeui.textualcore.textualrenderer import PIXELS_PER_ROW, TextualWidgetRenderer
@@ -22,6 +22,7 @@ from composeui.textualcore.widgets.composetexteditor import ComposeTextEditorBox
 
 if TYPE_CHECKING:
     import datetime
+    from collections.abc import Callable
     from pathlib import Path
 
     from composeui.core._views.inputs import Lexer
@@ -72,6 +73,7 @@ class TextualInputRenderer(TextualWidgetRenderer[InputViewLike, ComposeInput]):
         self._view.text_edited.emit(text)
 
     def _editing_finished(self) -> None:
+        finish_edit(self._view)
         self._view.editing_finished.emit()
 
 
@@ -258,16 +260,22 @@ def _refresh_unit(_view: ViewLike, rendered_object: ComposeInput, value: str) ->
     rendered_object.set_unit(value)
 
 
-class _Decimal(Number):
-    """Textual's check of a number and its range, for the texts that `parse_decimal` reads."""
-
-    @override
-    def validate(self, value: str) -> ValidationResult:
+def _take_number(
+    renderer: TextualWidgetRenderer[Any, ComposeInput],
+    view: FloatInputViewLike | IntInputViewLike,
+    text: str,
+    parse: Callable[[str], float],
+) -> None:
+    """Give `view` the number typed: none for an empty text, or one that `parse` can't read."""
+    value: float | None = None
+    is_number = True
+    if text != "":
         try:
-            number = parse_decimal(value)
-        except ValueError:
-            return ValidationResult.failure([Number.NotANumber(self, value)])
-        return super().validate(str(number))
+            value = parse(text)
+        except ValueError:  # such as "-", maybe on the way to "-5"
+            is_number = False
+    with renderer.stop_refresh():
+        take_typed(view, value, is_unread=not is_number)
 
 
 class TextualFloatInputRenderer(TextualWidgetRenderer[FloatInputViewLike, ComposeInput]):
@@ -279,10 +287,11 @@ class TextualFloatInputRenderer(TextualWidgetRenderer[FloatInputViewLike, Compos
             {
                 "value": self._refresh_value,
                 "placeholder": self._refresh_placeholder,
-                "minimum": self._refresh_minimum,
-                "maximum": self._refresh_maximum,
-                # shown, not enforced: Textual's `Number` validator only bounds min/max,
-                # with no equivalent of Qt's `QDoubleValidator.setDecimals`
+                # the view checks them: a number out of range stays in the field
+                "minimum": lambda _view, _rendered_object, _value: None,
+                "maximum": lambda _view, _rendered_object, _value: None,
+                # shown, not enforced: Textual has no equivalent of Qt's
+                # `QDoubleValidator.setDecimals`
                 "decimals": self._refresh_decimals,
                 "unit": _refresh_unit,
             }
@@ -314,36 +323,17 @@ class TextualFloatInputRenderer(TextualWidgetRenderer[FloatInputViewLike, Compos
     ) -> None:
         rendered_object.placeholder = value
 
-    @staticmethod
-    def _refresh_minimum(
-        _view: FloatInputViewLike, rendered_object: ComposeInput, value: float | None
-    ) -> None:
-        rendered_object.validators = [
-            v for v in rendered_object.validators if not isinstance(v, Number)
-        ]
-        rendered_object.validators.append(_Decimal(minimum=value, maximum=_view.maximum))
-
-    @staticmethod
-    def _refresh_maximum(
-        _view: FloatInputViewLike, rendered_object: ComposeInput, value: float | None
-    ) -> None:
-        rendered_object.validators = [
-            v for v in rendered_object.validators if not isinstance(v, Number)
-        ]
-        rendered_object.validators.append(_Decimal(minimum=_view.minimum, maximum=value))
-
     def _update_text(self, text: str) -> None:
-        # transient invalid text while typing (e.g. "-") is ignored
-        with self.stop_refresh(), contextlib.suppress(ValueError):
-            self._view.value = parse_decimal(text) if text != "" else None
+        _take_number(self, self._view, text, parse_decimal)
         self._view.text_changed.emit(text)
         self._view.text_edited.emit(text)
 
     def _editing_finished(self) -> None:
         field = self._rendered_object
         assert field is not None
-        if "," in field.value and is_decimal(field.value):  # another text stays, marked invalid
+        if "," in field.value and not is_unread(self._view):  # another text stays, refused
             field.set_value(field.value.replace(",", "."))
+        finish_edit(self._view)
         self._view.editing_finished.emit()
 
 
@@ -361,7 +351,7 @@ class IntInputViewLike(ViewLike, Protocol):
 class TextualIntInputRenderer(TextualWidgetRenderer[IntInputViewLike, ComposeInput]):
     """An input taking only a whole number; Textual has no spin box.
 
-    As on the float input, a value out of `minimum`/`maximum` is marked invalid, not refused.
+    As on the float input, a number out of `minimum`/`maximum` stays: the view refuses it.
     """
 
     _marks_invalid = True
@@ -372,8 +362,9 @@ class TextualIntInputRenderer(TextualWidgetRenderer[IntInputViewLike, ComposeInp
             {
                 "value": self._refresh_value,
                 "placeholder": self._refresh_placeholder,
-                "minimum": self._refresh_minimum,
-                "maximum": self._refresh_maximum,
+                # the view checks them: a number out of range stays in the field
+                "minimum": lambda _view, _rendered_object, _value: None,
+                "maximum": lambda _view, _rendered_object, _value: None,
                 "unit": _refresh_unit,
             }
         )
@@ -383,6 +374,7 @@ class TextualIntInputRenderer(TextualWidgetRenderer[IntInputViewLike, ComposeInp
         if self._rendered_object is None:
             # `type="integer"` lets in only what can start an int: digits and a sign
             self._rendered_object = ComposeInput(type="integer")
+            self._rendered_object.validators = []  # Textual's: the view checks the number
             self._rendered_object.value_changed.connect(self._update_text)
             self._rendered_object.value_submitted.connect(self._editing_finished)
 
@@ -398,35 +390,13 @@ class TextualIntInputRenderer(TextualWidgetRenderer[IntInputViewLike, ComposeInp
     ) -> None:
         rendered_object.placeholder = value
 
-    # the view's field changes after its renderer hears of it
-    @classmethod
-    def _refresh_minimum(
-        cls, view: IntInputViewLike, rendered_object: ComposeInput, value: int | None
-    ) -> None:
-        cls._set_range(rendered_object, value, view.maximum)
-
-    @classmethod
-    def _refresh_maximum(
-        cls, view: IntInputViewLike, rendered_object: ComposeInput, value: int | None
-    ) -> None:
-        cls._set_range(rendered_object, view.minimum, value)
-
-    @staticmethod
-    def _set_range(rendered_object: ComposeInput, minimum: int | None, maximum: int | None) -> None:
-        # `type="integer"` adds an `Integer` validator of its own, without a range
-        rendered_object.validators = [
-            v for v in rendered_object.validators if not isinstance(v, Number)
-        ]
-        rendered_object.validators.append(Integer(minimum=minimum, maximum=maximum))
-
     def _update_text(self, text: str) -> None:
-        # transient invalid text while typing (e.g. "-"); ignore it
-        with self.stop_refresh(), contextlib.suppress(ValueError):
-            self._view.value = int(text) if text != "" else None
+        _take_number(self, self._view, text, int)
         self._view.text_changed.emit(text)
         self._view.text_edited.emit(text)
 
     def _editing_finished(self) -> None:
+        finish_edit(self._view)
         self._view.editing_finished.emit()
 
 
@@ -476,7 +446,9 @@ class TextualDateInputRenderer(TextualWidgetRenderer[DateInputViewLike, ComposeD
     def render(self) -> None:
         if self._rendered_object is None:
             self._rendered_object = ComposeDateInput()
+            self._rendered_object.unread_changed.connect(self._update_unread)
             self._rendered_object.date_edited.connect(self._update_value)
+            self._rendered_object.edit_finished.connect(self._finish_date)
             self._rendered_object.input.value_changed.connect(self._update_text)
             # a picked date changes the text, but the user didn't type it
             self._rendered_object.text_picked.connect(self._view.text_changed.emit)
@@ -499,14 +471,12 @@ class TextualDateInputRenderer(TextualWidgetRenderer[DateInputViewLike, ComposeD
         _view: DateInputViewLike, rendered_object: ComposeDateInput, value: datetime.date | None
     ) -> None:
         rendered_object.minimum = value
-        rendered_object.input.validate(rendered_object.input.value)
 
     @staticmethod
     def _refresh_maximum(
         _view: DateInputViewLike, rendered_object: ComposeDateInput, value: datetime.date | None
     ) -> None:
         rendered_object.maximum = value
-        rendered_object.input.validate(rendered_object.input.value)
 
     @staticmethod
     def _refresh_date_format(
@@ -532,6 +502,13 @@ class TextualDateInputRenderer(TextualWidgetRenderer[DateInputViewLike, ComposeD
         _view: DateInputViewLike, rendered_object: ComposeDateInput, value: str
     ) -> None:
         rendered_object.button.tooltip = Content(value)
+
+    def _update_unread(self, is_unread: bool) -> None:
+        with self.stop_refresh():
+            take_typed(self._view, self._view.value, is_unread=is_unread)
+
+    def _finish_date(self) -> None:
+        finish_edit(self._view)
 
     def _update_value(self, value: datetime.date | None) -> None:
         with self.stop_refresh():
@@ -590,6 +567,9 @@ class TextualDateRangeInputRenderer(
     def render(self) -> None:
         if self._rendered_object is None:
             self._rendered_object = ComposeDateRangeInput()
+            for index, field in enumerate(self._rendered_object.fields):
+                field.unread_changed.connect(partial(self._update_unread, index))
+                field.edit_finished.connect(self._finish_date)
             self._rendered_object.end_edited.connect(self._update_end)
 
     @staticmethod
@@ -609,7 +589,6 @@ class TextualDateRangeInputRenderer(
     ) -> None:
         for field in rendered_object.fields:
             field.minimum = value
-            field.input.validate(field.input.value)
 
     @staticmethod
     def _refresh_maximum(
@@ -619,7 +598,6 @@ class TextualDateRangeInputRenderer(
     ) -> None:
         for field in rendered_object.fields:
             field.maximum = value
-            field.input.validate(field.input.value)
 
     @staticmethod
     def _refresh_date_format(
@@ -662,13 +640,27 @@ class TextualDateRangeInputRenderer(
         for field in rendered_object.fields:
             field.button.tooltip = Content(value)
 
+    def _update_unread(self, index: int, is_unread: bool) -> None:
+        with self.stop_refresh():
+            take_typed(self._view, self._view.value, is_unread=is_unread, part=index)
+
+    def _finish_date(self) -> None:
+        finish_edit(self._view)
+
     def _update_end(self, index: int, date: datetime.date | None) -> None:
         view = self._view
+        before = view.value
         # the field reports only a new date, so the range changes
         value = DateRangeInputMixin.with_end(view.value, index, date)
-        with self.stop_refresh():
-            view.value = value
-        # the other field, if it followed; not the one typed in, whose text the user writes
         other = 1 - index
-        cast("ComposeDateRangeInput", self._rendered_object).fields[other].set_date(value[other])
+        has_followed = value[other] != before[other]
+        with self.stop_refresh():
+            if has_followed:
+                take_typed(view, value, part=other)  # it shows a date, whatever was typed there
+            else:
+                view.value = value
+        # the other field, if it followed; not the one typed in, whose text the user writes
+        if has_followed:
+            fields = cast("ComposeDateRangeInput", self._rendered_object).fields
+            fields[other].set_date(value[other])
         view.value_changed.emit(value)

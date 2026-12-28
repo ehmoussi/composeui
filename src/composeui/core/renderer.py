@@ -186,6 +186,10 @@ class Renderer(Generic[TView, TObject], metaclass=_RendererMeta):
             msg = f"{attr_name} is not an attribute of the view {type(self._view)}"
             raise AttributeError(msg)
 
+    def _end_typed(self) -> None:
+        view: Any = self._view
+        view._end_typed()  # noqa: SLF001 (View's hook for this)
+
     @contextlib.contextmanager
     def stop_refresh(self) -> Generator[None]:
         # the reactive methods run after the block: the changes they make to this view
@@ -196,6 +200,8 @@ class Renderer(Generic[TView, TObject], metaclass=_RendererMeta):
                 yield
             finally:
                 self._is_updating_state = False
+                # it can hide the message of a value refused before, which the block would keep
+                self._end_typed()
 
 
 class MainRenderer(Renderer[TView, TObject]):

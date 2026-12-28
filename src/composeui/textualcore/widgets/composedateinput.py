@@ -9,13 +9,12 @@ from rich.text import Text
 from textual.binding import Binding, BindingType
 from textual.containers import Center, Horizontal, Middle
 from textual.screen import ModalScreen
-from textual.validation import ValidationResult, Validator
 from textual.widget import Widget
 from textual.widgets import Button
 from typing_extensions import override
 
 from composeui.core._views.inputs import ISO_DATE_FORMAT
-from composeui.core.signal import Signal
+from composeui.core.signal import Signal, SignalNoArgs
 from composeui.core.view import format_date, parse_date
 from composeui.textualcore.widgets.composeinput import ComposeInput
 
@@ -224,35 +223,12 @@ class ComposeCalendar(ModalScreen[Optional[datetime.date]]):
         self.dismiss(day)
 
 
-class _DateValidator(Validator):
-    """A date as the field's format says, within its range; no date at all is valid too."""
-
-    def __init__(self, field: ComposeDateInput) -> None:
-        super().__init__()
-        self.field = field
-
-    @override
-    def validate(self, value: str) -> ValidationResult:
-        if value.strip() == "":
-            return self.success()
-        try:
-            date = parse_date(value, self.field.date_format)
-        except ValueError:
-            return self.failure()
-        minimum, maximum = self.field.minimum, self.field.maximum
-        if (minimum is not None and date < minimum) or (maximum is not None and date > maximum):
-            return self.failure()
-        return self.success()
-
-
 class ComposeDateInput(Horizontal):
     """A field typing a date as `date_format` says, then a button opening a calendar.
 
     `date_edited` reports the user's dates, typed or picked, and None once the field is
-    emptied: never a date set in code (`set_date`), though Textual posts its field's
-    changes either way. Text that isn't a date, or a date out of range, marks the field
-    invalid; text that isn't a date reports nothing, and leaving the field puts the date
-    back.
+    emptied, or left on a text that isn't a date, which stays (`is_unread`): never a date set
+    in code (`set_date`), though Textual posts its field's changes either way.
     """
 
     DEFAULT_CSS = """
@@ -275,30 +251,38 @@ class ComposeDateInput(Horizontal):
     """
 
     def __init__(self) -> None:
-        self.input = ComposeInput(validators=[])
+        self.input = ComposeInput()
         self.button = Button("▾")
         super().__init__(self.input, self.button)
-        self.input.validators.append(_DateValidator(self))
         self.date_format = ISO_DATE_FORMAT
         self.minimum: datetime.date | None = None
         self.maximum: datetime.date | None = None
         self.month_names: list[str] = []
         self.day_names: list[str] = []
         self._date: datetime.date | None = None
+        #: whether the user's text isn't a date, maybe half typed: `date_edited` still reported
+        #: the date before it, until the user leaves the field
+        self.is_unread = False
+        #: `is_unread` changed as the user typed or picked, before `date_edited` reports the date
+        self.unread_changed: Signal[bool] = Signal()
+        #: the user left the field, pressed Enter or picked a date, after the other signals
+        self.edit_finished = SignalNoArgs()
         self.date_edited: Signal[datetime.date | None] = Signal()
         #: the field shows the text of a date picked in the calendar; the input reports typing
         self.text_picked: Signal[str] = Signal()
         self.input.value_changed.connect(self._read_text)
-        self.input.value_submitted.connect(self._show_date)
+        self.input.value_submitted.connect(self._leave)
         self.input.waits_for_return = True
 
     def set_date(self, value: datetime.date | None) -> None:
         self._date = value
+        self.is_unread = False
         self._show_date()
 
     def set_date_format(self, date_format: str) -> None:
         self.date_format = date_format
-        self._show_date()
+        if not self.is_unread:
+            self._show_date()
 
     def open_calendar(self) -> None:
         """Show the calendar on the date, else on today."""
@@ -313,22 +297,41 @@ class ComposeDateInput(Horizontal):
 
     def _pick(self, value: datetime.date | None) -> None:
         if value is not None:
+            self._set_unread(is_unread=False)
             is_new = value != self._date
             self._edit(value)
             self._show_date()
             if is_new:  # the picked date's text, whatever the app did on `date_edited`
                 self.text_picked.emit(format_date(value, self.date_format))
+            self.edit_finished.emit()
         self.input.focus()
 
     def _read_text(self, text: str) -> None:
         if text.strip() == "":
+            self._set_unread(is_unread=False)
             self._edit(None)
             return
         try:
             value = parse_date(text, self.date_format)
         except ValueError:
-            return  # not a date yet, e.g. halfway through typing one
+            # not a date yet, e.g. halfway through typing one: the date stays until the user
+            # leaves the field, so that an app filtering its rows doesn't show them all
+            self._set_unread(is_unread=True)
+            return
+        self._set_unread(is_unread=False)
         self._edit(value)
+
+    def _set_unread(self, *, is_unread: bool) -> None:
+        if is_unread != self.is_unread:
+            self.is_unread = is_unread
+            self.unread_changed.emit(is_unread)
+
+    def _leave(self) -> None:
+        if self.is_unread:
+            self._edit(None)
+        else:
+            self._show_date()
+        self.edit_finished.emit()
 
     def _edit(self, value: datetime.date | None) -> None:
         if value != self._date:

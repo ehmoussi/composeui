@@ -8,7 +8,7 @@ from contextlib import asynccontextmanager
 from typing import TYPE_CHECKING, Literal, Optional, TypeVar
 
 from qtpy.QtCore import QCoreApplication, QPoint, Qt
-from qtpy.QtGui import QBrush, QContextMenuEvent
+from qtpy.QtGui import QBrush, QColor, QContextMenuEvent
 from qtpy.QtWidgets import (
     QAbstractButton,
     QAbstractItemView,
@@ -35,6 +35,7 @@ from composeui.qtcore._renderers.navigation import QtRouterRenderer
 from composeui.qtcore.qtrenderer import QtWidgetRenderer
 from composeui.qtcore.widgets.qchecklist import QCheckList, QMultiComboBox
 from composeui.qtcore.widgets.qconsole import QSearchField
+from composeui.qtcore.widgets.qdatefield import QDateField, QDateRangeField
 from composeui.qtcore.widgets.qfiltertable import QFilterTable
 from composeui.qtcore.widgets.qformdialog import QFormDialog
 from composeui.qtcore.widgets.qformlabel import QFormLabel
@@ -414,6 +415,18 @@ class QtDriver:
         widget = renderer.qt_object  # an action's `QAction`, which its toolbar button shows
         assert widget is not None
         return str(widget.toolTip())
+
+    def is_invalid(self, view: View) -> bool:
+        widget = _widget(view)
+        if isinstance(widget, (QDateField, QDateRangeField)):
+            # the border of its text field, which a style can draw lower than the button beside it
+            text_field = widget.findChild(QLineEdit)
+            assert text_field is not None
+            widget = text_field
+        color = QColor("red").rgb()
+        widget.repaint()
+        image = widget.grab().toImage()
+        return bool(image.pixelColor(image.width() // 3, 0).rgb() == color)
 
     def row_label(self, view: View) -> Optional[str]:
         renderer = view.renderer

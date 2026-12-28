@@ -429,8 +429,15 @@ async def test_a_decimal_field_never_gives_the_app_a_text_that_is_no_decimal_num
         await driver.type(ratio, typed)
         await driver.leave(ratio)
 
-    # the value from before, or one typed on the way, such as the 1 of "1e999"
-    assert all(value is not None and math.isfinite(value) for value in [*values, ratio.value])
+        # Qt takes no letter but an "e": the text left there is the value's, or no number
+        shown = driver.shown_text(ratio)
+        assert ratio.value in (None, 2.5)
+        if ratio.value is None:
+            assert shown != ""
+            assert typed.startswith(shown)
+
+    # one typed on the way, such as the 1 of "1e999"
+    assert all(value is None or math.isfinite(value) for value in values)
 
 
 @pytest.mark.asyncio

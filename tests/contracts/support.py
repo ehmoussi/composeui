@@ -253,6 +253,10 @@ class Driver(Protocol):
         """
         ...
 
+    def is_invalid(self, view: View) -> bool:
+        """Read whether `view`'s field, outside a form row, shows as invalid."""
+        ...
+
     def row_label(self, view: View) -> Optional[str]:
         """Read the label that `view`, a form row, shows before its field; None for none."""
         ...

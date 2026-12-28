@@ -14,6 +14,8 @@ backends' modules included, can change in any release without an entry here.
 - With `SelectionMode.MULTIPLE`, Shift+click selects the rows of a table from the row clicked last,
   on Qt, Textual and the web. Shift+Space does the same by key. Before, only a `SourceTableView` on
   Qt and Textual did.
+- The `invalid_text` of a form row replaces the message of a number, date or parsed field that
+  refuses its value, such as `invalid_text="From {minimum} to {maximum} fins"`.
 
 ### Changed
 
@@ -30,6 +32,23 @@ backends' modules included, can change in any release without an entry here.
   deselects the rows from it. Before, it selected them.
 - On Textual, a `TableView` or a `RecordTableView` with `SelectionMode.MULTIPLE` shows the rows that
   the app's code selects faster. With 1,000 rows, it takes about 0.05 s instead of 11 s.
+- **Breaking:** A number or date field refuses a value out of its `minimum` and `maximum` on every
+  backend, and a text that isn't a number or a date. The text stays in the field, the form row says
+  why, such as "At least 5", and `form.is_valid` is `False`. A field outside a form shows as
+  invalid, without a message. Before, only Textual marked the field, and the form passed. A form
+  that must accept such a value needs wider limits, or none. See
+  [Values that a field refuses](https://ehmoussi.github.io/composeui/user-guide/forms.html#values-that-a-field-refuses).
+- **Breaking:** The `value` of a number field is `None` for a text that isn't a number, such as "-"
+  or "1e", also while the user types: a callback of `text_edited` must handle `None`. Before, it
+  kept the last number read. A date field gives `None` once the user leaves it on a text that isn't
+  a date. Before, it showed its last date again.
+- **Breaking:** On Qt, an `IntInputView` gives the app a number typed out of its limits, as the
+  other backends do. Before, it refused the key, or showed its last number again. Read
+  `form.is_valid`, or compare `value` with the limits, before the app uses it.
+- **Breaking:** A `FormParsedInputView` shows "Not a valid value" for a text that its `parse` can't
+  read, and `form.is_valid` is `False`. Before, the form passed without a check of the app's. That
+  check still comes first, so an app that has one changes nothing. A `ParsedInputView` outside a
+  form shows as invalid, without a message.
 
 ### Fixed
 

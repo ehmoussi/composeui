@@ -48,6 +48,7 @@ from composeui.core._views.base import (
     _left_out,
     _retranslate,
     define_view,
+    reset_refusals,
     view_fields,
 )
 from composeui.core._views.charts import ChartView
@@ -74,6 +75,7 @@ from composeui.core._views.files import (
     _publish,
     is_within_roots,
 )
+from composeui.core._views.forms import _RefusingRowView
 from composeui.core._views.navigation import PageNavigation, Router, SidebarView
 from composeui.core._views.tables import RecordTableView, SourceTableView, TableMixin
 from composeui.core.autosave import Autosave
@@ -246,6 +248,10 @@ def _unstructure_hook_of(cls: type[AttrsInstance]) -> Callable[[Any], dict[str, 
     def unstructure(obj: AttrsInstance) -> dict[str, Any]:
         data = unstructure_fields(obj)
         _undo_tasks(cast("View", obj), data)
+        row: object = obj  # mypy finds no attrs class that is also this view
+        if isinstance(row, _RefusingRowView) and row._shows_refusal:  # noqa: SLF001 (what a study holds of a view)
+            # no study data: the check shows it again, from the value
+            data["log_message"] = ""
         return data
 
     if issubclass(view_cls, RecordTableView):
@@ -950,6 +956,7 @@ class MainView(View):
         for message, args in left_out:
             base.LOGGER.warning(message, *args)
         self._left_out_count = len(left_out)
+        reset_refusals(self, shows=True)
         self.jobs._show_as_saved()  # noqa: SLF001 (the study may hold what a result shows)
         # the study holds the `is_enabled` of the views that the tasks own (`Task.disables`,
         # `cancel_with`) from before the task, or as an older file has it: set it again. The method
@@ -1021,6 +1028,7 @@ class MainView(View):
             _clear_messages(self)
             self._clear_left_out()
             _reset_state(self, initial)
+            reset_refusals(self, shows=False)
         _show_checked(self)
         # the new view's text is as written in the code
         _retranslate(self, self._tr)

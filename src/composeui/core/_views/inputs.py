@@ -25,13 +25,15 @@ import attrs
 from typing_extensions import override
 
 from composeui.core._views.base import (
+    _CHECKED_FIELD,
     OMIT,
     UI_TEXT,
     EnlargeMixin,
     View,
     _check_height,
+    _LimitedInput,
+    _RefusingInput,
     define_view,
-    notify_renderer,
     write_view_text,
 )
 from composeui.core.signal import Signal, SignalNoArgs
@@ -280,23 +282,18 @@ def parse_decimal(text: str) -> float:
     return number
 
 
-def is_decimal(text: str) -> bool:
-    """Tell whether `parse_decimal` reads `text`."""
-    try:
-        parse_decimal(text)
-    except ValueError:
-        return False
-    return True
-
-
 @define_view
-class FloatInputMixin(_InputView):
+class FloatInputMixin(_InputView, _LimitedInput):
     """The fields of a field for a decimal number: its `value`, range, decimals and unit."""
 
+    _unread_text = T("Not a number")
+
     # properties
-    value: Optional[float] = attrs.field(default=None)
-    minimum: Optional[float] = attrs.field(default=None)
-    maximum: Optional[float] = attrs.field(default=None)
+    #: the number typed, also one out of `minimum` and `maximum`; None for an empty field, or a
+    #: text that isn't a number
+    value: Optional[float] = attrs.field(default=None, on_setattr=_CHECKED_FIELD)
+    minimum: Optional[float] = attrs.field(default=None, on_setattr=_CHECKED_FIELD)
+    maximum: Optional[float] = attrs.field(default=None, on_setattr=_CHECKED_FIELD)
     #: the most decimals the field shows (and, on Qt, takes); None: as many as `str` writes.
     #: The app's setup, not study data
     decimals: Optional[int] = attrs.field(default=None, metadata={OMIT: True})
@@ -336,13 +333,17 @@ class FloatInputView(FloatInputMixin, View):
 
 
 @define_view
-class IntInputMixin(_InputView):
+class IntInputMixin(_InputView, _LimitedInput):
     """The fields of a field for a whole number: its `value`, its range and its unit."""
 
+    _unread_text = T("Not a whole number")
+
     # properties
-    value: Optional[int] = attrs.field(default=None)
-    minimum: Optional[int] = attrs.field(default=None)
-    maximum: Optional[int] = attrs.field(default=None)
+    #: the number typed, also one out of `minimum` and `maximum`; None for an empty field, or a
+    #: text that isn't a whole number
+    value: Optional[int] = attrs.field(default=None, on_setattr=_CHECKED_FIELD)
+    minimum: Optional[int] = attrs.field(default=None, on_setattr=_CHECKED_FIELD)
+    maximum: Optional[int] = attrs.field(default=None, on_setattr=_CHECKED_FIELD)
     #: the unit shown in the field, at its right, e.g. "°"; never part of `value`
     unit: str = attrs.field(default="", metadata={UI_TEXT: True})
 
@@ -361,7 +362,7 @@ TParsed = TypeVar("TParsed")
 
 
 @define_view
-class ParsedInputMixin(InputMixin, Generic[TParsed]):
+class ParsedInputMixin(InputMixin, _RefusingInput, Generic[TParsed]):
     """The fields of a field whose text the app reads, e.g. "4 GB": `parse` and `format`.
 
     The view holds the `text` as typed, and `value` reads it with `parse` at each read: None
@@ -369,6 +370,7 @@ class ParsedInputMixin(InputMixin, Generic[TParsed]):
     writes must be one that `parse` reads back.
     """
 
+    text: str = attrs.field(default="", on_setattr=_CHECKED_FIELD)
     #: reads a non-empty text into a value, raising `ValueError` for text it can't read
     parse: Callable[[str], TParsed] = attrs.field(
         on_setattr=attrs.setters.frozen, repr=False, metadata={OMIT: True}
@@ -405,6 +407,16 @@ class ParsedInputMixin(InputMixin, Generic[TParsed]):
     @value.setter
     def value(self, value: Optional[TParsed]) -> None:
         self.text = "" if value is None else self.format(value)
+
+    @override
+    def _refused_as(self) -> str:
+        if self.text.strip() == "":
+            return ""
+        try:
+            self.parse(self.text)
+        except ValueError:
+            return self._unread_text
+        return ""
 
     def _show_value(self) -> None:
         """Write the text again as `format` does, unless `parse` can't read it."""
@@ -534,18 +546,34 @@ class _DateTextsMixin:
 
 
 @define_view
-class DateInputMixin(_InputView, _DateTextsMixin):
+class _LimitedDate(_LimitedInput):
+    """The messages of the date fields."""
+
+    _unread_text = T("Not a date")
+    _under_text = T("{minimum} or later")
+    _over_text = T("{maximum} or earlier")
+
+    @override
+    def _limit_text(self, limit: datetime.date) -> str:
+        date_format: str = getattr(self, "date_format")  # noqa: B009 (`_DateTextsMixin`'s)
+        return format_date(limit, date_format)
+
+
+@define_view
+class DateInputMixin(_InputView, _DateTextsMixin, _LimitedDate):
     """A date, typed as `date_format` says or picked from a calendar.
 
-    Not every backend refuses a date typed out of `minimum`/`maximum`: Textual and the web
-    mark it or keep it. So validate the date. The calendar offers only the dates in range.
+    A date typed out of `minimum` and `maximum` stays in the field, which shows as
+    invalid, and a form row says why. The calendar offers only the dates in range.
     """
 
-    value: Optional[datetime.date] = attrs.field(default=None)
-    minimum: Optional[datetime.date] = attrs.field(default=None)
-    maximum: Optional[datetime.date] = attrs.field(default=None)
-    #: the user typed or picked a new date (None once the field is emptied); not
-    #: emitted when `value` is set in code
+    #: the date typed or picked, also one out of `minimum` and `maximum`; None for an empty
+    #: field, or a text that isn't a date
+    value: Optional[datetime.date] = attrs.field(default=None, on_setattr=_CHECKED_FIELD)
+    minimum: Optional[datetime.date] = attrs.field(default=None, on_setattr=_CHECKED_FIELD)
+    maximum: Optional[datetime.date] = attrs.field(default=None, on_setattr=_CHECKED_FIELD)
+    #: the user typed or picked a new date (None once the field is emptied, or holds a text
+    #: that isn't a date); not emitted when `value` is set in code
     value_changed: Signal[Optional[datetime.date]] = attrs.Factory(Signal[Optional[datetime.date]])
 
 
@@ -584,12 +612,12 @@ def _check_date_range(instance: Any, attribute: attrs.Attribute[Any], pair: Date
 
 
 @define_view
-class DateRangeInputMixin(_DateTextsMixin):
+class DateRangeInputMixin(_DateTextsMixin, _LimitedDate):
     """A range of dates, each end typed as `date_format` says or picked from a calendar.
 
     Either end can be empty (None), for a range open on that side. An end that the user
-    sets past the other moves the other to it. As for a date field, not every backend
-    refuses a date out of `minimum`/`maximum`: validate the range.
+    sets past the other moves the other to it. A date typed out of `minimum` and `maximum`
+    stays in its field, which shows as invalid, and a form row says why.
     """
 
     #: the first and the last day, each None for no limit; the first not after the last
@@ -597,15 +625,19 @@ class DateRangeInputMixin(_DateTextsMixin):
         default=(None, None),
         converter=_date_pair,
         validator=[_check_date_range],
-        on_setattr=[attrs.setters.convert, attrs.setters.validate, notify_renderer],
+        on_setattr=[attrs.setters.convert, *_CHECKED_FIELD],
     )
-    minimum: Optional[datetime.date] = attrs.field(default=None)
-    maximum: Optional[datetime.date] = attrs.field(default=None)
+    minimum: Optional[datetime.date] = attrs.field(default=None, on_setattr=_CHECKED_FIELD)
+    maximum: Optional[datetime.date] = attrs.field(default=None, on_setattr=_CHECKED_FIELD)
     #: the names of the two fields, shown in them while empty
     start_text: str = attrs.field(default=T("Start"), metadata={UI_TEXT: True})
     end_text: str = attrs.field(default=T("End"), metadata={UI_TEXT: True})
     #: the user typed or picked a new date for an end; not emitted when `value` is set in code
     value_changed: Signal[DateRange] = attrs.Factory(Signal[DateRange])
+
+    @override
+    def _checked_values(self) -> tuple[Any, ...]:
+        return self.value
 
     @staticmethod
     def with_end(value: DateRange, index: int, date: Optional[datetime.date]) -> DateRange:

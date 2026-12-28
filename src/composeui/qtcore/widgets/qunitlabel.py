@@ -4,26 +4,65 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from qtpy.QtCore import QEvent, QObject, QSize, Qt
-from qtpy.QtGui import QKeyEvent, QPainter, QPaintEvent, QPalette
+from qtpy.QtCore import QEvent, QObject, QSignalBlocker, QSize, Qt
+from qtpy.QtGui import QColor, QKeyEvent, QPainter, QPaintEvent, QPalette
 from qtpy.QtWidgets import QAbstractSpinBox, QLineEdit, QSpinBox, QStyle, QStyleOptionFrame, QWidget
 from typing_extensions import override
+
+from composeui.qtcore.theme import theme_color
 
 if TYPE_CHECKING:
     from collections.abc import Callable
 
 #: the room that Qt leaves at each side of a field's text (`QLineEditPrivate::horizontalMargin`)
 _TEXT_MARGIN = 2
+#: a spin box's widest range: Qt's holds a 32-bit int
+_WIDEST = (-(2**31), 2**31 - 1)
 
 
 class QUnitSpinBox(QSpinBox):
     """A spin box as wide as its number and the unit in its field: Qt's hint is the number's.
 
-    It shows no number while `has_number` is False, where Qt puts the last one back.
+    It takes any number that Qt can hold: only its arrows and its width follow `set_limits`. It
+    shows no number while `has_number` is False, where Qt puts the last one back.
     """
 
-    #: whether the field has a number, as its view does: set as the view's value changes
-    has_number = True
+    def __init__(self) -> None:
+        super().__init__()
+        #: whether the field has a number, as its view does: set as the view's value changes
+        self.has_number = True
+        #: the text left in the field without a number, such as "-"; "" for an empty one
+        self.unread_text = ""
+        self._limits = _WIDEST
+        self._is_measured = False  # by Qt, for its width
+        self._is_invalid = False
+        self.setRange(*_WIDEST)
+
+    def set_invalid(self, *, is_invalid: bool) -> None:
+        """Draw a border in the theme's error color, or none."""
+        if is_invalid != self._is_invalid:
+            self._is_invalid = is_invalid
+            self.update()
+
+    @override
+    def paintEvent(self, event: QPaintEvent) -> None:
+        super().paintEvent(event)
+        if self._is_invalid:
+            painter = QPainter(self)
+            painter.setPen(QColor(theme_color("error", "red")))
+            painter.drawRect(self.rect().adjusted(0, 0, -1, -1))
+            if self.hasFocus():  # over the style's own border of the focus, which hides the first
+                painter.drawRect(self.rect().adjusted(1, 1, -2, -2))
+            painter.end()
+
+    def set_limits(self, minimum: int | None, maximum: int | None) -> None:
+        """Keep the numbers that the arrows give from `minimum` to `maximum`, None for none."""
+        self._limits = (
+            _WIDEST[0] if minimum is None else minimum,
+            _WIDEST[1] if maximum is None else maximum,
+        )
+        self.setRange(*_WIDEST)  # the same: Qt measures its width again
+        self.updateGeometry()
 
     @override
     def sizeHint(self) -> QSize:
@@ -36,12 +75,16 @@ class QUnitSpinBox(QSpinBox):
     @override
     def textFromValue(self, val: int) -> str:
         # the text that Qt writes as an edit ends; the same text keeps what Ctrl+Z puts back
-        return super().textFromValue(val) if self.has_number else ""
+        if self._is_measured and val in _WIDEST:
+            val = self._limits[_WIDEST.index(val)]
+        elif not self.has_number:
+            return self.unread_text
+        return super().textFromValue(val)
 
     @override
     def keyPressEvent(self, event: QKeyEvent) -> None:
         is_enter = event.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter)
-        if is_enter and self.cleanText() == "":
+        if is_enter and not self.has_number:
             # as Qt does, which also forgets what Ctrl+Z puts back
             event.ignore()
             self.editingFinished.emit()
@@ -50,27 +93,36 @@ class QUnitSpinBox(QSpinBox):
 
     @override
     def stepEnabled(self) -> QAbstractSpinBox.StepEnabledFlag:
-        if self.has_number:
-            return super().stepEnabled()
         flags = QAbstractSpinBox.StepEnabledFlag
-        return flags.StepUpEnabled | flags.StepDownEnabled
+        enabled = flags.StepNone
+        if not self.has_number or self._stepped(1) != self.value():
+            enabled |= flags.StepUpEnabled
+        if not self.has_number or self._stepped(-1) != self.value():
+            enabled |= flags.StepDownEnabled
+        return enabled
 
     @override
     def stepBy(self, steps: int) -> None:
         if self.has_number:
-            super().stepBy(steps)
-        else:  # no number to step from: the last one, in the range, which Qt doesn't report
-            self.has_number = True
-            self.setValue(self.value())
+            super().stepBy(self._stepped(steps) - self.value())
+        else:  # no number to step from: the last one, in the limits, which Qt may not report
+            self.has_number, self.unread_text = True, ""
+            with QSignalBlocker(self):
+                self.setValue(self._stepped(0))
             self.valueChanged.emit(self.value())
 
+    def _stepped(self, steps: int) -> int:
+        """Get the number `steps` away in the limits: from one out of them, the nearest limit."""
+        lowest, highest = self._limits
+        return max(lowest, min(self.value() + steps, highest))
+
     def _with_unit(self, get_hint: Callable[[], QSize]) -> QSize:
-        # Qt measures the texts of its range, also while the field shows no number
-        had_number, self.has_number = self.has_number, True
+        # Qt measures the texts of its range: those of the limits, also without a number
+        self._is_measured = True
         try:
             hint = get_hint()
         finally:
-            self.has_number = had_number
+            self._is_measured = False
         return QSize(hint.width() + self.lineEdit().textMargins().right(), hint.height())
 
 

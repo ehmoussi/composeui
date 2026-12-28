@@ -11,6 +11,7 @@ from qtpy.QtCore import Signal as QtSignal
 from qtpy.QtWidgets import QDialog, QMainWindow, QSizePolicy, QWidget
 from typing_extensions import TypeVarTuple, Unpack, override
 
+from composeui.core._views.base import _RefusingInput
 from composeui.core.renderer import NoRenderedObjectError, Renderer, ViewLike
 from composeui.core.view import EnlargeMixin, FormRowView
 from composeui.qtcore.qtslot import connect_slot
@@ -91,6 +92,9 @@ class QtWidgetRenderer(Renderer[TView, TWidget]):
                     for name in ("log_message", "log_type", "has_form_error")
                 }
             )
+        elif self._invalid_style is not None and isinstance(cast("object", view), _RefusingInput):
+            # outside a form, a field has no message: it only shows as invalid
+            self._refresh_dispatcher["_refused_text"] = self._refresh_refused_text
         self._main_thread_invoker = _main_thread_invoker()  # made here, on the main thread
         #: whether the view takes the spare height of its column (`FILL`): set by `fill`
         self.fills = False
@@ -229,19 +233,25 @@ class QtWidgetRenderer(Renderer[TView, TWidget]):
 
         def refresh(view: TView, renderer_object: TWidget, value: Any) -> None:
             is_invalid = isinstance(view, FormRowView) and view.is_invalid_once(name, value)
-            assert isinstance(renderer_object, QWidget)  # a field renderer's
-            style = self._invalid_style if is_invalid else None
-            if style is None:
-                set_theme_style(renderer_object)
-            else:
-                set_theme_style(
-                    renderer_object,
-                    lambda: style.format(
-                        error=theme_color("error", "red"), text=theme_text_color("error", "red")
-                    ),
-                )
+            self._mark_invalid(renderer_object, is_invalid=is_invalid)
 
         return refresh
+
+    def _mark_invalid(self, renderer_object: TWidget, *, is_invalid: bool) -> None:
+        assert isinstance(renderer_object, QWidget)  # a field renderer's
+        style = self._invalid_style if is_invalid else None
+        if style is None:
+            set_theme_style(renderer_object)
+        else:
+            set_theme_style(
+                renderer_object,
+                lambda: style.format(
+                    error=theme_color("error", "red"), text=theme_text_color("error", "red")
+                ),
+            )
+
+    def _refresh_refused_text(self, _view: TView, renderer_object: TWidget, value: str) -> None:
+        self._mark_invalid(renderer_object, is_invalid=value != "")
 
 
 #: Qt's largest widget size, a widget's maximum when nothing limits it

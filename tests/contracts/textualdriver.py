@@ -32,7 +32,7 @@ from composeui.textualcore._renderers.navigation import (
     TextualMainRenderer,
     TextualRouterRenderer,
 )
-from composeui.textualcore.textualrenderer import TextualWidgetRenderer
+from composeui.textualcore.textualrenderer import ROW_INVALID_CLASS, TextualWidgetRenderer
 from composeui.textualcore.widgets.composechecklist import ComposeCheckList, ComposeMultiComboBox
 from composeui.textualcore.widgets.composecombobox import ComposeComboBox
 from composeui.textualcore.widgets.composefiltertable import ComposeFilterChip, ComposeFilterTable
@@ -457,6 +457,10 @@ class TextualDriver:
             widget = renderer.widget
         assert widget is not None
         return "" if widget.tooltip is None else str(widget.tooltip)
+
+    def is_invalid(self, view: View) -> bool:
+        # the class that the stylesheet draws the border of an error for
+        return bool(_widget(view).has_class(ROW_INVALID_CLASS))
 
     def row_label(self, view: View) -> Optional[str]:
         renderer = view.renderer

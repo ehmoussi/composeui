@@ -119,8 +119,7 @@ presses Enter, or leaves the field. The rule is the same on every backend:
   presses Enter in it, and when code changed its text. To run a search again on the same text, give
   the user a button.
 - **Any edit counts,** also a text typed then undone, and on Qt a step of the arrows of an
-  `IntInputView`. A [text that isn't a number](#decimal-numbers) is a case of its own. On Textual,
-  the same text typed over itself is not an edit.
+  `IntInputView`. On Textual, the same text typed over itself is not an edit.
 - **In a text area or a text editor,** Enter starts a new line: only leaving the field ends
   the edit.
 - **A date or a path picked with the field's button** is not an edit of the text. Connect a check of
@@ -161,15 +160,13 @@ presses Enter or leaves the field, a number typed with a comma shows with a poin
 - **Thousands.** The field takes no separator of thousands: "1,500" gives 1.5, not 1500.
 - **Exponents.** "2e-3" gives 0.002.
 - **Text that isn't a number.** The field never gives the app "nan", "inf", a number with
-  underscores, such as "1_000", or a number too large, such as "1e999": `value` keeps the last
-  number read. The app's code can still set `value` to `float("nan")` or `float("inf")`. When the
-  user presses Enter or leaves the field on such a text, Qt and the web show `value` again. They
-  emit `editing_finished` only if the typing changed `value`, as the 1 of "1e" does. Textual keeps
-  the text, shows the field as invalid, and emits `editing_finished`.
+  underscores, such as "1_000", or a number too large, such as "1e999": `value` is `None`. The
+  text stays in the field, and the field [refuses it](#values-that-a-field-refuses). Qt lets the
+  user type no letter but the "e" of an exponent. The app's code can still set `value` to
+  `float("nan")` or `float("inf")`.
 - **Another window.** The user can go to another window with a number half typed, such as "7e", and
-  finish it once back: the field keeps the text, and emits no `editing_finished` meanwhile. `value`
-  already holds the last number read. A `DateInputView` does the same on Textual and the web, and an
-  `IntInputView` on the web.
+  finish it once back: the field shows no message, and emits no `editing_finished` meanwhile. A
+  `DateInputView` does the same on Textual and the web, and an `IntInputView` on the web.
 
 ### A number's unit
 
@@ -258,20 +255,66 @@ value is good:
 - **Before an action.** `form.check()` runs every check of the form and its nested forms
   now, also of the rows inside its other views, such as tabs or a column. Then
   `form.is_valid` tells whether they all pass.
-- **Bounds are not checks.** The `minimum` and `maximum` of a `FloatInputView` do not make
-  a check: `form.check()` does not refuse a value out of them, such as a radius of `-1`.
-  Each backend treats such text differently while the user types:
-  - Qt refuses some of it, such as a minus sign when `minimum` is 0, but not a number
-    over `maximum`.
-  - Textual shows the field as invalid, without a message.
-  - The web takes it as typed.
-
-  To refuse the value on every backend, add a check with `set_validator`, as `NameRow`
-  does in the [first example](building-views.md) of "Building views".
+- **The field's own check.** A number, date or parsed field checks its text without a check of the
+  app's: see [Values that a field refuses](#values-that-a-field-refuses).
 
 ![The Name field in the pipe form shows A name is required](../images/guide/form-feedback-web.png)
 
 In a [form dialog](../widgets/dialogs.md#form-dialogs), OK stays disabled while a
-check fails. [`src/examples/heatsink/study.py`](../../src/examples/heatsink/study.py) checks the
+check fails, or while a field refuses its value.
+[`src/examples/heatsink/study.py`](../../src/examples/heatsink/study.py) checks the
 range of each field, and has two checks of several rows: the fins fit on the base, and the
 component fits on it.
+
+### Values that a field refuses
+
+A number or date field refuses a value out of its `minimum` and `maximum`, and a text that isn't a
+number or a date. A `ParsedInputView` refuses a text that its `parse` can't read. The rule is the
+same on every backend: the text stays in the field, the field shows as invalid, and the message of
+its form row says why.
+
+```python
+import composeui as cui
+
+
+@cui.define_view
+class FinsForm(cui.FormView):
+    count: cui.FormIntInputView = cui.child(
+        cui.FormIntInputView, label="Fins", minimum=5, maximum=200, value=7
+    )
+    gap: cui.FormFloatInputView = cui.child(
+        cui.FormFloatInputView,
+        label="Gap",
+        minimum=0.5,
+        invalid_text="Leave at least {minimum} mm for the air",
+    )
+
+
+form = FinsForm()
+form.count.value = 3
+print(form.count.log_message)  # At least 5
+print(form.is_valid)  # False
+form.count.value = 6
+print(form.is_valid)  # True
+form.gap.value = 0.2
+print(form.gap.log_message)  # Leave at least 0.5 mm for the air
+```
+
+- **When.** The message shows once the user presses Enter or leaves the field, not while they type.
+  The message goes as soon as the value is good. When code sets the value or a limit, the message
+  follows at once.
+- **What the app gets.** `value` is the number or the date typed, also out of the limits: read
+  `form.is_valid` before the app uses it. For a text that can't be read, `value` is `None`. A date
+  field keeps its last date until the user has finished.
+- **The message.** ComposeUI writes it in the main view's language, such as "At least 5" or "Not a
+  date". The row's `invalid_text` replaces it, for each reason that the field has to refuse its
+  value. It can hold `{minimum}` and `{maximum}`: another name in braces raises a `ValueError`. Mark
+  it with `T("...")` to translate it.
+- **With a check of the app's.** The row's own check comes first, once it has run. The field's
+  message shows while that check gives none.
+- **An empty field** is not refused: add a check for a required one.
+- **A hidden or disabled row** doesn't make the form fail, as the user can't change its value.
+- **Outside a form row,** such as in an `IntInputView`, the field shows as invalid without a
+  message. Use the row view, such as `FormIntInputView`, to say why.
+- **In a study.** A study saves the value, not the message. A value out of the limits shows its
+  message as the study opens.

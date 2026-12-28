@@ -68,6 +68,7 @@ from composeui.core.view import (
     ConsoleView,
     ContentDialogView,
     DateInputView,
+    DateRangeInputView,
     DialogKind,
     DialogView,
     ExpanderView,
@@ -10845,7 +10846,7 @@ def _answers_text(text: str, response: PageResponse) -> bool:
 
 
 @pytest.mark.parametrize("arrives", [True, False])
-def test_a_number_left_as_the_network_fails_shows_as_read_and_finishes_once(
+def test_a_number_left_as_the_network_fails_stays_and_finishes_once(
     browser: Browser, *, arrives: bool
 ) -> None:
     main_view = _NumbersMainView()
@@ -10860,7 +10861,7 @@ def test_a_number_left_as_the_network_fails_shows_as_read_and_finishes_once(
         page = context.new_page()
         page.goto("/")
         field = page.get_by_placeholder("Ratio")
-        for typed, left, shown, value in [("1,5", "1.5", "1.5", 1.5), ("7e", "7e", "7.0", 7.0)]:
+        for typed, left, value in [("1,5", "1.5", 1.5), ("7e", "7e", None)]:
             main_view.finished.clear()
             field.press("ControlOrMeta+a")
             for count in range(1, len(typed) + 1):  # each key reaches the server
@@ -10875,7 +10876,7 @@ def test_a_number_left_as_the_network_fails_shows_as_read_and_finishes_once(
                 lambda response: "lost=" in (response.request.post_data or "")
             ):
                 page.get_by_role("button", name="Use").click()
-            expect(field).to_have_value(shown)
+            expect(field).to_have_value(left)
             assert main_view.finished == [value]
 
 
@@ -11045,7 +11046,8 @@ def test_a_number_half_typed_stays_while_the_user_is_in_another_window(
         page.read(f"{name}.focus()")
         assert page.read(f"{ratio}.value") == "7e1e"
         page.take_focus()
-        page.wait_for(f"{ratio}.value === '70.0'")
+        page.wait_for(f"{ratio}.getAttribute('aria-invalid') === 'true'")  # the edit is over
+        assert (page.read(f"{ratio}.value"), main_view.ratio.value) == ("7e1e", None)
 
 
 def test_a_number_field_hidden_as_the_user_types_posts_nothing_once_they_are_back(
@@ -18924,6 +18926,57 @@ def test_a_number_field_s_unit_shows_at_its_right_the_text_stopping_before_it(
         error = page.evaluate(_ERROR_COLOR)
         expect(frame).to_have_css("border-color", error)
         assert error not in (valid_border, focused_border)
+
+
+@define_view
+class _AloneMainView(MainView):
+    """Fields outside a form, which has no line for their message."""
+
+    fins: IntInputView = child(IntInputView, minimum=5, value=7, placeholder="Fins")
+    days: DateRangeInputView = child(
+        DateRangeInputView, minimum=datetime.date(2026, 6, 1), date_format="yyyy-MM-dd"
+    )
+
+
+def test_a_field_outside_a_form_is_marked_while_it_refuses_its_value(browser: Browser) -> None:
+    app = WebApplication(build_main_view=_AloneMainView).create_starlette_app()
+    with _serve(app) as url, browser.new_context(base_url=url) as context:
+        page = context.new_page()
+        page.goto("/")
+        error = page.evaluate(_ERROR_COLOR)
+        fins = page.get_by_placeholder("Fins")
+        fins.press("Control+a")
+        fins.press_sequentially("3")
+        fins.press("Tab")
+        expect(fins).to_have_css("border-color", error)
+        expect(fins).to_have_attribute("aria-invalid", "true")
+
+        # typed in again: the mark goes with the first key, and the field keeps every key
+        fins.press("End")
+        fins.press_sequentially("4")
+        expect(fins).not_to_have_attribute("aria-invalid", "true")
+        expect(fins).not_to_have_css("border-color", error)
+        fins.press_sequentially("5")
+        fins.press("Tab")
+        expect(fins).not_to_have_attribute("aria-invalid", "true")
+        expect(fins).to_have_value("345")
+
+        # refused again for the same reason: marked again
+        for typed in ("3", "4"):
+            fins.press("Control+a")
+            fins.press_sequentially(typed)
+            fins.press("Tab")
+            expect(fins).to_have_css("border-color", error)
+
+        days = page.locator('[data-cui="date_range_input"]')
+        start = days.locator("input").first
+        start.press_sequentially("2026-02-31")
+        start.press("Tab")
+        expect(days.locator(".input").first).to_have_css("border-color", error)
+        expect(start).to_have_value("2026-02-31")
+        start.press("Control+a")
+        start.press_sequentially("2026-06-02")
+        expect(days.locator(".input").first).not_to_have_css("border-color", error)
 
 
 @define_view

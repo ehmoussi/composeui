@@ -399,7 +399,7 @@ async def test_a_float_input_shows_its_value_with_at_most_its_decimals() -> None
 
 
 @pytest.mark.asyncio
-async def test_a_float_input_marks_a_text_that_is_no_number_or_out_of_range() -> None:
+async def test_a_float_input_marks_a_refused_text_once_the_user_has_finished() -> None:
     view = TextualDemoMainView()
     size = view.form.size
     size.minimum, size.maximum = 0, 10
@@ -412,19 +412,21 @@ async def test_a_float_input_marks_a_text_that_is_no_number_or_out_of_range() ->
         widget = _field_widget(size.renderer)
         assert isinstance(widget, Input)
         await _focus(pilot, widget)
-        for typed, is_valid in [("1,5", True), ("10,5", False), ("1_0", False), ("1,2,", False)]:
+        for typed, value, shown in [
+            ("1,5", 1.5, "1.5"),
+            ("10,5", 10.5, "10.5"),
+            ("1_0", None, "1_0"),  # the text stays, for the user to fix
+        ]:
             await pilot.press("ctrl+shift+a", *typed)
             await pilot.pause()
-            assert (widget.value, widget.is_valid) == (typed, is_valid)
-        await pilot.press("enter")  # the text stays, for the user to fix
-        await pilot.pause()
-        assert (widget.value, widget.is_valid, size.value) == ("1,2,", False, 1.2)
-
-        size.minimum = 2
-        for typed, is_valid in [("1,5", False), ("2,5", True)]:
-            await pilot.press("ctrl+shift+a", *typed)
+            assert (widget.value, widget.has_class(ROW_INVALID_CLASS)) == (typed, False)
+            await pilot.press("enter")
             await pilot.pause()
-            assert (widget.value, widget.is_valid) == (typed, is_valid)
+            is_invalid = widget.has_class(ROW_INVALID_CLASS)
+            assert (widget.value, size.value, is_invalid) == (shown, value, typed != "1,5")
+            await pilot.press("ctrl+shift+a", "2")  # a good value: the mark goes at once
+            await pilot.pause()
+            assert not widget.has_class(ROW_INVALID_CLASS)
 
 
 @pytest.mark.asyncio
@@ -687,7 +689,7 @@ async def test_a_date_input_keeps_its_text_while_the_user_is_in_another_window()
 
 
 @pytest.mark.asyncio
-async def test_an_int_input_takes_only_whole_numbers_marking_those_out_of_range() -> None:
+async def test_an_int_input_takes_only_whole_numbers_marking_one_out_of_range_by_code() -> None:
     view = HoursMainView()
     view.render(RendererType.TEXTUAL)
     assert isinstance(view.renderer, TextualMainRenderer)
@@ -703,25 +705,16 @@ async def test_an_int_input_takes_only_whole_numbers_marking_those_out_of_range(
         await pilot.press("end", "backspace", *"1.5a")
         await pilot.pause()
         assert (widget.value, view.form.opening.value) == ("15", 15)  # "." and "a" never typed
-        assert not widget.has_class("-invalid")
 
         await pilot.press("backspace", "backspace", "-")
         await pilot.pause()
-        assert view.form.opening.value is None  # emptied; the "-" alone isn't a value
-        await pilot.press("backspace", *"30")
+        assert view.form.opening.value is None
+        await pilot.press("backspace", *"20")
         await pilot.pause()
-        assert view.form.opening.value == 30
-        assert widget.has_class("-invalid")  # past 23
-
-        view.form.opening.maximum = 40  # in code: what the user types next follows it
-        await pilot.press("backspace", "5")
+        assert (view.form.opening.value, widget.has_class(ROW_INVALID_CLASS)) == (20, False)
+        view.form.opening.minimum = 21
         await pilot.pause()
-        assert view.form.opening.value == 35
-        assert not widget.has_class("-invalid")
-        view.form.opening.minimum = 36
-        await pilot.press("backspace", "4")
-        await pilot.pause()
-        assert widget.has_class("-invalid")
+        assert widget.has_class(ROW_INVALID_CLASS)
 
 
 @define_view
@@ -867,7 +860,7 @@ async def _booking_app() -> tuple[BookingMainView, App[None], list[Optional[date
 
 
 @pytest.mark.asyncio
-async def test_a_date_input_is_typed_in_the_language_s_format_marking_what_isn_t_allowed() -> None:
+async def test_a_date_input_is_typed_in_the_language_s_format_keeping_what_isn_t_allowed() -> None:
     view, app, changes = await _booking_app()
     arrival = view.form.arrival
 
@@ -880,23 +873,25 @@ async def test_a_date_input_is_typed_in_the_language_s_format_marking_what_isn_t
         await pilot.press(*_CLEAR, *"25/10/20")
         await pilot.pause()
         assert (arrival.value, changes) == (None, [None])  # emptied, then not a date yet
-        assert field.input.has_class("-invalid")
         await pilot.press(*"26")
         await pilot.pause()
         assert (arrival.value, changes[-1]) == (datetime.date(2026, 10, 25),) * 2
-        assert not field.input.has_class("-invalid")
         await pilot.press(*_CLEAR, *"1/1/2027")
         await pilot.pause()
         assert arrival.value == datetime.date(2027, 1, 1)
-        assert field.input.has_class("-invalid")  # past the maximum: marked, not refused
-
-        await pilot.press("backspace", "enter")  # "1/1/202" left: the date back
+        assert not field.has_class(ROW_INVALID_CLASS)
+        await pilot.press("enter")
         await pilot.pause()
-        assert field.input.value == "01/01/2027"
+        assert field.has_class(ROW_INVALID_CLASS)  # past the maximum: refused, not replaced
+
+        await pilot.press("end", *["backspace"] * 7, "enter")  # "01/" left
+        await pilot.pause()
+        assert (field.input.value, arrival.value, changes[-1]) == ("01/", None, None)
         arrival.value = datetime.date(2026, 10, 18)  # set in code: shown, not reported
         await pilot.pause()
         assert field.input.value == "18/10/2026"
-        assert changes[-1] == datetime.date(2027, 1, 1)
+        assert changes[-1] is None
+        assert not field.has_class(ROW_INVALID_CLASS)
 
 
 async def _open_calendar(pilot: Pilot[Any], field: ComposeDateInput) -> None:
