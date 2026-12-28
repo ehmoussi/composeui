@@ -154,6 +154,11 @@ def map_marks(points: Sequence[MapPoint], scale: ColorScale) -> MapMarks:
     return MapMarks([color or MAP_NO_VALUE_COLOR for color in colors], radii, texts, (low, high))
 
 
+def _symmetric_span(xs: Sequence[float], center: float) -> float:
+    """Get the width around `center` that holds `xs`, all fractions of the world's width."""
+    return 2 * max(abs((x - center + 0.5) % 1 - 0.5) for x in xs)
+
+
 @define_view
 class MapView(EnlargeMixin, View):
     """An interactive street map with geographic points drawn over its tiles.
@@ -163,6 +168,8 @@ class MapView(EnlargeMixin, View):
     and widget sizes. Each explicit value overrides its automatic value. A user pan or
     zoom sets both values; new points then keep that viewport. Reset both to None to fit
     again. The study saves these settings, but not the points or tile settings.
+    `world_longitude` is the longitude at the middle of a map that fits points spread over more
+    than half of the world.
 
     A `MapMarker` carries a value: `color_scale` gives it its color, and a legend under the map
     shows the scale, with `legend_title` over it and its values in `value_format`. A map whose
@@ -184,6 +191,16 @@ class MapView(EnlargeMixin, View):
         validator=attrs.validators.optional(
             attrs.validators.and_(attrs.validators.ge(0), attrs.validators.le(MAX_ZOOM))
         ),
+    )
+    #: the longitude at the middle of the map when its points spread over more than half of the
+    #: world, or when it has none, e.g. 160 for the Pacific; None: the middle of the points
+    world_longitude: Optional[float] = attrs.field(
+        default=None,
+        converter=attrs.converters.optional(float),
+        validator=attrs.validators.optional(
+            attrs.validators.and_(attrs.validators.ge(-180), attrs.validators.le(180))
+        ),
+        metadata={OMIT: True},
     )
     #: the points, of which each `MapMarker` carries data
     points: list[MapPoint] = attrs.field(factory=list[MapPoint], metadata={OMIT: True})
@@ -215,15 +232,18 @@ class MapView(EnlargeMixin, View):
 
     @staticmethod
     def point_bounds(
-        points: list[MapPoint], center: Optional[MapPoint]
+        points: list[MapPoint],
+        center: Optional[MapPoint],
+        world_longitude: Optional[float] = None,
     ) -> tuple[MapPoint, float, float]:
         """Get the center and spans as fractions of the Web Mercator world.
 
-        With no center override, use the shortest longitude arc across the date line.
+        With no center override, use the shortest longitude arc across the date line. Without
+        points, or when this arc is more than half of the world, center on `world_longitude`.
         With an override, use spans symmetric around that center.
         """
         if not points:
-            return center or MapPoint(latitude=0, longitude=0), 1.0, 1.0
+            return center or MapPoint(latitude=0, longitude=world_longitude or 0), 1.0, 1.0
         xs = sorted((point.longitude + 180) / 360 % 1 for point in points)
         ys = [
             0.5 - math.asinh(math.tan(math.radians(point.latitude))) / (2 * math.pi)
@@ -235,6 +255,9 @@ class MapView(EnlargeMixin, View):
             gap_index = max(range(len(gaps)), key=gaps.__getitem__)
             span_x = 1 - gaps[gap_index]
             middle_x = (xs[(gap_index + 1) % len(xs)] + span_x / 2) % 1
+            if world_longitude is not None and span_x > 1 / 2:
+                middle_x = (world_longitude + 180) / 360
+                span_x = _symmetric_span(xs, middle_x)
             middle_y = (min(ys) + max(ys)) / 2
             center = (
                 points[0]
@@ -255,7 +278,7 @@ class MapView(EnlargeMixin, View):
         center_y = 0.5 - math.asinh(math.tan(math.radians(center.latitude))) / (2 * math.pi)
         return (
             center,
-            2 * max(abs((x - center_x + 0.5) % 1 - 0.5) for x in xs),
+            _symmetric_span(xs, center_x),
             2 * max(abs(y - center_y) for y in ys),
         )
 

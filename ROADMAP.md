@@ -236,10 +236,6 @@ sees. `composeui.core` depends on no LLM library: the app connects the model tha
 Not on Textual. On the web, the deck.gl file that the page already loads has the layers that
 these items need.
 
-- **A world map centered on the Pacific** (Next). When the points cover almost every longitude,
-  the largest gap that the fit removes can fall anywhere. The 5,000 strongest earthquakes of
-  2025 center on longitude 33°, and the Pacific Ring of Fire splits between both edges. The app
-  picks the longitude where the map cuts.
 - **Picking points** (Now). A click on a point emits that point, not only its coordinates. The
   points selected show on the map, so that a map and a table can share one selection.
 - **A map updated in place** (Now). On the web, new points replace the old ones in the map shown,

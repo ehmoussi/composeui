@@ -109,6 +109,13 @@ def test_maps_refuse_an_opacity_outside_0_to_1(opacity: float) -> None:
         view.point_opacity = opacity
 
 
+@pytest.mark.parametrize("longitude", [-181, 181, float("nan")])
+def test_maps_refuse_a_longitude_of_the_world_out_of_range(longitude: float) -> None:
+    view = MapView()
+    with pytest.raises(ValueError, match="must be"):
+        view.world_longitude = longitude
+
+
 @pytest.mark.parametrize("automatic", [False, True])
 def test_map_state_restores_the_viewport_but_not_data_or_tile_settings(
     tmp_path: Path, automatic: bool
@@ -122,11 +129,13 @@ def test_map_state_restores_the_viewport_but_not_data_or_tile_settings(
     original.map.user_agent = "Other app"
     original.map.height = 500
     original.map.point_opacity = 1
+    original.map.world_longitude = 160
     path = tmp_path / "map.json"
     original.save_state(path)
     saved = json.loads(path.read_text())["views"]
     assert "points" not in saved["map"]
     assert "point_opacity" not in saved["map"]
+    assert "world_longitude" not in saved["map"]
     restored = MapMainView()
     restored.load_state(path)
     assert restored.map.center == (None if automatic else center)
@@ -162,6 +171,34 @@ def test_map_bounds_follow_mercator_and_the_shortest_longitude_arc(
     )
     center, span_x, span_y = MapView.point_bounds(points, override_center)
     assert (center.latitude, center.longitude, span_x, span_y) == pytest.approx(expected)
+
+
+@pytest.mark.parametrize(
+    ("longitudes", "world_longitude", "expected"),
+    [
+        # more than half of the world: the longitude chosen, and all the points around it
+        ([-80, 0, 100, 140], 160, (160, 320 / 360)),
+        ([-80, 0, 100, 140], -180, (-180, 1)),
+        ([-80, 0, 100, 140], None, (30, 220 / 360)),
+        # less than half of the world: the points alone, also across the date line
+        ([-80, 0, 99], 160, (9.5, 179 / 360)),
+        ([10, 20], 160, (15, 10 / 360)),
+        ([170, -170], 0, (-180, 20 / 360)),
+        ([], 160, (160, 1)),
+    ],
+)
+def test_a_map_of_the_world_centers_on_the_longitude_chosen(
+    longitudes: list[float], world_longitude: float | None, expected: tuple[float, float]
+) -> None:
+    points = [MapPoint(latitude=10, longitude=longitude) for longitude in longitudes]
+    center, span_x, _span_y = MapView.point_bounds(points, None, world_longitude)
+    assert (center.longitude, span_x) == pytest.approx(expected)
+
+
+def test_the_center_chosen_wins_over_the_longitude_of_the_world() -> None:
+    points = [MapPoint(latitude=0, longitude=longitude) for longitude in (-80, 0, 100, 140)]
+    chosen = MapPoint(latitude=5, longitude=20)
+    assert MapView.point_bounds(points, chosen, 160) == MapView.point_bounds(points, chosen)
 
 
 @pytest.mark.parametrize(

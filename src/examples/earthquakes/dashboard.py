@@ -113,6 +113,7 @@ class Overview(cui.HorizontalView):
         cui.MapView,
         title=cui.T("The 5,000 strongest"),
         height=460,
+        world_longitude=160,  # the Pacific, whose Ring of Fire has most of the events
         # most events are shallow: the deep ones share the last color
         color_scale=cui.ColorScale.sequential(low=0, high=300),
         legend_title=cui.T("Depth (km)"),
