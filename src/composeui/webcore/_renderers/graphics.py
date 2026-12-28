@@ -109,6 +109,11 @@ class MapViewLike(ViewLike, Protocol):
 class WebMapRenderer(WebRenderer[MapViewLike]):
     """A map that the page's script draws with deck.gl, from the JSON in its `data-map`.
 
+    The page keeps its map across the swaps, and the viewport that the user moved it to, ahead of
+    the server: it posts each move once the gesture ends. The viewport's number counts the changes
+    of the center and the zoom that the app made. The page sends its number back: a move made
+    before the page showed the app's last viewport is dropped, as the app's comes after it.
+
     The indexes of the selected points go in an element of their own, swapped alone when only they
     change: the script then marks the points on the map shown, which keeps its tiles.
     """
@@ -121,12 +126,11 @@ class WebMapRenderer(WebRenderer[MapViewLike]):
         super().__init__(view)
         #: the whole map is to go to the page, not only the points selected
         self._is_whole = True
+        self._viewport_number = 0
         self._refresh_dispatcher.update(
             dict.fromkeys(
                 (
                     "title",
-                    "center",
-                    "zoom",
                     "world_longitude",
                     "points",
                     "color_scale",
@@ -140,6 +144,7 @@ class WebMapRenderer(WebRenderer[MapViewLike]):
                 self._mark_dirty,
             )
         )
+        self._refresh_dispatcher.update(dict.fromkeys(("center", "zoom"), self._refresh_viewport))
         # a click reads it
         self._refresh_dispatcher["selection_mode"] = lambda _view, _rendered_object, _value: None
         # not the whole map
@@ -149,6 +154,24 @@ class WebMapRenderer(WebRenderer[MapViewLike]):
     def _mark_dirty(self, view: MapViewLike, rendered_object: str, value: Any) -> None:
         self._is_whole = True
         super()._mark_dirty(view, rendered_object, value)
+
+    def _refresh_viewport(
+        self, view: MapViewLike, rendered_object: str, value: MapPoint | float | None
+    ) -> None:
+        self._viewport_number += 1
+        self._mark_dirty(view, rendered_object, value)
+
+    @override
+    def kept_state(self) -> object | None:
+        # the page keeps the user's viewport of this number, by the widget's id
+        return self._viewport_number, self._view.center, self._view.zoom
+
+    @override
+    def restore_state(self, state: Any) -> None:
+        number, center, zoom = state
+        # one that the app set while the page was freed: the page shows it
+        is_same = self._view.center is center and self._view.zoom == zoom
+        self._viewport_number = number + (not is_same)
 
     @override
     def to_html(self, *, oob: bool = False) -> Markup:
@@ -162,6 +185,7 @@ class WebMapRenderer(WebRenderer[MapViewLike]):
         marks = map_marks(view.points, view.color_scale)
         spec = json.dumps(
             {
+                "number": self._viewport_number,
                 "latitude": center.latitude,
                 "longitude": center.longitude,
                 "zoom": view.zoom,
@@ -271,7 +295,7 @@ class WebMapRenderer(WebRenderer[MapViewLike]):
             super().dispatch(event, form)
         if event == "click":
             self._view.click_at(point.latitude, point.longitude, self._clicked_point(form))
-        else:
+        elif form.get("number") == str(self._viewport_number):
             with self.stop_refresh():
                 self._view.center = point
                 self._view.zoom = zoom

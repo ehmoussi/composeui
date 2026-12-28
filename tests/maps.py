@@ -145,3 +145,62 @@ class SelectingMapMainView(MainView):
 
     def _select_low(self) -> None:
         self.map.selected_keys = ["low"]
+
+
+@define_view
+class ChangingMapMainView(ColoredMapMainView):
+    """The colored map, whose points and settings the app changes while the page shows it."""
+
+    result: LabelView = child(LabelView, text="No map event")
+    points: ButtonView = child(ButtonView, text="New points")
+    london: ButtonView = child(ButtonView, text="Go to London")
+    fit: ButtonView = child(ButtonView, text="Fit the points")
+    paris: ButtonView = child(ButtonView, text="Add Paris first")
+    streets: ButtonView = child(ButtonView, text="Streets")
+    lock: ButtonView = child(ButtonView, text="Lock")
+
+    @override
+    def __attrs_post_init__(self) -> None:
+        super().__attrs_post_init__()
+        self.map.can_enlarge = True
+        self.map.selection_mode = SelectionMode.MULTIPLE
+        self.map.clicked.connect(self._clicked)
+        self.map.viewport_changed.connect(self._moved)
+        self.points.clicked.connect(self._change_points)
+        self.london.clicked.connect(self._go_to_london)
+        self.fit.clicked.connect(self._fit)
+        self.paris.clicked.connect(self._add_paris)
+        self.streets.clicked.connect(self._toggle_streets)
+        self.lock.clicked.connect(self._toggle_lock)
+
+    def _clicked(self, latitude: float, longitude: float) -> None:
+        self.result.text = f"Clicked {latitude:.2f}, {longitude:.2f}"
+
+    def _moved(self) -> None:
+        center = self.map.center
+        assert center is not None
+        self.result.text = f"Center {center.latitude:.3f}, {center.longitude:.3f}"
+
+    def _change_points(self) -> None:
+        """Show one point alone, in London, the red of the scale's lowest value."""
+        self.map.color_scale = ColorScale(("#ff0000", "#00ff00"), low=0, high=1)
+        self.map.points = [
+            MapMarker(latitude=51.5, longitude=0, value=0, radius=16, text="London", key="london")
+        ]
+
+    def _add_paris(self) -> None:
+        paris = MapMarker(latitude=48.86, longitude=2.35, value=1, key="paris")
+        self.map.points = [paris, *self.map.points]
+
+    def _go_to_london(self) -> None:
+        self.map.center = MapPoint(latitude=51.5, longitude=0)
+        self.map.zoom = 12
+
+    def _fit(self) -> None:
+        self.map.center = self.map.zoom = None
+
+    def _toggle_streets(self) -> None:
+        self.map.tiles = not self.map.tiles
+
+    def _toggle_lock(self) -> None:
+        self.map.is_enabled = not self.map.is_enabled

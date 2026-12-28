@@ -228,6 +228,7 @@ from tests.links import LinksMainView
 from tests.listview import PIPES, PipesMainView
 from tests.maps import (
     AutoMapMainView,
+    ChangingMapMainView,
     ColoredMapMainView,
     MapMainView,
     SelectingMapMainView,
@@ -1011,6 +1012,10 @@ def _no_browser_error(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
     assert violations == []
 
 
+#: the address of OpenStreetMap's tiles
+_TILES = "https://tile.openstreetmap.org/**"
+
+
 def test_map_draws_and_keeps_the_viewport_after_swaps(browser: Browser) -> None:
     app = WebApplication(build_main_view=MapMainView).create_starlette_app()
     with _serve(app) as url, browser.new_context(base_url=url) as context:
@@ -1027,13 +1032,13 @@ def test_map_draws_and_keeps_the_viewport_after_swaps(browser: Browser) -> None:
         pixels = image.open(io.BytesIO(region.locator("canvas").screenshot())).convert("RGB")
         red, green, blue = pixels.getpixel((pixels.width // 2, pixels.height // 2))
         assert blue > green > red
-        region.locator("canvas").click()
+        _click_middle(region.locator("canvas"))
         expect(page.get_by_text("Clicked 40.73, -73.98")).to_be_visible()
         region.focus()
         region.press("+")
         expect(page.get_by_text("Zoom 12")).to_be_visible()
         _moved_map(page, region)
-        region.locator("canvas").click()
+        _click_middle(region.locator("canvas"))
         expect(page.get_by_text("Clicked 48.86, 2.35")).to_be_visible()
         region.focus()
         region.press("+")
@@ -1256,6 +1261,265 @@ def test_a_double_click_zooms_a_map_across_the_date_line(browser: Browser) -> No
         expect(page.get_by_text(re.compile(r"Zoom 5; center -?0\.\d+, -167\."))).to_be_visible()
 
 
+@pytest.fixture
+def changing_map_page(browser: Browser) -> Iterator[Page]:
+    """Open a map whose app changes it, its tiles green ones of the test's."""
+    image = pytest.importorskip("PIL.Image")
+    tile = io.BytesIO()
+    image.new("RGB", (256, 256), (80, 160, 80)).save(tile, format="PNG")
+    app = WebApplication(build_main_view=ChangingMapMainView).create_starlette_app()
+    # tall enough for the map and the buttons: a click that scrolled would move the map
+    with (
+        _serve(app) as url,
+        browser.new_context(base_url=url, viewport={"width": 1000, "height": 1100}) as context,
+    ):
+        context.route(
+            _TILES,
+            lambda route: route.fulfill(
+                content_type="image/png",
+                body=tile.getvalue(),
+                headers={"Access-Control-Allow-Origin": "*"},
+            ),
+        )
+        page = context.new_page()
+        page.goto("/")
+        expect(page.get_by_role("region", name="Depths")).to_have_attribute("aria-busy", "false")
+        yield page
+
+
+def _press_and_wait(page: Page, name: str) -> None:
+    """Click a button of the app, until its answer reached the page."""
+    with _posted(page):
+        page.get_by_role("button", name=name, exact=True).click()
+
+
+def _middle_of(region: Locator) -> tuple[float, float]:
+    bounds = region.bounding_box()
+    assert bounds is not None
+    return bounds["x"] + bounds["width"] / 2, bounds["y"] + bounds["height"] / 2
+
+
+def _drag_middle(page: Page, region: Locator) -> None:
+    """Drag the middle of a map 100 pixels to the right."""
+    x, y = _middle_of(region)
+    page.mouse.move(x, y)
+    page.mouse.down()
+    # in small steps: the map follows from the first one on
+    page.mouse.move(x + 100, y, steps=50)
+    page.mouse.up()
+
+
+def _click_middle(canvas: Locator) -> None:
+    """Click the middle of a map, never as the second click of a double click, which zooms."""
+    bounds = canvas.bounding_box()
+    assert bounds is not None
+    x, y = bounds["width"] / 2, bounds["height"] / 2
+    canvas.click(position={"x": x + 40, "y": y})
+    canvas.click(position={"x": x, "y": y})
+
+
+def _shows_red(canvas: Locator, *, right: int = 0) -> Callable[[], None]:
+    """Get a check that the map shows a red point `right` pixels from its middle."""
+
+    def check() -> None:
+        bounds = canvas.bounding_box()
+        assert bounds is not None
+        x, y = int(bounds["width"] / 2) + right, int(bounds["height"] / 2)
+        assert _is_red(canvas, x, y)
+
+    return check
+
+
+def test_new_points_keep_the_map_and_its_tiles(changing_map_page: Page) -> None:
+    page = changing_map_page
+    region = page.get_by_role("region", name="Depths")
+    canvas = region.locator("canvas")
+    tiles: list[str] = []
+    page.on(
+        "request", lambda request: tiles.append(request.url) if "/tile." in request.url else None
+    )
+    _press_and_wait(page, "Go to London")
+    _press_and_wait(page, "Streets")
+    # the streets come on the map shown
+    expect(page.get_by_role("link", name="© OpenStreetMap contributors")).to_be_visible()
+    expect(region).to_have_attribute("aria-busy", "false")
+    assert len(tiles) > 0
+    asked, drawn = len(tiles), canvas.element_handle()
+    _press_and_wait(page, "New points")
+    _eventually(_shows_red(canvas))
+    assert canvas.count() == 1
+    assert drawn.evaluate("canvas => canvas.isConnected")
+    assert len(tiles) == asked
+    x, y = _middle_of(region)
+    page.mouse.move(x + 5, y)
+    expect(page.get_by_text("London", exact=True)).to_be_visible()
+    page.mouse.click(x, y)
+    expect(page.get_by_text("Clicked 51.50, 0.00")).to_be_visible()
+    # the click gave the map the focus: it takes the keys, and is one stop of Tab
+    expect(region).to_be_focused()
+    region.press("ArrowRight")
+    expect(page.get_by_text(re.compile(r"Center 51\.500, 0\.0[1-9]"))).to_be_visible()
+    page.keyboard.press("Tab")
+    expect(page.get_by_role("link", name="© OpenStreetMap contributors")).to_be_focused()
+
+
+def test_new_points_keep_the_selected_one_in_its_ring(changing_map_page: Page) -> None:
+    page = changing_map_page
+    region = page.get_by_role("region", name="Depths")
+    canvas = region.locator("canvas")
+    image = pytest.importorskip("PIL.Image")
+
+    def is_ringed() -> None:
+        pixels = image.open(io.BytesIO(canvas.screenshot())).convert("RGB")
+        # the dark ring, from 18 to 20 pixels from the middle of a point of radius 16
+        assert max(pixels.getpixel((pixels.width // 2 + 19, pixels.height // 2))) < 100
+
+    _press_and_wait(page, "New points")
+    _press_and_wait(page, "Go to London")
+    _eventually(_shows_red(canvas))
+    page.mouse.click(*_middle_of(region))
+    _eventually(is_ringed)
+    _press_and_wait(page, "Add Paris first")
+    expect(region).to_have_attribute("data-map", re.compile("48.86"))
+    _eventually(is_ringed)
+    _shows_red(canvas)()
+
+
+def test_the_text_of_a_map_s_point_goes_with_the_point(changing_map_page: Page) -> None:
+    page = changing_map_page
+    page.get_by_role("button", name="New points").focus()
+    page.mouse.move(*_middle_of(page.get_by_role("region", name="Depths")))
+    text = page.get_by_text("<b>Paris</b>", exact=True)
+    expect(text).to_be_visible()
+    with _posted(page):
+        page.keyboard.press("Enter")
+    expect(text).to_be_hidden()
+
+
+def test_new_points_let_the_user_finish_moving_the_map(changing_map_page: Page) -> None:
+    page = changing_map_page
+    region = page.get_by_role("region", name="Depths")
+    canvas = region.locator("canvas")
+    _press_and_wait(page, "Go to London")
+    drawn = canvas.element_handle()
+    held: list[Route] = []
+
+    def hold(route: Route) -> None:
+        held.append(route)
+
+    page.route("**/_composeui/widget/**", hold, times=1)
+    page.get_by_role("button", name="New points").click()
+    x, y = _middle_of(region)
+    page.mouse.move(x, y)
+    page.mouse.down()
+    page.mouse.move(x + 60, y, steps=30)
+
+    def is_held() -> None:
+        page.evaluate("0")  # Playwright gives the request to its handler during a call
+        assert len(held) == 1
+
+    _eventually(is_held)
+    with _posted(page):
+        held[0].continue_()
+    # London's point, 60 pixels from the middle: the points are there, the user's move too
+    _eventually(_shows_red(canvas, right=60))
+    page.mouse.move(x + 140, y, steps=40)
+    page.mouse.up()
+    _eventually(_shows_red(canvas, right=140))
+    # 140 pixels to the west at the zoom 12, 0.048 degrees, but for the drag's first step
+    expect(page.get_by_text(re.compile("^Center 51.500, -0.04[78]$"))).to_be_visible()
+    assert drawn.evaluate("canvas => canvas.isConnected")
+
+
+def test_the_app_moves_a_map_that_the_user_moved(changing_map_page: Page) -> None:
+    page = changing_map_page
+    region = page.get_by_role("region", name="Depths")
+    canvas = region.locator("canvas")
+    _press_and_wait(page, "New points")
+    _press_and_wait(page, "Go to London")
+    _eventually(_shows_red(canvas))
+    for name in ("Go to London", "Fit the points"):  # the same place, then the points'
+        _drag_middle(page, region)
+        expect(page.get_by_text(re.compile("^Center 51.500, -"))).to_be_visible()
+        _eventually(_shows_red(canvas, right=100))
+        _press_and_wait(page, name)
+        _eventually(_shows_red(canvas))
+        _click_middle(canvas)  # takes the text of the move away
+        expect(page.get_by_text("Clicked 51.50, 0.00")).to_be_visible()
+
+
+def test_the_app_s_viewport_takes_a_move_not_sent_yet_away(changing_map_page: Page) -> None:
+    page = changing_map_page
+    region = page.get_by_role("region", name="Depths")
+    _press_and_wait(page, "New points")
+    _press_and_wait(page, "Go to London")
+    _eventually(_shows_red(region.locator("canvas")))
+    page.clock.install()
+    _pause_clock(page)
+    moves: list[str] = []
+    page.on("request", lambda request: moves.append(request.post_data or ""))
+    _drag_middle(page, region)
+    _press_and_wait(page, "Fit the points")
+    expect(region).to_have_attribute("data-map", re.compile('"zoom":null'))
+    page.clock.run_for(1000)
+    _press_and_wait(page, "New points")
+    assert [move for move in moves if "viewport" in move] == []
+
+
+def test_a_map_locked_then_unlocked_takes_the_user_s_moves_again(changing_map_page: Page) -> None:
+    page = changing_map_page
+    region = page.get_by_role("region", name="Depths")
+    canvas = region.locator("canvas")
+    _press_and_wait(page, "New points")
+    _press_and_wait(page, "Go to London")
+    _press_and_wait(page, "Lock")
+    expect(region).to_have_attribute("data-map", re.compile('"enabled":false'))
+    _eventually(_shows_red(canvas))
+    _drag_middle(page, region)
+    # the point is still in the middle
+    page.mouse.move(*_middle_of(region))
+    expect(page.get_by_text("London", exact=True)).to_be_visible()
+    _press_and_wait(page, "Lock")
+    expect(region).to_have_attribute("data-map", re.compile('"enabled":true'))
+    _eventually(_shows_red(canvas))
+    _drag_middle(page, region)
+    expect(page.get_by_text(re.compile("^Center 51.500, -"))).to_be_visible()
+    _eventually(_shows_red(canvas, right=100))
+
+
+def test_a_map_enlarged_takes_new_points(changing_map_page: Page) -> None:
+    page = changing_map_page
+    region = page.get_by_role("region", name="Depths")
+    canvas = region.locator("canvas")
+    _press_and_wait(page, "Fit the points")
+    drawn = canvas.element_handle()
+    button = page.get_by_role("button", name="New points")
+    held: list[Route] = []
+
+    def hold(route: Route) -> None:
+        held.append(route)
+
+    page.route("**/_composeui/widget/**", hold, times=1)
+    button.click()
+    page.get_by_role("button", name="Enlarge").click()
+
+    def is_large() -> None:
+        bounds = canvas.bounding_box()  # a call, during which Playwright gives the request
+        assert len(held) == 1
+        assert bounds is not None
+        assert bounds["height"] > 500
+
+    _eventually(is_large)
+    with _posted(page):
+        held[0].continue_()
+    _eventually(_shows_red(canvas))
+    is_large()
+    page.keyboard.press("Escape")
+    expect(region).to_have_css("height", "400px")
+    _eventually(_shows_red(canvas))
+    assert drawn.evaluate("canvas => canvas.isConnected")
+
+
 def test_map_fits_loaded_points_and_resizes_without_pinning_the_viewport(browser: Browser) -> None:
     image = pytest.importorskip("PIL.Image")
     app = WebApplication(build_main_view=AutoMapMainView).create_starlette_app()
@@ -1270,10 +1534,10 @@ def test_map_fits_loaded_points_and_resizes_without_pinning_the_viewport(browser
         region = page.get_by_role("region", name="Pickup locations")
         canvas = region.locator("canvas")
         expect(canvas).to_be_visible()
-        canvas.click()
+        _click_middle(canvas)
         expect(page.get_by_text(re.compile(r"Clicked -?0\.00, -?0\.00"))).to_be_visible()
         _moved_map(page, region)
-        canvas.click()
+        _click_middle(canvas)
         expect(page.get_by_text("Clicked 48.86, 2.35")).to_be_visible()
 
         def assert_fitted() -> None:
@@ -1296,7 +1560,7 @@ def test_map_fits_loaded_points_and_resizes_without_pinning_the_viewport(browser
         _eventually(assert_fitted)
         page.set_viewport_size({"width": 420, "height": 800})
         _eventually(assert_fitted)  # once redrawn at its new size
-        canvas.click()
+        _click_middle(canvas)
         expect(page.get_by_text("Clicked 48.86, 2.35")).to_be_visible()
         region.focus()
         region.press("+")
@@ -1305,7 +1569,7 @@ def test_map_fits_loaded_points_and_resizes_without_pinning_the_viewport(browser
         chosen_zoom = int(position.inner_text().split(";")[0].split()[1])
         page.get_by_role("button", name="Clear points").click()
         expect(page.get_by_text("Points cleared")).to_be_visible()
-        canvas.click()
+        _click_middle(canvas)
         expect(page.get_by_text("Clicked 48.86, 2.35")).to_be_visible()
         region.focus()
         region.press("+")
@@ -1343,7 +1607,7 @@ def test_map_renders_osm_tiles_with_attribution_and_an_origin_referrer(browser: 
                 headers={"Access-Control-Allow-Origin": "*"},
             )
 
-        page.route("https://tile.openstreetmap.org/**", serve_tile)
+        page.route(_TILES, serve_tile)
         page.goto("/")
         region = page.get_by_role("region", name="Pickup locations")
         expect(region).to_have_attribute("aria-busy", "false")

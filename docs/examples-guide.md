@@ -428,10 +428,10 @@ It shows:
   reading, the alarms or a read error change.
 - [metrics](widgets/showing-results.md#metric) with their change since the previous reading.
   Fewer empty or full stations is better: their rise shows red.
-- a [map](widgets/maps.md) of the stations in alarm, drawn again at each reading, beside a chart of
-  the bikes available. A station's name shows on hover. A click on a station selects it, and opens
-  the "Stations" tab: the map and the table there [share one
-  selection](widgets/maps.md#select-points). Textual has no map: it leaves it out.
+- a [map](widgets/maps.md) of the stations in alarm, whose points change at each reading, beside a
+  chart of the bikes available. A station's name shows on hover. A click on a station selects it,
+  and opens the "Stations" tab: the map and the table there
+  [share one selection](widgets/maps.md#select-points). Textual has no map: it leaves it out.
 - two [tabs](widgets/tabs-and-panes.md#tabs). The "Alarms" tab shows in its badge
   the number of alarms that wait for the user.
 - a table of alarms whose state shows in a badge
@@ -451,9 +451,8 @@ It shows:
   empty at each start of the app, as the feed has no history.
 - a `create_app` function for a server, beside `run` for the three backends.
 
-The web draws the map, the table and the charts again at each reading, in about 0.2 to 0.4
-seconds in a browser without a GPU. Empty and full stations are dots of the same color: the
-map doesn't show which is which.
+The web draws the table, the charts and the map's points again at each reading. Empty and full
+stations are dots of the same color: the map doesn't show which is which.
 
 Vélib' Métropole publishes the
 [feed](https://www.velib-metropole.fr/donnees-open-data-gbfs-du-service-velib-metropole) under

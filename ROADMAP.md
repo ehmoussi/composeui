@@ -237,8 +237,6 @@ sees. `composeui.core` depends on no LLM library: the app connects the model tha
 Not on Textual. On the web, the deck.gl file that the page already loads has the layers that
 these items need.
 
-- **A map updated in place** (Now). On the web, new points replace the old ones in the map shown,
-  which keeps its tiles. Today, each change builds the map again.
 - **Areas colored by value** (Next). Regions read from GeoJSON, such as towns or plots of land,
   with a color scale, a text on hover and a click.
 - **Points grouped in cells** (Next). Hexagons or a density map, for more points than a map can

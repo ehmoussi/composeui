@@ -25,16 +25,23 @@ from composeui.core.view import (
     CameraSide,
     CellType,
     FieldLocation,
+    LabelView,
+    MainView,
     MapMarker,
     MapPoint,
+    MapView,
     Mesh,
     MeshCamera,
     MeshField,
     MeshPick,
     MeshView,
     OtherCells,
+    PageView,
+    Router,
     UndeformedEdges,
     UndeformedSurface,
+    child,
+    define_view,
 )
 from composeui.webcore._renderers import graphics
 from composeui.webcore.session import WebSession
@@ -70,10 +77,11 @@ def test_map_http_updates_events_and_tile_attribution() -> None:
         spec = json.loads(data_map)
         assert spec["points"] == [[-73.98, 40.73]]
         assert spec["tiles"] is False
+        move = {"event": "viewport", "number": str(spec["number"]), "zoom": "12"}
         assert "OpenStreetMap contributors" not in figure.text
         response = client.post(
             f"/_composeui/widget/{widget}",
-            data={"event": "viewport", "latitude": "48.86", "longitude": "2.35", "zoom": "12"},
+            data={**move, "latitude": "48.86", "longitude": "2.35"},
         )
         assert response.is_success
         center = view.map.center
@@ -101,6 +109,105 @@ def _map_spec(text: str, widget: str) -> dict[str, Any]:
     assert data_map is not None
     spec: dict[str, Any] = json.loads(data_map)
     return spec
+
+
+def test_the_app_s_viewport_of_a_map_wins_over_the_user_s_late_move() -> None:
+    view = MapMainView()
+    told: list[bool] = []
+    view.map.viewport_changed.connect(lambda: told.append(True))
+    app = WebApplication(build_main_view=lambda: view)
+    with _Browser(app.create_starlette_app()) as client:
+        client.get("/")
+        widget = _widget_id(view.map.renderer)
+
+        def shown_number() -> int:
+            number: int = _map_spec(client.get("/").text, widget)["number"]
+            return number
+
+        def move(number: int) -> None:
+            data = {"event": "viewport", "latitude": "10", "longitude": "20", "zoom": "5"}
+            response = client.post(
+                f"/_composeui/widget/{widget}", data={**data, "number": str(number)}
+            )
+            assert response.is_success
+
+        first = shown_number()
+        # new points keep the number: the page keeps the viewport that the user moved to
+        view.map.points = [MapPoint(latitude=1, longitude=2)]
+        assert shown_number() == first
+        view.map.center = None
+        second = shown_number()
+        assert second != first
+        view.map.zoom = None
+        third = shown_number()
+        assert third != second
+        # moved before the page showed the app's viewport
+        move(second)
+        assert (view.map.center, view.map.zoom, told) == (None, None, [])
+        move(third)
+        assert (view.map.center, view.map.zoom) == (MapPoint(latitude=10, longitude=20), 5)
+        assert told == [True]
+
+
+@define_view
+class _PlacesPage(PageView):
+    route = "places"
+    page_title = "Places"
+
+    map: MapView = child(MapView, title="Places", tiles=False)
+
+
+@define_view
+class _OtherPage(PageView):
+    route = "other"
+    page_title = "Other"
+
+    note: LabelView = child(LabelView, text="Nothing here")
+
+
+@define_view
+class _MorePage(_OtherPage):
+    route = "more"
+    page_title = "More"
+
+
+@define_view
+class _LeftMapRouter(Router):
+    places: _PlacesPage = child(_PlacesPage)
+    other: _OtherPage = child(_OtherPage)
+    more: _MorePage = child(_MorePage)
+
+
+@define_view
+class _LeftMapMainView(MainView):
+    app_title = "Left map"
+    extension = ".maps"
+
+    router: _LeftMapRouter = child(_LeftMapRouter)
+
+
+def test_the_app_s_viewport_of_a_map_wins_once_its_page_is_built_again() -> None:
+    """The user moved the map on the page before: its post can arrive after."""
+    main_view = _LeftMapMainView()
+    places = main_view.router.places.map
+    session = WebSession(main_view, kept_pages=1)
+    widget = _widget_id(places.renderer)
+    places.zoom = 3  # the app's: a number that a new renderer doesn't start from
+    first = _map_spec(session.page_html(), widget)["number"]
+    move = {"number": str(first), "latitude": "10", "longitude": "20", "zoom": "5"}
+    session.handle_event(widget, "viewport", move)
+    moved = (MapPoint(latitude=10, longitude=20), 5)
+    assert (places.center, places.zoom) == moved
+
+    assert _map_spec(_show_pages(session, "other", "more", "places"), widget)["number"] == first
+
+    _show_pages(session, "other", "more")
+    assert places.renderer is None
+    places.zoom = 8  # the app's, while the page is freed
+    assert _map_spec(_show_pages(session, "places"), widget)["number"] != first
+    session.handle_event(widget, "viewport", move)
+    assert (places.center, places.zoom) == (moved[0], 8)
+    session.close()
 
 
 def test_map_sends_its_points_colors_radii_and_texts_and_shows_the_legend() -> None:
