@@ -139,6 +139,13 @@ def results_page(view: views.View) -> None:
     router.navigate("results")
 
 
+def inner_results_page(view: views.View) -> None:
+    """Open the Results page of the example of pages inside a page."""
+    main_view = cast("views.MainView", view)
+    router = next(child for child in main_view.children_views if isinstance(child, views.Router))
+    router.navigate("results")
+
+
 def badge_results(view: views.View) -> None:
     """Fill the Results page of the side list's example, badge it and open it."""
     main_view = cast("views.MainView", view)

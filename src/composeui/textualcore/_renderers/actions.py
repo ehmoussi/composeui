@@ -144,6 +144,8 @@ class TextualActionRenderer(_TextualNoopRenderer[ActionView]):
         #: set by its router's side list, for a page's action: called with the name and the
         #: new value of its `section` or `is_visible`, which group the list's buttons
         self.entry_changed: Callable[[str, Any], None] | None = None
+        #: set by the breadcrumb showing a page's title: called with the new text
+        self.title_changed: Callable[[str], None] | None = None
         if isinstance(view, PageAction):
             self._refresh_dispatcher.update(
                 {
@@ -180,6 +182,8 @@ class TextualActionRenderer(_TextualNoopRenderer[ActionView]):
             badge = value
         else:
             state[name] = value
+        if name == "text" and self.title_changed is not None:
+            self.title_changed(value)
         if self.button is not None:
             button = self.button
             _call_on_app_thread(

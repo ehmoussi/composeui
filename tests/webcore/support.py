@@ -77,6 +77,7 @@ from tests.grid import GridMainView
 from tests.heatmaps import HeatmapsMainView
 from tests.hello import HelloMainView
 from tests.horizontal import HorizontalMainView
+from tests.innerpages import PlainResultPages, ResultsPage
 from tests.knob import KnobFormMainView, KnobMainView
 from tests.links import LinksMainView
 from tests.listview import PipesMainView
@@ -387,6 +388,37 @@ class _TrailMainView(MainView):
     )
 
 
+@define_view
+class _TabsPage(PageView):
+    route = "results"
+
+    pages: PlainResultPages = child(PlainResultPages)
+
+
+@define_view
+class _TabsPages(Router):
+    results: _TabsPage = child(_TabsPage)
+
+
+@define_view
+class _InnerTabsMainView(MainView):
+    """Pages inside the page shown, with a bar of entries below the header."""
+
+    router: _TabsPages = child(_TabsPages)
+
+
+@define_view
+class _TrailPages(Router):
+    results: ResultsPage = child(ResultsPage)
+
+
+@define_view
+class _InnerTrailMainView(MainView):
+    """Pages inside the page shown, on three layers, with a breadcrumb below the header."""
+
+    router: _TrailPages = child(_TrailPages)
+
+
 #: main views showing every kind of view, between them
 _MAIN_VIEW_TYPES: list[type[MainView]] = [
     HelloMainView,
@@ -419,6 +451,8 @@ _MAIN_VIEW_TYPES: list[type[MainView]] = [
     CappedSourceTableMainView,
     TallSiteMainView,
     SizedDeckMainView,
+    _InnerTabsMainView,
+    _InnerTrailMainView,
     JobsMainView,
     ColorsMainView,
     ColoredTablesMainView,
@@ -625,6 +659,12 @@ def _icon_url(element: _Element) -> str:
             return match.group(1)
     msg = f"no icon in {element}"
     raise AssertionError(msg)
+
+
+def _cookie_data(cookie: str) -> str:
+    """Get the text of Starlette's session cookie: its data, before its signature."""
+    data = cookie.split(".", maxsplit=1)[0]
+    return base64.b64decode(data + "=" * (-len(data) % 4)).decode("utf-8")
 
 
 def _session_of(

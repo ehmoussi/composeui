@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import functools
 import json
 import re
 import sys
@@ -27,6 +28,7 @@ from composeui.core.view import (
     Crumb,
     LabelView,
     MainView,
+    PageNavigation,
     PageView,
     Router,
     TableView,
@@ -35,21 +37,35 @@ from composeui.core.view import (
     define_view,
 )
 from composeui.webcore._renderers.actions import WebActionRenderer
-from composeui.webcore._renderers.navigation import INTERNAL_ROUTE, WebMainRenderer
+from composeui.webcore._renderers.navigation import (
+    INTERNAL_ROUTE,
+    WebMainRenderer,
+    WebRouterRenderer,
+)
 from composeui.webcore.changes import collect_dirty
 from composeui.webcore.page import TAB_HEADER
 from composeui.webcore.rendertarget import TAB_QUERY
+from composeui.webcore.routes import SESSION_KEY
 from composeui.webcore.session import WebSession
 from composeui.webcore.webapplication import WebApplication
 from composeui.webcore.webrenderer import (
+    UnsupportedEventError,
     WebRenderer,
     handle_event,
     render_dirty,
 )
 from tests.growth import growth
 from tests.hello import HelloMainView
+from tests.innerpages import (
+    ChartPages,
+    InnerPagesMainView,
+    PlainResultPages,
+    ResultPages,
+    ToolbarResultPages,
+    inner_pages_view,
+)
 from tests.links import LinksMainView, RunFile
-from tests.pages import InputsPage, PagesMainView
+from tests.pages import InputsPage, PagesMainView, PagesRouter
 from tests.sidebar import SidebarMainView, SideListMainView
 
 if TYPE_CHECKING:
@@ -62,15 +78,20 @@ if TYPE_CHECKING:
         import httpx
     from starlette.testclient import TestClient
 
+    from composeui.webcore.session import Answer
+
 
 from tests.webcore.support import (
     _Browser,
     _cells,
     _contains,
+    _cookie_data,
     _disable_on_submit,
     _element,
+    _find,
     _NoteMainView,
     _open_tab,
+    _show_pages,
     _swapped,
     _widget_id,
 )
@@ -930,3 +951,186 @@ def test_an_event_s_work_doesn_t_grow_with_the_main_view_s_children() -> None:
 
     # each event searching the children for the router grows with them
     assert growth(make_clicks, 1000, factor=16) < 6
+
+
+@pytest.mark.parametrize(
+    ("address", "expected"),
+    [
+        ("/results/charts/flow?run=1", ["results", "charts", "flow"]),
+        ("/results/charts", ["results", "charts", "pressure"]),
+        ("/results/charts/flow/?run=1", ["results", "charts", "flow"]),  # as without its last "/"
+        ("/results/nope", None),
+        ("/results/charts/flow/nope", None),
+        ("/charts", None),
+        # a redirect to "//example.com" would send the user to another site
+        ("/%2Fexample.com/", None),
+        ("/results//charts", None),
+    ],
+)
+def test_a_page_inside_a_page_has_its_address(address: str, expected: list[str] | None) -> None:
+    app = WebApplication(build_main_view=functools.partial(inner_pages_view, ResultPages))
+    with _Browser(app.create_starlette_app()) as browser:
+        response = browser.get(address)
+    if expected is None:
+        assert response.status_code == 404
+        return
+    assert _shown_routes(response.text) == expected
+    assert str(response.url).endswith(address.replace("/?", "?"))
+
+
+def test_an_address_of_no_page_keeps_no_session() -> None:
+    app = WebApplication(build_main_view=PagesMainView, settings=WebSettings(max_sessions=1))
+    with _Browser(app.create_starlette_app()) as browser:
+        for address in ("/nope", "/api/v1/users"):  # e.g. a scan of the server
+            answer = browser.get(address)
+            assert answer.status_code == 404
+            # nor names it, in place of the session that a page loaded meanwhile got
+            assert SESSION_KEY not in _cookie_data(browser.cookies["session"])
+            browser.cookies.clear()  # another client: the server has room for one session
+        assert _shown_routes(browser.get("/results").text) == ["results"]
+
+
+def _inner_session(
+    pages: type[Router], *, kept_pages: int | None = None
+) -> tuple[WebSession, InnerPagesMainView]:
+    main_view = inner_pages_view(pages)
+    return WebSession(main_view, kept_pages=kept_pages), main_view
+
+
+def _bars_of(main_view: InnerPagesMainView) -> str:
+    renderer = main_view.router.renderer
+    assert isinstance(renderer, WebRouterRenderer)
+    assert renderer.bars is not None
+    return renderer.bars.widget_id
+
+
+def _path_of(answer: Answer | None) -> str | None:
+    assert answer is not None
+    return None if answer.moved is None else answer.moved.path
+
+
+def test_an_entry_below_the_header_puts_its_address_in_the_history_and_links_to_it() -> None:
+    session, main_view = _inner_session(PlainResultPages)
+    inner = main_view.router.results.pages
+    assert session.open_route("results/charts", {"run": "1"})
+    page = session.page_html()
+    entry_id = _widget_id(inner.pages[0].action.renderer)
+    assert _element(page, entry_id).attributes["href"] == "/results/tables?run=1"
+
+    answer = session.handle_event(entry_id, "triggered", {})
+    assert _path_of(answer) == "/results/tables?run=1"
+    assert answer is not None
+    rows = _swapped(answer.body, _bars_of(main_view))
+    current = [
+        attributes["href"] for _, attributes in rows.descendants if "aria-current" in attributes
+    ]
+    assert current == ["/results/tables?run=1"]
+    session.close()
+
+
+def test_a_badge_below_the_header_swaps_its_rows_and_not_the_page() -> None:
+    session, main_view = _inner_session(ResultPages)
+    _show_pages(session, "results/charts")
+    inner = main_view.router.results.pages
+    with session.lock, collect_dirty() as dirty:
+        inner.pages[0].badge = "3"
+    assert list(dirty) == [_bars_of(main_view)]
+    with session.lock, collect_dirty() as dirty:
+        main_view.router.results.title = "Runs"  # in the header, and first in the breadcrumb
+    header_entry = _widget_id(main_view.router.results.action.renderer)
+    assert set(dirty) == {_bars_of(main_view), header_entry}
+    with session.lock, collect_dirty() as dirty:
+        main_view.router.home.badge = "2"  # a page that the breadcrumb doesn't name
+    assert list(dirty) == [_widget_id(main_view.router.home.action.renderer)]
+    session.close()
+
+
+def test_a_row_below_the_header_is_named_after_the_page_that_holds_it() -> None:
+    session, main_view = _inner_session(ToolbarResultPages)
+    _show_pages(session, "results/tables")
+    with session.lock, collect_dirty() as dirty:
+        main_view.router.results.title = "Runs"
+    bars = _bars_of(main_view)
+    assert bars in dirty
+    row = _element(session.page_html(), bars).descendants
+    assert [attributes["aria-label"] for tag, attributes in row if tag == "nav"] == ["Runs"]
+    session.close()
+
+
+def test_an_entry_of_a_page_no_longer_shown_is_refused() -> None:
+    session, main_view = _inner_session(ToolbarResultPages)
+    _show_pages(session, "results/charts", "home")
+    inner = main_view.router.results.pages
+    entry_id = _widget_id(inner.pages[0].action.renderer)
+    with pytest.raises(UnsupportedEventError):  # e.g. posted by another tab, left on the page
+        session.handle_event(entry_id, "triggered", {})
+    assert main_view.router.current_path == "home"
+    session.close()
+
+
+def test_the_breadcrumb_links_its_first_title_to_its_page_and_marks_the_page_shown() -> None:
+    session, main_view = _inner_session(ResultPages)
+    assert session.open_route("results/charts", {"run": "1"})
+    trail = _element(session.page_html(), _bars_of(main_view)).descendants
+    links = [attributes["href"] for tag, attributes in trail if tag == "a"]
+    # a link that a new tab opens on the same run
+    assert links[0] == "/results?run=1"
+    current = [tag for tag, attributes in trail if attributes.get("aria-current") == "page"]
+    assert "span" in current  # the last title, not only the entries of the lists
+    session.close()
+
+
+def test_a_title_of_a_stale_breadcrumb_shows_the_breadcrumb_as_it_is() -> None:
+    session, main_view = _inner_session(ResultPages)
+    _show_pages(session, "results/charts")
+    bars = _bars_of(main_view)
+    for path in ("results/tables", "../x", ""):
+        answer = session.handle_event(bars, "show", {"path": path})
+        assert answer is not None
+        assert _path_of(answer) is None
+        assert _find(answer.body, bars) is not None
+    with pytest.raises(UnsupportedEventError):
+        session.handle_event(bars, "triggered", {})
+    assert main_view.router.current_path == "results/charts/pressure"
+    session.close()
+
+
+def test_the_entries_of_a_page_freed_work_again_once_it_shows_again() -> None:
+    session, main_view = _inner_session(ToolbarResultPages, kept_pages=1)
+    inner = main_view.router.results.pages
+    assert isinstance(inner, ResultPages)
+    last = inner.charts.pages
+    assert isinstance(last, ChartPages)
+    _show_pages(session, "results/charts")
+    entry_id = _widget_id(last.flow.action.renderer)
+    _show_pages(session, "home")
+    session.page_html()
+    assert last.flow.action.renderer is None
+    assert entry_id not in session.renderers
+
+    page = _show_pages(session, "results/charts")
+    assert _element(page, entry_id).attributes["href"] == "/results/charts/flow"
+    assert _path_of(session.handle_event(entry_id, "triggered", {})) == "/results/charts/flow"
+    session.close()
+
+
+@define_view
+class _NoEntriesPages(PagesRouter):
+    navigation = PageNavigation.NONE
+
+
+@define_view
+class _NoEntriesMainView(MainView):
+    app_title = "No entries"
+    extension = ".none"
+
+    router: _NoEntriesPages = child(_NoEntriesPages)
+
+
+def test_a_router_without_navigation_shows_its_pages_and_no_entry() -> None:
+    main_view = _NoEntriesMainView()
+    session = WebSession(main_view)
+    page = _show_pages(session, "results")
+    assert _shown_routes(page) == ["results"]
+    assert _find(page, _widget_id(main_view.router.results.action.renderer)) is None
+    session.close()

@@ -28,7 +28,16 @@ from typing_extensions import assert_never, override
 
 from composeui.core._views.base import filled_view, filled_views
 from composeui.core._views.files import save_download
-from composeui.core._views.navigation import NavigationHistory
+from composeui.core._views.navigation import (
+    NavigationHistory,
+    entries_place,
+    inner_routers,
+    lists_pages,
+    outer_router,
+    outermost_router,
+    path_inside,
+    shown_rows,
+)
 from composeui.core.jobs import FOLLOW_SECONDS
 from composeui.core.registry import RendererType
 from composeui.core.renderer import MainRenderer
@@ -61,19 +70,21 @@ from composeui.qtcore._renderers.content import QtStatusBarRenderer, QtStatusZon
 from composeui.qtcore._renderers.files import _file_filters
 from composeui.qtcore._renderers.graphics import prepare_opengl_surface
 from composeui.qtcore.qtrenderer import QtWidgetRenderer
+from composeui.qtcore.qtslot import connect_slot
 from composeui.qtcore.widgets.qcolumnlayout import QColumnLayout
 from composeui.qtcore.widgets.qpagearea import QPageArea
 from composeui.qtcore.widgets.qpageentry import QPageList, QPageToolBar
+from composeui.qtcore.widgets.qpagetrail import QPageCrumb, QPageTrail
 from composeui.qtcore.widgets.qplaintext import plain_tool_tip
 from composeui.qtcore.widgets.qsidebar import QSidebar
 
 if TYPE_CHECKING:
     from collections.abc import Callable
 
-    from qtpy.QtGui import QCloseEvent
+    from qtpy.QtGui import QAction, QCloseEvent
 
     from composeui.core.jobs import Jobs
-    from composeui.core.view import Crumb, DownloadedFile
+    from composeui.core.view import Crumb, DownloadedFile, PageView
 
 
 def _has_least_height(view: View) -> bool:
@@ -137,6 +148,104 @@ class QtSidebarRenderer(QtWidgetRenderer[SidebarView, QSidebar]):
             self._view.is_expanded = is_expanded
 
 
+def _page_action(page: PageView) -> QAction:
+    """Get the `QAction` of a page's entry, whose router is rendered."""
+    assert isinstance(page.action.renderer, QtActionRenderer)
+    action = page.action.renderer.qt_object
+    assert action is not None
+    return action
+
+
+class _QtPageStep:
+    """A router's step in the breadcrumb: its page's title, and the list of its pages, if any."""
+
+    def __init__(self, router: Router, crumb: QPageCrumb) -> None:
+        self._router = router
+        self.crumb = crumb
+        if crumb.list_menu is None:
+            connect_slot(crumb.clicked, crumb, self._show_again)
+        else:
+            connect_slot(crumb.list_menu.aboutToShow, crumb, self._list_pages)
+        for page in router.pages:
+            assert isinstance(page.action.renderer, QtActionRenderer)
+            page.action.renderer.title_changed = self.show_title  # e.g. in another language
+
+    def show_title(self) -> None:
+        page = self._router.current_page
+        assert page is not None  # a step's router has pages
+        self.crumb.setText(_page_action(page).iconText())
+
+    def _show_again(self) -> None:
+        """Show the page of the router as it opens: on the first page inside it."""
+        root = outermost_router(self._router)
+        root.navigate(path_inside(self._router, self._router.current_route), root.current_query)
+
+    def _list_pages(self) -> None:
+        """Fill the crumb's list as it opens, with the pages' titles and badges of then."""
+        self.crumb.list_pages(
+            [
+                (_page_action(page), page.badge)
+                for page in self._router.pages
+                if page.action.is_visible
+            ]
+        )
+
+
+class _QtPageBars:
+    """The rows below the window's toolbars: the entries of the routers inside the page shown.
+
+    A toolbar per router, or one breadcrumb for them all (`entries_place`). Each is docked the
+    first time its page shows, as the page is built then, and hidden with it.
+    """
+
+    def __init__(self, router: Router, window: QMainWindow) -> None:
+        self._router = router
+        self._window = window
+        self._trail: QPageTrail | None = None
+        #: by the `id` of their router, which has no hash and lives as long as this
+        self._steps: dict[int, _QtPageStep] = {}
+        self._toolbars: dict[int, QPageToolBar] = {}
+
+    def show(self) -> None:
+        """Show the rows of the page shown, and hide the others."""
+        rows, steps = shown_rows(self._router)
+        for router in rows:
+            self._add_toolbar(router)
+        for router in steps:
+            if id(router) not in self._steps:
+                self._steps[id(router)] = self._add_step(router)
+            self._steps[id(router)].show_title()
+        shown = {id(router) for router in (*rows, *steps)}
+        for key, toolbar in self._toolbars.items():
+            toolbar.setVisible(key in shown)
+        for key, step in self._steps.items():
+            step.crumb.show_in_trail(key in shown)
+            step.crumb.set_last(len(steps) > 0 and key == id(steps[-1]))
+        if self._trail is not None:
+            self._trail.setVisible(len(steps) > 0)
+
+    def _add_toolbar(self, router: Router) -> None:
+        if id(router) not in self._toolbars:
+            assert isinstance(router.renderer, QtRouterRenderer)  # its page is built
+            toolbar = router.renderer.entries
+            assert isinstance(toolbar, QPageToolBar)
+            self._toolbars[id(router)] = toolbar
+            self._dock(toolbar)
+
+    def _dock(self, bar: QToolBar) -> None:
+        self._window.addToolBarBreak()
+        self._window.addToolBar(bar)
+
+    def _add_step(self, router: Router) -> _QtPageStep:
+        """Add the step of `router`: after its outer router's, which shows with it."""
+        if self._trail is None:
+            self._trail = QPageTrail()
+            self._dock(self._trail)
+        # the outermost router's entries are in the window's toolbar or in its sidebar
+        has_list = router is not self._router and lists_pages(router)
+        return _QtPageStep(router, self._trail.add_crumb(has_list=has_list))
+
+
 class QtRouterRenderer(QtWidgetRenderer[Router, QStackedWidget]):
     """The pages, stacked, and a toolbar of their actions that the window docks.
 
@@ -144,6 +253,8 @@ class QtRouterRenderer(QtWidgetRenderer[Router, QStackedWidget]):
     leaves the page's own `is_visible` to the page. A page is built the first time it's
     shown, so an app's many pages don't slow its start. Back and Forward (Alt+Left and
     Alt+Right, Cmd+[ and Cmd+] on macOS) show again the pages shown before, as a browser does.
+    The outermost router keeps this history, with the pages of the routers inside its own, and
+    shows their entries below the window's toolbars (`dock_bars`).
     """
 
     #: read by `Router`: it renders only the page shown, and this renderer the others
@@ -153,10 +264,11 @@ class QtRouterRenderer(QtWidgetRenderer[Router, QStackedWidget]):
         super().__init__(view)
         #: the pages' entries: a toolbar that the main window docks
         #: (`PageNavigation.TOOLBAR`), or a list at the top of the main view's sidebar
-        #: (`PageNavigation.SIDE_LIST`)
+        #: (`PageNavigation.SIDE_LIST`); None when they show elsewhere, or nowhere
         self.entries: QPageToolBar | QPageList | None = None
         self._slots: dict[str, QWidget] = {}
-        self._history = NavigationHistory(view)
+        self._history = NavigationHistory(view) if outer_router(view) is None else None
+        self._bars: _QtPageBars | None = None
         # the query is the pages' to read: the window shows no address
         self._refresh_dispatcher.update(
             {"current_route": self._refresh_current_route, "current_query": self._no_address}
@@ -166,30 +278,26 @@ class QtRouterRenderer(QtWidgetRenderer[Router, QStackedWidget]):
     def render(self) -> None:
         if self._rendered_object is None:
             self._rendered_object = QStackedWidget()
-            navigation = self._view.navigation
-            entries: QPageToolBar | QPageList
-            if navigation is PageNavigation.TOOLBAR:
-                entries = QPageToolBar()
-            elif navigation is PageNavigation.SIDE_LIST:
+            place = entries_place(self._view)
+            entries: QPageToolBar | QPageList | None
+            if place is PageNavigation.TOOLBAR:
+                entries = QPageToolBar(is_inner=outer_router(self._view) is not None)
+            elif place is PageNavigation.SIDE_LIST:
                 entries = QPageList()
+            elif place is PageNavigation.BREADCRUMB or place is PageNavigation.NONE:
+                entries = None
             else:  # pragma: no cover
-                assert_never(navigation)
+                assert_never(place)
             self.entries = entries
-            # the window's keys, but not a dialog's: a modal one takes them all. The first key
-            # of each alone: Windows' Back has Backspace too, which a field takes
-            for key, move in (
-                (QKeySequence.StandardKey.Back, self._history.back),
-                (QKeySequence.StandardKey.Forward, self._history.forward),
-            ):
-                shortcut = QShortcut(QKeySequence(key), self._rendered_object)
-                shortcut.setContext(Qt.ShortcutContext.WindowShortcut)
-                self._connect(shortcut.activated, move)
+            if self._history is not None:
+                self._add_history_keys(self._history, self._rendered_object)
             for page in self._view.pages:
                 renderer = page.action.renderer
                 assert isinstance(renderer, QtActionRenderer)
-                renderer.set_parent_rendered_object(entries)
+                renderer.set_parent_rendered_object(entries or self._rendered_object)
                 renderer.render()
-                renderer.show_entry(entries)
+                if entries is not None:
+                    renderer.show_entry(entries)
                 assert renderer.qt_object is not None
                 # its keys work also while the sidebar that lists it is retracted
                 self._rendered_object.addAction(renderer.qt_object)
@@ -201,6 +309,28 @@ class QtRouterRenderer(QtWidgetRenderer[Router, QStackedWidget]):
                     # its dialogs, rendered already, open over the window before it's built
                     _adopt_dialogs(page, self._rendered_object)
             self.refresh()
+
+    def _add_history_keys(self, history: NavigationHistory, stack: QStackedWidget) -> None:
+        # the window's keys, but not a dialog's: a modal one takes them all. The first key
+        # of each alone: Windows' Back has Backspace too, which a field takes
+        for key, move in (
+            (QKeySequence.StandardKey.Back, history.back),
+            (QKeySequence.StandardKey.Forward, history.forward),
+        ):
+            shortcut = QShortcut(QKeySequence(key), stack)
+            shortcut.setContext(Qt.ShortcutContext.WindowShortcut)
+            self._connect(shortcut.activated, move)
+
+    def dock_bars(self, window: QMainWindow) -> None:
+        """Show in `window` the entries of the routers inside the pages, if there are any."""
+        if len(inner_routers(self._view)) > 0:
+            self._bars = _QtPageBars(self._view, window)
+            self._view._shown.append(self._show_bars)  # noqa: SLF001 (the router's own hook)
+            self._show_bars()
+
+    def _show_bars(self) -> None:
+        assert self._bars is not None  # docked
+        self.call_on_main_thread(self._bars.show)
 
     @staticmethod
     def _no_address(_view: Router, _rendered_object: QStackedWidget, _value: object) -> None:
@@ -502,8 +632,7 @@ class QtMainRenderer(
                 assert stack is not None
                 if isinstance(entries, QPageToolBar):
                     rendered_object.addToolBar(entries)
-                else:
-                    assert entries is not None  # rendered
+                elif entries is not None:
                     # the main view has a sidebar (`MainView`)
                     sidebar = next(
                         view.renderer
@@ -523,6 +652,10 @@ class QtMainRenderer(
                 bar.addPermanentWidget(zones)
             else:
                 _add_content_widget(central_layout, child_view, filled)
+        for child_view in view.children_views:
+            if isinstance(child_view.renderer, QtRouterRenderer):
+                # below every toolbar, also those of later fields
+                child_view.renderer.dock_bars(rendered_object)
         central_layout.add_spare_space()
         central_layout.update()
         rendered_object.setCentralWidget(

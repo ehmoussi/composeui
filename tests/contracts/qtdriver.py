@@ -22,6 +22,7 @@ from qtpy.QtWidgets import (
     QRadioButton,
     QStatusBar,
     QTableView,
+    QToolBar,
     QTreeWidget,
     QTreeWidgetItem,
     QWidget,
@@ -40,12 +41,14 @@ from composeui.qtcore.widgets.qfiltertable import QFilterTable
 from composeui.qtcore.widgets.qformdialog import QFormDialog
 from composeui.qtcore.widgets.qformlabel import QFormLabel
 from composeui.qtcore.widgets.qpageentry import QPageEntry, QPageToolBar
+from composeui.qtcore.widgets.qpagetrail import QPageCrumb, QPageTrail
 from composeui.qtcore.widgets.qrangeslider import QRangeSlider
 from composeui.qtcore.widgets.qsearchtree import QSearchTree
 from composeui.qtcore.widgets.qsourcetable import QDataFilterTable
 from composeui.qtcore.widgets.qtexteditor import QTextEditor
 from composeui.qtcore.widgets.qvaluecombobox import QValueComboBox, _SearchPopup
 from composeui.qtcore.widgets.qvalueslider import QValueSlider
+from tests.contracts.support import main_rows
 from tests.qtcore.support import _widget
 
 if TYPE_CHECKING:
@@ -61,12 +64,16 @@ TWidget = TypeVar("TWidget", bound=QWidget)
 class QtDriver:
     def __init__(self, qtbot: QtBot) -> None:
         self._qtbot = qtbot
+        self._window: Optional[QWidget] = None
+        self._main_view: Optional[MainView] = None
+        self._step_menu: Optional[QMenu] = None
 
     @asynccontextmanager
     async def open(self, main_view: MainView) -> AsyncGenerator[None, None]:
         _add_reference_to_signals(main_view, None)  # as an app does
         main_view.render(RendererType.QT)
-        window = _widget(main_view)
+        self._main_view = main_view
+        self._window = window = _widget(main_view)
         self._qtbot.addWidget(window)
         window.show()
         # active, for a field to take the focus and lose it
@@ -396,8 +403,7 @@ class QtDriver:
             if widget is None or not widget.isVisibleTo(holder):
                 continue
             if isinstance(widget, QPageEntry):
-                current = "> " if widget.button.isChecked() else ""
-                entries.append(f"{current}{widget.button.text()} {widget.badge}".rstrip())
+                entries.append(_entry_text(widget))
             else:
                 assert isinstance(widget, QLabel)
                 entries.append(f"[{widget.text()}]")
@@ -406,6 +412,57 @@ class QtDriver:
     async def click_page_entry(self, router: Router, title: str) -> None:
         (page,) = [page for page in router.pages if page.title == title]
         self._qtbot.mouseClick(_page_entry(page.action).button, Qt.MouseButton.LeftButton)
+
+    def inner_rows(self) -> list[list[str]]:
+        assert self._window is not None
+        QCoreApplication.processEvents()  # the window places a row docked just now
+        rows: list[tuple[int, list[str]]] = []
+        for bar in self._window.findChildren(QToolBar):
+            if not bar.isVisible():
+                continue
+            if isinstance(bar, QPageToolBar):
+                texts = [_entry_text(entry) for entry in bar.findChildren(QPageEntry)]
+            else:
+                texts = [
+                    crumb.text() + ("" if crumb.list_menu is None else " ▾")
+                    for crumb in _steps(bar)
+                ]
+            rows.append((bar.y(), texts))
+        return [texts for _, texts in sorted(rows)][main_rows(self._main_view) :]
+
+    def step_separators(self) -> int:
+        assert self._window is not None
+        (trail,) = self._window.findChildren(QPageTrail)
+        return sum(label.isVisible() for label in trail.findChildren(QLabel))
+
+    async def click_step(self, title: str) -> list[str]:
+        assert self._window is not None
+        (crumb,) = [
+            crumb
+            for bar in self._window.findChildren(QPageTrail)
+            for crumb in _steps(bar)
+            if crumb.text() == title
+        ]
+        self._step_menu = menu = crumb.list_menu
+        if menu is None:
+            self._qtbot.mouseClick(crumb, Qt.MouseButton.LeftButton)
+            return []
+        # the click waits until its list closes: another list, as the user opens it
+        menu.popup(crumb.mapToGlobal(crumb.rect().bottomLeft()))
+        return [
+            ("> " if action.isChecked() else "")
+            + action.text().replace("\t", " ")
+            + ("" if action.isEnabled() else " (off)")
+            for action in menu.actions()
+        ]
+
+    async def pick_step_page(self, title: str) -> None:
+        menu = self._step_menu
+        assert menu is not None
+        (action,) = [action for action in menu.actions() if action.text().split("\t")[0] == title]
+        place = menu.actionGeometry(action).center()
+        self._qtbot.mouseClick(menu, Qt.MouseButton.LeftButton, pos=place)
+        self._qtbot.waitUntil(lambda: not menu.isVisible())
 
     def tooltip(self, view: View, *, part: Literal["field", "label", "log"] = "field") -> str:
         renderer = view.renderer
@@ -464,6 +521,17 @@ class QtDriver:
         widget.setFocus()
         self._qtbot.waitUntil(widget.hasFocus)
         return widget
+
+
+def _entry_text(entry: QPageEntry) -> str:
+    current = "> " if entry.button.isChecked() else ""
+    return f"{current}{entry.button.text()} {entry.badge}".rstrip()
+
+
+def _steps(trail: QToolBar) -> list[QPageCrumb]:
+    """Get the titles that the breadcrumb shows, from left to right."""
+    crumbs = [crumb for crumb in trail.findChildren(QPageCrumb) if crumb.isVisible()]
+    return sorted(crumbs, key=lambda crumb: crumb.x())
 
 
 def _page_entry(action: View) -> QPageEntry:

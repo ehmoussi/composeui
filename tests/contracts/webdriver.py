@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import re
 import time
 from contextlib import asynccontextmanager
 from html.parser import HTMLParser
@@ -20,10 +21,11 @@ from typing import TYPE_CHECKING, Literal, NamedTuple, Optional, cast
 
 from typing_extensions import override
 
-from composeui.core._views.navigation import address_of
+from composeui.core._views.navigation import address_of, inner_routers
 from composeui.core.renderer import RendererContainer
 from composeui.core.view import Router, StatusZones, TableView
 from composeui.webcore.webapplication import WebApplication
+from tests.contracts.support import main_router
 from tests.webcore.support import _Browser, _element, _find, _widget_id
 
 if TYPE_CHECKING:
@@ -399,6 +401,49 @@ class WebDriver:
         )
         self._send(page.action, json.loads(attributes["hx-vals"] or "{}"))
 
+    def inner_rows(self) -> list[list[str]]:
+        page = self._page()
+        rows = _PageEntryFinder("inner_page_tabs")
+        rows.feed(page)
+        steps = self._steps(page)
+        titles = [title + ("" if values is not None else " ▾") for title, values, _ in steps]
+        return [*rows.rows, *([titles] if titles else [])]
+
+    def step_separators(self) -> int:
+        page = self._page()
+        return _element(page, _bars_id(page)).text.count("\u203a")
+
+    async def click_step(self, title: str) -> list[str]:
+        ((_, values, entries),) = [step for step in self._steps(self._page()) if step[0] == title]
+        if values:
+            assert self._client is not None
+            bars = _bars_id(self._page())
+            answer = self._client.post(f"/_composeui/widget/{bars}", data=values)
+            assert answer.status_code == 200
+        return entries
+
+    async def pick_step_page(self, title: str) -> None:
+        shown = self._page()
+        entries = [
+            (page.action, _find(shown, _widget_id(page.action.renderer)))
+            for inner in inner_routers(main_router(self._main_view))
+            for page in inner.pages
+            if page.title == title
+        ]
+        ((action, entry),) = [each for each in entries if each[1] is not None]
+        assert entry is not None
+        self._send(action, json.loads(entry.descendants[0][1]["hx-vals"] or "{}"))
+
+    @staticmethod
+    def _steps(page: str) -> list[tuple[str, Optional[dict[str, str]], list[str]]]:
+        """Read the breadcrumb: each title, with the post of its link, or its list's pages.
+
+        An empty post for the title of the page shown, without a list.
+        """
+        finder = _StepFinder()
+        finder.feed(page)
+        return finder.steps
+
     def tooltip(self, view: View, *, part: Literal["field", "label", "log"] = "field") -> str:
         renderer = view.renderer
         if isinstance(renderer, RendererContainer):
@@ -447,7 +492,7 @@ class WebDriver:
         router = next(
             (view for view in self._main_view.children_views if isinstance(view, Router)), None
         )
-        address = "/" if router is None else address_of(router.current_route, router.current_query)
+        address = "/" if router is None else address_of(router.current_path, router.current_query)
         return str(self._client.get(address).text)
 
     def _inputs(self, view: View) -> list[Mapping[str, Optional[str]]]:
@@ -596,13 +641,22 @@ class _PageEntryFinder(HTMLParser):
     one of its list's entries does (`app.css`).
     """
 
-    def __init__(self) -> None:
+    def __init__(self, *places: str) -> None:
         super().__init__()
+        self._places = places or ("page_tabs", "page_list")
+        #: the index of the first item of each toolbar found
+        self._starts: list[int] = []
         self._depth = 0  # the tags open in the toolbar or the list, from it
         self._group = 0  # the list of a section, in the side list
         #: each heading's or entry's group, whether it's a heading, its text's parts,
         #: whether it's hidden, and whether it's the page shown
         self._items: list[tuple[int, bool, list[str], bool, list[bool]]] = []
+
+    @property
+    def rows(self) -> list[list[str]]:
+        """The entries of each toolbar found: they have no heading, nor here a hidden entry."""
+        ends = [*self._starts[1:], len(self._items)]
+        return [self.entries[start:end] for start, end in zip(self._starts, ends)]
 
     @property
     def entries(self) -> list[str]:
@@ -620,8 +674,10 @@ class _PageEntryFinder(HTMLParser):
     @override
     def handle_starttag(self, tag: str, attrs: list[tuple[str, Optional[str]]]) -> None:
         attributes = dict(attrs)
-        if self._depth == 0 and attributes.get("data-cui") not in ("page_tabs", "page_list"):
+        if self._depth == 0 and attributes.get("data-cui") not in self._places:
             return
+        if self._depth == 0:
+            self._starts.append(len(self._items))
         self._depth += 1
         if tag == "ul":
             self._group += 1
@@ -641,6 +697,70 @@ class _PageEntryFinder(HTMLParser):
     def handle_data(self, data: str) -> None:
         if self._depth > 0 and self._items and data.strip():
             self._items[-1][2].append(data.strip())
+
+
+def _bars_id(page: str) -> str:
+    found = re.search(r'<div id="([^"]+)" data-cui="page_bars"', page)
+    assert found is not None
+    return found[1]
+
+
+class _StepFinder(HTMLParser):
+    """Find the steps of the breadcrumb of the routers inside the page shown (`_steps`)."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self._is_inside = False
+        self._list_depth = 0  # the lists open in the step
+        self._is_hidden = False  # the page that the list is at
+        self.steps: list[tuple[str, Optional[dict[str, str]], list[str]]] = []
+
+    @override
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, Optional[str]]]) -> None:
+        attributes = dict(attrs)
+        if attributes.get("data-cui") == "page_trail":
+            self._is_inside = True
+        elif not self._is_inside:
+            return
+        elif tag == "ul":
+            self._list_depth += 1
+            title, _, entries = self.steps[-1]
+            self.steps[-1] = (title, None, entries)
+        elif tag == "li" and self._list_depth == 0:
+            self.steps.append(("", {}, []))
+        elif tag == "li":
+            is_off = "menu-disabled" in (attributes.get("class") or "")
+            self._is_hidden = "hidden" in attributes
+            if not self._is_hidden:
+                self.steps[-1][2].append(" (off)" if is_off else "")
+        elif tag == "a" and self._list_depth > 0 and attributes.get("aria-current") == "page":
+            self.steps[-1][2][-1] = "> "
+        elif tag == "a" and self._list_depth == 0:
+            self.steps[-1] = ("", json.loads(attributes["hx-vals"] or "{}"), [])
+
+    @override
+    def handle_endtag(self, tag: str) -> None:
+        if tag == "ul" and self._is_inside:
+            self._list_depth -= 1
+        elif tag == "nav":
+            self._is_inside = False
+
+    @override
+    def handle_data(self, data: str) -> None:
+        text = data.strip()
+        if not self._is_inside or text in ("", "\u203a"):
+            return
+        title, values, entries = self.steps[-1]
+        if self._list_depth == 0:
+            self.steps[-1] = (title + text, values, entries)
+            return
+        if self._is_hidden:
+            return
+        entry = entries[-1]
+        is_off = entry.endswith(" (off)")
+        entry = entry.removesuffix(" (off)")
+        entry += (" " if entry not in ("", "> ") else "") + text
+        entries[-1] = entry + (" (off)" if is_off else "")
 
 
 class _AnswerFinder(HTMLParser):

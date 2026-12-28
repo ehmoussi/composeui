@@ -33,6 +33,14 @@ class ComposeToolbarSeparator(Static):
         super().__init__("│")
 
 
+class ComposeTrailSeparator(ComposeToolbarSeparator):
+    """An angle quote between two crumbs of the pages' breadcrumb."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.update("\u203a")
+
+
 class ComposeToolbar(Horizontal):
     """A row of toolbar buttons, in the `ComposeToolbars` docked at the top of the screen."""
 
@@ -44,6 +52,48 @@ class ComposeToolbar(Horizontal):
     }
     ComposeToolbar > ComposeToolbarButton {
         margin-right: 1;
+    }
+    """
+
+
+class ComposeInnerToolbar(ComposeToolbar):
+    """A row below the toolbars, of the pages inside the page shown: texts, not filled buttons.
+
+    The page shown is underlined in a row of entries, and bold at the end of a breadcrumb: the
+    row reads as a part of the page, under the toolbar of the main pages.
+    """
+
+    DEFAULT_CSS = """
+    ComposeInnerToolbar {
+        background: $surface;
+        & > ComposeToolbarButton.-style-default {
+            min-width: 0;
+            &, &:hover, &.-active, &.-primary, &.-primary:hover, &.-primary.-active {
+                background: transparent;
+                color: $text-muted;
+                text-style: none;
+            }
+            &:hover, &.-primary, &.-primary:hover {
+                color: $text;
+            }
+            &.-primary, &.-primary:hover {
+                text-style: bold underline;
+            }
+            &.-last-crumb, &.-last-crumb:hover {
+                color: $text;
+                text-style: bold;
+            }
+            &:focus, &.-primary:focus {
+                color: $text;
+                text-style: $button-focus-text-style;
+            }
+            &:disabled {
+                color: $text-disabled;
+            }
+        }
+        & > ComposeTrailSeparator {
+            margin: 0 1 0 0;
+        }
     }
     """
 

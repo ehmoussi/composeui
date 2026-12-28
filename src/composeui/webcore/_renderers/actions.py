@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import enum
 import re
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Protocol
 
 from markupsafe import Markup
 from typing_extensions import override
@@ -37,7 +37,7 @@ from composeui.webcore.page import SAVE_FORM_ID
 from composeui.webcore.uploads import study_limit
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping
+    from collections.abc import Callable, Mapping
     from pathlib import Path
 
 from composeui.webcore.webrenderer import (
@@ -233,6 +233,22 @@ class WebThemeMenuRenderer(WebMenuRenderer):
         return Markup()
 
 
+class WebPageBars(Protocol):
+    """The rows below the header, which show the entries of the routers inside the page shown."""
+
+    def mark_changed(self) -> None:
+        """Swap the rows with the next answer."""
+
+    def holds_entry(self, action: ActionView) -> bool:
+        """Tell whether `action` is of a page of a router inside a page."""
+
+    def names(self, action: ActionView) -> bool:
+        """Tell whether the rows have the title of the page of `action`."""
+
+    def lists(self, action: ActionView) -> bool:
+        """Tell whether the rows show the entry of `action` now."""
+
+
 class WebActionRenderer(WebRenderer[ActionView]):
     """A menu or toolbar action posting `triggered`; Save/Open are a download and an upload.
 
@@ -250,6 +266,9 @@ class WebActionRenderer(WebRenderer[ActionView]):
         self.placement = Placement.ITEM
         #: the address of the page a page's action shows, set by `WebRouterRenderer`
         self.href: str | None = None
+        #: set by its router, for a page's action: gets the rows below the header, which show
+        #: its title or its entry, and then swap whole; None for an app without them
+        self.find_bars: Callable[[], WebPageBars | None] | None = None
         #: whether the page has it: a menu, a toolbar or a router put it there
         self._is_shown = False
         self._refresh_dispatcher.update(
@@ -275,8 +294,39 @@ class WebActionRenderer(WebRenderer[ActionView]):
         if self.placement is Placement.SIDE and holder is not None and dirty is not None:
             dirty[holder.widget_id] = holder
 
+    @property
+    @override
+    def is_enabled(self) -> bool:
+        # an entry outside the page that holds its router, as in Qt's toolbar: a page disabled
+        # still lets the user leave it
+        return self._view.is_enabled if self._is_in_bars else super().is_enabled
+
+    @property
+    @override
+    def _is_view_shown(self) -> bool:
+        bars = self._bars
+        if bars is None or not bars.holds_entry(self._view):
+            return super()._is_view_shown
+        return self._view.is_visible and bars.lists(self._view)
+
+    @property
+    def _bars(self) -> WebPageBars | None:
+        return None if self.find_bars is None else self.find_bars()
+
+    @property
+    def _is_in_bars(self) -> bool:
+        """Whether its entry is in the rows below the header, or nowhere, not in the header."""
+        bars = self._bars
+        return bars is not None and bars.holds_entry(self._view)
+
     @override
     def _mark_dirty(self, view: ActionView, rendered_object: str, value: Any) -> None:
+        bars = self._bars
+        if bars is not None:
+            if bars.names(view):
+                bars.mark_changed()
+            if bars.holds_entry(view):
+                return
         # e.g. the entry of a page outside a router: no element on the page to swap
         if self._is_shown:
             super()._mark_dirty(view, rendered_object, value)

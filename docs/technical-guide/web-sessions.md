@@ -300,9 +300,9 @@ The cookies hold what must be known before the session's main view is built.
   `_without_cookies` answers it that the app needs cookies, and drops the session that the 303 named
   (`SessionStore.drop_unclaimed`), which no request with its browser's cookie reached yet
   (`_Entry.claimed`). A copy of a used tab's address in a new browser still gets its own session. An
-  address that no route can be (`_ROUTE_PATTERN`), such as `/favicon.ico`, gets a 404 before any
+  address that no route can be (`ROUTE_PATH_PATTERN`), such as `/favicon.ico`, gets a 404 before any
   session is built: the browser asks for its icon at each page's load. Another address of no page
-  drops the session that it made, which no tab holds. The id alone opens nothing: each store entry
+  drops the session that it made, which no page holds. The id alone opens nothing: each store entry
   keeps its browser (`_Entry.browser`, saved beside the session as `BROWSER_NAME`), and `_entry`
   compares it as it compares the user. A request that builds no session, such as a poll, makes no
   browser's id (`_owner`), so it sets no cookie. A copy of a tab's address in another tab of the

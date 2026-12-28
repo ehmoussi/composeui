@@ -786,7 +786,7 @@ class MainView(View):
     @override
     def __attrs_post_init__(self) -> None:
         super().__attrs_post_init__()
-        self._check_side_list()
+        self._check_navigation()
         # the tasks that the views built as they were built start from now on
         _attach_jobs(self, self.jobs)
         for menu in self._language_menus():
@@ -795,9 +795,19 @@ class MainView(View):
                 action.triggered.connect(functools.partial(self.set_language, action.data))
             menu.check(self.language)
 
-    def _check_side_list(self) -> None:
-        """Raise `ValueError` if a router lists its pages in a sidebar that the view lacks."""
+    def _check_navigation(self) -> None:
+        """Raise `ValueError` if a router lists its pages in a sidebar that the view lacks.
+
+        Or in a breadcrumb, which only the routers inside a page have.
+        """
         children = super().children_views
+        for view in children:
+            if isinstance(view, Router) and view.navigation is PageNavigation.BREADCRUMB:
+                msg = (
+                    f"{type(view).__name__} can't show its pages in a breadcrumb"
+                    " (PageNavigation.BREADCRUMB): only a router inside a page can."
+                )
+                raise ValueError(msg)
         if any(isinstance(view, SidebarView) for view in children):
             return
         for view in children:

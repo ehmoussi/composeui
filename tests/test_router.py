@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import functools
 from typing import TYPE_CHECKING
 
 import pytest
@@ -15,13 +16,20 @@ from composeui.core.view import (
     CellWidget,
     Column,
     Crumb,
+    DialogView,
+    FormView,
     LinkView,
     MainView,
     PageNavigation,
     PageView,
     Router,
+    TabPage,
+    TabView,
+    VerticalView,
+    child,
     define_view,
 )
+from tests.innerpages import ChartPages, EmptyPages, MainPages, ResultPages, ResultsPage
 from tests.links import LinksMainView, RunFile, RunFilesTable
 from tests.pages import InputsPage, PagesMainView, PagesRouter
 from tests.sidebar import SideListMainView
@@ -343,7 +351,7 @@ def test_a_query_never_holds_the_web_s_tab() -> None:
         (lambda: LinkView(route="results", query={"tab": "1"}), "'tab'"),
         (lambda: Crumb("Results", route="results", query={"tab": "1"}), "'tab'"),
         (lambda: CellWidget.link("results", {"tab": 0}), "'tab'"),
-        (lambda: LinkView(route="a/b"), "route is 'a/b'"),
+        (lambda: LinkView(route="a//b"), "route is 'a//b'"),
         (lambda: Crumb("Results", route="a b"), "route is 'a b'"),
         (lambda: CellWidget.link("results?run=1"), "route is 'results\\?run=1'"),
     ],
@@ -480,3 +488,245 @@ def test_a_router_listing_its_pages_in_the_sidebar_needs_one() -> None:
         _NoSidebarMainView()
 
     SideListMainView()  # the same router beside a sidebar: no error
+
+
+def _inner_pages() -> tuple[MainPages, ResultPages, ChartPages]:
+    router = MainPages()
+    inner = router.results.pages
+    assert isinstance(inner, ResultPages)
+    return router, inner, inner.charts.pages
+
+
+def test_a_route_with_several_parts_shows_a_page_inside_a_page() -> None:
+    router, inner, last = _inner_pages()
+    assert router.current_path == "home"
+
+    router.navigate("results/charts/flow", {"run": "1"})
+    assert router.current_path == "results/charts/flow"
+    assert (inner.current_path, last.current_path) == ("charts/flow", "flow")
+    assert router.current_query == inner.current_query == last.current_query == {"run": "1"}
+    assert [_checked_routes(each) for each in (router, inner, last)] == [
+        ["results"],
+        ["charts"],
+        ["flow"],
+    ]
+
+    router.navigate("results/charts")  # a page alone opens on the first page inside it
+    assert (router.current_path, last.current_query) == ("results/charts/pressure", {})
+
+
+@pytest.mark.parametrize(
+    ("route", "message"),
+    [
+        ("results/nope", "ResultPages has no page on 'nope', only on"),
+        ("results/charts/nope", "ChartPages has no page on 'nope', only on"),
+        ("home/tables", "no page on 'home/tables': 'home' holds no router"),
+    ],
+)
+def test_a_route_that_no_page_inside_a_page_has_changes_nothing(route: str, message: str) -> None:
+    router, inner, _ = _inner_pages()
+    with pytest.raises(ValueError, match=message):
+        router.navigate(route, {"run": "1"})
+    assert (router.current_path, router.current_query, inner.current_query) == ("home", {}, {})
+    assert not router.has_path(route)
+
+
+def test_a_router_inside_a_page_shows_the_pages_around_it_too() -> None:
+    router, inner, last = _inner_pages()
+    router.navigate("home", {"run": "1"})
+    last.navigate("flow")  # from another page, whose query isn't its own
+    assert (router.current_path, router.current_query) == ("results/charts/flow", {})
+
+    router.navigate("results/charts/flow", {"run": "1"})
+    last.navigate("pressure")
+    assert (router.current_path, router.current_query) == ("results/charts/pressure", {"run": "1"})
+    inner.navigate("tables", {})
+    assert (router.current_path, router.current_query) == ("results/tables", {})
+
+
+def test_each_router_whose_page_changed_tells_it_once_the_outer_one_first() -> None:
+    router, inner, last = _inner_pages()
+    changes: list[tuple[str, str]] = []
+
+    def note(name: str, route: str) -> None:
+        changes.append((name, f"{route} of {router.current_path}"))  # every router's new page
+
+    for each in (last, inner, router):
+        each.route_changed.connect(functools.partial(note, type(each).__name__))
+    path = "results/charts/flow"
+    router.navigate(path)
+    assert changes == [
+        ("MainPages", f"results of {path}"),
+        ("ResultPages", f"charts of {path}"),
+        ("ChartPages", f"flow of {path}"),
+    ]
+    changes.clear()
+    last.navigate("pressure")
+    assert changes == [("ChartPages", "pressure of results/charts/pressure")]
+
+
+def test_a_page_that_a_callback_leaves_before_its_routers_tell_it_is_told_at_its_next_visit() -> (
+    None
+):
+    router, inner, _ = _inner_pages()
+    is_logged_in = False
+    changes: list[str] = []
+
+    def ask_to_log_in(route: str) -> None:
+        if route == "results" and not is_logged_in:
+            router.navigate("home")
+
+    router.route_changed.connect(ask_to_log_in)
+    inner.route_changed.connect(changes.append)
+    router.navigate("results/charts")
+    assert (router.current_path, changes) == ("home", [])
+
+    is_logged_in = True
+    router.navigate("results/charts")
+    assert (router.current_path, changes) == ("results/charts/pressure", ["charts"])
+
+
+def test_back_and_forward_show_again_the_page_inside_a_page() -> None:
+    router, inner, _ = _inner_pages()
+    history = NavigationHistory(router)
+    router.navigate("results/charts/flow", {"run": "1"})
+    inner.tables.action.triggered.emit()
+    assert router.current_path == "results/tables"
+    history.back()
+    assert (router.current_path, router.current_query) == ("results/charts/flow", {"run": "1"})
+    history.back()
+    assert router.current_path == "home"
+    history.forward()
+    history.forward()
+    assert (router.current_path, router.current_query) == ("results/tables", {"run": "1"})
+
+
+def test_a_router_without_pages_inside_a_page_adds_nothing_to_its_route() -> None:
+    router = MainPages(results=ResultsPage(pages=EmptyPages()))
+    router.navigate("results")
+    assert router.current_path == "results"
+
+
+@define_view
+class _TwoRoutersPage(PageView):
+    route = "two"
+
+    rows: VerticalView = child(VerticalView)
+    pages: PagesRouter = child(PagesRouter)
+
+
+@define_view
+class _RouterColumn(VerticalView):
+    pages: PagesRouter = child(PagesRouter)
+
+
+@define_view
+class _ColumnPage(PageView):
+    route = "column"
+
+    column: _RouterColumn = child(_RouterColumn)
+
+
+@define_view
+class _RouterTab(TabPage):
+    pages: PagesRouter = child(PagesRouter)
+
+
+@define_view
+class _RouterTabs(TabView):
+    first: _RouterTab = child(_RouterTab)
+
+
+@define_view
+class _TabbedPage(PageView):
+    route = "tabbed"
+
+    tabs: _RouterTabs = child(_RouterTabs)
+
+
+@define_view
+class _RouterDialog(DialogView):
+    pages: PagesRouter = child(PagesRouter)
+
+
+@define_view
+class _DialogPage(PageView):
+    route = "dialog"
+
+    dialog: _RouterDialog = child(_RouterDialog)
+
+
+@define_view
+class _RouterForm(FormView):
+    pages: PagesRouter = child(PagesRouter)
+
+
+@define_view
+class _FormPage(PageView):
+    route = "form"
+
+    form: _RouterForm = child(_RouterForm)
+
+
+@define_view
+class _OnePageRouter(Router):
+    page_shown: PageView
+
+
+@define_view
+class _InnerSideListRouter(PagesRouter):
+    navigation = PageNavigation.SIDE_LIST
+
+
+@define_view
+class _TrailRouter(PagesRouter):
+    navigation = PageNavigation.BREADCRUMB
+
+
+@define_view
+class _TrailMainView(MainView):
+    app_title = "Trail"
+    extension = ".trail"
+
+    router: _TrailRouter = child(_TrailRouter)
+
+
+@pytest.mark.parametrize(
+    ("make_page", "expected"),
+    [
+        (_ColumnPage, "column/inputs"),
+        (_FormPage, "form/inputs"),
+        # each shows apart from the page
+        (_TabbedPage, "tabbed"),
+        (_DialogPage, "dialog"),
+    ],
+)
+def test_a_router_in_a_layout_of_a_page_is_inside_the_page_but_not_one_in_a_tab_or_a_dialog(
+    make_page: type[PageView], expected: str
+) -> None:
+    router = _OnePageRouter(page_shown=make_page())
+    assert router.current_path == expected
+
+
+@pytest.mark.parametrize(
+    ("make", "message"),
+    [
+        (
+            lambda: _OnePageRouter(page_shown=_TwoRoutersPage(rows=_RouterColumn())),
+            "_TwoRoutersPage holds two routers, PagesRouter and PagesRouter",
+        ),
+        (
+            lambda: MainPages(results=ResultsPage(pages=_InnerSideListRouter())),
+            "_InnerSideListRouter, inside ResultsPage, can't list its pages in the sidebar",
+        ),
+        (
+            lambda: _TrailMainView().children_views,
+            "_TrailRouter can't show its pages in a breadcrumb",
+        ),
+    ],
+)
+def test_a_router_in_a_place_that_can_t_show_its_pages_is_refused(
+    make: Callable[[], object], message: str
+) -> None:
+    with pytest.raises(ValueError, match=message):
+        make()

@@ -16,6 +16,13 @@ backends' modules included, can change in any release without an entry here.
   Qt and Textual did.
 - The `invalid_text` of a form row replaces the message of a number, date or parsed field that
   refuses its value, such as `invalid_text="From {minimum} to {maximum} fins"`.
+- A page can hold a `Router`: its pages have routes such as `results/charts`, and on the web
+  addresses such as `/results/charts?run=42`. Their entries show in a second row, below those of the
+  main pages. With three layers of pages or more, one breadcrumb replaces the inner rows, and a
+  click on the title of an inner page lists the pages beside it. `PageNavigation.TOOLBAR`,
+  `BREADCRUMB` and `NONE` on the router inside the page choose another display.
+  `Router.current_path` gives the whole route shown. See
+  [Pages inside a page](https://ehmoussi.github.io/composeui/widgets/organizing-the-window.html#pages-inside-a-page).
 - On the web, a script of the app or of a package can draw a view:
   `define_view(renderer_key="my_app.dial", web=WebWidget(folder=..., script="dial.js"))`. The script
   gets the view's fields, and can change those marked with `JS_TWO_WAY`. It can also draw the field
@@ -47,6 +54,13 @@ backends' modules included, can change in any release without an entry here.
 
 ### Changed
 
+- **Breaking:** A router that an app already has inside a page now shows the entries of its pages,
+  below those of the main pages, and `navigation` is `PageNavigation.AUTO` by default, not
+  `TOOLBAR`. Set it to `PageNavigation.NONE` to keep them hidden. `navigate` on such a router also
+  shows the page that holds it, and the two routers share one `current_query`. When the user comes
+  back to this page with its entry, it opens on its first inner page, not on the last one shown. A
+  page with two routers, and a `SIDE_LIST` router inside a page, raise `ValueError`: put the second
+  router in a tab.
 - **Breaking:** `SourceTableView.selected_ids` is no longer a `list`, but a sequence that keeps the
   two ends of a range of rows, not each id. A loop, `len`, `in`, an index, a slice, `+` and `==`
   with a list work as before. `isinstance(ids, list)` is now false, and the sequence has no `copy`

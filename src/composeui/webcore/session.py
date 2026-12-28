@@ -946,7 +946,7 @@ class WebSession(RenderTarget):
         with self.lock, self._sending_the_page():
             self._check_not_closed()
             router = self._router
-            if router is None or router.page(route) is None:
+            if router is None or not router.has_path(route):
                 return False
             router.navigate(route, query)
             return True
@@ -954,7 +954,7 @@ class WebSession(RenderTarget):
     def _shown(self) -> tuple[str, dict[str, str]] | None:
         """Get the route and query of the page shown; None for an app without pages."""
         router = self._router
-        return None if router is None else (router.current_route, dict(router.current_query))
+        return None if router is None else (router.current_path, dict(router.current_query))
 
     def _note_navigated(self, adds_entry: bool) -> None:
         self._adds_entry = self._adds_entry or adds_entry

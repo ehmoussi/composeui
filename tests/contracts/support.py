@@ -4,11 +4,26 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Literal, Optional, Protocol
 
+from composeui.core._views.navigation import entries_place
+from composeui.core.view import PageNavigation, Router
+
 if TYPE_CHECKING:
     from collections.abc import Callable
     from contextlib import AbstractAsyncContextManager
 
-    from composeui.core.view import MainView, Router, View
+    from composeui.core.view import MainView, View
+
+
+def main_router(main_view: Optional[MainView]) -> Router:
+    """Get the router of the main pages."""
+    assert main_view is not None
+    (router,) = [view for view in main_view.children_views if isinstance(view, Router)]
+    return router
+
+
+def main_rows(main_view: Optional[MainView]) -> int:
+    """Count the toolbar's rows of the main pages' entries: none with a side list."""
+    return 1 if entries_place(main_router(main_view)) is PageNavigation.TOOLBAR else 0
 
 
 class Driver(Protocol):
@@ -244,6 +259,30 @@ class Driver(Protocol):
 
     async def click_page_entry(self, router: Router, title: str) -> None:
         """Click the entry of `router`'s page `title`, as a plain click."""
+        ...
+
+    def inner_rows(self) -> list[list[str]]:
+        """Read the rows below the main router's entries, of the routers inside the page shown.
+
+        A toolbar's entries, as `page_entries` writes them, or the titles of the breadcrumb,
+        each one that opens a list of pages followed by ``" ▾"``.
+        """
+        ...
+
+    def step_separators(self) -> int:
+        """Count the angle quotes between the titles that the inner pages' breadcrumb shows."""
+        ...
+
+    async def click_step(self, title: str) -> list[str]:
+        """Click the `title` of a page in the breadcrumb.
+
+        Returns the pages of the list that it opens, as `page_entries` writes them, with
+        ``" (off)"`` after a disabled one; none for a title without a list.
+        """
+        ...
+
+    async def pick_step_page(self, title: str) -> None:
+        """Pick the page `title` in the list that `click_step` opened."""
         ...
 
     def tooltip(self, view: View, *, part: Literal["field", "label", "log"] = "field") -> str:
