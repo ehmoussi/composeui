@@ -76,7 +76,7 @@ class AutoMapMainView(MapMainView):
 
 @define_view
 class ColoredMapMainView(MainView):
-    """A map of two markers, the one at its center red, of radius 16, the other green.
+    """A map of two opaque markers, the one at its center red, of radius 16, the other green.
 
     The one at the center has a text on hover that looks like markup, and must show as text.
     """
@@ -96,4 +96,5 @@ class ColoredMapMainView(MainView):
         ],
         color_scale=ColorScale(("#ff0000", "#00ff00")),
         legend_title="Depth (km)",
+        point_opacity=1,
     )

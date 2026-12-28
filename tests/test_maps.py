@@ -102,6 +102,13 @@ def test_maps_refuse_invalid_zoom(zoom: float) -> None:
         view.zoom = zoom
 
 
+@pytest.mark.parametrize("opacity", [-0.1, 1.1, float("nan")])
+def test_maps_refuse_an_opacity_outside_0_to_1(opacity: float) -> None:
+    view = MapView()
+    with pytest.raises(ValueError, match="must be"):
+        view.point_opacity = opacity
+
+
 @pytest.mark.parametrize("automatic", [False, True])
 def test_map_state_restores_the_viewport_but_not_data_or_tile_settings(
     tmp_path: Path, automatic: bool
@@ -114,10 +121,12 @@ def test_map_state_restores_the_viewport_but_not_data_or_tile_settings(
     original.map.tiles = True
     original.map.user_agent = "Other app"
     original.map.height = 500
+    original.map.point_opacity = 1
     path = tmp_path / "map.json"
     original.save_state(path)
     saved = json.loads(path.read_text())["views"]
     assert "points" not in saved["map"]
+    assert "point_opacity" not in saved["map"]
     restored = MapMainView()
     restored.load_state(path)
     assert restored.map.center == (None if automatic else center)

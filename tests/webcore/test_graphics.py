@@ -111,6 +111,7 @@ def test_map_sends_its_points_colors_radii_and_texts_and_shows_the_legend() -> N
     view.map.color_scale = ColorScale(("#000000", "#ffffff"))
     view.map.legend_title = "Depth (km)"
     view.map.value_format = "{:.0f} km"
+    view.map.point_opacity = 0.8
     app = WebApplication(build_main_view=lambda: view)
     with _Browser(app.create_starlette_app()) as client:
         response = client.get("/")
@@ -120,6 +121,7 @@ def test_map_sends_its_points_colors_radii_and_texts_and_shows_the_legend() -> N
         assert spec["colors"] == ["#000000", "#ffffff", "#9ca3af"]
         assert spec["radii"] == [8, 3, 3]
         assert spec["texts"] == ["Deep", "", ""]
+        assert spec["opacity"] == 0.8
         figure = _element(response.text, widget)
         assert any("data-map-legend" in attrs for _tag, attrs in figure.descendants)
         assert "Depth (km)" in figure.text

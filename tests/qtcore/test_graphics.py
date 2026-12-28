@@ -163,6 +163,29 @@ def test_map_draws_its_points_in_order_by_value_and_radius_under_their_text(
     assert not widget.legend.isVisible()
 
 
+def test_map_draws_opaque_points_in_the_colors_of_the_legend(qtbot: QtBot) -> None:
+    view = MapView(
+        tiles=False,
+        zoom=12,
+        center=MapPoint(latitude=48.86, longitude=2.35),
+        points=[MapMarker(latitude=48.86, longitude=2.35, value=0, radius=16)],
+        color_scale=ColorScale(("#c00000", "#00ff00"), low=0, high=1),
+    )
+    widget = _shown_map(qtbot, view)
+
+    def middle() -> str:
+        return widget.map.grabFramebuffer().pixelColor(widget.map.rect().center()).name()
+
+    qtbot.waitUntil(lambda: _channel(widget, widget.map.width() // 2) == 0)
+    assert middle() != "#c00000"  # translucent by default: mixed with the map behind
+    # a new component, which draws the points again, as translucent as before
+    view.user_agent = "Other app"
+    qtbot.waitUntil(lambda: _channel(widget, widget.map.width() // 2) == 0)
+    assert middle() != "#c00000"
+    view.point_opacity = 1
+    qtbot.waitUntil(lambda: middle() == "#c00000")
+
+
 def test_map_draws_its_points_in_the_order_of_the_list(qtbot: QtBot) -> None:
     view = MapView(
         tiles=False,

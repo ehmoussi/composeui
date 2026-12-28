@@ -221,6 +221,8 @@ declare global {
     radii: number[] | null;
     /* each point's plain text on hover, "" for none; null: no point has one */
     texts: string[] | null;
+    /* every point's opacity, from 0 to 1 */
+    opacity: number;
     tiles: boolean;
     enabled: boolean;
   }

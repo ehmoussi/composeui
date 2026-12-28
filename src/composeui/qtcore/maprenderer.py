@@ -25,6 +25,7 @@ class MapViewLike(ViewLike, Protocol):
     color_scale: ColorScale
     legend_title: str
     value_format: str
+    point_opacity: float
     height: int
     tiles: bool
     user_agent: str
@@ -49,6 +50,7 @@ class QtMapRenderer(QtWidgetRenderer[MapViewLike, QMap]):
                 "color_scale": self._refresh_color_scale,
                 "legend_title": self._refresh_legend_title,
                 "value_format": self._refresh_value_format,
+                "point_opacity": self._refresh_point_opacity,
                 "height": self._refresh_height,
                 "tiles": self._refresh_tiles,
                 "user_agent": self._refresh_user_agent,
@@ -93,6 +95,10 @@ class QtMapRenderer(QtWidgetRenderer[MapViewLike, QMap]):
         # only the legend's ticks change, not the points
         if self._legend is not None:
             widget.legend.show_scale(view.color_scale, *self._legend, value)
+
+    @staticmethod
+    def _refresh_point_opacity(_view: MapViewLike, widget: QMap, value: float) -> None:
+        widget.root.setProperty("pointOpacity", value)
 
     def _draw(self, widget: QMap, points: list[MapPoint], scale: ColorScale) -> None:
         """Give the canvas each point's color, radius and text, and show the legend if any.
@@ -155,6 +161,7 @@ class QtMapRenderer(QtWidgetRenderer[MapViewLike, QMap]):
         self._refresh_center(view, widget, view.center)
         self._refresh_zoom(view, widget, view.zoom)
         self._refresh_points(view, widget, view.points)
+        self._refresh_point_opacity(view, widget, view.point_opacity)
 
     def _refresh_tiles(self, view: MapViewLike, widget: QMap, value: bool) -> None:
         self._configure(view, widget, view.user_agent, tiles=value)

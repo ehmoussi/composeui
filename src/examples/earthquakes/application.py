@@ -1,6 +1,10 @@
 # /// script
 # requires-python = ">=3.9"
 # dependencies = ["attrs", "composeui[web]>=0.7", "polars>=1.36.1", "typing-extensions>=4.12"]
+#
+# [tool.uv.sources.composeui]
+# git = "https://github.com/ehmoussi/composeui.git"
+# branch = "main"
 # ///
 """Review the aftershock sequences of the world's great earthquakes since 1970.
 

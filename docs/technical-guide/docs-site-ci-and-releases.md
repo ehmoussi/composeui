@@ -183,9 +183,9 @@ To release a version, for example 0.3.0:
    `pypi` (Review deployments). Each environment asks for a reviewer.
 5. Once the version is on PyPI, update the script metadata of the examples in `src/examples/`.
    Require the new minor version (`composeui[web]>=0.3`), and remove each
-   `[tool.uv.sources.composeui]` table, which pins a commit for a name that no release had. Then
-   run each command that the [examples guide](../examples-guide.md) gives for a copy of a script,
-   from an empty folder.
+   `[tool.uv.sources.composeui]` table, which takes ComposeUI from `main`, or from a commit of it,
+   for a name that no release had. Then run each command that the
+   [examples guide](../examples-guide.md) gives for a copy of a script, from an empty folder.
 
 The tag's commit must be on `main`: the workflow stops otherwise. It runs the tests again,
 then builds the package. Before it publishes, the workflow

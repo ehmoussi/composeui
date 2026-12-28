@@ -167,7 +167,8 @@ class MapView(EnlargeMixin, View):
     A `MapMarker` carries a value: `color_scale` gives it its color, and a legend under the map
     shows the scale, with `legend_title` over it and its values in `value_format`. A map whose
     points have no value shows them in blue, without a legend. A marker also sets its radius,
-    and a text that shows while the pointer is over it.
+    and a text that shows while the pointer is over it. The points are translucent, unless
+    `point_opacity` is 1.
     """
 
     _renderer_key = "map"
@@ -193,6 +194,13 @@ class MapView(EnlargeMixin, View):
     #: how the legend writes the values, e.g. "{:.0f}"; "": the digits that tell them apart
     value_format: str = attrs.field(
         default="", validator=[_check_value_format], metadata={OMIT: True}
+    )
+    #: the opacity of every point: 0 is invisible, and 1 gives the colors of the legend
+    point_opacity: float = attrs.field(
+        default=0.55,
+        converter=float,
+        validator=attrs.validators.and_(attrs.validators.ge(0), attrs.validators.le(1)),
+        metadata={OMIT: True},
     )
     height: int = attrs.field(default=400, validator=attrs.validators.ge(1), metadata={OMIT: True})
     #: False draws only the points, without any network requests for tiles

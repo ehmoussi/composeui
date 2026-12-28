@@ -498,8 +498,9 @@ See https://ehmoussi.github.io/composeui/user-guide/building-views.html#structur
 - **Use `MapView` for geographic points**, not `ChartView`: `MapPoint(latitude=...,
   longitude=...)`, or `MapMarker(..., value=..., radius=..., text=...)`. `color_scale` colors
   each `value`, and a legend shows the scale. `radius` is in pixels. `text` shows on hover, as
-  plain text. `center=None` and `zoom=None` fit the points. The study saves the viewport, not
-  the points: build them again from the model after a load. Textual shows no map. Follow
+  plain text. The points are translucent: set `point_opacity=1` on the map for the colors of the
+  legend. `center=None` and `zoom=None` fit the points. The study saves the viewport, not the
+  points: build them again from the model after a load. Textual shows no map. Follow
   OpenStreetMap's tile policy.
   See https://ehmoussi.github.io/composeui/widgets/maps.html
 - **Use `MeshView` for a 3D mesh,** with the `mesh` extra (the `vtk` extra on Qt): assign a
