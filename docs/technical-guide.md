@@ -75,6 +75,7 @@ This guide explains how ComposeUI works and how to contribute to it. To build an
     [Add a widget](technical-guide/extending.md#add-a-widget)
   - <a id="add-a-widget-from-another-package" name="add-a-widget-from-another-package"></a>
     [Add a widget from another package](technical-guide/extending.md#add-a-widget-from-another-package)
+    - [Add scripts to a web renderer](technical-guide/extending.md#add-scripts-to-a-web-renderer)
   - <a id="add-a-backend" name="add-a-backend"></a>
     [Add a backend](technical-guide/extending.md#add-a-backend)
 - <a id="development" name="development"></a>

@@ -184,10 +184,11 @@ The backends then find the view's renderer:
 - **A script of its own on the web, without a web renderer.** Give the view's script to
   `define_view(web=WebWidget(...))`, and leave out the `web` entry point (see
   [Writing a JavaScript widget](../user-guide/javascript-widgets.md)). The script comes before a web
-  renderer of the same key. A web renderer of a package adds no script to the page: it writes HTML
-  that ComposeUI's scripts already handle. On Qt and Textual, the package's renderer comes before
+  renderer of the same key. On Qt and Textual, the package's renderer comes before
   the one of the view that the class subclasses. As the fields that the class adds are then data, a
   forgotten handler raises no error.
+- **Scripts and stylesheets for a web renderer.** The class names them in `page_files`. See
+  [Add scripts to a web renderer](#add-scripts-to-a-web-renderer).
 - **No `hx-sync` on a control that acts, nor on an element around it.** htmx reads it from the
   closest one that has it. The page sends each `hx-post` at once, and the server handles them in the
   order of the user's clicks. With `hx-sync="this:queue all"`, a button holds a click until the
@@ -197,6 +198,154 @@ The backends then find the view's renderer:
 - **One minor version.** The renderers' base classes, such as `QtWidgetRenderer` and
   `WebRenderer`, are not in the API and can change in any release. Pin ComposeUI to one minor
   version, such as `composeui>=0.7,<0.8`.
+
+### Add scripts to a web renderer
+
+For most widgets, a script with `define_view(web=WebWidget(...))` is enough, and its contract is
+smaller (see [Writing a JavaScript widget](../user-guide/javascript-widgets.md)). Write a web
+renderer when the server must write the widget's HTML, or answer events of its own.
+
+The renderer names its files in `page_files`. This one shows a knob that a click turns. The example
+is in one block to be short. In a package, put the view in its own module, and the renderer and
+`RENDERERS` in the module that the `web` entry point names. Then an app without the `web` extra can
+import the view.
+
+```python
+from __future__ import annotations
+
+from collections.abc import Mapping
+from pathlib import Path
+
+import attrs
+from markupsafe import Markup
+
+import composeui as cui
+from composeui.webcore.markup import Html
+from composeui.webcore.pagefiles import WebFiles
+from composeui.webcore.webrenderer import WebRenderer, is_index
+
+
+@cui.define_view(renderer_key="acme_knob.knob")
+class KnobView(cui.View):
+    """A knob that the user turns to pick a number."""
+
+    value: int = 0
+    turned: cui.Signal[int] = attrs.field(factory=cui.Signal)
+
+
+class KnobRenderer(WebRenderer[KnobView]):
+    _role = "knob"
+    page_files = WebFiles(
+        folder=Path(__file__).parent / "static",
+        scripts=("knob.js",),
+        stylesheets=("knob.css",),
+    )
+
+    def __init__(self, view: KnobView) -> None:
+        super().__init__(view)
+        self._refresh_dispatcher.update({"value": self._mark_dirty})
+
+    def to_html(self, *, oob: bool = False) -> Markup:
+        return Html(
+            '<div {}><acme-knob><input type="hidden" name="value" value="{}"'
+            ' hx-post="/_composeui/widget/{}" hx-trigger="knob-moved"'
+            ' data-post-event hx-swap="none"{}></acme-knob></div>'
+        ).format(
+            self._root_attributes(oob=oob),
+            self._view.value,
+            self.widget_id,
+            Markup("" if self.is_enabled else " disabled"),
+        )
+
+    def dispatch(self, event: str, form: Mapping[str, str]) -> None:
+        value = form.get("value", "")
+        if event != "knob-moved" or not is_index(value):
+            super().dispatch(event, form)  # refuses the post
+        self._view.value = int(value)
+        self._view.turned.emit(self._view.value)
+
+
+RENDERERS = {"acme_knob.knob": KnobRenderer}
+```
+
+Its script, `static/knob.js`, defines the element `<acme-knob>`:
+
+```javascript
+/* static/knob.js */
+customElements.define("acme-knob", class extends HTMLElement {
+  connectedCallback() {
+    const input = this.querySelector("input");
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "btn";
+    button.id = this.parentElement.id + "-button";
+    button.disabled = input.disabled;
+    button.textContent = input.value;
+    button.onclick = () => {
+      input.value = Number(input.value) + 1;
+      input.dispatchEvent(new Event("knob-moved"));
+    };
+    this.append(button);
+  }
+});
+```
+
+Its stylesheet, `static/knob.css`, gives it a shape:
+
+```css
+/* static/knob.css */
+acme-knob .btn { border-radius: 50%; width: 4rem; height: 4rem; }
+```
+
+- **The page loads the files itself,** when it shows the first widget that needs them, and once for
+  all of them: the stylesheets, then the scripts in their order. A script is a JavaScript module.
+- **Write the root tag with `_root_attributes`.** It names the files to the page. Use a tag that can
+  hold others, such as `<div>`: a message takes the place of its content when a script doesn't load.
+  Put each text in a tag of its own: the page can't hide a text directly in the root.
+- **Use a custom element.** Each answer that changes the widget replaces its HTML, also what the
+  script drew there. The browser then calls `connectedCallback` for the new element, and
+  `disconnectedCallback` for the old one. Code that runs once, as the page loads, misses the new
+  HTML.
+- **Give an id to what takes the focus.** The answer to a key press replaces the button too. The
+  page gives the focus back to the element of the same id.
+- **Show a disabled view as disabled.** `is_enabled` also counts the containers around the view. The
+  server refuses the events of a disabled view.
+- **Name only the first script when the scripts import each other.** The scripts of the list share
+  what they define through custom elements or `window`.
+- **`data-post-event` posts the event's name,** here `knob-moved`, which `dispatch` gets.
+- **Check what the browser sends.** The user can post any text: here, `dispatch` refuses what isn't
+  a whole number.
+- **Anyone who reaches the server can read the scripts, styles, JSON, fonts and images of
+  `folder`.** Keep nothing else in it, and include it in the wheel.
+
+The page runs no code written in the HTML. The security policy refuses inline scripts, handlers and
+`<style>` elements. htmx refuses the code that it would evaluate, also when the app agrees to
+`eval`. The browser's console shows an error. Put the code in the script instead:
+
+| In the HTML | Instead |
+| --- | --- |
+| `<script>`, with code or a `src` | Put the code in `knob.js`, or name the file in `scripts`. |
+| `onclick="..."`, `hx-on:click="..."` | Listen in `connectedCallback`, as above. |
+| `hx-vals="js:..."` | Set the value of a hidden `<input>` before the event. |
+| A filter in `hx-trigger`, such as `click[ctrlKey]` | Test it in the script, then dispatch an event of your own. |
+| `<style>` | Put the rules in `knob.css`. A `style="..."` attribute works. |
+
+With `js:` or a filter, htmx still sends the request: without the values, or at each event.
+
+When the script needs more, such as images of another site, give `needs` to `WebFiles`, as for a
+[`WebWidget`](../user-guide/javascript-widgets.md#ask-for-what-the-page-refuses):
+
+```python
+page_files = WebFiles(
+    folder=Path(__file__).parent / "static",
+    scripts=("knob.js",),
+    needs=cui.PageNeeds(images_from=["https://images.acme.com"]),
+)
+```
+
+The app agrees with the same `PageNeeds` in `WebSettings(page_needs=...)`. Until then, a message
+takes the widget's place, the server refuses its events, and the log gives the line to write. The
+agreement opens the policy of the whole page, not of the widget alone.
 
 ## Add a backend
 

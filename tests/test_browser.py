@@ -272,6 +272,8 @@ from tests.tables import (
     StyledTablesMainView,
 )
 from tests.tabs import TabsMainView
+from tests.turn import FILES as TURN_FILES
+from tests.turn import TurnRenderer, TurnView, install_turn_package
 from tests.vertical import VerticalMainView
 from tests.workers import OpacityMainView, WorkersMainView
 
@@ -20574,6 +20576,156 @@ def test_a_script_and_its_stylesheet_load_again_after_the_network_fails(knob_pag
     expect(page.get_by_text("This widget can't be shown.")).to_be_hidden()
 
 
+@define_view
+class _TurnMainView(MainView):
+    left: TurnView = child(TurnView, name="left")
+    right: TurnView = child(TurnView, name="right")
+    reset: ButtonView = child(ButtonView, text="Reset")
+    show: ButtonView = child(ButtonView, text="Show another")
+    other: TurnView = child(TurnView, name="other", is_visible=False)
+
+    @override
+    def __attrs_post_init__(self) -> None:
+        super().__attrs_post_init__()
+        self.reset.clicked.connect(lambda: setattr(self.left, "value", 0))
+        self.show.clicked.connect(lambda: setattr(self.other, "is_visible", True))
+
+
+@pytest.fixture
+def turn_context(browser: Browser, tmp_path: Path, packages: None) -> Iterator[BrowserContext]:
+    """Open an app with the widgets of a package whose web renderer adds its files to the page."""
+    del packages  # its own `sys.path`
+    install_turn_package(tmp_path)
+    app = WebApplication(build_main_view=_TurnMainView).create_starlette_app()
+    with _serve(app) as url, browser.new_context(base_url=url) as context:
+        yield context
+
+
+def _turn_outline(page: Page) -> str:
+    outline: str = page.locator("test-turn").first.evaluate("e => getComputedStyle(e).outlineColor")
+    return outline
+
+
+def test_a_package_s_renderer_adds_its_files_to_the_page_once(turn_context: BrowserContext) -> None:
+    page = turn_context.new_page()
+    asked: list[str] = []
+    page.on("request", lambda request: asked.append(request.url.rsplit("/", 1)[1]))
+    page.goto("/")
+    with _posted(page):
+        page.get_by_role("button", name="Turn left").click()
+    expect(page.get_by_text("left is at 1")).to_be_visible()
+    assert _turn_outline(page) == "rgb(4, 5, 6)"
+
+    # the answer replaced the HTML: the script draws in the new one
+    with _posted(page):
+        page.get_by_role("button", name="Turn left").click()
+    expect(page.get_by_text("left is at 2")).to_be_visible()
+    page.get_by_role("button", name="Reset").click()
+    expect(page.get_by_text("left is at 0")).to_be_visible()
+    page.get_by_role("button", name="Show another").click()
+    page.get_by_role("button", name="Turn other").click()
+    expect(page.get_by_text("other is at 1")).to_be_visible()
+
+    assert [asked.count(name) for name in ("turn.css", "steps.js", "turn.js")] == [1, 1, 1]
+    assert page.evaluate("window.turnRuns") == 1
+
+
+def test_a_package_s_files_load_again_after_the_network_fails(turn_context: BrowserContext) -> None:
+    page = turn_context.new_page()
+    asked: list[str] = []
+
+    def fail_once(route: Route) -> None:
+        asked.append(route.request.url.rsplit("/", 1)[1])
+        if "?retry=" in route.request.url:
+            route.continue_()
+        else:
+            route.abort()
+
+    page.route(re.compile(r"/(turn|steps)\.(js|css)"), fail_once)
+    page.goto("/")
+    page.get_by_role("button", name="Turn right").click()
+    expect(page.get_by_text("right is at 1")).to_be_visible()
+    assert _turn_outline(page) == "rgb(4, 5, 6)"
+    expect(page.get_by_role("alert").filter(has_text="can't be shown")).to_have_count(0)
+    # the stylesheet, then each script once the one before ran
+    names = ("turn.css", "steps.js", "turn.js")
+    assert asked == [name + retry for name in names for retry in ("", "?retry=1")]
+
+
+def test_a_package_s_stylesheet_that_never_came_loads_with_the_next_widget(
+    turn_context: BrowserContext,
+) -> None:
+    page = turn_context.new_page()
+    page.route(re.compile(r"/turn\.css"), lambda route: route.abort())
+    page.goto("/")
+    turn = page.get_by_role("button", name="Turn left")
+    expect(turn).to_be_visible(timeout=15_000)  # without its style, rather than not at all
+    page.unroute(re.compile(r"/turn\.css"))
+    page.get_by_role("button", name="Show another").click()
+    _eventually(lambda: _assert_in(_turn_outline(page), ["rgb(4, 5, 6)"]))
+
+
+def test_a_package_s_script_that_fails_as_it_runs_runs_once(turn_context: BrowserContext) -> None:
+    page = turn_context.new_page()
+    messages: list[str] = []
+    page.on("console", lambda message: messages.append(message.text))
+    code = "window.runs = (window.runs || 0) + 1; undefined.turn();"
+    page.route(
+        re.compile(r"/turn\.js"),
+        lambda route: route.fulfill(body=code, content_type="text/javascript"),
+    )
+    page.goto("/")
+    failed = page.get_by_role("alert").filter(has_text="Reload the page to try again.")
+    expect(failed).to_have_count(2)
+    assert page.evaluate("window.runs") == 1
+    assert any("reading 'turn'" in message for message in messages)  # the script's own error
+
+
+def test_a_message_takes_the_place_of_a_package_s_widget_until_its_files_load(
+    turn_context: BrowserContext,
+) -> None:
+    page = turn_context.new_page()
+    is_down = True
+
+    def fail(route: Route) -> None:
+        if is_down:
+            route.abort()
+        else:
+            route.continue_()
+
+    page.route(re.compile(r"/turn\.js"), fail)
+    page.goto("/")
+    failed = page.get_by_role("alert").filter(has_text="Reload the page to try again.")
+    expect(failed).to_have_count(2, timeout=15_000)
+    expect(page.get_by_text("left is at 0")).to_be_hidden()
+
+    # another widget of the package, once the network is back, brings the others back too, shown
+    # as the script draws in them: it can measure them
+    is_down = False
+    page.get_by_role("button", name="Show another").click()
+    expect(page.get_by_text("other is at 0")).to_be_visible()
+    expect(failed).to_have_count(0)
+    expect(page.get_by_text("Kept hidden").first).to_be_hidden()
+    page.get_by_role("button", name="Turn left").click()
+    expect(page.get_by_text("left is at 1")).to_be_visible()
+    assert page.evaluate("window.turnWidths.every((width) => width > 0)")
+
+
+def test_a_message_takes_the_place_of_a_package_s_widget_that_the_app_refuses(
+    turn_context: BrowserContext, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    files = attrs.evolve(TURN_FILES, needs=PageNeeds(eval=True))
+    monkeypatch.setattr(TurnRenderer, "page_files", files)
+    page = turn_context.new_page()
+    page.goto("/")
+    refused = page.get_by_role("alert").filter(has_text="the app doesn't allow what it needs")
+    expect(refused).to_have_count(2)
+    expect(page.get_by_text("left is at 0")).to_be_hidden()
+    page.get_by_role("button", name="Show another").click()  # the rest of the page works
+    expect(refused).to_have_count(3)
+    assert page.evaluate("window.turnRuns") is None
+
+
 def test_a_script_draws_the_field_of_a_form_row(browser: Browser) -> None:
     """Its label names it, and its script knows when the row's check refuses the value."""
     app = WebApplication(build_main_view=KnobFormMainView).create_starlette_app()
@@ -21103,6 +21255,13 @@ def test_a_widget_runs_only_a_script_of_a_widget_s_folder(knob_page: Page) -> No
           <div data-hidden="false" data-enabled="true" hidden></div></div>`)"""
     )
     expect(page.get_by_text("Refused")).to_be_visible()
+    page.evaluate(
+        """() => document.body.insertAdjacentHTML("beforeend",
+          `<div data-page-files='{"stylesheets": [],
+            "scripts": ["/_composeui/widget-files/../static/cally.js"]}'
+            data-page-files-message="Refused files"><p>x</p></div>`)"""
+    )
+    expect(page.get_by_text("Refused files")).to_be_visible()
     assert page.evaluate("customElements.get('calendar-date') === undefined")
 
 

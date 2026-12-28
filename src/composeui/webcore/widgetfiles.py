@@ -1,4 +1,6 @@
-"""The route of the files that a script of the app or of a package uses (`WebWidget`, `WebCell`).
+"""The route of the files that a script of the app or of a package uses.
+
+They are those of a `WebWidget`, a `WebCell` or the `WebFiles` of a web renderer.
 
 The browser asks for each one again at each page, as it can change while the server runs, and gets
 it only when it changed. The address holds no version: a script names its other files by their
@@ -16,6 +18,7 @@ from starlette.staticfiles import NotModifiedResponse
 from composeui.core._files import folder_file
 from composeui.core.registry import web_widget
 from composeui.core.webwidget import WIDGET_SUFFIXES
+from composeui.webcore.pagefiles import page_folder
 
 if TYPE_CHECKING:
     from starlette.requests import Request
@@ -39,11 +42,13 @@ async def web_widget_file(request: Request) -> Response:
 
 
 def _answer(request: Request) -> Response:
-    widget = web_widget(request.path_params["key"])
+    key = request.path_params["key"]
+    widget = web_widget(key)
+    folder = page_folder(key) if widget is None else widget.folder
     path = (
         None
-        if widget is None
-        else folder_file(widget.folder, request.path_params["name"], WIDGET_SUFFIXES)
+        if folder is None
+        else folder_file(folder, request.path_params["name"], WIDGET_SUFFIXES)
     )
     if path is None:
         return PlainTextResponse("Not Found", status_code=404)

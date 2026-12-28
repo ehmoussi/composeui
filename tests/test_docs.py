@@ -22,7 +22,7 @@ import pytest
 from packaging.version import Version
 
 import composeui
-from composeui.core import view
+from composeui.core import registry, view
 from composeui.core.registry import RendererType
 
 if TYPE_CHECKING:
@@ -49,14 +49,15 @@ SKILL = DOCS / "_site" / "skills" / "composeui" / "SKILL.md"
 FENCE = re.compile(
     r"^(?P<indent> *)```python\n(?P<code>.*?)^(?P=indent)```$", re.MULTILINE | re.DOTALL
 )
-#: a script of a page's example, which names its file in its first line
+#: a script or a stylesheet of a page's example, which names its file in its first line
 SCRIPT = re.compile(
-    r"^```javascript\n(?P<code>/\* (?P<path>[\w./]+) \*/\n.*?)^```$", re.MULTILINE | re.DOTALL
+    r"^```(?:javascript|css)\n(?P<code>/\* (?P<path>[\w./]+) \*/\n.*?)^```$",
+    re.MULTILINE | re.DOTALL,
 )
 
 
 def _write_scripts(folder: Path) -> None:
-    """Write the scripts of the pages' examples in `folder`, beside the example that names them."""
+    """Write the files that the pages' examples name in `folder`, beside the examples."""
     for page in PAGES:
         for match in SCRIPT.finditer(page.read_text(encoding="utf-8")):
             path = folder / match["path"]
@@ -261,6 +262,8 @@ def test_each_complete_example_runs(
                 pytest.importorskip(alias.name)
     monkeypatch.chdir(tmp_path)
     _write_scripts(tmp_path)
+    # its scripts are in another folder at each run, which one key can't name twice
+    monkeypatch.setattr(registry, "_web_widgets", dict(registry._web_widgets))  # noqa: SLF001 (put back after the run)
     # an example runs outside an app, whatever app a test built before it in this process
     monkeypatch.setattr("composeui.core.application._Running.backend", None)
     tests = [

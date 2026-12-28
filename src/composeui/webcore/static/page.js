@@ -128,7 +128,7 @@
     var widgets = window.ComposeUI.widgets;
     if (widgets !== undefined) {
       widgets.sync();
-    } else if (document.querySelector("[data-web-widget], [data-web-cell]") !== null) {
+    } else if (document.querySelector("[data-web-widget], [data-web-cell], [data-page-files]") !== null) {
       loadLibrary(widgetsLoader, /** @type {string} */ (PAGE_SCRIPT.dataset.widgets), syncWidgets);
     }
   }

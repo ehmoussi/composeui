@@ -14,7 +14,6 @@ from __future__ import annotations
 import json
 import logging
 import math
-import threading
 from typing import TYPE_CHECKING, Any, Final, cast
 from urllib.parse import quote
 
@@ -30,14 +29,9 @@ from composeui.core._views.base import (
 )
 from composeui.core.registry import web_widget
 from composeui.core.view import CONVERTER, FormRowView, View
-from composeui.core.webwidget import (
-    JS_TWO_WAY,
-    NO_NEEDS,
-    joined_needs,
-    missing_needs,
-    needs_code,
-)
+from composeui.core.webwidget import JS_TWO_WAY
 from composeui.webcore.markup import Html
+from composeui.webcore.pagefiles import failed_text, is_agreed, log_refused, refused_text
 from composeui.webcore.webrenderer import _WHOLE, UnsupportedEventError, WebRenderer
 
 if TYPE_CHECKING:
@@ -45,12 +39,9 @@ if TYPE_CHECKING:
 
     from attrs import AttrsInstance
 
-    from composeui.core.webwidget import PageNeeds, WebWidget
+    from composeui.core.webwidget import WebWidget
 
 _LOGGER = logging.getLogger("COMPOSEUI")
-#: the views that the log said don't show, by key, each with what the app has to agree to
-_REFUSED: set[tuple[str, str]] = set()
-_REFUSED_LOCK = threading.Lock()
 #: what the page knows of the view beside its own fields: shown, enabled, its tooltip
 _STATE: Final = ""
 #: the fields of a form row that its script's element follows: its label, and its error
@@ -162,27 +153,6 @@ def posted_value(text: str, value_type: Any) -> tuple[Any, str] | None:
         return (value, shown) if _is_same(read_json(shown), posted) else None
     except _BAD_STATE_ERRORS:
         return None
-
-
-def is_agreed(widget: WebWidget, agreed: PageNeeds) -> bool:
-    """Tell whether the app agreed to all that the script of `widget` needs."""
-    return widget.needs == NO_NEEDS or missing_needs(widget.needs, agreed) == NO_NEEDS
-
-
-def log_refused(name: str, key: str, widget: WebWidget, agreed: PageNeeds) -> None:
-    """Log once what to write for the app to agree to what the script of `name` needs."""
-    # with what the app agreed to before: the line replaces its own
-    code = needs_code(joined_needs(agreed, widget.needs))
-    with _REFUSED_LOCK:
-        if (key, code) in _REFUSED:
-            return
-        _REFUSED.add((key, code))
-    _LOGGER.error(
-        "%s doesn't show: its script needs more than the page allows. If you agree, write"
-        " this in the app's WebSettings: page_needs=%s",
-        name,
-        code,
-    )
 
 
 def files_html(key: str, widget: WebWidget) -> Markup:
@@ -303,7 +273,7 @@ class WebWidgetRenderer(WebRenderer[View]):
         key, widget = self._key, self._widget
         has_agreement = self._is_agreed
         if not has_agreement:
-            log_refused(type(self._view).__name__, key, widget, self._agreed_needs)
+            log_refused(type(self._view).__name__, key, widget.needs, self._agreed_needs)
         # without its files, the page's script leaves the message in the widget's place
         files = files_html(key, widget) + Markup(' aria-busy="true"')
         tr = self._view.tr
@@ -318,27 +288,21 @@ class WebWidgetRenderer(WebRenderer[View]):
             widget_id=self.widget_id,
             files=files if has_agreement else "",
             hidden=Markup(" hidden") if has_agreement else "",
-            failed=tr("This widget can't be shown. Reload the page to try again.")
-            if has_agreement
-            else tr("This widget can't be shown: the app doesn't allow what it needs."),
+            failed=failed_text(tr) if has_agreement else refused_text(tr),
             parts=Markup("").join(
                 self._part_html(name, oob=False) for name in (_STATE, *self._fields)
             ),
         )
 
     @property
-    def _agreed_needs(self) -> PageNeeds:
-        return NO_NEEDS if self._target is None else self._target.page_needs
-
-    @property
     def _is_agreed(self) -> bool:
         """Whether the app agreed to all that the script needs: else the page draws nothing."""
-        return is_agreed(self._widget, self._agreed_needs)
+        return is_agreed(self._widget.needs, self._agreed_needs)
 
     @property
     @override
-    def takes_events(self) -> bool:
-        return super().takes_events and self._is_agreed
+    def has_agreement(self) -> bool:
+        return self._is_agreed and super().has_agreement
 
     def _part_html(self, name: str, *, oob: bool) -> Markup:
         """Get the element that holds the value of the field `name`, or the view's state."""

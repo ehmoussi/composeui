@@ -17,7 +17,8 @@ swaps that the scripts handle.
     check-all box, a large table's scroll windows, and its clipboard.
   - `charts.js` loads with uPlot, `maps.js` with deck.gl, and `meshes.js` with vtk.js, once
     the page shows the first chart, map or mesh. `widgets.js` loads once the page shows the first
-    view that an app's own script draws.
+    view or cell that a script of the app or of a package draws, or the first widget whose renderer
+    names `page_files`.
 - **Compressed once, kept by the browser.** `CompressedStaticFiles` (`staticfiles.py`) reads and
   compresses each file at gzip level 9 at its first request, in a thread, and keeps both forms in
   memory: about 6 MB for all of them. `GZipMiddleware` would compress a file again at each
@@ -366,10 +367,20 @@ swaps that the scripts handle.
 - **A file that doesn't load.** `widgets.js` asks for the script or the stylesheet again after 0.5,
   1 and 2 seconds, each time at another address (`?retry=1`): a browser can keep a failed import at
   its address. A widget that shows later goes on from the last address. It doesn't ask again for a
-  script whose own code is wrong, such as a syntax error. A file that the script imports itself
-  keeps its address, so it may not load again.
+  script whose own code is wrong, such as a syntax error or an error as it runs. A file that the
+  script imports itself keeps its address, so it may not load again.
+- **The files of a package's web renderer.** `WebFiles` (`pagefiles.py`) writes their addresses in
+  the root tag, as `data-page-files`, so that an answer that brings the first widget brings them
+  too. `widgets.js` loads each list once, and runs nothing else: htmx and the custom elements do the
+  rest. An address holds a digest of the folder's path, not a view's key: two renderers that name
+  one script of a folder have one address for it, and the page runs it once. A second run would
+  fail, as an element can't be defined twice. When a script doesn't load, the page hides the HTML
+  behind a message. The next widget that needs the files asks for them again, and brings the others
+  back. When the app doesn't agree to their `needs`, `data-page-files` is empty: the page shows the
+  message, and the server refuses the events of the widget and of the views in it
+  (`has_agreement`).
 - **The files.** `GET /_composeui/widget-files/{key}/{name}` (`widgetfiles.py`) serves a file of the
-  folder of a `WebWidget`, a view's or a `WebCell`, once Python builds it. It
+  folder of a `WebWidget`, a `WebCell` or a renderer's `WebFiles`, once Python builds it. It
   refuses a hidden file, a file whose type isn't in
   a short list, and a path or a link out of the folder. The browser asks for the file again at each
   page and gets 304 when it didn't change: an address with a version would not reach the files that
