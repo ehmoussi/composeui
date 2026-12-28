@@ -50,7 +50,7 @@ options, such as `--language` and `-f FILE`.
 | [`earthquakes/application.py`](../src/examples/earthquakes/application.py) | web | The earthquakes dashboard grown into an application: pages grouped in sections of a side list, the aftershock sequences of a catalogue of a million events, a tree beside a record table with a menu and details on each row, a form dialog, a confirm dialog, a SQLite study, a notification, a French translation |
 | [`dataexplorer.py`](../src/examples/dataexplorer.py) | web | A profile of a CSV or Parquet file, or of the earthquake catalogue: a drop area, a reusable task, a summary of each column, a histogram, a heatmap of correlations, a large table colored by a scale and exported, pandas or Polars through Narwhals |
 | [`earthquakes/analysis_app.py`](../src/examples/earthquakes/analysis_app.py) | web | A notebook's functions given an app: a module without ComposeUI, called in a task that keeps the latest choice only, a Matplotlib figure as an image, a click on a log chart, a Markdown report downloaded with its figures |
-| [`velib.py`](../src/examples/velib.py) | web | Paris's bike-sharing stations live: a service that reads a feed for every session, a repeating task, metrics and their trend, a map and a chart updated at each reading, a map and a table that share one selection, alarms in a table with cell states and a button, a history the app keeps |
+| [`velib.py`](../src/examples/velib.py) | web | Paris's bike-sharing stations live: a service that reads a feed for every session, a repeating task, metrics and their trend, a map and a chart updated at each reading, a map and a table that share one selection, districts colored by value, alarms in a table with cell states and a button, a history the app keeps |
 | [`heatsink/study.py`](../src/examples/heatsink/study.py) | web | A design study of a heat sink: a checked form and its drawing, a sweep, a grid, or a Monte-Carlo draw set in a table, a job stopped and continued, points in a SQLite study, curves with a limit, a heatmap, a histogram, a report with its figure |
 | [`heatsink/monitor.py`](../src/examples/heatsink/monitor.py) | textual | An external solver followed from a terminal: its input file written from a form, a table of the case's files, its output in a console, its residuals on a log scale as they come, a clean stop, an option of the app's own |
 | [`heatsink/results.py`](../src/examples/heatsink/results.py) | qt | The results of a computation in 3D: VTU files read with VTK, a mesh colored by its groups or by a field with its legend, a stress on the cells' corners, a group among the other cells, a deformation, preset views, two results compared under one camera, an image, and a curve along a fin's height |
@@ -390,9 +390,9 @@ on the chart, change the region, and open the report, without a window.
 
 ## Vélib' live
 
-[`velib.py`](../src/examples/velib.py) follows the Vélib' bike-sharing stations of Paris as
-their state changes. It reads the open data feed of Vélib' Métropole every minute, and shows
-the bikes available and the empty and full stations.
+[`velib.py`](../src/examples/velib.py) follows the Vélib' bike-sharing stations of Paris as their
+state changes. It reads the open data feed of Vélib' Métropole every minute, and shows the bikes
+available, the empty and full stations, and the districts of Paris that lack bikes.
 
 From the repository root, select the extra for the backend you want to run.
 
@@ -402,8 +402,8 @@ uv run --extra pyside6 python -m examples.velib --backend qt
 uv run --extra tui python -m examples.velib --backend textual
 ```
 
-From a directory with a copy of the script, run one of these commands. uv installs the
-dependencies declared in the script, ComposeUI included. The script has 578 lines.
+From a directory with a copy of the script, run one of these commands. uv installs the dependencies
+declared in the script, ComposeUI included. The script has 674 lines.
 
 ```bash
 uv run velib.py
@@ -411,10 +411,10 @@ uv run --with "composeui[pyside6]" velib.py --backend qt
 uv run --with "composeui[tui]" velib.py --backend textual
 ```
 
-The app needs an internet connection: it reads the feed, and has no recorded data to run
-without it. It shows the time of Paris, which needs the time zones of the `tzdata` package on
-Windows. uv installs it; without uv, run `pip install tzdata`. To serve the app on the web
-alone, for example behind a reverse proxy, run this command:
+The app needs an internet connection: it reads the feed and the outlines of the districts. It has no
+recorded data to run without the feed. It shows the time of Paris, which needs the time zones of the
+`tzdata` package on Windows. uv installs it; without uv, run `pip install tzdata`. To serve the app
+on the web alone, for example behind a reverse proxy, run this command:
 
 ```bash
 uv run --extra web uvicorn examples.velib:create_app --factory
@@ -436,6 +436,14 @@ It shows:
   chart of the bikes available. A station's name shows on hover. A click on a station selects it,
   and opens the "Stations" tab: the map and the table there
   [share one selection](widgets/maps.md#select-points). Textual has no map: it leaves it out.
+- the 20 districts of Paris as [areas](widgets/maps.md#areas-colored-by-value) of the same map,
+  under the stations. Their color is their share of empty stations, without the stations closed for
+  works. The service reads their outlines once, in GeoJSON, and colors them at each reading. When it
+  can't read them, the map shows the stations alone, and the service tries again after the next
+  reading. A click on a district opens the "Stations" tab, and filters its table to show the
+  stations of this district. The map marks the district as long as the table shows it alone. A
+  second click shows every station again. A station's code gives its district: a few stations stand
+  just across the border. The stations of the suburbs have no district.
 - two [tabs](widgets/tabs-and-panes.md#tabs). The "Alarms" tab shows in its badge
   the number of alarms that wait for the user.
 - a table of alarms whose state shows in a badge
@@ -446,23 +454,29 @@ It shows:
   ([Widgets in cells](widgets/table-cells.md#widgets-in-cells)). When its station alarms again
   before that, the new alarm is critical at once. The sessions share the alarms: an alarm
   acknowledged in a session shows so in the others. A station closed for works raises no alarm.
-- a [large table](widgets/large-tables.md) of every station with its mechanical
-  bikes, e-bikes and free docks. The stations selected in it show over time in a
-  [chart](widgets/chart-axes.md#dates-and-times).
+- a [large table](widgets/large-tables.md) of every station with its district, mechanical bikes,
+  e-bikes and free docks. The user
+  [filters it](widgets/large-tables.md#sorting-and-filtering-a-large-table) by name and by district.
+  The stations selected in it show over time in a [chart](widgets/chart-axes.md#dates-and-times).
 - a [most height](widgets/tables.md#a-table-of-records) on both tables: their rows scroll
   inside them, not the page.
 - a history that the app keeps in memory: the last 1,440 readings, a day or two. It starts
   empty at each start of the app, as the feed has no history.
 - a `create_app` function for a server, beside `run` for the three backends.
 
-The web draws the table, the charts and the map's points again at each reading. Empty and full
-stations are dots of the same color: the map doesn't show which is which.
+The web draws the table, the charts, the map's points and the colors of the districts again at each
+reading. The page gets the outlines of the districts once. Empty and full stations are dots of the
+same color: the map doesn't show which is which. A district's color counts the empty stations only.
 
 Vélib' Métropole publishes the
-[feed](https://www.velib-metropole.fr/donnees-open-data-gbfs-du-service-velib-metropole) under
-the [Open Database License (ODbL)](https://opendatacommons.org/licenses/odbl/1-0/). The tests
-and the screenshots use a [recording of the feed](../src/examples/velib-sample.json.gz), which
-stays under the ODbL ([notice](../src/examples/velib-sample-NOTICE.md)).
+[feed](https://www.velib-metropole.fr/donnees-open-data-gbfs-du-service-velib-metropole) under the
+[Open Database License (ODbL)](https://opendatacommons.org/licenses/odbl/1-0/). The City of Paris
+publishes the
+[outlines of the districts](https://opendata.paris.fr/explore/dataset/arrondissements/) under the
+same license. The tests and the screenshots use a
+[recording of the feed](../src/examples/velib-sample.json.gz) and a
+[recording of the outlines](../src/examples/velib-districts.json.gz). Both stay under the ODbL
+([notice](../src/examples/velib-sample-NOTICE.md)).
 
 ## Heat sink study
 

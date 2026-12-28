@@ -273,6 +273,7 @@ def _quickstart(main_view: Any, _model: Optional[Model]) -> None:
 
 
 _VELIB_SAMPLE = Path(velib.__file__).with_name("velib-sample.json.gz")
+_VELIB_DISTRICTS = _VELIB_SAMPLE.with_name("velib-districts.json.gz")
 #: stations of the recording whose bikes change most, followed in the chart
 _VELIB_FOLLOWED = ("3011", "14035", "15026")
 
@@ -289,13 +290,17 @@ def _gallery_web(page: Page) -> None:
 
 def _velib_setup() -> None:
     """Replay the recording of the Vélib' feed fast, from its first reading: no network."""
+    with gzip.open(_VELIB_DISTRICTS, "rt", encoding="utf-8") as outlines:
+        districts = json.load(outlines)
     with gzip.open(_VELIB_SAMPLE, "rt", encoding="utf-8") as sample:
         recorded = json.load(sample)
     statuses = iter(recorded["station_status"])
     last = recorded["station_status"][-1]
 
-    def read_recorded(name: str) -> Any:
-        if name == "station_information.json":
+    def read_recorded(url: str) -> Any:
+        if url == velib.DISTRICTS:
+            return districts
+        if url.endswith("station_information.json"):
             return recorded["station_information"]
         return next(statuses, last)
 
@@ -311,7 +316,10 @@ def _velib(main_view: velib.VelibView, _model: Optional[Model]) -> None:
     stamp = statuses[-1]["lastUpdatedOther"]
     last = f"Stations at {datetime.datetime.fromtimestamp(stamp, velib.PARIS):%H:%M}"
     main_view.watcher.start()  # before the app's start emits `loaded`
-    main_view.jobs.wait(until=lambda: main_view.status.text == last, timeout=60)
+    main_view.jobs.wait(
+        until=lambda: main_view.status.text == last and main_view.overview.places.areas != [],
+        timeout=60,
+    )
     stations = main_view.tabs.stations.row
     stations.table.selected_ids = list(_VELIB_FOLLOWED)
     stations.table.selection_changed.emit(list(_VELIB_FOLLOWED))
