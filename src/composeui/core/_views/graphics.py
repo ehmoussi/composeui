@@ -6,6 +6,7 @@ import enum
 import math
 import operator
 from collections.abc import Sequence
+from itertools import accumulate
 from typing import (
     TYPE_CHECKING,
     Any,
@@ -20,7 +21,6 @@ from typing_extensions import assert_never
 
 from composeui.core._views.base import (
     _COLOR_PATTERN,
-    CONVERTER,
     OMIT,
     UI_TEXT,
     EnlargeMixin,
@@ -36,16 +36,23 @@ from composeui.core._views.base import (
 )
 from composeui.core._views.charts import LineStyle
 from composeui.core._views.content import TextRole
+from composeui.core._views.mapareas import (
+    MAP_LATITUDE_LIMIT,
+    MapArea,
+    MapKey,
+    _check_map_value,
+    _to_map_key,
+    _to_map_value,
+    area_at,
+    mercator_latitude,
+    mercator_y,
+)
 from composeui.core._views.tables import SelectionMode
 from composeui.core.colorscale import ColorScale
 from composeui.core.signal import Signal, SignalNoArgs
 
 if TYPE_CHECKING:
     from collections.abc import Iterable
-
-
-#: the latitude of a Web Mercator map's edges, north and south, in degrees
-MAP_LATITUDE_LIMIT = 85.05112878
 
 
 @attrs.frozen(kw_only=True)
@@ -67,47 +74,10 @@ class MapPoint:
     )
 
 
-def _to_map_value(value: Optional[float]) -> Optional[float]:
-    """Get a point's value as a float, or None for None and NaN: a dataframe's missing value."""
-    if value is None:
-        return None
-    number = float(value)
-    return None if math.isnan(number) else number
-
-
-def _check_map_value(
-    _point: MapMarker, _attribute: attrs.Attribute[Any], value: Optional[float]
-) -> None:
-    if value is not None and not math.isfinite(value):
-        msg = f"Cannot color a MapMarker of value {value}: give a finite value, or None."
-        raise ValueError(msg)
-
-
 def _check_map_radius(_point: MapMarker, _attribute: attrs.Attribute[Any], radius: float) -> None:
     if not (math.isfinite(radius) and radius > 0):
         msg = f"Cannot draw a MapMarker of radius {radius}: give a positive number of pixels."
         raise ValueError(msg)
-
-
-#: what tells a map's marker from the others, such as a record's id
-MapKey = Union[str, int]
-
-
-def _structure_map_key(data: Any, _type: object) -> MapKey:
-    if not isinstance(data, (str, int)):
-        msg = f"Cannot read {data!r} as a map's key: it must be a text or an integer."
-        raise TypeError(msg)
-    return data
-
-
-CONVERTER.register_structure_hook(MapKey, _structure_map_key)
-
-
-def _to_map_key(key: Optional[MapKey]) -> Optional[MapKey]:
-    """Get a marker's key as a string or an int, also from NumPy's, which JSON doesn't take."""
-    if key is None:
-        return None
-    return str(key) if isinstance(key, str) else operator.index(key)
 
 
 #: the radius of a map's point, in pixels
@@ -137,9 +107,9 @@ class MapMarker(MapPoint):
     key: Optional[MapKey] = attrs.field(default=None, converter=_to_map_key)
 
 
-#: the color of a map's points when none has a value
+#: the color of a map's points, or of its areas, when none has a value
 MAP_POINT_COLOR = "#2563eb"
-#: the color of a point without a value on a map whose other points have one
+#: the color of a point, or of an area, without a value when others have one
 MAP_NO_VALUE_COLOR = "#9ca3af"
 
 
@@ -174,9 +144,35 @@ def map_marks(points: Sequence[MapPoint], scale: ColorScale) -> MapMarks:
             values.append(None)
             radii.append(MAP_POINT_RADIUS)
             texts.append("")
+    colors, legend = _value_colors(values, scale)
+    return MapMarks(colors, radii, texts, legend)
+
+
+@attrs.frozen
+class AreaMarks:
+    """What a backend draws of a map's areas: the color and the text of each, the legend."""
+
+    #: each area's color, as #rrggbb, in the order of the areas
+    colors: list[str]
+    #: each area's text on hover, "" for none, in the order of the areas
+    texts: list[str]
+    #: the range of the colors' legend; None: no area has a value, and the map shows none
+    legend: Optional[tuple[float, float]]
+
+
+def area_marks(areas: Sequence[MapArea], scale: ColorScale) -> AreaMarks:
+    """Get the colors of a map's areas, by their values on `scale`, and their texts."""
+    colors, legend = _value_colors([area.value for area in areas], scale)
+    return AreaMarks(colors, [area.text for area in areas], legend)
+
+
+def _value_colors(
+    values: list[Optional[float]], scale: ColorScale
+) -> tuple[list[str], Optional[tuple[float, float]]]:
+    """Get the color of each value on `scale`, and the range of the legend: None without values."""
     known = [value for value in values if value is not None]
     if not known:
-        return MapMarks([MAP_POINT_COLOR] * len(values), radii, texts, None)
+        return [MAP_POINT_COLOR] * len(values), None
     low, high = scale.range(min(known), max(known))
     try:
         import numpy as np  # noqa: PLC0415 (optional: an array colors 10 times faster)
@@ -185,7 +181,7 @@ def map_marks(points: Sequence[MapPoint], scale: ColorScale) -> MapMarks:
     else:
         array = np.array([math.nan if value is None else value for value in values], dtype=float)
         colors = scale.colors_of(array, low=low, high=high)
-    return MapMarks([color or MAP_NO_VALUE_COLOR for color in colors], radii, texts, (low, high))
+    return [color or MAP_NO_VALUE_COLOR for color in colors], (low, high)
 
 
 def _to_map_keys(keys: Sequence[MapKey]) -> list[MapKey]:
@@ -195,15 +191,17 @@ def _to_map_keys(keys: Sequence[MapKey]) -> list[MapKey]:
     return cast("list[MapKey]", _fixed(list(unique), "MapView.selected_keys"))
 
 
-def selected_indexes(points: Sequence[MapPoint], keys: Sequence[MapKey]) -> list[int]:
-    """Get the indexes of the points that a map marks as selected, in the order of the points."""
+def selected_indexes(
+    items: Union[Sequence[MapPoint], Sequence[MapArea]], keys: Sequence[MapKey]
+) -> list[int]:
+    """Get the indexes of the points, or the areas, that a map marks as selected, in order."""
     if len(keys) == 0:
         return []
     selected = set(keys)
     return [
         index
-        for index, point in enumerate(points)
-        if isinstance(point, MapMarker) and point.key in selected
+        for index, item in enumerate(items)
+        if isinstance(item, (MapMarker, MapArea)) and item.key in selected
     ]
 
 
@@ -216,15 +214,23 @@ def _symmetric_span(xs: Sequence[float], center: float) -> float:
     return 2 * max(abs((x - center + 0.5) % 1 - 0.5) for x in xs)
 
 
+def _span_around(ranges: Sequence[tuple[float, float]], center: float) -> float:
+    """Get the width around `center` that holds `ranges`, all fractions of the world's width."""
+    opposite = (center + 0.5) % 1
+    if any(left < opposite < right for left, right in ranges):
+        return 1.0
+    return _symmetric_span([x for ends in ranges for x in ends], center)
+
+
 @define_view
 class MapView(EnlargeMixin, View):
-    """An interactive street map with geographic points drawn over its tiles.
+    """An interactive street map with geographic points and areas drawn over its tiles.
 
     Qt uses Qt Location, and the web uses deck.gl. Textual does not render this view.
-    With ``center=None`` and ``zoom=None``, the map fits its points and follows new data
+    With ``center=None`` and ``zoom=None``, the map fits its points and areas and follows new data
     and widget sizes. Each explicit value overrides its automatic value. A user pan or
     zoom sets both values; new points then keep that viewport. Reset both to None to fit
-    again. The study saves these settings, but not the points or tile settings.
+    again. The study saves these settings, but not the points, areas or tile settings.
     `world_longitude` is the longitude at the middle of a map that fits points spread over more
     than half of the world.
 
@@ -234,11 +240,14 @@ class MapView(EnlargeMixin, View):
     and a text that shows while the pointer is over it. The points are translucent, unless
     `point_opacity` is 1.
 
-    `point_clicked` emits the point that the user clicks. With a `selection_mode`, the click also
-    selects the point by its `key`, and the map draws the selected points opaque, in a ring,
-    over the others. `selected_keys` holds their keys, and `selection_changed` emits them when
-    the user changes them. The keys stay when new `points` don't hold them, and the study saves
-    them.
+    `areas` are regions, such as towns, drawn under the points. `area_color_scale` colors each
+    `MapArea` by its value, and a legend of their own shows the scale.
+
+    `point_clicked` emits the point that the user clicks, and `area_clicked` the area. With a
+    `selection_mode`, the click also selects it by its `key`. The map draws the selected points
+    opaque, in a ring, over the others, and the selected areas with a dark outline.
+    `selected_keys` holds their keys, and `selection_changed` emits them when the user changes
+    them. The keys stay when new `points` or `areas` don't hold them, and the study saves them.
     """
 
     _renderer_key = "map"
@@ -258,7 +267,7 @@ class MapView(EnlargeMixin, View):
         if self.selection_mode is SelectionMode.SINGLE and len(keys) > 1:
             msg = (
                 f"Cannot set {type(self).__name__}.selected_keys to {keys}: the map selects a"
-                " single point."
+                " single point or area."
             )
             raise ValueError(msg)
 
@@ -279,17 +288,23 @@ class MapView(EnlargeMixin, View):
     def click_at(self, latitude: float, longitude: float, point: Optional[MapPoint]) -> None:
         """Do what the user's click on the map does, on `point`, or on none of its points.
 
-        The backends call it.
+        The backends call it. Without a point, the click is on the area there, if any.
         """
         self.clicked.emit(latitude, longitude)
         if point is None:
+            index = area_at(self.areas, latitude, longitude)
+            if index is not None:
+                area = self.areas[index]
+                if area.key is not None:
+                    self._select(area.key)
+                emit_if_made(self, "area_clicked", area)
             return
         if isinstance(point, MapMarker) and point.key is not None:
             self._select(point.key)
         emit_if_made(self, "point_clicked", point)
 
     def _select(self, key: MapKey) -> None:
-        """Select the points of `key` as a click does: with MULTIPLE, a second one deselects."""
+        """Select what has the `key` as a click does: with MULTIPLE, a second one deselects."""
         mode = self.selection_mode
         if mode is None:
             return
@@ -307,9 +322,9 @@ class MapView(EnlargeMixin, View):
             emit_if_made(self, "selection_changed", self.selected_keys)
 
     title: str = attrs.field(default="", metadata={UI_TEXT: True})
-    #: None fits the points; otherwise the center to keep
+    #: None fits the points and the areas; otherwise the center to keep
     center: Optional[MapPoint] = attrs.field(default=None)
-    #: None fits the points; otherwise an OpenStreetMap zoom level from 0 to 19
+    #: None fits the points and the areas; otherwise an OpenStreetMap zoom level from 0 to 19
     zoom: Optional[float] = attrs.field(
         default=None,
         converter=attrs.converters.optional(float),
@@ -317,8 +332,8 @@ class MapView(EnlargeMixin, View):
             attrs.validators.and_(attrs.validators.ge(0), attrs.validators.le(MAX_ZOOM))
         ),
     )
-    #: the longitude at the middle of the map when its points spread over more than half of the
-    #: world, or when it has none, e.g. 160 for the Pacific; None: the middle of the points
+    #: the longitude at the middle of the map when its points and areas spread over more than half
+    #: of the world, or when it has none, e.g. 160 for the Pacific; None: their middle
     world_longitude: Optional[float] = attrs.field(
         default=None,
         converter=attrs.converters.optional(float),
@@ -337,12 +352,29 @@ class MapView(EnlargeMixin, View):
     value_format: str = attrs.field(
         default="", validator=[_check_value_format], metadata={OMIT: True}
     )
-    #: how many points a click selects; None: none, and the app alone sets `selected_keys`
+    #: the areas, such as towns or plots of land, drawn under the points
+    areas: list[MapArea] = attrs.field(factory=list[MapArea], metadata={OMIT: True})
+    #: the colors of the areas' values; without its own range, from the lowest to the highest
+    area_color_scale: ColorScale = attrs.field(factory=ColorScale.sequential, metadata={OMIT: True})
+    #: what the areas' values tell, e.g. "Bikes", over their legend
+    area_legend_title: str = attrs.field(default="", metadata={UI_TEXT: True})
+    #: how the areas' legend writes the values, as `value_format`
+    area_value_format: str = attrs.field(
+        default="", validator=[_check_value_format], metadata={OMIT: True}
+    )
+    #: the opacity of every area: 0 is invisible, and 1 hides the streets
+    area_opacity: float = attrs.field(
+        default=0.55,
+        converter=float,
+        validator=attrs.validators.and_(attrs.validators.ge(0), attrs.validators.le(1)),
+        metadata={OMIT: True},
+    )
+    #: how many points or areas a click selects; None: none, and the app alone sets `selected_keys`
     selection_mode: Optional[SelectionMode] = attrs.field(
         default=None, on_setattr=_reconcile_mode, metadata={OMIT: True}
     )
-    #: the keys of the points selected, in the order they were selected, also of points that the
-    #: map doesn't hold
+    #: the keys of the points and areas selected, in the order they were selected, also of those
+    #: that the map doesn't hold
     selected_keys: Sequence[MapKey] = attrs.field(
         factory=list[MapKey],
         converter=_to_map_keys,
@@ -357,7 +389,7 @@ class MapView(EnlargeMixin, View):
         metadata={OMIT: True},
     )
     height: int = attrs.field(default=400, validator=attrs.validators.ge(1), metadata={OMIT: True})
-    #: False draws only the points, without any network requests for tiles
+    #: False draws only the points and the areas, without any network requests for tiles
     tiles: bool = attrs.field(default=True, metadata={OMIT: True})
     #: identifies the native app to the tile server; the web uses the browser's identity
     user_agent: str = attrs.field(
@@ -368,6 +400,9 @@ class MapView(EnlargeMixin, View):
     #: the user clicked a point, or within a few pixels of it: after `clicked`, and after
     #: `selection_changed` if the click selected it
     point_clicked: Signal[MapPoint] = attrs.Factory(Signal[MapPoint])
+    #: the user clicked an area, where no point is: after `clicked`, and after
+    #: `selection_changed` if the click selected it
+    area_clicked: Signal[MapArea] = attrs.Factory(Signal[MapArea])
     #: the user changed `selected_keys`
     selection_changed: Signal[Sequence[MapKey]] = attrs.Factory(Signal[Sequence[MapKey]])
     #: the user panned or zoomed; center and zoom already hold the new viewport
@@ -378,39 +413,51 @@ class MapView(EnlargeMixin, View):
         points: list[MapPoint],
         center: Optional[MapPoint],
         world_longitude: Optional[float] = None,
+        areas: Sequence[MapArea] = (),
     ) -> tuple[MapPoint, float, float]:
         """Get the center and spans as fractions of the Web Mercator world.
 
         With no center override, use the shortest longitude arc across the date line. Without
-        points, or when this arc is more than half of the world, center on `world_longitude`.
-        With an override, use spans symmetric around that center.
+        points and `areas`, or when this arc is more than half of the world, center on
+        `world_longitude`. With an override, use spans symmetric around that center.
         """
-        if not points:
+        boxes = [box for area in areas for box in area.polygons.boxes]
+        if not points and not boxes:
             return center or MapPoint(latitude=0, longitude=world_longitude or 0), 1.0, 1.0
-        xs = sorted((point.longitude + 180) / 360 % 1 for point in points)
-        ys = [
-            0.5 - math.asinh(math.tan(math.radians(point.latitude))) / (2 * math.pi)
-            for point in points
+        # the west and the east of each point and area
+        ranges = [(x, x) for x in ((point.longitude + 180) / 360 % 1 for point in points)]
+        ranges += [
+            (left, left + (east - west) / 360)
+            for west, _south, east, _north in boxes
+            for left in ((west + 180) / 360 % 1,)
         ]
+        ranges.sort()
+        ys = [mercator_y(point.latitude) for point in points]
+        ys += [mercator_y(y) for _west, south, _east, north in boxes for y in (south, north)]
         if center is None:
             # Remove the largest longitude gap so points across the date line stay together.
-            gaps = [right - left for left, right in zip(xs, [*xs[1:], xs[0] + 1])]
+            rights = accumulate((right for _left, right in ranges), max)
+            next_lefts = [*(left for left, _right in ranges[1:]), ranges[0][0] + 1]
+            gaps = [left - right for right, left in zip(rights, next_lefts)]
             gap_index = max(range(len(gaps)), key=gaps.__getitem__)
-            span_x = 1 - gaps[gap_index]
-            middle_x = (xs[(gap_index + 1) % len(xs)] + span_x / 2) % 1
+            if gaps[gap_index] > 0:
+                span_x = 1 - gaps[gap_index]
+                middle_x = (ranges[(gap_index + 1) % len(ranges)][0] + span_x / 2) % 1
+            else:  # areas all around the world
+                span_x, middle_x = 1.0, 0.5
             if world_longitude is not None and span_x > 1 / 2:
                 middle_x = (world_longitude + 180) / 360
-                span_x = _symmetric_span(xs, middle_x)
+                span_x = _span_around(ranges, middle_x)
             middle_y = (min(ys) + max(ys)) / 2
             center = (
                 points[0]
-                if span_x == 0 and min(ys) == max(ys)
+                if points and span_x == 0 and min(ys) == max(ys)
                 else MapPoint(
                     latitude=max(
                         -MAP_LATITUDE_LIMIT,
                         min(
                             MAP_LATITUDE_LIMIT,
-                            math.degrees(math.atan(math.sinh(math.pi * (1 - 2 * middle_y)))),
+                            mercator_latitude(middle_y),
                         ),
                     ),
                     longitude=middle_x * 360 - 180,
@@ -418,10 +465,10 @@ class MapView(EnlargeMixin, View):
             )
             return center, span_x, max(ys) - min(ys)
         center_x = (center.longitude + 180) / 360
-        center_y = 0.5 - math.asinh(math.tan(math.radians(center.latitude))) / (2 * math.pi)
+        center_y = mercator_y(center.latitude)
         return (
             center,
-            _symmetric_span(xs, center_x),
+            _span_around(ranges, center_x),
             2 * max(abs(y - center_y) for y in ys),
         )
 

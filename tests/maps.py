@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import attrs
 from typing_extensions import override
 
 from composeui.core.colorscale import ColorScale
@@ -9,6 +10,7 @@ from composeui.core.view import (
     ButtonView,
     LabelView,
     MainView,
+    MapArea,
     MapMarker,
     MapPoint,
     MapView,
@@ -204,3 +206,75 @@ class ChangingMapMainView(ColoredMapMainView):
 
     def _toggle_lock(self) -> None:
         self.map.is_enabled = not self.map.is_enabled
+
+
+def square(west: float, east: float, half_height: float = 0.02) -> list[tuple[float, float]]:
+    """Get a ring around the latitude 48.86, from `west` to `east`, in pixels from 2.35."""
+    left, right = 2.35 + west / PIXELS_PER_DEGREE, 2.35 + east / PIXELS_PER_DEGREE
+    south, north = 48.86 - half_height, 48.86 + half_height
+    return [(left, south), (right, south), (right, north), (left, north), (left, south)]
+
+
+@define_view
+class AreasMapMainView(MainView):
+    """A map of opaque areas that the user selects, and a point without a value in one of them.
+
+    From its center, in pixels: "west" is red from -100 to 0, with a hole from -60 to -20, and an
+    island from 120 to 160. "east" is green from 0 to 100, with the point at 50. An area without
+    a value, a key or a text goes from -160 to -100.
+    """
+
+    app_title = "Areas map"
+    extension = ".maps"
+
+    map: MapView = child(
+        MapView,
+        title="Districts",
+        tiles=False,
+        center=MapPoint(latitude=48.86, longitude=2.35),
+        zoom=12,
+        areas=[
+            MapArea(
+                polygons=[[square(-100, 0), square(-60, -20, 0.01)], [square(120, 160)]],
+                value=0,
+                text="<b>West</b>",
+                key="west",
+            ),
+            MapArea(polygons=[[square(0, 100)]], value=1, text="East", key="east"),
+            MapArea(polygons=[[square(-160, -100)]]),
+        ],
+        area_color_scale=ColorScale(("#ff0000", "#00ff00")),
+        area_legend_title="Bikes",
+        area_opacity=1,
+        points=[
+            MapMarker(
+                latitude=48.86, longitude=2.35 + 50 / PIXELS_PER_DEGREE, radius=8, text="Station"
+            )
+        ],
+        point_opacity=1,
+        selection_mode=SelectionMode.MULTIPLE,
+    )
+    result: LabelView = child(LabelView, text="Selected: none")
+    swap: ButtonView = child(ButtonView, text="Swap the values")
+    turn: ButtonView = child(ButtonView, text="Turn the areas")
+
+    @override
+    def __attrs_post_init__(self) -> None:
+        super().__attrs_post_init__()
+        self.map.selection_changed.connect(self._show)
+        self.swap.clicked.connect(self._swap)
+        self.turn.clicked.connect(self._turn)
+
+    def _swap(self) -> None:
+        """Give the value 0 to the areas of value 1, and 1 to those of value 0."""
+        self.map.areas = [
+            area if area.value is None else attrs.evolve(area, value=1 - area.value)
+            for area in self.map.areas
+        ]
+
+    def _turn(self) -> None:
+        """Give the areas in the opposite order."""
+        self.map.areas = self.map.areas[::-1]
+
+    def _show(self) -> None:
+        self.result.text = f"Selected: {', '.join(map(str, self.map.selected_keys)) or 'none'}"

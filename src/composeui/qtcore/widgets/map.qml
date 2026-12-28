@@ -15,7 +15,11 @@ Item {
     property real pointOpacity: 1
     // each point's text on hover, in the order of the points; empty: no point has one
     property var texts: []
-    // the text of the point under the pointer, shown beside it; "": none
+    // each area's text on hover; empty: none has one, and the pointer looks for no area
+    property var areaTexts: []
+    // where the areas are painted, under the points
+    property alias areasPlace: areasPlace
+    // the text of the point, or of the area, under the pointer, shown beside it; "": none
     property string hoveredText: ""
     // where each point was drawn last, in pixels, its radius and its text: what the pointer is
     // over until the next paint, which may come after a new list of texts
@@ -67,16 +71,19 @@ Item {
         return nearest
     }
 
-    // Show the text of the point under `position`: none if that point has none.
+    // Show the text of the point under `position`, none if that point has none. Without a point,
+    // the text of the area.
     function hoverAt(position) {
         const index = pointAt(position, root.spots, root.spots.selected, 0)
         if (index < 0) {
-            hoveredText = ""
-            return
+            const place = map.toCoordinate(position, false)
+            hoveredText = areaTexts.length === 0 ? ""
+                : areaTexts[areaFinder.areaAt(place.latitude, place.longitude)] || ""
+        } else {
+            hoveredText = root.spots.texts[index]
         }
         tip.x = Math.min(position.x + 12, Math.max(0, width - tip.width))
         tip.y = Math.min(position.y + 12, Math.max(0, height - tip.height))
-        hoveredText = root.spots.texts[index]
     }
     property bool tiles: true
     property real latitude: 0
@@ -141,6 +148,10 @@ Item {
         PluginParameter { name: "osm.mapping.prefetching_style"; value: "NoPrefetching" }
     }
     Item {
+        id: areasPlace
+        anchors.fill: parent
+    }
+    Item {
         anchors.fill: parent
         DragHandler {
             target: null
@@ -166,7 +177,7 @@ Item {
         }
         HoverHandler {
             id: hover
-            enabled: root.texts.length > 0
+            enabled: root.texts.length > 0 || root.areaTexts.length > 0
             onPointChanged: root.hoverAt(point.position)
             onHoveredChanged: if (!hovered) root.hoveredText = ""
         }
@@ -252,5 +263,6 @@ Item {
     onRadiiChanged: overlay.requestPaint()
     onTextsChanged: overlay.requestPaint()
     onSelectedChanged: overlay.requestPaint()
+    onAreaTextsChanged: overlay.requestPaint()
     onPointOpacityChanged: overlay.requestPaint()
 }

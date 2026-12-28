@@ -228,6 +228,7 @@ from tests.leftpages import LeftPagesMainView
 from tests.links import LinksMainView
 from tests.listview import PIPES, PipesMainView
 from tests.maps import (
+    AreasMapMainView,
     AutoMapMainView,
     ChangingMapMainView,
     ColoredMapMainView,
@@ -1133,6 +1134,150 @@ def test_a_click_selects_a_map_s_point_on_the_map_shown(browser: Browser) -> Non
         _wait_for_color(canvas, 46, (229, 231, 235))  # no ring: the map's background
         # the same map all along, with its tiles, not one built at each click
         assert drawn.evaluate("canvas => canvas.isConnected")
+
+
+def test_a_map_draws_translucent_areas_in_a_paler_color(browser: Browser) -> None:
+    def build_view() -> AreasMapMainView:
+        view = AreasMapMainView()
+        view.map.area_opacity = 0.4
+        return view
+
+    app = WebApplication(build_main_view=build_view).create_starlette_app()
+    with _serve(app) as url, browser.new_context(base_url=url) as context:
+        page = context.new_page()
+        page.goto("/")
+        region = page.get_by_role("region", name="Districts")
+        expect(region).to_have_attribute("aria-busy", "false")
+        # 40% of green over the map's background
+        _wait_for_color(region.locator("canvas"), 80, (137, 241, 141))
+
+
+def test_a_map_draws_its_areas_under_its_points_and_a_click_selects_one(browser: Browser) -> None:
+    app = WebApplication(build_main_view=AreasMapMainView).create_starlette_app()
+    with _serve(app) as url, browser.new_context(base_url=url) as context:
+        page = context.new_page()
+        posts: list[str] = []
+        page.on("request", lambda request: posts.append(request.post_data or ""))
+        page.goto("/")
+        region = page.get_by_role("region", name="Districts")
+        expect(region).to_have_attribute("aria-busy", "false")
+        canvas = region.locator("canvas")
+        drawn = canvas.element_handle()
+        bounds = region.bounding_box()
+        assert drawn is not None
+        assert bounds is not None
+        x, y = bounds["x"] + bounds["width"] / 2, bounds["y"] + bounds["height"] / 2
+        _wait_for_color(canvas, 80, (0, 255, 0))
+        _wait_for_color(canvas, -80, (255, 0, 0))
+        _wait_for_color(canvas, 140, (255, 0, 0))  # its island
+        _wait_for_color(canvas, -40, (229, 231, 235))  # its hole: the map's background
+        _wait_for_color(canvas, -130, (156, 163, 175))  # no value
+        _wait_for_color(canvas, 50, (37, 99, 235))  # a point without a value stays blue
+
+        def hover(right: int, text: str) -> None:
+            # a click on a button below the map scrolled the page
+            box = region.bounding_box()
+            assert box is not None
+            page.mouse.move(box["x"] + box["width"] / 2 + right, box["y"] + box["height"] / 2)
+            expect(region.locator(".deck-tooltip")).to_have_text(text)
+
+        hover(50, "Station")
+        hover(140, "<b>West</b>")  # as text, and not the text of the piece's index
+        hover(80, "East")
+        page.mouse.click(x + 80, y)
+        expect(page.get_by_text("Selected: east", exact=True)).to_be_visible()
+        _wait_for_color(canvas, 0, (17, 24, 39))  # its outline
+        _wait_for_color(canvas, 50, (37, 99, 235))  # the point stays over the areas
+        _wait_for_color(canvas, 80, (0, 255, 0))
+        page.mouse.click(x - 80, y)
+        expect(page.get_by_text("Selected: east, west", exact=True)).to_be_visible()
+        page.mouse.click(x + 80, y)
+        expect(page.get_by_text("Selected: west", exact=True)).to_be_visible()
+        _wait_for_color(canvas, -60, (17, 24, 39))  # around its hole too
+        # new values on the map shown, without the outlines; then other outlines, in another
+        # order: the same area stays selected
+        for change in ("Swap the values", "Turn the areas"):
+            page.get_by_role("button", name=change).click()
+            _wait_for_color(canvas, 80, (255, 0, 0))
+            _wait_for_color(canvas, -80, (0, 255, 0))
+            _wait_for_color(canvas, -60, (17, 24, 39))
+            hover(-80, "<b>West</b>")
+            hover(80, "East")
+        page.get_by_role("button", name="Swap the values").click()
+        # only on the outlines in their new order
+        for right, color in ((80, (0, 255, 0)), (-80, (255, 0, 0)), (-130, (156, 163, 175))):
+            _wait_for_color(canvas, right, color)
+        hover(-80, "<b>West</b>")
+        # the map kept its outlines: it asked for none
+        assert not any("event=areas" in post for post in posts)
+        assert drawn.evaluate("canvas => canvas.isConnected")
+
+
+def test_a_map_asks_for_the_outlines_that_another_tab_of_its_session_got(browser: Browser) -> None:
+    app = WebApplication(build_main_view=AreasMapMainView).create_starlette_app()
+    with _serve(app) as url, browser.new_context(base_url=url) as context:
+        page, other = context.new_page(), context.new_page()
+        for tab in (page, other):
+            tab.goto("/")
+            expect(tab.get_by_role("region", name="Districts")).to_have_attribute(
+                "aria-busy", "false"
+            )
+        with _posted(page):
+            page.get_by_role("button", name="Turn the areas").click()
+        other.bring_to_front()
+        canvas = other.get_by_role("region", name="Districts").locator("canvas")
+        with other.expect_request(lambda request: "event=areas" in (request.post_data or "")):
+            other.get_by_role("button", name="Swap the values").click()
+        _wait_for_color(canvas, 80, (255, 0, 0))
+        _wait_for_color(canvas, -80, (0, 255, 0))
+        _wait_for_color(canvas, -130, (156, 163, 175))
+
+
+def test_a_map_whose_values_go_on_changing_still_asks_for_its_outlines(browser: Browser) -> None:
+    app = WebApplication(build_main_view=AreasMapMainView).create_starlette_app()
+    with _serve(app) as url, browser.new_context(base_url=url) as context:
+        page, other = context.new_page(), context.new_page()
+        other.clock.install()
+        for tab in (page, other):
+            tab.goto("/")
+        region = other.get_by_role("region", name="Districts")
+        expect(region.locator("canvas")).to_be_visible()
+        with _posted(page):
+            page.get_by_role("button", name="Turn the areas").click()
+        _pause_clock(other)
+
+        def swap() -> None:
+            shown = region.get_attribute("data-map") or ""
+            other.get_by_role("button", name="Swap the values").click()
+            expect(region).not_to_have_attribute("data-map", shown)
+
+        swap()
+        other.clock.run_for(600)
+        swap()  # less than the wait since the first one
+        with other.expect_request(lambda request: "event=areas" in (request.post_data or "")):
+            other.clock.run_for(600)
+
+
+def test_new_values_of_a_map_wait_for_the_answer_that_brings_its_outlines(browser: Browser) -> None:
+    app = WebApplication(build_main_view=AreasMapMainView).create_starlette_app()
+    with _serve(app) as url, browser.new_context(base_url=url) as context:
+        page = context.new_page()
+        _open_counted(page)
+        region = page.get_by_role("region", name="Districts")
+        canvas = region.locator("canvas")
+        _wait_for_color(canvas, 80, (0, 255, 0))
+        shown = region.get_attribute("data-map") or ""
+        held = _hold_the_first(page)
+        page.get_by_role("button", name="Turn the areas").click()
+        _wait_for_held(page, held, 1)
+        with _received(page):
+            page.get_by_role("button", name="Swap the values").click()
+        page.evaluate("new Promise(requestAnimationFrame)")
+        expect(region).to_have_attribute("data-map", shown)
+
+        _let_go(page, held)
+        _wait_for_color(canvas, 80, (255, 0, 0))
+        _wait_for_color(canvas, -80, (0, 255, 0))
 
 
 def _wait_for_color(canvas: Locator, right: int, color: tuple[int, int, int]) -> None:

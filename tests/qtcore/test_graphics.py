@@ -14,13 +14,14 @@ from qtpy.QtWidgets import QApplication
 from composeui.core.colorscale import ColorScale
 from composeui.core.registry import RendererType
 from composeui.core.view import (
+    MapArea,
     MapMarker,
     MapPoint,
     MapView,
 )
 from composeui.qtcore.qtrenderer import QtWidgetRenderer
 from composeui.qtcore.widgets.qmap import QMap
-from tests.maps import MapMainView, SelectingMapMainView
+from tests.maps import AreasMapMainView, MapMainView, SelectingMapMainView
 
 if TYPE_CHECKING:
     from pytestqt.qtbot import QtBot
@@ -263,6 +264,159 @@ def test_the_text_on_hover_is_that_of_the_selected_point_over_the_others(qtbot: 
     qtbot.mouseMove(widget.map, QPoint(1, 1))
     qtbot.mouseMove(widget.map, widget.map.rect().center() + QPoint(2, 0))
     qtbot.waitUntil(lambda: widget.root.property("hoveredText") == "Low")
+
+
+def _map_color(widget: QMap, right: int) -> str:
+    """Get the color that a map shows at `right` pixels right of its center."""
+    position = widget.map.rect().center() + QPoint(right, 0)
+    return widget.map.grabFramebuffer().pixelColor(position).name()
+
+
+def test_a_map_paints_its_areas_under_its_points(qtbot: QtBot) -> None:
+    view = AreasMapMainView().map
+    widget = _shown_map(qtbot, view)
+    qtbot.waitUntil(lambda: _map_color(widget, 50) == "#2563eb")  # a point, without a value
+    assert _map_color(widget, 80) == "#00ff00"
+    assert _map_color(widget, -80) == "#ff0000"
+    assert _map_color(widget, 140) == "#ff0000"  # its island
+    assert _map_color(widget, -130) == "#9ca3af"  # no value
+    background = _map_color(widget, 200)
+    assert _map_color(widget, -40) == background  # a hole
+    # both follow the user's pan
+    widget.map.setFocus()
+    qtbot.keyClick(widget.map, Qt.Key.Key_Right)
+    qtbot.waitUntil(lambda: _map_color(widget, 10) == "#2563eb")
+    assert _map_color(widget, 40) == "#00ff00"
+    assert _map_color(widget, 100) == "#ff0000"
+    # and the zoom, around the center
+    view.zoom = 13
+    qtbot.waitUntil(lambda: _map_color(widget, 200) == "#ff0000")
+    assert _map_color(widget, 80) == "#00ff00"
+    view.area_opacity = 0
+    qtbot.waitUntil(lambda: _map_color(widget, 80) == background)
+    view.user_agent = "Other app"  # a new component keeps the opacity
+    qtbot.waitUntil(lambda: _map_color(widget, 20) == "#2563eb")
+    assert _map_color(widget, 80) == background
+
+
+def test_a_map_outlines_the_areas_selected(qtbot: QtBot) -> None:
+    view = AreasMapMainView().map
+    widget = _shown_map(qtbot, view)
+    qtbot.waitUntil(lambda: _map_color(widget, 80) == "#00ff00")
+    assert _map_color(widget, 0) != "#111827"
+    view.selected_keys = ["east"]
+    qtbot.waitUntil(lambda: _map_color(widget, 0) == "#111827")
+    assert _map_color(widget, 3) == "#ffffff"  # seen on dark areas too
+    view.user_agent = "Other app"  # a new component shows them again
+    qtbot.waitUntil(lambda: _map_color(widget, 0) == "#111827")
+    assert _map_color(widget, 80) == "#00ff00"
+    # new values keep the selection, and other areas take it by their keys
+    view.areas = [attrs.evolve(area, value=1) for area in view.areas]
+    view.area_color_scale = ColorScale(("#ff0000", "#0000ff"), low=0, high=1)
+    qtbot.waitUntil(lambda: _map_color(widget, 80) == "#0000ff")
+    assert _map_color(widget, 0) == "#111827"
+    view.zoom = 14  # as wide at each zoom
+    qtbot.waitUntil(lambda: _map_color(widget, 5) == "#0000ff")
+    assert _map_color(widget, 0) == "#111827"
+    view.areas = view.areas[:1]
+    qtbot.waitUntil(lambda: _map_color(widget, 0) != "#111827")
+
+
+def test_a_map_shows_the_text_of_the_area_under_the_pointer_and_selects_it(qtbot: QtBot) -> None:
+    view = AreasMapMainView().map
+    widget = _shown_map(qtbot, view)
+    qtbot.waitUntil(lambda: _map_color(widget, 50) == "#2563eb")
+    center = widget.map.rect().center()
+
+    def hover(right: int, text: str) -> None:
+        qtbot.mouseMove(widget.map, center + QPoint(right, 0))
+        qtbot.waitUntil(lambda: widget.root.property("hoveredText") == text)
+
+    qtbot.mouseMove(widget.map, QPoint(1, 1))
+    hover(80, "East")
+    hover(-80, "<b>West</b>")
+    hover(-40, "")  # a hole
+    hover(50, "Station")  # the point over the area
+    hover(140, "<b>West</b>")
+    hover(-130, "")  # no text
+
+    def click(right: int) -> list[object]:
+        position = center + QPoint(right, 0)
+        qtbot.mouseClick(widget.map, Qt.MouseButton.LeftButton, pos=position)
+        return list(view.selected_keys)
+
+    assert click(80) == ["east"]
+    assert click(50) == ["east"]  # the point, which has no key
+    assert click(-40) == ["east"]
+    assert click(140) == ["east", "west"]
+    assert click(80) == ["west"]
+
+
+def test_a_map_has_a_legend_for_its_areas_and_one_for_its_points(qtbot: QtBot) -> None:
+    view = AreasMapMainView().map
+    widget = _shown_map(qtbot, view)
+    assert widget.area_legend.isVisible()
+    assert not widget.legend.isVisible()
+    view.area_value_format = "{:.2f}"
+    assert widget.area_legend.title.text() == "Bikes"
+    assert "0.00" in [text for _position, text in widget.area_legend.bar.marks]
+    view.points = [MapMarker(latitude=48.86, longitude=2.35, value=3)]
+    assert widget.legend.isVisible()
+    view.areas = []
+    assert not widget.area_legend.isVisible()
+    view.area_value_format = "{:.1f}"  # nothing to write
+
+
+def _box_area(west: float, east: float, text: str = "") -> MapArea:
+    return MapArea(polygons=[[[(west, -5), (east, -5), (east, 5), (west, 5)]]], text=text)
+
+
+def test_a_map_fits_the_areas_that_come_and_then_a_point_beside_them(qtbot: QtBot) -> None:
+    view = MapView(tiles=False)
+    widget = _shown_map(qtbot, view)
+    view.areas = [_box_area(10, 20)]
+    assert widget.root.property("longitude") == pytest.approx(15)
+    view.points = [MapPoint(latitude=0, longitude=40)]
+    assert widget.root.property("longitude") == pytest.approx(25)
+
+
+def test_a_map_without_points_paints_and_names_the_areas_that_replace_others(
+    qtbot: QtBot,
+) -> None:
+    view = MapView(tiles=False, center=MapPoint(latitude=0, longitude=0), zoom=4, area_opacity=1)
+    view.areas = [_box_area(1, 20, "Before")]
+    widget = _shown_map(qtbot, view)
+    qtbot.waitUntil(lambda: _map_color(widget, 100) == "#2563eb")
+    center = widget.map.rect().center()
+    qtbot.mouseMove(widget.map, QPoint(1, 1))
+    qtbot.mouseMove(widget.map, center + QPoint(100, 0))
+    qtbot.waitUntil(lambda: widget.root.property("hoveredText") == "Before")
+    view.areas = [_box_area(-20, -1, "After")]
+    qtbot.waitUntil(lambda: _map_color(widget, -100) == "#2563eb")
+    assert _map_color(widget, 100) != "#2563eb"
+    qtbot.mouseMove(widget.map, center - QPoint(100, 0))
+    qtbot.waitUntil(lambda: widget.root.property("hoveredText") == "After")
+
+
+def test_the_areas_follow_a_center_moved_on_one_axis(qtbot: QtBot) -> None:
+    view = MapView(tiles=False, center=MapPoint(latitude=0, longitude=0), zoom=4, area_opacity=1)
+    view.areas = [_box_area(-5, 5)]
+    widget = _shown_map(qtbot, view)
+    qtbot.waitUntil(lambda: _map_color(widget, 0) == "#2563eb")
+    view.center = MapPoint(latitude=0, longitude=8)
+    qtbot.waitUntil(lambda: _map_color(widget, 0) != "#2563eb")
+    view.center = MapPoint(latitude=0, longitude=0)
+    qtbot.waitUntil(lambda: _map_color(widget, 0) == "#2563eb")
+    view.center = MapPoint(latitude=8, longitude=0)
+    qtbot.waitUntil(lambda: _map_color(widget, 0) != "#2563eb")
+
+
+def test_a_map_paints_an_area_on_both_sides_of_the_date_line(qtbot: QtBot) -> None:
+    ring = [(178, -1), (182, -1), (182, 1), (178, 1)]
+    view = MapView(tiles=False, areas=[MapArea(polygons=[[ring]])], area_opacity=1)
+    widget = _shown_map(qtbot, view)
+    qtbot.waitUntil(lambda: _map_color(widget, 100) == "#2563eb")
+    assert _map_color(widget, -100) == "#2563eb"
 
 
 def test_map_draws_its_points_in_the_order_of_the_list(qtbot: QtBot) -> None:

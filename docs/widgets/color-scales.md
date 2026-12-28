@@ -1,9 +1,10 @@
 # Color scales
 
-A `ColorScale` gives a value its color between a low and a high value, such as a
-temperature from blue to red. A table colors the cells of a column by it, a map its points
-(see [Points that carry data](maps.md#points-that-carry-data)), and a `ColorLegendView` shows
-which value each color stands for.
+A `ColorScale` gives a value its color between a low and a high value, such as a temperature from
+blue to red. A table colors the cells of a column by it, a map its points and its areas (see
+[Points that carry data](maps.md#points-that-carry-data) and
+[Areas colored by value](maps.md#areas-colored-by-value)), and a `ColorLegendView` shows which value
+each color stands for.
 
 ```python
 import composeui as cui

@@ -1287,6 +1287,15 @@
       }
     );
   }
+  /** Whether a map comes without its outlines, which an earlier answer may bring: shown before
+      its turn, it would show no area. @param {Element} part */
+  function lacksOutlines(part) {
+    var map = /** @type {HTMLElement | null} */ (part.querySelector("[data-map]"));
+    if (map === null || part.querySelector("[data-map-outlines]") !== null) return false;
+    var shown = document.getElementById(part.id + "-outlines");
+    var spec = /** @type {MapSpec} */ (JSON.parse(/** @type {string} */ (map.dataset.map)));
+    return shown === null || Number(shown.dataset.number) !== spec.outlines;
+  }
   /** What an answer can show before its turn; "" for nothing.
       @param {XMLHttpRequest} request */
   function earlyBody(request) {
@@ -1298,7 +1307,7 @@
     if (poller !== null) poller.remove();
     var isWhole = Array.from(answer.content.children).every(function (part) {
       return part.getAttribute("hx-swap-oob") === "true" && part.hasAttribute("data-cui") &&
-        document.getElementById(part.id) !== null;
+        document.getElementById(part.id) !== null && !lacksOutlines(part);
     });
     return isWhole && answer.content.querySelector(NOT_EARLY) === null ? answer.innerHTML : "";
   }
@@ -1791,6 +1800,17 @@
     if (shown === null || dropdown === null) return;
     dropdown.classList.add("dropdown-open");
     dropdown.dataset.keptOpen = "";
+  });
+  /* a map whose areas keep their outlines comes without them (`WebMapRenderer`): those of the
+     map shown go in the new one, also before `maps.js` loads */
+  document.addEventListener("htmx:oobBeforeSwap", function (event) {
+    if (event.defaultPrevented) return;
+    event.detail.target.querySelectorAll("[data-map-outlines]").forEach(function (outlines) {
+      var figure = event.detail.fragment.querySelector(
+        "#" + CSS.escape(outlines.id.slice(0, -"-outlines".length)));
+      if (figure === null || figure.querySelector("[data-map]") === null) return;
+      if (figure.querySelector("[data-map-outlines]") === null) figure.append(outlines);
+    });
   });
   /* a part that scrolls under its view's `max_height`, such as a table's frame or a tree's
      lists (`data-keep-scroll`): a swap replaces it with an element scrolled to its top, so the

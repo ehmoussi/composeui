@@ -230,33 +230,54 @@ swaps that the scripts handle.
 
 ## Maps, the text editor, and notifications
 
-- **A map's points.** The server computes each point's color (`map_marks`), as it does a
-  heatmap's cells, and sends `null` in place of the colors, the radii or the texts when all the
-  points share the default: a map without data sends only the coordinates and the opacity.
-  `maps.js` puts `point_opacity` in the alpha of each color, not in the layer's `opacity`: deck.gl
-  applies a gamma to that one, and the points would differ from Qt's. deck.gl writes the hovered
-  point's text as its tooltip's `text`, never as HTML. The legend is HTML under the canvas, as a
+- **A map's points.** The server computes each point's color (`map_marks`), as it does a heatmap's
+  cells, and sends `null` in place of the colors, the radii or the texts when all the points share
+  the default: for points without data, it sends only their coordinates and the opacity. `maps.js`
+  puts `point_opacity` in the alpha of each color, not in the layer's `opacity`: deck.gl applies a
+  gamma to that one, and the points would differ from Qt's. deck.gl writes the hovered point's text
+  as its tooltip's `text`, never as HTML. The legend is HTML under the canvas, as a
   `ColorLegendView` is.
-- **A map's selected points.** The indexes of the selected points are in an element of their own
+- **A map's areas.** The server sends each area as its polygons, already cut at the date line
+  (`MapPolygons`), with all their digits. `maps.js` gives deck.gl's polygon layer a piece per
+  polygon, with the index of its area, for its color and its text. For a click, the page posts only
+  the place: the server finds the area itself (`area_at`), as Qt does.
+- **The outlines of a map's areas.** They are the heaviest part of a map, and new values keep them.
+  So they are in an element of their own (`data-map-outlines`), which an answer leaves out when each
+  area keeps its `MapPolygons`, as after `attrs.evolve(area, value=...)`. The renderer compares the
+  objects, not their coordinates. When a map comes without its outlines, `page.js` moves the
+  outlines' element of the map shown into the new map before the swap. `maps.js` then keeps the same
+  pieces, so deck.gl computes the colors again, but not the triangles. For 1,000 areas of 200
+  points, the script takes about 20 ms, against 220 ms with the outlines.
+- **The number of the outlines.** The colors go with the outlines by their index, so `data-map`
+  (`outlines`) and the element of the outlines (`data-number`) hold the same number, which counts
+  the changes of the outlines. A page can have other outlines: an answer goes only to the tab that
+  asked, while the tabs of a browser share a session. `maps.js` draws no area until the numbers
+  match. If they still differ after 1 s, it posts the `areas` event, whose answer brings the map
+  with its outlines. A disabled map takes this event too, but refuses the user's clicks and moves. A
+  map built again with its page keeps its number, or takes a new one if its outlines changed
+  meanwhile, as another tab can still have the older ones. An answer without the outlines that its
+  map needs does not show before its turn (`lacksOutlines` in `page.js`).
+- **A map's selection.** The indexes of the selected points and areas are in an element of their own
   (`data-map-selected`), beside the map's. When only the selection changes, the answer swaps this
-  element alone, and `maps.js` gives deck.gl new layers for the selected points. The other layers
-  stay, so a click does not load the tiles again. The page finds the clicked point itself, from the
-  coordinates, with the same rule as Qt (`pointAt` in `maps.js` and in `map.qml`): deck.gl would
-  read the pixels of the graphics card. The page posts the index and the place of the point. The
-  server compares the place with its own point at this index, and selects nothing when they differ:
-  a job can have changed the points since the page drew them.
+  element alone, and `maps.js` gives deck.gl new layers for them. The other layers stay, so a click
+  does not load the tiles again. The page finds the clicked point itself, from the coordinates, with
+  the same rule as Qt (`pointAt` in `maps.js` and in `map.qml`): deck.gl would read the pixels of
+  the graphics card. The page posts the index and the place of the point. The server compares the
+  place with its own point at this index, and selects nothing when they differ, not even the area at
+  this place: a job can have changed the points since the page drew them.
 - **A map kept across the swaps.** A swap gives the map a new element. `maps.js` moves the `Deck`
-  into it, with the same tile layer, which holds the tiles loaded, and a new layer of points. A
-  change of any other field of the view is taken in place too. deck.gl listens to the pointer on its
-  parent, not on its canvas. So the parent is a `<div>` of the script's own, which moves with the
-  canvas: a drag that new points interrupt goes on. The hovered point's text is hidden, as the
-  point can be gone.
+  into it, with the same tile layer, which holds the tiles loaded, and new layers of points and
+  areas. A change of any other field of the view is taken in place too. deck.gl listens to the
+  pointer on its parent, not on its canvas. So the parent is a `<div>` of the script's own, which
+  moves with the canvas: a drag that new points interrupt goes on. The hovered text is hidden, as
+  its point or its area can be gone.
 - **The user's viewport or the app's.** The page posts a drag or a turn of the wheel 0.15 s after
   its last step, so new points can come before the server knows it. The page then keeps the user's
-  viewport. The number in `data-map` counts the times that the app changed `center` or `zoom`, as
-  the number of a chart's region does. At another number, the page shows the server's viewport. The
-  page sends the number back with each move, and the server drops a move of an older number, which
-  came before the app's change. A disabled map always shows the server's viewport.
+  viewport. The viewport's number in `data-map` (`number`) counts the times that the app changed
+  `center` or `zoom`, as the number of a chart's region does. At another number, the page shows the
+  server's viewport. The page sends the number back with each move, and the server drops a move of
+  an older number, which came before the app's change. A disabled map always shows the server's
+  viewport.
 - **A map's viewport.** `maps.js` gives deck.gl `normalize: false` and `repeat: true`. By default,
   deck.gl raises the zoom until the world fills the height, but not at a new width: the zoom of the
   fit would then depend on the order of the events. By default, deck.gl also draws the world once,

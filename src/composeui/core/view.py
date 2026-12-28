@@ -197,7 +197,6 @@ from composeui.core._views.graphics import (
     FillPattern,
     LineShape,
     LineWeight,
-    MapKey,
     MapMarker,
     MapPoint,
     MapView,
@@ -231,6 +230,7 @@ from composeui.core._views.main import (
     FileView,
     MainView,
 )
+from composeui.core._views.mapareas import MapArea, MapKey
 from composeui.core._views.meshes import (
     CameraPreset,
     CameraSide,
@@ -419,6 +419,7 @@ __all__ = [
     "LogType",
     "LogView",
     "MainView",
+    "MapArea",
     "MapKey",
     "MapMarker",
     "MapPoint",

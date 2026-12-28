@@ -512,16 +512,22 @@ See https://ehmoussi.github.io/composeui/user-guide/building-views.html#structur
   `DimensionShape`, and `TextShape` to redraw it. Its y axis goes up. Set `bounds` when a shape
   moves, so that the scale stays the same.
   See https://ehmoussi.github.io/composeui/widgets/showing-results.html#drawing
-- **Use `MapView` for geographic points**, not `ChartView`: `MapPoint(latitude=...,
-  longitude=...)`, or `MapMarker(..., value=..., radius=..., text=...)`. `color_scale` colors each
-  `value`, and a legend shows the scale. `radius` is in pixels. `text` shows on hover, as plain
-  text. The points are translucent: set `point_opacity=1` on the map for the colors of the legend.
-  `center=None` and `zoom=None` fit the points. For points all around the world, set
-  `world_longitude` to the longitude to keep in the middle, such as 160 for the Pacific. To let the
-  user select points, give each `MapMarker` a `key` and the map a `selection_mode`: `selected_keys`
-  takes a table's `selected_ids`, and `selection_changed` emits the keys. The study saves the
-  viewport and `selected_keys`, not the points: build them again from the model after a load.
-  Textual shows no map. Follow OpenStreetMap's tile policy.
+- **Use `MapView` for geographic points and areas**, not `ChartView`:
+  `MapPoint(latitude=..., longitude=...)`, or `MapMarker(..., value=..., radius=..., text=...)`.
+  `color_scale` colors each `value`, and a legend shows the scale. `radius` is in pixels. `text`
+  shows on hover, as plain text. The points are translucent: set `point_opacity=1` on the map for
+  the colors of the legend. `center=None` and `zoom=None` fit the points and the areas. For points
+  all around the world, set `world_longitude` to the longitude to keep in the middle, such as 160
+  for the Pacific. To let the user select points, give each `MapMarker` a `key` and the map a
+  `selection_mode`: `selected_keys` takes a table's `selected_ids`, and `selection_changed` emits
+  the keys. For regions such as towns, set `areas` to
+  `cui.areas_of("towns.geojson", key="code", text="name", values={"75": 3.2})`. `key` and `text` are
+  properties of the GeoJSON, and `values` gives each area's value by its key. The areas have
+  `area_color_scale`, `area_legend_title`, `area_value_format` and `area_opacity`, `area_clicked`,
+  and share `selection_mode` and `selected_keys` with the points. Read the file once, and set new
+  values with `attrs.evolve(area, value=...)`. The study saves the viewport and `selected_keys`, not
+  the points and the areas: build them again from the model after a load. Textual shows no map.
+  Follow OpenStreetMap's tile policy.
   See https://ehmoussi.github.io/composeui/widgets/maps.html
 - **Use `MeshView` for a 3D mesh,** with the `mesh` extra (the `vtk` extra on Qt): assign a
   new `Mesh(points, cells, groups)` to change it; its arrays are read-only. To change its

@@ -9,6 +9,7 @@ from typing_extensions import Protocol, override
 from composeui.core._views.graphics import (
     MAP_POINT_COLOR,
     MAP_POINT_RADIUS,
+    area_marks,
     map_marks,
     selected_indexes,
 )
@@ -20,7 +21,7 @@ from composeui.qtcore.widgets.qmap import QMap
 if TYPE_CHECKING:
     from collections.abc import Sequence
 
-    from composeui.core._views.graphics import MapKey
+    from composeui.core._views.mapareas import MapArea, MapKey
     from composeui.core._views.tables import SelectionMode
     from composeui.core.colorscale import ColorScale
     from composeui.core.signal import Signal, SignalNoArgs
@@ -35,6 +36,11 @@ class MapViewLike(ViewLike, Protocol):
     color_scale: ColorScale
     legend_title: str
     value_format: str
+    areas: list[MapArea]
+    area_color_scale: ColorScale
+    area_legend_title: str
+    area_value_format: str
+    area_opacity: float
     selection_mode: SelectionMode | None
     selected_keys: Sequence[MapKey]
     point_opacity: float
@@ -55,6 +61,9 @@ class QtMapRenderer(QtWidgetRenderer[MapViewLike, QMap]):
         self._drawn: tuple[list[MapPoint], ColorScale] | None = None
         #: the range of the legend shown, None when no point has a value
         self._legend: tuple[float, float] | None = None
+        #: as `_drawn` and `_legend`, for the areas
+        self._drawn_areas: tuple[list[MapArea], ColorScale] | None = None
+        self._area_legend: tuple[float, float] | None = None
         self._refresh_dispatcher.update(
             {
                 "title": self._refresh_title,
@@ -65,6 +74,11 @@ class QtMapRenderer(QtWidgetRenderer[MapViewLike, QMap]):
                 "color_scale": self._refresh_color_scale,
                 "legend_title": self._refresh_legend_title,
                 "value_format": self._refresh_value_format,
+                "areas": self._refresh_areas,
+                "area_color_scale": self._refresh_area_color_scale,
+                "area_legend_title": self._refresh_area_legend_title,
+                "area_value_format": self._refresh_area_value_format,
+                "area_opacity": self._refresh_area_opacity,
                 # a click reads it
                 "selection_mode": lambda _view, _widget, _value: None,
                 "selected_keys": self._refresh_selected_keys,
@@ -92,20 +106,64 @@ class QtMapRenderer(QtWidgetRenderer[MapViewLike, QMap]):
 
     @staticmethod
     def _refresh_center(view: MapViewLike, widget: QMap, value: MapPoint | None) -> None:
-        QtMapRenderer._fit(widget, view.points, value, view.zoom, view.world_longitude)
+        QtMapRenderer._fit(
+            widget, (view.points, view.areas), value, view.zoom, view.world_longitude
+        )
 
     @staticmethod
     def _refresh_zoom(view: MapViewLike, widget: QMap, value: float | None) -> None:
-        QtMapRenderer._fit(widget, view.points, view.center, value, view.world_longitude)
+        QtMapRenderer._fit(
+            widget, (view.points, view.areas), view.center, value, view.world_longitude
+        )
 
     @staticmethod
     def _refresh_world_longitude(view: MapViewLike, widget: QMap, value: float | None) -> None:
-        QtMapRenderer._fit(widget, view.points, view.center, view.zoom, value)
+        QtMapRenderer._fit(widget, (view.points, view.areas), view.center, view.zoom, value)
 
     def _refresh_points(self, view: MapViewLike, widget: QMap, value: list[MapPoint]) -> None:
         self._draw(widget, value, view.color_scale)
         self._mark(widget, value, view.selected_keys)
-        QtMapRenderer._fit(widget, value, view.center, view.zoom, view.world_longitude)
+        QtMapRenderer._fit(
+            widget, (value, view.areas), view.center, view.zoom, view.world_longitude
+        )
+
+    def _refresh_areas(self, view: MapViewLike, widget: QMap, value: list[MapArea]) -> None:
+        self._draw_areas(widget, value, view.area_color_scale)
+        widget.areas.show_selected(selected_indexes(value, view.selected_keys))
+        QtMapRenderer._fit(
+            widget, (view.points, value), view.center, view.zoom, view.world_longitude
+        )
+
+    def _refresh_area_color_scale(self, view: MapViewLike, widget: QMap, value: ColorScale) -> None:
+        self._draw_areas(widget, view.areas, value)
+
+    @staticmethod
+    def _refresh_area_legend_title(_view: MapViewLike, widget: QMap, value: str) -> None:
+        widget.area_legend.set_title(value)
+
+    def _refresh_area_value_format(self, view: MapViewLike, widget: QMap, value: str) -> None:
+        if self._area_legend is not None:
+            widget.area_legend.show_scale(view.area_color_scale, *self._area_legend, value)
+
+    @staticmethod
+    def _refresh_area_opacity(_view: MapViewLike, widget: QMap, value: float) -> None:
+        widget.areas.show_opacity(value)
+
+    def _draw_areas(self, widget: QMap, areas: list[MapArea], scale: ColorScale) -> None:
+        """Paint the areas, and show their legend if any; those painted last stay (`_draw`)."""
+        if (
+            self._drawn_areas is not None
+            and self._drawn_areas[0] is areas
+            and self._drawn_areas[1] is scale
+        ):
+            return
+        self._drawn_areas = (areas, scale)
+        marks = area_marks(areas, scale)
+        widget.show_areas(areas, marks.colors)
+        self._area_legend = marks.legend
+        widget.area_legend.setVisible(marks.legend is not None)
+        if marks.legend is not None:
+            widget.area_legend.show_scale(scale, *marks.legend, self._view.area_value_format)
 
     def _refresh_color_scale(self, view: MapViewLike, widget: QMap, value: ColorScale) -> None:
         self._draw(widget, view.points, value)
@@ -123,6 +181,7 @@ class QtMapRenderer(QtWidgetRenderer[MapViewLike, QMap]):
         self, view: MapViewLike, widget: QMap, value: Sequence[MapKey]
     ) -> None:
         self._mark(widget, view.points, value)
+        widget.areas.show_selected(selected_indexes(view.areas, value))
 
     @staticmethod
     def _mark(widget: QMap, points: list[MapPoint], keys: Sequence[MapKey]) -> None:
@@ -156,12 +215,14 @@ class QtMapRenderer(QtWidgetRenderer[MapViewLike, QMap]):
     @staticmethod
     def _fit(
         widget: QMap,
-        points: list[MapPoint],
+        content: tuple[list[MapPoint], list[MapArea]],
         center: MapPoint | None,
         zoom: float | None,
         world_longitude: float | None,
     ) -> None:
-        position, span_x, span_y = MapView.point_bounds(points, center, world_longitude)
+        position, span_x, span_y = MapView.point_bounds(
+            content[0], center, world_longitude, content[1]
+        )
         widget.root.setProperty("latitude", position.latitude)
         widget.root.setProperty("longitude", position.longitude)
         widget.root.setProperty(
@@ -175,7 +236,7 @@ class QtMapRenderer(QtWidgetRenderer[MapViewLike, QMap]):
         widget = self._rendered_object
         assert widget is not None
         view = self._view
-        self._fit(widget, view.points, view.center, view.zoom, view.world_longitude)
+        self._fit(widget, (view.points, view.areas), view.center, view.zoom, view.world_longitude)
 
     @staticmethod
     def _refresh_height(_view: MapViewLike, widget: QMap, value: int) -> None:
@@ -193,11 +254,15 @@ class QtMapRenderer(QtWidgetRenderer[MapViewLike, QMap]):
     def _configure(self, view: MapViewLike, widget: QMap, user_agent: str, *, tiles: bool) -> None:
         if not widget.configure(user_agent, tiles=tiles):
             return
-        self._drawn = None  # a new component, without the points
+        # a new component, without the points and the areas
+        self._drawn = None
+        self._drawn_areas = None
         self._refresh_center(view, widget, view.center)
         self._refresh_zoom(view, widget, view.zoom)
         self._refresh_points(view, widget, view.points)
         self._refresh_point_opacity(view, widget, view.point_opacity)
+        self._refresh_areas(view, widget, view.areas)
+        self._refresh_area_opacity(view, widget, view.area_opacity)
 
     def _refresh_tiles(self, view: MapViewLike, widget: QMap, value: bool) -> None:
         self._configure(view, widget, view.user_agent, tiles=value)

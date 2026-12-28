@@ -5,18 +5,24 @@ from __future__ import annotations
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Optional
 
-from qtpy.QtCore import Qt, QUrl
+from qtpy.QtCore import QObject, Qt, QUrl, Slot
 from qtpy.QtCore import Signal as QtSignal
 from qtpy.QtQuickWidgets import QQuickWidget
 from qtpy.QtWidgets import QLabel, QVBoxLayout, QWidget
 from typing_extensions import override
 
+from composeui.core._views.mapareas import area_at
 from composeui.qtcore.widgets.qcolorlegend import QColorLegend
+from composeui.qtcore.widgets.qmapareas import QMapAreas
 from composeui.qtcore.widgets.qplaintext import plain_label
 
 if TYPE_CHECKING:
+    from collections.abc import Sequence
+
     from qtpy.QtGui import QResizeEvent
     from qtpy.QtQuick import QQuickItem
+
+    from composeui.core._views.mapareas import MapArea
 
 
 class _MapCanvas(QQuickWidget):
@@ -28,10 +34,24 @@ class _MapCanvas(QQuickWidget):
         self.resized.emit()
 
 
+class _AreaFinder(QObject):
+    """What the QML asks for the area under the pointer."""
+
+    def __init__(self, parent: QObject) -> None:
+        super().__init__(parent)
+        self.areas: Sequence[MapArea] = []
+
+    @Slot(float, float, result=int)
+    def areaAt(self, latitude: float, longitude: float) -> int:  # noqa: N802 (called from QML)
+        index = area_at(self.areas, latitude, longitude)
+        return -1 if index is None else index
+
+
 class QMap(QWidget):
     """A title above a Qt Location map with a single canvas for its points, a legend under it.
 
-    The legend shows the colors of the points' values, and hides when they have none.
+    The legend shows the colors of the points' values, and hides when they have none. The areas
+    have their own, over it.
     """
 
     viewport_moved = QtSignal(float, float, float)
@@ -48,16 +68,21 @@ class QMap(QWidget):
         self.map.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
         self.map.setResizeMode(QQuickWidget.ResizeMode.SizeRootObjectToView)
         layout.addWidget(self.map)
+        self.area_legend = QColorLegend()
+        self.area_legend.setVisible(False)
+        layout.addWidget(self.area_legend)
         self.legend = QColorLegend()
         self.legend.setVisible(False)
         layout.addWidget(self.legend)
+        self._finder = _AreaFinder(self)
+        self.map.rootContext().setContextProperty("areaFinder", self._finder)
         self._settings: tuple[str, bool] | None = None
         self.configure(user_agent, tiles=tiles)
 
     def configure(self, user_agent: str, *, tiles: bool) -> bool:
         """Load the component with its tile settings, which Qt's plugin reads only once.
 
-        Return whether it loaded the component again, which then shows no point.
+        Return whether it loaded the component again, which then shows no point and no area.
         """
         if self._settings == (user_agent, tiles):
             return False
@@ -68,7 +93,15 @@ class QMap(QWidget):
         self.map.setSource(QUrl.fromLocalFile(str(Path(__file__).with_name("map.qml"))))
         self.root.viewportMoved.connect(self.viewport_moved)
         self.root.clicked.connect(self.clicked)
+        self.areas = QMapAreas(self.root)
         return True
+
+    def show_areas(self, areas: Sequence[MapArea], colors: Sequence[str]) -> None:
+        """Paint the areas in their colors, and show their texts under the pointer."""
+        self._finder.areas = areas
+        texts = [area.text for area in areas]
+        self.root.setProperty("areaTexts", texts if any(texts) else [])
+        self.areas.show_areas(areas, colors)
 
     @property
     def root(self) -> Any:

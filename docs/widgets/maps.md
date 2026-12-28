@@ -1,11 +1,11 @@
 # Maps
 
-A `MapView` shows geographic points over a street map that the user pans and zooms, for
-example the places of pickups or of measurements. For a plot on numeric axes, use a
-[`ChartView`](charts.md).
+A `MapView` shows geographic points and areas over a street map that the user pans and zooms, for
+example the places of pickups or of measurements, or towns colored by their population. For a plot
+on numeric axes, use a [`ChartView`](charts.md).
 
 These sections cover the coordinates and the viewport, the points that carry data, the points that
-the user selects, the tiles, and what each backend draws.
+the user selects, the areas, the tiles, and what each backend draws.
 
 ```python
 import composeui as cui
@@ -38,38 +38,41 @@ class PickupsMainView(cui.MainView):
 - **Points.** Set a new `points` list to draw the points again. The points are blue, unless a
   point has a value (see [Points that carry data](#points-that-carry-data)). The view does not
   limit the number of points: the app keeps a large dataset to a size that the map can show.
-- **Automatic fit.** `center` and `zoom` are `None` by default. The map then fits the points, with
-  32 pixels of padding on each side. It fits again when the points or the size of the map change.
-  Points on both sides of the date line fit together. Without points, the map shows the world
-  around latitude 0 and longitude 0, or around `world_longitude`. A single point shows at zoom 12.
+- **Automatic fit.** `center` and `zoom` are `None` by default. The map then fits the points and the
+  areas, with 32 pixels of padding on each side. It fits again when the points, the areas or the
+  size of the map change. Points and areas on both sides of the date line fit together. Without
+  points and areas, the map shows the world around latitude 0 and longitude 0, or around
+  `world_longitude`. A single point shows at zoom 12.
 - **A map of the world.** When the points spread over more than half of the world's longitudes, the
   automatic fit puts the widest gap between them at the sides of the map. This gap can be small.
   When a filter changes the points, the widest gap can be at another longitude, and the map then
   moves far. Set `world_longitude` to the longitude to keep in the middle, such as 160 for the
-  Pacific. The fit then shows all the points around this longitude. When the points spread over
-  half of the world or less, the map fits them alone, as without `world_longitude`. A map without
-  points also takes this longitude. A number out of the range from -180 to 180 raises `ValueError`.
-- **Your own center or zoom.** Set `center` to a `MapPoint` to fix the center, or set `zoom`
-  to fix the zoom. Each one is independent: the other one still fits the points. The zoom
-  goes from 0 to 19, the levels of OpenStreetMap. Qt can raise the minimum zoom to fill
-  its widget, so a zoom limit or a very small map can stop the points from all fitting. The web
-  keeps the zoom: a map taller than the world shows its background above and below.
-- **The user's viewport.** After the user pans or zooms, `center` and `zoom` hold the
-  user's viewport. New points, a new size, or another `world_longitude` then keep it. When code
+  Pacific. The fit then shows all the points around this longitude. When the points spread over half
+  of the world or less, the map fits them alone, as without `world_longitude`. A map without points
+  and areas also takes this longitude. The areas count as the points do. A number out of the range
+  from -180 to 180 raises `ValueError`.
+- **Your own center or zoom.** Set `center` to a `MapPoint` to fix the center, or set `zoom` to fix
+  the zoom. Each one is independent: the other one still fits the points and the areas. The zoom
+  goes from 0 to 19, the levels of OpenStreetMap. Qt can raise the minimum zoom to fill its widget,
+  so a zoom limit or a very small map can stop the points from all fitting. The web keeps the zoom:
+  a map taller than the world shows its background above and below.
+- **The user's viewport.** After the user pans or zooms, `center` and `zoom` hold the user's
+  viewport. New points or areas, a new size, or another `world_longitude` then keep it. When code
   gives `center` or `zoom` another value, the map moves there, also when the user moved it just
-  before. To fit the points again, set both `center` and `zoom` to `None`.
+  before. To fit the points and the areas again, set both `center` and `zoom` to `None`.
 - **Height.** `height` is in pixels, 400 by default.
 - **Pan and zoom.** The user drags to pan and turns the mouse wheel to zoom. On a map that
   has the focus, the arrow keys pan, and `+` and `-` zoom.
-- **Signals.** `clicked` emits the latitude, then the longitude. For the point clicked, see [Select
-  points](#select-points). `viewport_changed` emits no arguments, after a pan or a zoom of the user
-  sets `center` and `zoom`. When code sets them, neither signal emits. The automatic fit emits no
-  signal either, and leaves `center` and `zoom` at `None`.
+- **Signals.** `clicked` emits the latitude, then the longitude. For the point or the area clicked,
+  see [Select points](#select-points) and [Areas colored by value](#areas-colored-by-value).
+  `viewport_changed` emits no arguments, after a pan or a zoom of the user sets `center` and `zoom`.
+  When code sets them, neither signal emits. The automatic fit emits no signal either, and leaves
+  `center` and `zoom` at `None`.
 - **State.** The [study](../user-guide/core-concepts.md#studies) saves `center` and `zoom`, and a
-  saved `None` fits the points again. It also saves `selected_keys` (see [Select
-  points](#select-points)). The study does not save `points`, `selection_mode`, `world_longitude`,
-  `height`, `tiles`, `user_agent`, or the title. After a study opens, build the points again from
-  the model: the automatic fit follows them.
+  saved `None` fits the points and the areas again. It also saves `selected_keys` (see
+  [Select points](#select-points)). The study does not save `points`, `areas`, `selection_mode`,
+  `world_longitude`, `height`, `tiles`, `user_agent`, or the title. After a study opens, build the
+  points and the areas again from the model: the automatic fit follows them.
 
 ## Points that carry data
 
@@ -208,8 +211,8 @@ class StationsMainView(cui.MainView):
   different indexes.
 - **Selection mode.** `selection_mode` is `None` by default, and a click selects nothing. With
   `SelectionMode.SINGLE`, a click replaces the point selected. With `SelectionMode.MULTIPLE`, a
-  click adds the point, and a second click removes it. A click beside the points keeps the
-  selection.
+  click adds the point, and a second click removes it. A click beside the points and the areas keeps
+  the selection.
 - **Selected keys.** `selected_keys` holds the keys in the order of the clicks. `selection_changed`
   emits them when the user changes them, not when code sets them. The app can set `selected_keys`
   in each mode. The map ignores a key twice in the list. With `SINGLE`, more than one key raises
@@ -226,16 +229,124 @@ class StationsMainView(cui.MainView):
   and also without a key. It follows `clicked` and `selection_changed`. When several points are
   under the pointer, the map takes the one on top: a selected one, else the last of the list. A
   click less than 5 pixels from the edge of a point also counts. On the web, when the app has moved
-  or removed the point before the server gets the click, the click selects no point.
+  or removed the point before the server gets the click, the click selects nothing, not even an area
+  under the point.
 - **Keyboard.** The keyboard does not select points. Link the map to a table, as in the example,
   for the users who need it.
 - **State.** The study saves `selected_keys`, but not `selection_mode`.
+
+## Areas colored by value
+
+An area is a region of the map, such as a town, a district or a plot of land. `areas_of` reads the
+areas of a GeoJSON file, a common format for the outlines of regions. `areas` draws them under the
+points:
+
+```python
+import json
+import tempfile
+from pathlib import Path
+
+import composeui as cui
+
+# two districts, as a GeoJSON file gives them
+DISTRICTS = {
+    "type": "FeatureCollection",
+    "features": [
+        {
+            "type": "Feature",
+            "properties": {"code": "N", "name": "North"},
+            "geometry": {
+                "type": "Polygon",
+                "coordinates": [[[2.3, 48.86], [2.4, 48.86], [2.35, 48.9], [2.3, 48.86]]],
+            },
+        },
+        {
+            "type": "Feature",
+            "properties": {"code": "S", "name": "South"},
+            "geometry": {
+                "type": "Polygon",
+                "coordinates": [[[2.3, 48.86], [2.4, 48.86], [2.35, 48.82], [2.3, 48.86]]],
+            },
+        },
+    ],
+}
+file = Path(tempfile.mkdtemp()) / "districts.geojson"
+file.write_text(json.dumps(DISTRICTS), encoding="utf-8")
+
+
+@cui.define_view
+class DistrictsMainView(cui.MainView):
+    app_title = "Bikes by district"
+    extension = ".districts"
+
+    districts: cui.MapView = cui.child(
+        cui.MapView,
+        title="Bikes by district",
+        areas=cui.areas_of(file, key="code", text="name", values={"N": 120, "S": 45}),
+        area_legend_title="Bikes",
+        selection_mode=cui.SelectionMode.SINGLE,
+    )
+    chosen: cui.LabelView = cui.child(cui.LabelView, text="Click a district")
+
+    def __attrs_post_init__(self) -> None:
+        super().__attrs_post_init__()
+        self.districts.area_clicked.connect(self.show_district)
+
+    def show_district(self, area: cui.MapArea) -> None:
+        self.chosen.text = f"{area.text}: {area.value:.0f} bikes"
+```
+
+- **The file.** `areas_of` takes the path of a file, or its content already read, as a `dict`. Each
+  feature with a polygon gives an area, with its islands and its holes. `areas_of` leaves out the
+  other features, such as points and lines. The coordinates are in degrees (WGS 84), as GeoJSON
+  asks. A file with coordinates in meters, or a damaged file, raises `ValueError`.
+- **Keys and texts.** `key` and `text` are the names of properties of the features, such as the code
+  and the name of a town. Without `key`, the `id` of the feature names the area. A key is a text or
+  a whole number, as a point's. The text shows while the pointer is over the area, as plain text. A
+  property that no area has raises `ValueError`.
+- **Values.** `values` gives the value of each area by its key, such as
+  `dict(zip(frame["code"], frame["bikes"]))` for two columns of a dataframe. When no area has a key
+  of `values`, `areas_of` raises `ValueError`: often, the keys are texts in the file and numbers in
+  `values`.
+- **New values.** Reading a detailed file takes time. Read it once, and give the areas their new
+  values with `attrs.evolve`, which keeps the outlines:
+  `view.areas = [attrs.evolve(area, value=bikes.get(area.key)) for area in view.areas]`. Here,
+  `view` is the `MapView`, and `bikes` a `dict` of the values by key. On the web, the page then
+  gets the new colors and texts without the outlines, which it already has. It gets all the outlines
+  again when the app adds, removes or reorders areas, or makes them again from their coordinates.
+- **Colors.** `area_color_scale` is a [`ColorScale`](color-scales.md), viridis by default. It is not
+  the `color_scale` of the points. A scale without its own `low` or `high` takes the lowest or the
+  highest value of the areas. The areas also have a legend of their own, above the points' one, with
+  `area_legend_title` and `area_value_format`. When no area has a value, the areas are blue, and
+  this legend does not show. When other areas have a value, an area without one is gray.
+- **Opacity.** `area_opacity` goes from 0 to 1, and is 0.55 by default: the streets show through the
+  areas, whose colors are then paler than in the legend. A number out of range raises `ValueError`.
+- **Click and selection.** `area_clicked` emits the `MapArea` that the user clicks, after `clicked`
+  and `selection_changed`. With a `selection_mode`, the click also selects the area by its key, as
+  it does [a point](#select-points). The user cannot select an area without a key. A selected area
+  has a thick dark outline with white edges. `selected_keys` holds the keys of the points and of the
+  areas together: a point and an area of the same key are selected together. A point takes the click
+  before the area under it. A click in a hole is not on the area. Where areas overlap, the last of
+  the list is on top.
+- **Your own areas.** `MapArea(polygons=..., value=..., text=..., key=...)` makes an area from
+  outlines that the app has. `polygons` holds the coordinates of a GeoJSON `MultiPolygon`: a list of
+  polygons. Each polygon is a list of rings: its outline, then its holes. Each ring is a list of
+  points, each a longitude and then a latitude.
+- **The date line.** The map cuts an area across the date line there, and draws both pieces. The
+  outline shows the cut. The map takes a side longer than 180 degrees of longitude as a side that
+  crosses the date line. For an area wider than 180 degrees, give points along its sides, less than
+  180 degrees apart.
+- **Detailed outlines.** The map keeps every point of the outlines. On the web, the page gets them
+  all when it opens, and again when the outlines change. Before you use a file of several megabytes,
+  simplify its outlines with a tool such as [mapshaper](https://mapshaper.org/).
+- **State.** The study does not save the areas, nor how they are drawn. It saves `selected_keys`.
 
 ## Tiles and network access
 
 The map draws the streets from the standard raster tiles of OpenStreetMap,
 `https://tile.openstreetmap.org/{z}/{x}/{y}.png`. They need no API key, but they need
-internet access. Set `tiles=False` to draw only the points, with no tile requests.
+internet access. Set `tiles=False` to draw only the points and the areas, with no tile
+requests.
 
 Follow the
 [tile usage policy of OpenStreetMap](https://operations.osmfoundation.org/policies/tiles/):
@@ -249,28 +360,31 @@ Follow the
 - **Do not count on the public server.** It does not promise to be available, or to accept
   all traffic.
 
-The tile server receives the IP address of the user and the area of the map that it
-shows. The points are drawn on the user's machine, and are never sent to the tile server.
+The tile server receives the IP address of the user and the area of the map that it shows. The
+points and the areas are drawn on the user's machine, and are never sent to the tile server.
 ComposeUI has no offline street map yet, and no other tile server.
 
 ## What each backend draws
 
-- **Qt** shows the Qt Location QML plugin in a `QQuickWidget`. PySide6 includes the
-  plugin: no other mapping package, browser engine, or QWebEngine is needed. One canvas
-  draws all the points, not a QML item per point: it fills each point on its own, in the order
-  of the list. When a point has a text, each move of the pointer looks for the point under it
-  among all the points, as a click does. The canvas draws the selected points last.
-  A `QColorLegend` under the map shows the colors of the values. When you package the app as an
-  executable, include `map.qml`, the Qt Location and Qt Positioning QML modules, and the
-  location plugins.
+- **Qt** shows the Qt Location QML plugin in a `QQuickWidget`. PySide6 includes the plugin: no other
+  mapping package, browser engine, or QWebEngine is needed. One canvas draws all the points, not a
+  QML item per point: it fills each point on its own, in the order of the list. When a point has a
+  text, each move of the pointer looks for the point under it among all the points, as a click does.
+  The canvas draws the selected points last. An item under the canvas paints the areas, in Qt's own
+  code. When an area has a text, each move of the pointer also looks for the area under it. A
+  `QColorLegend` under the map shows the colors of the points' values, and another one above it
+  those of the areas'. When you package the app as an executable, include `map.qml`, the Qt Location
+  and Qt Positioning QML modules, and the location plugins.
 - **The web** loads [deck.gl](https://deck.gl/), which ComposeUI serves itself, when the page first
   shows a map. A raster tile layer draws the streets, and a scatterplot layer draws the points on
-  the GPU, and finds the point under the pointer there too, to show its text. The page's script
-  finds the point clicked. A map wider than the world shows the world again on each side, and its
-  points too. The legend of the values is HTML under the map. The browser needs WebGL2. New points
-  replace the old ones in the map shown, which keeps its tiles: it fits the points, or keeps the
-  viewport of the user. New points also let the user finish a move of the map. The server sends all
-  the points at each change, but not for a new selection.
+  the GPU, and finds the point under the pointer there too, to show its text. A polygon layer
+  between them draws the areas. The page's script finds the point clicked. A map wider than the
+  world shows the world again on each side, with its points and its areas. The legends of the values
+  are HTML under the map. The browser needs WebGL2. New points or areas replace the old ones in the
+  map shown, which keeps its tiles: it fits them, or keeps the viewport of the user. They also let
+  the user finish a move of the map. The server sends all the points, and the colors and texts of
+  the areas, at each change, but not for a new selection. It sends the outlines of the areas only
+  when they change.
 - **Textual** does not show a `MapView`. The other views of the app still show.
 
 | Qt | Web |

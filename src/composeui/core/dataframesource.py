@@ -16,7 +16,8 @@ from typing import TYPE_CHECKING, Any, NamedTuple, Optional, Union
 
 import attrs
 
-from composeui.core._views.graphics import MAP_LATITUDE_LIMIT, MAP_POINT_RADIUS
+from composeui.core._views.graphics import MAP_POINT_RADIUS
+from composeui.core._views.mapareas import MAP_LATITUDE_LIMIT
 from composeui.core._views.tables import ColumnKind, column_kind, has_range
 from composeui.core.model import RefusedError
 from composeui.core.signal import SignalNoArgs

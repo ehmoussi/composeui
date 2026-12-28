@@ -61,6 +61,13 @@ backends' modules included, can change in any release without an entry here.
   selected, which a table can share as its `selected_ids`, and `selection_changed` emits them.
   `point_clicked` emits the point clicked. `points_of` takes the keys from a column with `key=`.
   See [Select points](https://ehmoussi.github.io/composeui/widgets/maps.html#select-points).
+- A `MapView` shows areas, such as towns or plots of land, colored by value, on Qt and the web.
+  `areas_of("towns.geojson", key="code", text="name", values=...)` reads them from GeoJSON, and
+  `MapView.areas` draws them under the points. They have their own color scale and legend
+  (`area_color_scale`, `area_legend_title`), and a text on hover. `area_clicked` emits the area that
+  the user clicks, and `selection_mode` lets the user select it, as a point.
+  See
+  [Areas colored by value](https://ehmoussi.github.io/composeui/widgets/maps.html#areas-colored-by-value).
 - `MapView.world_longitude` sets the longitude at the middle of a map of the world, on Qt and the
   web, such as 160 for the Pacific. It applies when the points spread over more than half of the
   world. Without it, as before, the middle follows the points, and can move far when a filter
