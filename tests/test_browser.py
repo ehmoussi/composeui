@@ -5801,7 +5801,7 @@ class _StoppedRunMainView(MainView):
         self.status.text = "Stopped"
 
 
-def _wait_for(page: Page, is_true: Callable[[], bool]) -> None:
+def _comes_true(page: Page, is_true: Callable[[], bool]) -> bool:
     """Wait, bounded, until `is_true`: Playwright calls a page's routes between calls."""
     deadline = time.monotonic() + 10
     while not is_true() and time.monotonic() < deadline:
@@ -5813,12 +5813,17 @@ def _wait_for(page: Page, is_true: Callable[[], bool]) -> None:
               channel.port2.postMessage(0);
             })"""
         )
-    assert is_true()
+    return is_true()
+
+
+def _wait_for(page: Page, is_true: Callable[[], bool]) -> None:
+    """Wait, bounded, until `is_true`; the test fails if it never is."""
+    assert _comes_true(page, is_true)
 
 
 def _wait_for_held(page: Page, held: Sized, count: int) -> None:
     """Wait until `count` answers are held."""
-    _wait_for(page, lambda: len(held) == count)
+    assert _comes_true(page, lambda: len(held) == count), f"{len(held)} held, not {count}"
 
 
 class _HeldPolls:
@@ -11623,15 +11628,9 @@ def _received(page: Page, *, answers: int = 1) -> Generator[None, None, None]:
 
 def _hold_the_first(page: Page) -> list[tuple[Route, APIResponse]]:
     """Keep the answer to the page's next post of a widget from it, once the server made it."""
-    held: list[tuple[Route, APIResponse]] = []
-
-    def hold(route: Route) -> None:
-        if len(held) == 0 and not _reports_permission(route.request):
-            held.append((route, route.fetch()))
-        else:
-            route.continue_()
-
-    page.route("**/_composeui/widget/**", hold)
+    held = _hold_next(
+        page, "**/_composeui/widget/**", lambda request: not _reports_permission(request)
+    )
     page.evaluate("window.isSamePage = true")
     return held
 
@@ -12458,18 +12457,23 @@ def _cut(
     page.unroute("**/_composeui/**")
 
 
-def _hold_next(page: Page, path: str) -> list[tuple[Route, APIResponse]]:
-    """Keep the answer to the page's next request of `path`, once the server made it.
+def _hold_next(
+    page: Page, path: str, takes: Callable[[PageRequest], bool] = lambda _request: True
+) -> list[tuple[Route, APIResponse]]:
+    """Keep the answer to the page's next request of `path` that `takes`, once the server made it.
 
     The route stays: one with `times` can keep the request that comes as it ends.
     """
     held: list[tuple[Route, APIResponse]] = []
+    first: list[Route] = []
 
     def hold(route: Route) -> None:
-        if len(held) == 0:
+        if len(first) == 0 and takes(route.request):
+            # before `fetch`, during which Playwright gives the next request here
+            first.append(route)
             held.append((route, route.fetch()))
         else:
-            route.continue_()
+            route.fallback()
 
     page.route(path, hold)
     return held
@@ -12990,16 +12994,10 @@ def test_a_search_goes_on_as_the_page_gets_the_rows_of_a_lost_answer(browser: Br
     with _serve(app) as url, browser.new_context(base_url=url) as context:
         page = _clocked_page(context)
         search = page.get_by_role("searchbox")
-        held: list[tuple[Route, APIResponse]] = []
-
-        def hold(route: Route) -> None:
-            if len(held) == 0 and "x-composeui-lost" in route.request.headers:
-                held.append((route, route.fetch()))
-            else:
-                route.continue_()
-
         # before the answer is lost: the page asks by itself 2 s later
-        page.route("**/_composeui/jobs*", hold)
+        held = _hold_next(
+            page, "**/_composeui/jobs*", lambda request: "x-composeui-lost" in request.headers
+        )
         _lose_the_next_answer(page)
         with page.expect_event("requestfailed"):
             search.press_sequentially("w")
@@ -13565,15 +13563,11 @@ def test_a_zoom_out_while_the_zoom_s_answer_is_on_its_way_is_the_last_word(
     app = WebApplication(build_main_view=build).create_starlette_app()
     with _serve(app) as url, browser.new_context(base_url=url) as context:
         page = context.new_page()
-        held: list[tuple[Route, APIResponse]] = []
-
-        def hold(route: Route) -> None:
-            if "event=region" in (route.request.post_data or "") and len(held) == 0:
-                held.append((route, route.fetch()))  # until the test lets it through
-            else:
-                route.continue_()
-
-        page.route("**/_composeui/widget/*", hold)
+        held = _hold_next(
+            page,
+            "**/_composeui/widget/*",
+            lambda request: "event=region" in (request.post_data or ""),
+        )
         page.goto("/")
         load = _figure(page, "Load")
         expect(load.locator(".uplot")).to_have_count(1)  # drawn after the page loads
@@ -13581,7 +13575,7 @@ def test_a_zoom_out_while_the_zoom_s_answer_is_on_its_way_is_the_last_word(
         _drag(load, (2, 10), (6, 10))
         load.locator(".u-over").dblclick()
         assert _ranges(load)["x"] == whole
-        assert len(held) == 1
+        _wait_for_held(page, held, 1)
 
         # drawn again, with the series that the app added at the zoom, then at the zoom out
         (route, answer) = held[0]
@@ -17487,20 +17481,19 @@ def test_a_large_table_scrolled_away_and_back_before_an_answer_shows_its_rows(
     with _serve(app) as url, browser.new_context(base_url=url) as context:
         page = context.new_page()
         page.goto("/")
-        held: list[tuple[Route, APIResponse]] = []
         kept: list[Route] = []
 
-        def hold(route: Route) -> None:
-            if "event=scroll" not in (route.request.post_data or ""):
-                route.continue_()
-            elif len(held) == 0:
-                held.append((route, route.fetch()))
-            elif len(kept) == 0:
+        def scrolls(request: PageRequest) -> bool:
+            return "event=scroll" in (request.post_data or "")
+
+        def keep(route: Route) -> None:
+            if scrolls(route.request) and len(kept) == 0:
                 kept.append(route)  # never reaches the server, if the page sends it
             else:
                 route.continue_()
 
-        page.route("**/_composeui/widget/**", hold)
+        page.route("**/_composeui/widget/**", keep)
+        held = _hold_next(page, "**/_composeui/widget/**", scrolls)  # asked before `keep`
         frame = page.locator("[data-virtual-scroll]")
         frame.hover()
         page.mouse.wheel(0, 100_000)
