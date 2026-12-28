@@ -295,6 +295,32 @@ def test_map_fits_late_points_and_resizes_until_the_user_chooses_a_viewport(qtbo
     assert len(events) == 1
 
 
+def test_map_of_the_world_keeps_the_longitude_chosen_in_the_middle(qtbot: QtBot) -> None:
+    view = MapView(
+        tiles=False,
+        points=[MapPoint(latitude=0, longitude=lon) for lon in (-80, 0, 100, 140)],
+    )
+    widget = _shown_map(qtbot, view)
+    assert widget.root.property("longitude") == pytest.approx(30)
+    view.world_longitude = 160
+    assert widget.root.property("longitude") == pytest.approx(160)
+    # a filter leaves other points, still all around the world
+    view.points = [MapPoint(latitude=0, longitude=lon) for lon in (-100, 20, 90)]
+    assert widget.root.property("longitude") == pytest.approx(160)
+    zoom = widget.root.property("zoom")
+    widget.resize(2 * widget.width(), widget.height())
+    qtbot.waitUntil(lambda: widget.root.property("zoom") > zoom)
+    assert widget.root.property("longitude") == pytest.approx(160)
+    view.zoom = 3
+    assert widget.root.property("longitude") == pytest.approx(160)
+    view.center = MapPoint(latitude=0, longitude=10)
+    view.center = None
+    assert widget.root.property("longitude") == pytest.approx(160)
+    # a filter leaves points close to each other: the map fits them alone
+    view.points = [MapPoint(latitude=0, longitude=lon) for lon in (100, 140)]
+    assert widget.root.property("longitude") == pytest.approx(120)
+
+
 def test_an_unloaded_qml_map_reports_a_deployment_error(qtbot: QtBot) -> None:
     widget = QMap("ComposeUI test", tiles=False)
     qtbot.addWidget(widget)

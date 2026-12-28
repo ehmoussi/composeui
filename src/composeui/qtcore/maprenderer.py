@@ -21,6 +21,7 @@ class MapViewLike(ViewLike, Protocol):
     title: str
     center: MapPoint | None
     zoom: float | None
+    world_longitude: float | None
     points: list[MapPoint]
     color_scale: ColorScale
     legend_title: str
@@ -46,6 +47,7 @@ class QtMapRenderer(QtWidgetRenderer[MapViewLike, QMap]):
                 "title": self._refresh_title,
                 "center": self._refresh_center,
                 "zoom": self._refresh_zoom,
+                "world_longitude": self._refresh_world_longitude,
                 "points": self._refresh_points,
                 "color_scale": self._refresh_color_scale,
                 "legend_title": self._refresh_legend_title,
@@ -74,15 +76,19 @@ class QtMapRenderer(QtWidgetRenderer[MapViewLike, QMap]):
 
     @staticmethod
     def _refresh_center(view: MapViewLike, widget: QMap, value: MapPoint | None) -> None:
-        QtMapRenderer._fit(widget, view.points, value, view.zoom)
+        QtMapRenderer._fit(widget, view.points, value, view.zoom, view.world_longitude)
 
     @staticmethod
     def _refresh_zoom(view: MapViewLike, widget: QMap, value: float | None) -> None:
-        QtMapRenderer._fit(widget, view.points, view.center, value)
+        QtMapRenderer._fit(widget, view.points, view.center, value, view.world_longitude)
+
+    @staticmethod
+    def _refresh_world_longitude(view: MapViewLike, widget: QMap, value: float | None) -> None:
+        QtMapRenderer._fit(widget, view.points, view.center, view.zoom, value)
 
     def _refresh_points(self, view: MapViewLike, widget: QMap, value: list[MapPoint]) -> None:
         self._draw(widget, value, view.color_scale)
-        QtMapRenderer._fit(widget, value, view.center, view.zoom)
+        QtMapRenderer._fit(widget, value, view.center, view.zoom, view.world_longitude)
 
     def _refresh_color_scale(self, view: MapViewLike, widget: QMap, value: ColorScale) -> None:
         self._draw(widget, view.points, value)
@@ -123,9 +129,13 @@ class QtMapRenderer(QtWidgetRenderer[MapViewLike, QMap]):
 
     @staticmethod
     def _fit(
-        widget: QMap, points: list[MapPoint], center: MapPoint | None, zoom: float | None
+        widget: QMap,
+        points: list[MapPoint],
+        center: MapPoint | None,
+        zoom: float | None,
+        world_longitude: float | None,
     ) -> None:
-        position, span_x, span_y = MapView.point_bounds(points, center)
+        position, span_x, span_y = MapView.point_bounds(points, center, world_longitude)
         widget.root.setProperty("latitude", position.latitude)
         widget.root.setProperty("longitude", position.longitude)
         widget.root.setProperty(
@@ -139,7 +149,7 @@ class QtMapRenderer(QtWidgetRenderer[MapViewLike, QMap]):
         widget = self._rendered_object
         assert widget is not None
         view = self._view
-        self._fit(widget, view.points, view.center, view.zoom)
+        self._fit(widget, view.points, view.center, view.zoom, view.world_longitude)
 
     @staticmethod
     def _refresh_height(_view: MapViewLike, widget: QMap, value: int) -> None:

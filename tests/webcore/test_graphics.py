@@ -141,6 +141,21 @@ def test_map_sends_its_points_colors_radii_and_texts_and_shows_the_legend() -> N
         assert "Depth (km)" not in figure.text
 
 
+def test_map_of_the_world_moves_to_the_longitude_chosen() -> None:
+    view = MapMainView()
+    view.map.center = view.map.zoom = None
+    view.map.points = [MapPoint(latitude=0, longitude=lon) for lon in (-80, 0, 100, 140)]
+    app = WebApplication(build_main_view=lambda: view)
+    with _Browser(app.create_starlette_app()) as client:
+        text = client.get("/").text
+        widget = _widget_id(view.map.renderer)
+        assert _map_spec(text, widget)["longitude"] == pytest.approx(30)
+        view.map.world_longitude = 160
+        spec = _map_spec(client.get("/").text, widget)
+        assert spec["longitude"] == pytest.approx(160)
+        assert spec["span"][0] == pytest.approx(320 / 360)
+
+
 @pytest.mark.parametrize(
     "data",
     [

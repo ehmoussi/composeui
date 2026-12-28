@@ -95,7 +95,7 @@ The other examples each show one topic:
 
 [`earthquakes/dashboard.py`](../src/examples/earthquakes/dashboard.py) shows the earthquakes of
 magnitude 2.5 or more recorded worldwide in 2025. Select a magnitude range, a period, a depth
-range, and the event types in the sidebar. The script has 209 lines.
+range, and the event types in the sidebar. The script has 210 lines.
 
 From the repository root, select the extra for the backend you want to run.
 
@@ -128,8 +128,9 @@ shows the 5,000 strongest events of the selection at most. So each change of a f
 map a limited number of points. The map colors each event by its depth, from 0 to 300 km, and a
 deeper event has the color of 300 km. The points have an opacity of 0.8: their colors are
 close to those of the legend, and the places where events overlap are darker. A stronger event is a
-larger point. The pointer over an event shows its magnitude, depth, and place. The histogram counts
-the magnitudes in bins of 0.5.
+larger point. The pointer over an event shows its magnitude, depth, and place. A map of events all
+around the world keeps the Pacific in the middle, so that its Ring of Fire shows whole. The
+histogram counts the magnitudes in bins of 0.5.
 A bar chart counts the events of each depth class: shallow, under 70 km, intermediate, and deep,
 from 300 km. A line chart counts the events of each day.
 
@@ -160,7 +161,7 @@ It shows [filters of a frame's columns](user-guide/dashboards.md#filters-of-a-fr
 [`earthquakes/application.py`](../src/examples/earthquakes/application.py) grows the
 [earthquakes dashboard](#world-earthquakes) into an application, to review the aftershock
 sequences of the world's great earthquakes since 1970. The script has 494 lines, beside the
-209 lines of the dashboard that it imports.
+210 lines of the dashboard that it imports.
 
 From the repository root, select the extra for the backend you want to run.
 

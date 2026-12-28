@@ -84,6 +84,7 @@ class MapViewLike(ViewLike, Protocol):
     title: str
     center: MapPoint | None
     zoom: float | None
+    world_longitude: float | None
     points: list[MapPoint]
     color_scale: ColorScale
     legend_title: str
@@ -108,6 +109,7 @@ class WebMapRenderer(WebRenderer[MapViewLike]):
                     "title",
                     "center",
                     "zoom",
+                    "world_longitude",
                     "points",
                     "color_scale",
                     "legend_title",
@@ -124,7 +126,9 @@ class WebMapRenderer(WebRenderer[MapViewLike]):
     @override
     def to_html(self, *, oob: bool = False) -> Markup:
         view = self._view
-        center, span_x, span_y = MapView.point_bounds(view.points, view.center)
+        center, span_x, span_y = MapView.point_bounds(
+            view.points, view.center, view.world_longitude
+        )
         marks = map_marks(view.points, view.color_scale)
         spec = json.dumps(
             {

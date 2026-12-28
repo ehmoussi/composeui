@@ -35,6 +35,10 @@ backends' modules included, can change in any release without an entry here.
 - `MapView.point_opacity` sets the opacity of a map's points, on Qt and the web. With 1, each point
   has the color that the legend gives to its value. By default, the points stay translucent, at
   0.55, as before.
+- `MapView.world_longitude` sets the longitude at the middle of a map of the world, on Qt and the
+  web, such as 160 for the Pacific. It applies when the points spread over more than half of the
+  world. Without it, as before, the middle follows the points, and can move far when a filter
+  changes them.
 
 ### Changed
 

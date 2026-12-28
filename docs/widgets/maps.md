@@ -38,19 +38,25 @@ class PickupsMainView(cui.MainView):
 - **Points.** Set a new `points` list to draw the points again. The points are blue, unless a
   point has a value (see [Points that carry data](#points-that-carry-data)). The view does not
   limit the number of points: the app keeps a large dataset to a size that the map can show.
-- **Automatic fit.** `center` and `zoom` are `None` by default. The map then fits the
-  points, with 32 pixels of padding on each side. It fits again when the points or the size
-  of the map change. Points on both sides of the date line fit together. Without points,
-  the map shows the world around latitude 0 and longitude 0. A single point shows at zoom
-  12.
+- **Automatic fit.** `center` and `zoom` are `None` by default. The map then fits the points, with
+  32 pixels of padding on each side. It fits again when the points or the size of the map change.
+  Points on both sides of the date line fit together. Without points, the map shows the world
+  around latitude 0 and longitude 0, or around `world_longitude`. A single point shows at zoom 12.
+- **A map of the world.** When the points spread over more than half of the world's longitudes, the
+  automatic fit puts the widest gap between them at the sides of the map. This gap can be small.
+  When a filter changes the points, the widest gap can be at another longitude, and the map then
+  moves far. Set `world_longitude` to the longitude to keep in the middle, such as 160 for the
+  Pacific. The fit then shows all the points around this longitude. When the points spread over
+  half of the world or less, the map fits them alone, as without `world_longitude`. A map without
+  points also takes this longitude. A number out of the range from -180 to 180 raises `ValueError`.
 - **Your own center or zoom.** Set `center` to a `MapPoint` to fix the center, or set `zoom`
   to fix the zoom. Each one is independent: the other one still fits the points. The zoom
   goes from 0 to 19, the levels of OpenStreetMap. Qt can raise the minimum zoom to fill
   its widget, so a zoom limit or a very small map can stop the points from all fitting. The web
   keeps the zoom: a map taller than the world shows its background above and below.
 - **The user's viewport.** After the user pans or zooms, `center` and `zoom` hold the
-  user's viewport. New points and a new size then keep it. To fit the points again, set
-  both `center` and `zoom` to `None`.
+  user's viewport. New points, a new size, or another `world_longitude` then keep it. To fit the
+  points again, set both `center` and `zoom` to `None`.
 - **Height.** `height` is in pixels, 400 by default.
 - **Pan and zoom.** The user drags to pan and turns the mouse wheel to zoom. On a map that
   has the focus, the arrow keys pan, and `+` and `-` zoom.
@@ -59,9 +65,9 @@ class PickupsMainView(cui.MainView):
   them, neither signal emits. The automatic fit emits no signal either, and leaves
   `center` and `zoom` at `None`.
 - **State.** The [study](../user-guide/core-concepts.md#studies) saves `center` and `zoom`, and a
-  saved `None` fits the points again. The study does not save `points`, `height`, `tiles`,
-  `user_agent`, or the title. After a study opens, build the points again from the model: the
-  automatic fit follows them.
+  saved `None` fits the points again. The study does not save `points`, `world_longitude`,
+  `height`, `tiles`, `user_agent`, or the title. After a study opens, build the points again from
+  the model: the automatic fit follows them.
 
 ## Points that carry data
 
