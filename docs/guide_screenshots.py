@@ -83,6 +83,20 @@ def _focus_order_detail(page: Page) -> None:
     page.get_by_role("button", name="Hide the details").focus()
 
 
+def _turn_dial(page: Page) -> None:
+    dial = page.get_by_role("slider", name="Dial")
+    dial.fill("7")
+    dial.blur()
+    page.get_by_text("You picked 7", exact=True).wait_for()
+
+
+def _turn_needle_too_far(page: Page) -> None:
+    angle = page.get_by_role("slider", name="Degrees")
+    angle.fill("120")
+    angle.blur()
+    page.get_by_text("At most 90 degrees", exact=True).wait_for()
+
+
 def _table_filters() -> views.RecordTableView[guide.Run]:
     table = RunTable(
         columns=[
@@ -442,6 +456,28 @@ def _documented_examples(card: str) -> list[Example]:
             backends=("web",),
             window=(600, 350),
             web_target=dialog_target,
+        ),
+        Example(
+            "javascript-dial",
+            partial(
+                guide.sample, "javascript-widgets", "Draw a view with your script", "DialMainView"
+            ),
+            backends=("web",),
+            window=(400, 300),
+            web_target=card,
+            web_ready='[data-web-widget][aria-busy="false"]',
+            web_action=_turn_dial,
+        ),
+        Example(
+            "javascript-form-row",
+            partial(
+                guide.sample, "javascript-widgets", "Draw the field of a form row", "PipeMainView"
+            ),
+            backends=("web",),
+            window=(400, 400),
+            web_target=card,
+            web_ready='[data-web-widget][aria-busy="false"]',
+            web_action=_turn_needle_too_far,
         ),
         Example(
             "mesh-field",

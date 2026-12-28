@@ -74,6 +74,10 @@ export function mount(element, view) {
 }
 ```
 
+Here, the dial is a plain slider of the browser. The page once the user turned it to 7:
+
+![A slider stands above the text You picked 7](../images/guide/javascript-dial-web.png)
+
 ComposeUI serves the folder, and loads the script when the page first shows the view. You add no
 route and no `<script>` tag.
 
@@ -265,6 +269,10 @@ export function mount(element, view) {
   return { update: show };
 }
 ```
+
+The row once the user picked 120 degrees, which its validator refuses:
+
+![The Angle row shows a slider, a red needle and At most 90 degrees](../images/guide/javascript-form-row-web.png)
 
 - **ComposeUI draws the row.** The label, its help and the error show as for the other rows. For a
   screen reader, they name and describe the widget as a group. Still name each control that the
