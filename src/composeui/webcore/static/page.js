@@ -831,14 +831,40 @@
   /** @type {XMLHttpRequest | null} the request whose answer is swapped in */
   var swapped = null;
   document.addEventListener("htmx:beforeSwap", function (event) { swapped = event.detail.xhr; });
+  /* The cell that the user presses, whose events are its script's (`data-own-events`): a swap would
+     end their gesture, such as a drag, as it takes the cell away. The page refuses what holds the
+     cell until the release, then asks for it. */
+  /** @type {Element | null} */
+  var heldCell = null;
+  var refusedForCell = false;
+  /** @param {Event} [event] */
+  function releaseCell(event) {
+    /* another finger's */
+    if (event instanceof PointerEvent && !event.isPrimary) return;
+    heldCell = null;
+    if (refusedForCell) showPoller(asker("load"));
+    refusedForCell = false;
+  }
+  window.addEventListener("pointerdown", function (event) {
+    if (event.isPrimary) heldCell = /** @type {Element} */ (event.target).closest("[data-own-events]");
+  }, true);
+  window.addEventListener("pointerup", releaseCell, true);
+  window.addEventListener("pointercancel", releaseCell, true);
+  window.addEventListener("blur", releaseCell);
+  window.addEventListener("pointermove", function (event) {
+    if (heldCell !== null && event.buttons === 0) releaseCell(event); /* released out of the window */
+  }, true);
   /* before the other listeners: a part refused changes nothing (`askingPolls`) */
   document.addEventListener("htmx:oobBeforeSwap", function (event) {
+    if (swapped === null || answerNumber(swapped) === 0) return;
     var target = event.detail.target;
-    var changed = swapped === null ? undefined : askingPolls.get(swapped);
-    if (swapped !== null && changed !== undefined && Array.from(changed).some(function (other) {
+    var changed = askingPolls.get(swapped);
+    var isHeld = heldCell !== null && target.contains(heldCell);
+    if (isHeld || (changed !== undefined && Array.from(changed).some(function (other) {
       return target.contains(document.getElementById(other));
-    })) {
+    }))) {
       event.preventDefault();
+      refusedForCell = refusedForCell || isHeld;
       lostAnswers.add(answerNumber(swapped));  /* the next poll brings it, as it then is */
     }
   });
@@ -1509,13 +1535,14 @@
     fields.post.value = String(postNumber);
   });
   /* the triggers htmx would filter: Enter, Escape, and `activate` (a click, or Enter, not
-     from a field or a button, which take their own) for a table's rows. Captured, so they
+     from a field, a button or a cell that a script edits, which take their own) for a table's rows. Captured, so they
      come before the keydown's own handlers, as htmx's filters did. */
   document.addEventListener("keydown", function (event) {
     var target = /** @type {Element} */ (event.target);
     if (event.key === "Enter") dispatch(target, "enter-key");
     else if (event.key === "Escape") dispatch(target, "escape-key");
-    if (event.key === "Enter" && target.closest("input,select,button") === null) {
+    if (event.key === "Enter" &&
+        target.closest("input,select,button,[data-own-events]") === null) {
       dispatch(target, "activate");  // then `tables.js` activates a table's row
     }
   }, true);
@@ -1529,7 +1556,7 @@
      page opens it again, still shown on the server (neither event bubbles). */
   document.addEventListener("click", function (event) {
     var target = /** @type {Element} */ (event.target);
-    if (target.closest("input,select,button,[data-cui-link]") === null) {
+    if (target.closest("input,select,button,[data-cui-link],[data-own-events]") === null) {
       dispatch(target, "activate", {extended: event.shiftKey});
     }
     var closing = target.closest("[data-close-dialog]");

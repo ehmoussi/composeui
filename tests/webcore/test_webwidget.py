@@ -12,6 +12,7 @@ pytest.importorskip("httpx2" if sys.version_info >= (3, 11) else "httpx")
 
 import contextlib
 import json
+import re
 from html import unescape
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Optional
@@ -34,12 +35,17 @@ from composeui.webcore.headers import page_policy
 from composeui.webcore.webapplication import WebApplication
 from composeui.webcore.webrenderer import handle_event, render_dirty
 from tests.knob import KnobFormMainView, KnobMainView, KnobRowView, KnobView
-from tests.webcore.support import _Browser, _element, _find, _swapped, _widget_id
+from tests.webcore.support import _Browser, _Element, _element, _find, _swapped, _widget_id
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator
+    from collections.abc import Callable, Iterator
 
     from starlette.testclient import TestClient
+
+    if sys.version_info >= (3, 11):
+        import httpx2 as httpx
+    else:
+        import httpx
 
 _FILES = "/_composeui/widget-files/tests_knob.knob/"
 
@@ -723,3 +729,446 @@ def test_a_cell_shows_its_text_until_the_app_agrees_to_what_its_script_needs(
     assert "3.0 &lt; 9</td>" in html
     (message,) = _errors(caplog)
     assert message.startswith("The WebCell 'tests_cells.line' doesn't show")
+
+
+@attrs.frozen
+class _Note:
+    name: str
+    score: int
+    total: int = 0
+
+
+@cui.define_view
+class _NotesMainView(cui.MainView):
+    notes: cui.RecordTableView[_Note] = cui.child(
+        cui.RecordTableView[_Note],
+        columns=[
+            cui.Column("name", "Name", sortable=True),
+            cui.Column(
+                "score",
+                "Note",
+                editable=True,
+                web=cui.WebCell(
+                    "tests_cells.note",
+                    folder=Path(__file__).parent.parent / "knob_files",
+                    script="knob.js",
+                ),
+            ),
+            cui.Column("total", "Total"),
+        ],
+        records=[_Note("a", 1), _Note("b", 2), _Note("c", 2)],
+    )
+
+
+@pytest.fixture
+def notes() -> Iterator[tuple[_NotesMainView, _Browser]]:
+    main_view = _NotesMainView()
+    app = WebApplication(build_main_view=lambda: main_view)
+    with _Browser(app.create_starlette_app()) as client:
+        yield main_view, client
+
+
+def _note_fields(html: str) -> list[_Element]:
+    """Get the fields that hold the notes, in the order shown."""
+    return [
+        _element(html, field_id) for field_id in re.findall(r'id="(cui[^"]*-set-1-[^"]*)"', html)
+    ]
+
+
+def _values(html: str) -> list[str | None]:
+    return [field.attributes["value"] for field in _note_fields(html)]
+
+
+def _set_note(client: _Browser, field: _Element, value: str) -> httpx.Response:
+    """Post `value` as the page does from a field that it shows."""
+    names: dict[str, str] = json.loads(field.attributes["hx-vals"] or "")
+    response: httpx.Response = client.post(
+        field.attributes["hx-post"] or "", data={"event": "input", "value": value, **names}
+    )
+    return response
+
+
+def test_a_value_that_a_script_sets_edits_the_record_shown_there(
+    notes: tuple[_NotesMainView, _Browser],
+) -> None:
+    main_view, client = notes
+    edited: list[tuple[int, int, str]] = []
+    changed: list[tuple[_Note, _Note]] = []
+    applied: list[int] = []
+    main_view.notes.cell_edited.connect(
+        lambda row, column, text: edited.append((row, column, text))
+    )
+    main_view.notes.record_edited.connect(lambda old, new: changed.append((old, new)))
+    main_view.notes.cell_edit_applied.connect(lambda row, _column, _text: applied.append(row))
+    fields = _note_fields(client.get("/").text)
+    assert [field.attributes["value"] for field in fields] == ["1", "2", "2"]
+    # the rows change between the page and the click: the value goes to the record clicked
+    main_view.notes.records = [_Note("new", 0), *main_view.notes.records]
+    main_view.notes.sort_by(0)
+
+    answer = _set_note(client, fields[1], "4").text
+
+    assert [note.score for note in main_view.notes.records] == [0, 1, 4, 2]
+    assert edited == [(2, 1, "4")]
+    assert changed == [(_Note("b", 2), _Note("b", 4))]
+    assert applied == [2]
+    assert _values(answer) == ["1", "4", "2", "0"]  # sorted by name
+    # the same value again, as after an answer that the network lost, edits nothing
+    assert _set_note(client, fields[1], "4").status_code == 200
+    assert len(edited) == 1
+
+
+def test_a_record_keeps_its_cell_as_its_other_cells_follow_the_edit(
+    notes: tuple[_NotesMainView, _Browser],
+) -> None:
+    main_view, client = notes
+
+    def total(row: int, _column: int, text: str) -> None:
+        records = list(main_view.notes.records)
+        records[row] = attrs.evolve(records[row], score=int(text), total=10 * int(text))
+        main_view.notes.records = records
+
+    main_view.notes.cell_edited.connect(total)
+    before = _note_fields(client.get("/").text)
+
+    for value in ("4", "5"):
+        after = _note_fields(_set_note(client, before[1], value).text)
+        assert [field.attributes["id"] for field in after] == [
+            field.attributes["id"] for field in before
+        ]
+    assert main_view.notes.records[1] == _Note("b", 5, 50)
+
+
+@cui.define_view
+class _KeyedTable(cui.RecordTableView[_Note]):
+    @override
+    def detail_key(self, record: _Note) -> str:
+        return record.name
+
+
+@cui.define_view
+class _KeyedMainView(cui.MainView):
+    notes: _KeyedTable = cui.child(
+        _KeyedTable, columns=_NotesMainView().notes.columns, records=[_Note("a", 1)]
+    )
+
+
+def test_the_key_of_a_record_names_its_cell_whatever_else_changes() -> None:
+    main_view = _KeyedMainView()
+    app = WebApplication(build_main_view=lambda: main_view)
+    with _Browser(app.create_starlette_app()) as client:
+        (before,) = _note_fields(client.get("/").text)
+        main_view.notes.records = [_Note("b", 2), _Note("a", 1, 9)]
+        _set_note(client, before, "3")
+    assert main_view.notes.records == [_Note("b", 2), _Note("a", 3, 9)]
+
+
+def test_records_that_look_alike_each_have_their_own_cell(
+    notes: tuple[_NotesMainView, _Browser],
+) -> None:
+    main_view, client = notes
+    first, second = _Note("a", 1), _Note("a", 2)
+    main_view.notes.records = [first, second]
+    fields = _note_fields(client.get("/").text)
+
+    # they move, then one goes and another comes: each value goes to its own record
+    main_view.notes.records = [second, first]
+    _set_note(client, fields[1], "5")
+    assert main_view.notes.records == [_Note("a", 5), _Note("a", 1)]
+    main_view.notes.records = [_Note("a", 7), main_view.notes.records[0]]
+    _set_note(client, fields[0], "3")
+    assert main_view.notes.records == [_Note("a", 7), _Note("a", 5)]
+    _set_note(client, fields[1], "4")
+    assert main_view.notes.records == [_Note("a", 7), _Note("a", 4)]
+
+
+def test_a_value_goes_to_no_record_when_nothing_tells_which_one_the_user_sees(
+    notes: tuple[_NotesMainView, _Browser],
+) -> None:
+    """The app reads its records again: new objects, without a key, that look alike."""
+    main_view, client = notes
+    main_view.notes.records = [_Note("a", 1), _Note("a", 2)]
+    fields = _note_fields(client.get("/").text)
+
+    main_view.notes.records = [_Note("a", 1), _Note("a", 2)]
+    _set_note(client, fields[1], "5")
+    assert main_view.notes.records == [_Note("a", 1), _Note("a", 5)]
+
+    for records in ([_Note("a", 5), _Note("a", 1)], [_Note("a", 5)]):
+        main_view.notes.records = list(records)
+        _set_note(client, fields[0], "3")
+        _set_note(client, fields[1], "3")
+        assert main_view.notes.records == records
+
+    (field,) = _note_fields(client.get("/").text)
+    records = [_Note("a", 7), _Note("a", 5)]
+    main_view.notes.records = list(records)
+    _set_note(client, field, "3")
+    assert main_view.notes.records == records
+
+
+def test_one_object_shown_several_times_is_as_many_rows(
+    notes: tuple[_NotesMainView, _Browser],
+) -> None:
+    main_view, client = notes
+    note = _Note("a", 1)
+    main_view.notes.records = [note, note, note]
+    fields = _note_fields(client.get("/").text)
+    assert len({field.attributes["id"] for field in fields}) == 3
+
+    _set_note(client, fields[1], "5")
+    _set_note(client, fields[2], "7")
+
+    assert main_view.notes.records == [_Note("a", 1), _Note("a", 5), _Note("a", 7)]
+
+
+def test_a_new_record_never_takes_the_cell_of_one_that_moved_or_is_gone(
+    notes: tuple[_NotesMainView, _Browser],
+) -> None:
+    main_view, client = notes
+    first, second = _Note("a", 1), _Note("a", 1)
+    main_view.notes.records = [first, second]
+    gone, stays = _note_fields(client.get("/").text)
+    main_view.notes.records = [_Note("a", 1), second]
+
+    _set_note(client, gone, "5")
+    assert main_view.notes.records == [_Note("a", 1), _Note("a", 1)]
+    _set_note(client, stays, "5")
+    assert main_view.notes.records == [_Note("a", 1), _Note("a", 5)]
+
+
+def test_a_value_whose_callback_failed_leaves_the_cell(
+    notes: tuple[_NotesMainView, _Browser],
+) -> None:
+    main_view, client = notes
+
+    def fail(_old: _Note, _new: _Note) -> None:
+        message = "Locked"
+        raise RuntimeError(message)
+
+    main_view.notes.record_edited.connect(fail)
+    fields = _note_fields(client.get("/").text)
+    with pytest.raises(RuntimeError, match="Locked"):
+        _set_note(client, fields[0], "4")
+    main_view.notes.record_edited.disconnect()
+
+    # the next answer puts the record's value back in the page
+    assert _values(_set_note(client, fields[1], "5").text) == ["1", "5", "2"]
+
+
+def test_a_value_goes_to_no_record_once_the_app_answers_with_its_own(
+    notes: tuple[_NotesMainView, _Browser],
+) -> None:
+    main_view, client = notes
+    field = _note_fields(client.get("/").text)[0]
+
+    def answer() -> None:
+        main_view.notes.records = [_Note("w", 6)]
+
+    main_view.notes.cell_edited.connect(answer)
+    assert _values(_set_note(client, field, "4").text) == ["6"]
+    _set_note(client, field, "5")
+
+    assert main_view.notes.records == [_Note("w", 6)]
+
+
+def test_a_record_that_the_app_moves_as_the_user_edits_it_keeps_its_cell(
+    notes: tuple[_NotesMainView, _Browser],
+) -> None:
+    main_view, client = notes
+    main_view.notes.records = [_Note("a", 1), _Note("a", 2)]
+    dragged = _note_fields(client.get("/").text)[0]
+
+    def swap(_old: _Note, new: _Note) -> None:
+        main_view.notes.records = [
+            new if note.score == 1 else note for note in reversed(main_view.notes.records)
+        ]
+
+    main_view.notes.record_edited.connect(swap)
+    _set_note(client, dragged, "4")
+    assert main_view.notes.records == [_Note("a", 2), _Note("a", 4)]
+    main_view.notes.record_edited.disconnect()
+
+    _set_note(client, dragged, "5")
+
+    assert main_view.notes.records == [_Note("a", 2), _Note("a", 5)]
+
+
+def _drawn_rows(html: str) -> int:
+    return len(re.findall(r'<tr id="[^"]*-row-', html))
+
+
+def test_a_value_draws_only_its_row_again(notes: tuple[_NotesMainView, _Browser]) -> None:
+    main_view, client = notes
+    activated: list[int] = []
+    main_view.notes.row_activated.connect(activated.append)
+    page = client.get("/").text
+    fields = _note_fields(page)
+    version = _element(page, f"{_widget_id(main_view.notes.renderer)}-body").attributes[
+        "data-version"
+    ]
+
+    answer = _set_note(client, fields[1], "4").text
+
+    assert _drawn_rows(answer) == 1
+    assert _values(answer) == ["4"]
+    # the rows that the page kept still act
+    client.post(
+        fields[0].attributes["hx-post"] or "",
+        data={"event": "activate_row", "row": "0", "version": version or ""},
+    )
+    assert activated == [0]
+
+
+def test_a_value_draws_the_rows_that_follow_it(notes: tuple[_NotesMainView, _Browser]) -> None:
+    main_view, client = notes
+    table = main_view.notes
+    name, score, total = table.columns
+    colored = attrs.evolve(total, field="score", color_scale=cui.ColorScale.sequential())
+    table.columns = [name, score, colored]
+    fields = _note_fields(client.get("/").text)
+
+    assert _drawn_rows(_set_note(client, fields[1], "9").text) == 3  # the scale's top moves
+    assert _drawn_rows(_set_note(client, fields[1], "2").text) == 3
+    table.columns = [name, attrs.evolve(score, sortable=True), total]
+    table.sort_by(1)
+    answer = _set_note(client, _note_fields(client.get("/").text)[0], "7").text
+    assert _values(answer) == ["2", "2", "7"]
+
+
+@cui.define_view
+class _DetailedTable(cui.RecordTableView[_Note]):
+    """A table whose notes over 5 have a detail."""
+
+    @override
+    def detail_key(self, record: _Note) -> str:
+        return record.name
+
+    @override
+    def has_detail(self, record: _Note) -> bool:
+        return record.score > 5
+
+    @override
+    def build_detail(self, record: _Note) -> cui.View:
+        return cui.LabelView(text=f"Detail of {record.name}: {record.score}")
+
+
+@cui.define_view
+class _DetailedMainView(cui.MainView):
+    notes: _DetailedTable = cui.child(
+        _DetailedTable,
+        columns=_NotesMainView().notes.columns,
+        records=[_Note("a", 1), _Note("b", 2)],
+    )
+
+
+def test_a_value_that_gives_its_row_a_detail_draws_the_detail_s_button() -> None:
+    main_view = _DetailedMainView()
+    app = WebApplication(build_main_view=lambda: main_view)
+    with _Browser(app.create_starlette_app()) as client:
+        field = _note_fields(client.get("/").text)[0]
+        rows = [_drawn_rows(_set_note(client, field, value).text) for value in ("4", "9", "8")]
+        assert "Show the details" in client.get("/").text
+        main_view.notes.toggle_detail(0)
+        assert "Detail of a: 8" in client.get("/").text
+        assert "Detail of a: 7" in _set_note(client, field, "7").text
+        assert "Detail of a" not in _set_note(client, field, "1").text
+    assert rows == [1, 2, 1]  # each row starts with a cell for the button
+
+
+def test_a_record_never_takes_the_cell_of_one_that_is_gone(
+    notes: tuple[_NotesMainView, _Browser],
+) -> None:
+    main_view, client = notes
+    records = main_view.notes.records
+    field = _note_fields(client.get("/").text)[0]
+    for shown in (records[1:], records):
+        main_view.notes.records = shown
+        client.get("/")
+
+    _set_note(client, field, "4")
+
+    assert main_view.notes.records == records
+
+
+def test_a_record_that_an_edit_makes_look_like_another_keeps_its_own_cell(
+    notes: tuple[_NotesMainView, _Browser],
+) -> None:
+    """A drag goes on with the field that the page has: it must not reach the other record."""
+    main_view, client = notes
+    main_view.notes.records = [_Note("a", 1, 0), _Note("a", 9, 1)]
+
+    def follow(row: int) -> None:
+        records = list(main_view.notes.records)
+        records[row] = attrs.evolve(records[row], total=0)
+        main_view.notes.records = records
+
+    dragged = _note_fields(client.get("/").text)[1]
+    main_view.notes.cell_edit_applied.connect(follow)
+    _set_note(client, dragged, "2")
+    client.get("/")
+    _set_note(client, dragged, "4")
+
+    assert main_view.notes.records == [_Note("a", 1, 0), _Note("a", 4, 0)]
+
+
+@pytest.mark.parametrize(
+    "value",
+    ["2.5", "true", '"4"', "null", "[", pytest.param("[" * 100_000, id="nested too deep")],
+)
+def test_a_value_that_isn_t_the_field_s_type_is_refused(
+    notes: tuple[_NotesMainView, _Browser], value: str
+) -> None:
+    main_view, client = notes
+    fields = _note_fields(client.get("/").text)
+
+    answer = _set_note(client, fields[0], value)
+
+    assert answer.status_code == 400
+    assert "'Note' can't hold the value" in answer.text
+    assert main_view.notes.records[0] == _Note("a", 1)
+
+
+def _disable_cell(table: cui.RecordTableView[_Note]) -> None:
+    table.cell_styles = {(0, 1): cui.CellStyle(is_enabled=False)}
+
+
+def _disable_table(table: cui.RecordTableView[_Note]) -> None:
+    table.is_enabled = False
+
+
+def _remove_record(table: cui.RecordTableView[_Note]) -> None:
+    table.records = table.records[1:]
+
+
+def _filter_out(table: cui.RecordTableView[_Note]) -> None:
+    table.search = "b"
+
+
+def _fix_column(table: cui.RecordTableView[_Note]) -> None:
+    table.columns = [attrs.evolve(column, editable=False) for column in table.columns]
+
+
+@pytest.mark.parametrize(
+    "change", [_disable_cell, _disable_table, _remove_record, _filter_out, _fix_column]
+)
+def test_a_cell_that_the_user_can_t_change_any_more_refuses_the_value(
+    notes: tuple[_NotesMainView, _Browser], change: Callable[[cui.RecordTableView[_Note]], None]
+) -> None:
+    """A page still shows the cell as it was: its post comes after the change."""
+    main_view, client = notes
+    fields = _note_fields(client.get("/").text)
+    change(main_view.notes)
+    records = main_view.notes.records
+
+    _set_note(client, fields[0], "4")
+
+    assert main_view.notes.records == records
+
+
+def test_a_disabled_cell_s_field_takes_no_value(notes: tuple[_NotesMainView, _Browser]) -> None:
+    main_view, client = notes
+    _disable_cell(main_view.notes)
+    html = client.get("/").text
+    assert ["disabled" in field.attributes for field in _note_fields(html)] == [True, False, False]
+    assert html.count("data-own-events") == 2

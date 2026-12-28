@@ -7,9 +7,10 @@ import itertools
 import json
 import math
 from abc import abstractmethod
-from collections import OrderedDict
+from collections import Counter, OrderedDict
+from contextlib import contextmanager
 from types import MappingProxyType
-from typing import TYPE_CHECKING, Any, Callable, ClassVar, Final
+from typing import TYPE_CHECKING, Any, Callable, ClassVar, Final, NamedTuple
 
 import attrs
 from markupsafe import Markup, escape
@@ -41,10 +42,13 @@ from composeui.core.webwidget import NO_NEEDS
 from composeui.webcore._renderers.actions import _between_items
 from composeui.webcore._renderers.files import _PATH_KINDS, _FilesTexts, _ServerFiles
 from composeui.webcore._renderers.webwidget import (
+    RefusedValueError,
     cell_json,
     files_html,
     is_agreed,
     log_refused,
+    posted_value,
+    set_field_html,
 )
 from composeui.webcore.changes import _DIRTY
 from composeui.webcore.markup import Html
@@ -66,7 +70,7 @@ from composeui.webcore.webrenderer import (
 
 if TYPE_CHECKING:
     import contextlib
-    from collections.abc import Iterable, Iterator, Mapping, Sequence
+    from collections.abc import Collection, Generator, Iterable, Iterator, Mapping, Sequence
     from pathlib import Path
 
     from composeui.core.signal import Signal
@@ -74,6 +78,9 @@ if TYPE_CHECKING:
     from composeui.core.webwidget import WebCell
 
 
+#: the names of the rows whose cells a script edits: none is given twice, so that a page's late post
+#: never reaches another row
+_ROW_NAMES: Final = itertools.count(1)
 #: the rows of a large table the page draws at once, around those scrolled to
 SOURCE_TABLE_WINDOW_ROWS = 100
 #: the windows of rows drawn last whose ids a large table keeps: a page can still show one of an
@@ -180,6 +187,12 @@ class TableViewLike(ViewLike, Protocol):
     def link_address(self, row: int, column: int) -> str: ...
     def _web_cells(self) -> dict[int, WebCell]: ...
     def _web_value(self, row: int, column: int) -> Any: ...
+    def _field_type(self, row: int, column: int) -> Any: ...
+    def _row_identity(self, row: int, edited: Collection[int]) -> str: ...
+    def _row_record(self, row: int) -> object: ...
+    def _edit_value(
+        self, row: int, column: int, value: Any, applying: contextlib.AbstractContextManager[None]
+    ) -> object: ...
     def cell_style(self, row: int, column: int) -> CellStyle: ...
     def header_group(self, column: int) -> HeaderGroup | None: ...
     def column_checked(self, column: int) -> bool | None: ...
@@ -567,7 +580,7 @@ class WebFilterBarRenderer(WebRenderer[TView]):
             post2=self._post({"event": "remove_filter", "column": column}),
         )
 
-    def _column(self, form: Mapping[str, str], columns: list[int]) -> int | None:
+    def _column(self, form: Mapping[str, str], columns: Collection[int]) -> int | None:
         """Get the column posted, if one of `columns`: a stale page may post another."""
         column = form.get("column", "")
         return int(column) if is_index(column) and int(column) in columns else None
@@ -622,6 +635,18 @@ class WebFilterBarRenderer(WebRenderer[TView]):
         self._filtered.filters = {}
 
 
+class _NamedRow(NamedTuple):
+    """A row whose cells a script edits, by the name that the page knows it by."""
+
+    #: what tells it apart (`_row_identity`)
+    identity: str
+    #: its cells that a script edits: they tell apart the rows that look alike otherwise
+    values: tuple[str, ...]
+    #: the object that it shows: held, so that no other one takes its `id`
+    record: object
+    name: str
+
+
 @attrs.frozen
 class _BodyLooks:
     """How a table's shown rows look, found once for its whole body."""
@@ -640,6 +665,8 @@ class _BodyLooks:
     editable: frozenset[int]
     #: the attributes naming the files of the script that draws a column's cells, by column
     scripts: dict[int, Markup]
+    #: the name of each row for the cells that a script edits, empty without one
+    names: dict[int, str]
 
 
 class WebTableRenderer(WebFilterBarRenderer[TableViewLike]):
@@ -712,11 +739,13 @@ class WebTableRenderer(WebFilterBarRenderer[TableViewLike]):
         #: the cell the user is editing, by row and column
         self._editing: tuple[int, int] | None = None
         self._server_files: _ServerFiles | None = None
-        #: the rows that a check or a choice edited, to draw again by themselves
+        #: the rows that a check, a choice or a script edited, to draw again by themselves
         self._edited_rows: set[int] = set()
         #: the file path cell the list of the server's files picks for
         #: With its row's cells as it opened (`_row_digest`): another row may take its index
         self._files_cell: tuple[int, int, str] | None = None
+        #: the rows as last named (see `_row_names`)
+        self._named_rows: list[_NamedRow] = []
         #: whether the page has the list of the server's files, drawn with the whole table
         self._has_files = False
         self._refresh_dispatcher.update(
@@ -1085,7 +1114,7 @@ class WebTableRenderer(WebFilterBarRenderer[TableViewLike]):
         )
 
     def _edited_rows_html(self, *, oob: bool = False) -> Markup:
-        """Render the rows that a check or a choice edited, those still shown, each by its id."""
+        """Render the rows edited in place (`_edited_rows`), those still shown, each by its id."""
         edited, self._edited_rows = self._edited_rows, set()
         positions = {row: position for position, row in enumerate(self._view.shown_rows)}
         looks = self._looks()
@@ -1152,7 +1181,74 @@ class WebTableRenderer(WebFilterBarRenderer[TableViewLike]):
             selected=set(self._view.selected_rows),
             editable=frozenset(self._editable_columns()),
             scripts=self._scripts(),
+            names=self._row_names(),
         )
+
+    def _row_names(self) -> dict[int, str]:
+        """Name each row of `rows`, for the cells that a script edits; empty without one.
+
+        The page finds a cell by the name of its row, not by its index: a drawing, and a value that
+        the user is setting, stay on their record as the app adds, moves or changes others.
+        """
+        edited = self._script_edited()
+        if len(edited) == 0:
+            return {}
+        rows = [self._identity(row, edited) for row in range(len(self._view.rows))]
+        # the same object is the same record, wherever the app moves it
+        held: dict[int, list[str]] = {}
+        for named in self._named_rows:
+            held.setdefault(id(named.record), []).append(named.name)
+        shown = Counter(id(record) for _identity, _values, record in rows)
+        names = {key: iter(kept) for key, kept in held.items() if len(kept) == shown[key]}
+        # new objects, as when the app reads its records again: what they show tells them apart
+        alike = self._names_alike(rows, names)
+        none: Iterator[str] = iter(())
+        self._named_rows = [
+            _NamedRow(
+                identity,
+                values,
+                record,
+                next(names.get(id(record), alike.get(identity, none)), "") or str(next(_ROW_NAMES)),
+            )
+            for identity, values, record in rows
+        ]
+        return {row: named.name for row, named in enumerate(self._named_rows)}
+
+    def _names_alike(
+        self, rows: list[tuple[str, tuple[str, ...], object]], kept: Collection[int]
+    ) -> dict[str, Iterator[str]]:
+        """Get the names that the rows of each identity keep, in order, whatever their objects.
+
+        Rows that look alike keep theirs only while none comes, goes or moves: which one did isn't
+        known, and a value on its way must not go to another record. When the page still shows an
+        object of theirs (`kept`, by `id`), the app didn't make them all again: another one came.
+        """
+        given: dict[str, list[_NamedRow]] = {}
+        for named in self._named_rows:
+            given.setdefault(named.identity, []).append(named)
+        shown: dict[str, list[tuple[str, ...]]] = {}
+        for identity, values, _record in rows:
+            shown.setdefault(identity, []).append(values)
+        return {
+            identity: iter([named.name for named in alike])
+            for identity, alike in given.items()
+            if all(id(named.record) not in kept for named in alike)
+            and (
+                len(alike) == len(shown.get(identity, ())) == 1
+                or [named.values for named in alike] == shown.get(identity)
+            )
+        }
+
+    def _script_edited(self) -> frozenset[int]:
+        """Get the columns whose cells a script edits."""
+        return frozenset(self._view._web_cells()).intersection(self._editable_columns())  # noqa: SLF001 (its renderer)
+
+    def _identity(self, row: int, edited: frozenset[int]) -> tuple[str, tuple[str, ...], object]:
+        """Get what tells a row apart, its cells that a script edits, and its record."""
+        cells = self._view.rows[row]
+        values = tuple(cells[column] for column in sorted(edited))
+        identity = self._view._row_identity(row, edited)  # noqa: SLF001 (its renderer)
+        return identity, values, self._view._row_record(row)  # noqa: SLF001 (its renderer)
 
     def _scripts(self) -> dict[int, Markup]:
         """Get the scripts to load for the cells, by column, without those that the app refuses."""
@@ -1438,14 +1534,8 @@ class WebTableRenderer(WebFilterBarRenderer[TableViewLike]):
 
         Three `Markup.format` per cell cost more than the text that they write (#501).
         """
-        script = looks.scripts.get(column)
-        if script is not None:
-            # the text shows until the script draws, and stays if it can't
-            value = cell_json(self._view._web_value(row, column))  # noqa: SLF001 (its renderer)
-            drawn = Html('<div data-web-cell class="{}"{} data-value="{}">{}</div>').format(
-                _TEXT_CELL, script, value, text
-            )
-            return Html("<td{}>{}</td>").format(self._look(style), self._badged(style, drawn))
+        if column in looks.scripts:
+            return self._script_cell_html(row, column, text, style, looks)
         if (
             style is PLAIN_CELL
             and column not in looks.editable
@@ -1453,6 +1543,44 @@ class WebTableRenderer(WebFilterBarRenderer[TableViewLike]):
         ):
             return _PLAIN_TEXT_CELL.format(text)
         return self._cell_html(row, column, text, style)
+
+    def _script_cell_html(
+        self,
+        row: int,
+        column: int,
+        text: str,
+        style: CellStyle,
+        looks: _BodyLooks,
+    ) -> Markup:
+        """Render a cell that a script draws, with the field that it sets in an editable column."""
+        script = looks.scripts[column]
+        # the text shows until the script draws, and stays if it can't
+        value = cell_json(self._view._web_value(row, column))  # noqa: SLF001 (its renderer)
+        if column not in looks.editable:
+            drawn = Html('<div data-web-cell class="{}"{} data-value="{}">{}</div>').format(
+                _TEXT_CELL, script, value, text
+            )
+            return Html("<td{}>{}</td>").format(self._look(style), self._badged(style, drawn))
+        name = looks.names[row]
+        field_id = f"{self.widget_id}-set-{column}-{name}"
+        is_enabled = self.is_enabled and style.is_enabled
+        drawn = Html('<div data-web-cell class="{}"{} data-set-field="{}">{}</div>').format(
+            _TEXT_CELL, script, field_id, text
+        )
+        field = set_field_html(
+            field_id,
+            Markup() if is_enabled else Markup(" disabled"),
+            value,
+            self.widget_id,
+            {"row": name, "column": column},
+        )
+        # the script takes the clicks and the keys, not the row
+        return Html("<td{}{}>{}{}</td>").format(
+            self._look(style),
+            Markup(" data-own-events") if is_enabled else "",
+            self._badged(style, drawn),
+            field,
+        )
 
     def _cell_html(self, row: int, column: int, text: str, style: CellStyle) -> Markup:
         """Render a cell: its mark, then its text, widget or field, as `style` says."""
@@ -1735,6 +1863,7 @@ class WebTableRenderer(WebFilterBarRenderer[TableViewLike]):
             "check": self._check,
             "pick": self._pick,
             "check_all": self._check_all,
+            "input": self._set_cell,  # a value that a script set (`set_field_html`)
             "click_cell": self._click_cell,
             "sort": self._sort,
             "search": self._search,
@@ -1980,6 +2109,87 @@ class WebTableRenderer(WebFilterBarRenderer[TableViewLike]):
             else:
                 self._edited_rows.add(cell[0])
                 self._mark_parts("edited")
+
+    def _set_cell(self, form: Mapping[str, str]) -> None:
+        """Apply the value that a script set in its cell."""
+        edited = self._script_edited()
+        column = self._column(form, edited)
+        names = self._row_names()
+        row = next((row for row, name in names.items() if name == form.get("row")), None)
+        if (
+            column is None
+            or row is None
+            or row not in self._view.shown_rows
+            or not self._view.cell_style(row, column).is_enabled
+        ):
+            self._mark_dirty(self._view, self.widget_id, self._view.rows)  # as it now is
+            return
+        text = form.get("value", "")
+        found = posted_value(text, self._view._field_type(row, column))  # noqa: SLF001 (its renderer)
+        if found is None:
+            msg = f"{self._view.headers[column]!r} can't hold the value {text[:100]}"
+            raise RefusedValueError(self, msg)
+        value, shown = found
+        before = self._view.rows
+        # the page can post a value again, e.g. after a post that failed: emitted once
+        if shown == cell_json(self._view._web_value(row, column)):  # noqa: SLF001 (its renderer)
+            return
+        named = self._named_rows[row]
+        was_applied = False
+
+        @contextmanager
+        def applying() -> Generator[None]:
+            nonlocal was_applied
+            with self._drawing_row(row):
+                yield
+            was_applied = True
+
+        try:
+            made = self._view._edit_value(row, column, value, applying())  # noqa: SLF001 (its renderer)
+        finally:
+            if not was_applied:
+                # the app's own rows, or the record's value again if the edit is refused
+                self._mark_dirty(self._view, self.widget_id, self._view.rows)
+        # the same record, wherever the app put it, also when its other cells followed the edit,
+        # such as a total
+        if made is not None and any(
+            self._view._row_record(other) is made  # noqa: SLF001 (its renderer)
+            for other in range(len(self._view.rows))
+        ):
+            self._named_rows[row] = named._replace(record=made)
+        elif len(self._view.rows) == len(before) and all(
+            was == now
+            for other, (was, now) in enumerate(zip(before, self._view.rows))
+            if other != row
+        ):
+            identity, values, record = self._identity(row, edited)
+            self._named_rows[row] = _NamedRow(identity, values, record, named.name)
+
+    @contextmanager
+    def _drawing_row(self, row: int) -> Generator[None]:
+        """Draw only `row` again for an edit of it, unless the others follow it too."""
+        before = self._beside(row)
+        with self.stop_refresh():
+            yield
+        if self._beside(row) != before:
+            self._details_found = (-1, False)  # `rows` keep their version
+            self._render_details()  # a new one for the record, expanded
+            self._mark_dirty(self._view, self.widget_id, self._view.rows)
+            return
+        self._edited_rows.add(row)
+        self._mark_parts("edited")
+
+    def _beside(self, row: int) -> tuple[object, ...]:
+        """Get what an edit of `row` can change beside its cells, such as a scale's other colors."""
+        detail = self._view.expanded_details().get(row)
+        styles = self._view.shown_cell_styles()
+        position = self._view.shown_rows.index(row) if row in self._view.shown_rows else -1
+        return (
+            self._view.row_has_detail(row),
+            id(detail),
+            self._row_widgets(row),
+            {cell: style for cell, style in styles.items() if cell[0] != position},
+        )
 
     def _assign_rows(self, rows: list[list[str]]) -> None:
         """Set the user's edit in `rows`, which the widget already shows."""

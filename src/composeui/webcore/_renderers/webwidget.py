@@ -60,7 +60,7 @@ _ROW_FIELDS: Final = ("label", "log_message", "log_type", "has_form_error")
 class RefusedValueError(UnsupportedEventError):
     """A value that the view's field can't hold, or for a field that the page can't change."""
 
-    def __init__(self, renderer: WebWidgetRenderer, reason: str) -> None:
+    def __init__(self, renderer: WebRenderer[Any], reason: str) -> None:
         super().__init__(renderer, "input")
         self.args = (reason,)
 
@@ -149,6 +149,21 @@ def _as_json(value: Any) -> str:
     return json.dumps(CONVERTER.unstructure(value), allow_nan=False, separators=(",", ":"))
 
 
+def posted_value(text: str, value_type: Any) -> tuple[Any, str] | None:
+    """Read the JSON `text` that a script set as a `value_type`; None unless it is one.
+
+    Give the value, and its JSON as the page gets it. A conversion alone would take 5.7 as the
+    int 5, or any text as a true bool: the value must give the same JSON again.
+    """
+    try:
+        posted = read_json(text)
+        value = CONVERTER.structure(posted, value_type)
+        shown = _as_json(value)
+        return (value, shown) if _is_same(read_json(shown), posted) else None
+    except _BAD_STATE_ERRORS:
+        return None
+
+
 def is_agreed(widget: WebWidget, agreed: PageNeeds) -> bool:
     """Tell whether the app agreed to all that the script of `widget` needs."""
     return widget.needs == NO_NEEDS or missing_needs(widget.needs, agreed) == NO_NEEDS
@@ -176,6 +191,31 @@ def files_html(key: str, widget: WebWidget) -> Markup:
     return Html(' data-script="{}" data-stylesheets="{}"').format(
         folder + quote(widget.script),
         json.dumps([folder + quote(name) for name in widget.stylesheets]),
+    )
+
+
+def set_field_html(
+    field_id: str,
+    attributes: Markup,
+    value: str,
+    widget_id: str,
+    names: Mapping[str, str | int],
+) -> Markup:
+    """Render the hidden field that holds a value that a script sets, and posts it with `names`.
+
+    `attributes` are its others, such as ` disabled`.
+    """
+    return Html(
+        '<input id="{field_id}"{attributes} type="text"'
+        ' name="value" value="{value}" hx-post="/_composeui/widget/{widget_id}"'
+        ' hx-vals="{vals}" data-typed-text data-moved-pause="0" hx-trigger="typed"'
+        ' data-post-event hx-swap="none" autocomplete="off" hidden>'
+    ).format(
+        field_id=field_id,
+        attributes=attributes,
+        value=value,
+        widget_id=widget_id,
+        vals=json.dumps(names),
     )
 
 
@@ -324,19 +364,15 @@ class WebWidgetRenderer(WebRenderer[View]):
             return Html(
                 '<div id="{}-field-{}"{} data-field="{}" data-value="{}" hidden></div>'
             ).format(self.widget_id, name, swap, name, value)
-        return Html(
-            '<input id="{widget_id}-field-{name}"{swap} data-field="{name}" type="text"'
-            ' name="value" value="{value}" hx-post="/_composeui/widget/{widget_id}"'
-            ' hx-vals="{vals}" data-typed-text data-moved-pause="0" hx-trigger="typed"'
-            ' data-post-event hx-swap="none" autocomplete="off" hidden{disabled}>'
-        ).format(
-            widget_id=self.widget_id,
-            name=name,
-            swap=swap,
-            value=value,
-            vals=json.dumps({"field": name}),
-            # hidden too: the server refuses its post, which the script would never know
-            disabled="" if self.is_enabled and self._is_view_shown else Markup(" disabled"),
+        # hidden too: the server refuses its post, which the script would never know
+        takes_values = self.is_enabled and self._is_view_shown
+        disabled = Markup() if takes_values else Markup(" disabled")
+        return set_field_html(
+            f"{self.widget_id}-field-{name}",
+            Html('{} data-field="{}"{}').format(swap, name, disabled),
+            value,
+            self.widget_id,
+            {"field": name},
         )
 
     def _field_json(self, name: str) -> str:
@@ -386,20 +422,12 @@ class WebWidgetRenderer(WebRenderer[View]):
         """Read the JSON `text` as the type of the field `name`; raise unless it is that type's.
 
         Give the value, and its JSON as the page gets it.
-
-        A conversion alone would take 5.7 as the int 5, or any text as a true bool: the value
-        must give the same JSON again.
         """
-        try:
-            posted = read_json(text)
-            value = CONVERTER.structure(posted, _fields_of(type(self._view)).types[name])
-            shown = _as_json(value)
-            if _is_same(read_json(shown), posted):
-                return value, shown
-        except _BAD_STATE_ERRORS:
-            pass
-        msg = f"{type(self._view).__name__}.{name} can't hold the value {text[:100]}"
-        raise RefusedValueError(self, msg)
+        found = posted_value(text, _fields_of(type(self._view)).types[name])
+        if found is None:
+            msg = f"{type(self._view).__name__}.{name} can't hold the value {text[:100]}"
+            raise RefusedValueError(self, msg)
+        return found
 
     def _send(self, name: str) -> None:
         """Have the next answer bring the field `name`, whose value the page doesn't show."""

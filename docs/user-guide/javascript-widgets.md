@@ -390,9 +390,10 @@ export function mount(element, cell) {
 
 - **Qt and Textual show the cell's text,** here `"3.1 bar"`. So does the web until the script draws,
   and when it fails. Without the `text` of the column, it is the value as Python writes it.
-- **The script only shows the cell.** Such a column can't be `editable` or have a `widget`. The
-  user still sorts and filters it by the value. The search finds the cell's text, which the drawing
-  hides on the web.
+- **The script only shows the cell, unless the column is `editable`:** see
+  [Change the value of a cell](#change-the-value-of-a-cell). Such a column can't have a `widget`.
+  The user still sorts and filters it by the value. The search finds the cell's text, which the
+  drawing hides on the web.
 - **The drawing takes the place of the text.** Give the text to a screen reader, as `role="img"` and
   `aria-label` do here.
 - **A drawing stays as long as its cell shows the same value and text, in the same theme.** A click
@@ -410,6 +411,108 @@ export function mount(element, cell) {
   view. A `WebCell` also takes the `stylesheets` and the `needs` of a `WebWidget`.
   While the app doesn't agree to the needs, the cells show their text.
 - **Only a `RecordTableView`** has such columns: the cells of the other tables hold text alone.
+
+### Change the value of a cell
+
+In an `editable` column, the script can also change the value, such as a score that the user gives
+by a click on a star:
+
+```python
+from pathlib import Path
+
+import attrs
+
+import composeui as cui
+
+STARS = cui.WebCell("my_app.stars", folder=Path(__file__).parent / "static", script="stars.js")
+
+
+@attrs.frozen
+class Sensor:
+    name: str
+    score: int = attrs.field(validator=attrs.validators.le(5))
+
+
+@cui.define_view
+class ScoresMainView(cui.MainView):
+    sensors: cui.RecordTableView[Sensor] = cui.child(
+        cui.RecordTableView[Sensor],
+        columns=[
+            cui.Column("name", "Sensor"),
+            cui.Column("score", "Score", editable=True, web=STARS),
+        ],
+        records=[Sensor("Inlet", 3), Sensor("Outlet", 5)],
+    )
+
+    def __attrs_post_init__(self) -> None:
+        super().__attrs_post_init__()
+        self.sensors.record_edited.connect(self.show_score)
+
+    def show_score(self, old: Sensor, new: Sensor) -> None:
+        self.notify(f"{new.name}: {old.score} to {new.score}")
+
+
+if __name__ == "__main__":
+    cui.run(ScoresMainView)
+```
+
+The script, `static/stars.js`, calls `cell.set(value)`:
+
+```javascript
+/* static/stars.js */
+export function mount(element, cell) {
+  const stars = [1, 2, 3, 4, 5].map((score) => {
+    const star = document.createElement("button");
+    star.type = "button";
+    star.style.cssText = "font-size: 1.75rem; line-height: 1; padding: 0.25rem; cursor: pointer";
+    star.setAttribute("aria-label", `${score} out of 5`);
+    star.addEventListener("click", () => {
+      cell.set(score);
+      show();
+    });
+    return star;
+  });
+  function show() {
+    stars.forEach((star, index) => {
+      star.textContent = index < cell.value ? "\u2605" : "\u2606";
+      star.setAttribute("aria-pressed", String(index + 1 === cell.value));
+      star.disabled = !cell.is_editable;
+    });
+  }
+  element.append(...stars);
+  show();
+  return { update: show };
+}
+```
+
+![A table with five stars in each row, under the header Score](../images/guide/javascript-cells-set-web.png)
+
+- **`cell.set(value)` changes the field of the record,** as a text typed in a cell does: the table
+  emits `cell_edited` and `record_edited`. The value must be JSON of the field's type. The app
+  refuses another one, such as 2.5 for an `int`, and the browser's console says it. When the
+  record's validator refuses the value, the user reads a message, and the cell goes back to the
+  record's value.
+- **The drawing stays on its record** as the rows change, move or sort, also while the user drags in
+  it. `mount` can return an `update(cell, changed)`, which the page calls when the app changes the
+  cell. `changed` is a `Set` that holds `"value"`, `"is_editable"` or `"is_dark"`. The page doesn't
+  call it for the value that the script set. Without an `update`, the page calls `mount` again.
+- **`cell.is_editable`** is `false` in a column that isn't `editable`, in a disabled table, and in a
+  cell whose [`CellStyle`](../widgets/tables.md#how-cells-and-headers-look) isn't enabled. In such a
+  disabled cell, `cell.set` changes nothing, and the page shows the record's value again. In a
+  column that isn't `editable`, it raises an error.
+- **Each value that the script sets draws its row again,** not the table, unless the edit changes
+  other rows, such as their order or the colors of a scale. The page shows a message when the
+  record refuses the value: keep the user within the limits of the field.
+- **The clicks and the keys in the cell go to the script.** They don't select the row. When the
+  script fails, the cell shows its text, and a click on it selects the row again.
+- **Give the table a `detail_key` when the app makes its records again while the user edits,** such
+  as when it reads them from a database. In a subclass of `RecordTableView`, override
+  `detail_key(record)` to return what stays the same, such as an id. The page knows a record by its
+  object: an app that sorts, moves or filters the same objects needs no key. Without a key, the
+  page knows a new object by its other cells. When one of them changed, or when records that look
+  alike moved, the page draws the cell again, and a value on its way is lost.
+- **On Qt and Textual, the user types the value** in the cell, as in any `editable` column. Such a
+  column can't have a `text`: the cell shows the value as Python writes it.
 
 ## Serve the script's files
 

@@ -61,6 +61,7 @@ from composeui.core.view import (
     BarMode,
     ButtonView,
     CameraPreset,
+    CellStyle,
     CellType,
     ChartRegion,
     ChartView,
@@ -20664,6 +20665,299 @@ def test_a_script_draws_the_cells_and_draws_again_only_those_that_changed(
             "remove 2 values",
             "mount 3 values",
         ]
+
+
+#: a script that sets a cell's number, by its buttons or by a drag of its bar, 20 px for each step
+_SCORE = """
+window.scoreLog = [];
+export function mount(element, cell) {
+  const name = cell.text;
+  const log = text => window.scoreLog.push(`${name} ${text}`);
+  const bar = document.createElement("div");
+  bar.style.width = "200px";
+  bar.dataset.bar = name;
+  const show = () => {
+    bar.textContent = `Drawn ${cell.value}` + (cell.is_editable ? "" : " fixed");
+  };
+  bar.onpointerdown = event => bar.setPointerCapture(event.pointerId);
+  bar.onpointermove = event => {
+    if (event.buttons === 0) return;
+    cell.set(Math.floor((event.clientX - bar.getBoundingClientRect().left) / 20));
+    show();
+  };
+  bar.onlostpointercapture = () => log("released");
+  element.append(bar);
+  for (const value of [4, 9, 2.5]) {
+    const button = document.createElement("span");
+    button.tabIndex = 0;
+    button.role = "button";
+    button.textContent = `${name} to ${value}`;
+    button.onclick = () => { cell.set(value); show(); };
+    button.onkeydown = event => { if (event.key === "Enter") button.click(); };
+    element.append(button);
+  }
+  show();
+  log("mount");
+  return {
+    update: (_, changed) => { log(`update ${[...changed]} ${cell.value}`); show(); },
+    remove: () => log("remove"),
+  };
+}
+"""
+
+
+@attrs.frozen
+class _Scored:
+    name: str
+    score: int = attrs.field(validator=attrs.validators.le(8))
+
+
+def _scores_app(folder: Path) -> tuple[Starlette, list[RecordTableView[_Scored]]]:
+    """Build an app whose table has a column that a script edits; give its tables too."""
+    (folder / "score.js").write_text(_SCORE, encoding="utf-8")
+    cell = WebCell(f"tests_browser.{folder.name}", folder=folder, script="score.js")
+    made: list[RecordTableView[_Scored]] = []
+
+    @define_view
+    class _ScoresMainView(MainView):
+        change: ButtonView = child(ButtonView, text="Change")
+        fix: ButtonView = child(ButtonView, text="Fix")
+        edits: LabelView = child(LabelView, text="0 edits")
+        table: RecordTableView[_Scored] = child(
+            RecordTableView[_Scored],
+            columns=[
+                Column("name", "Name", sortable=True),
+                Column("score", "Score", editable=True, web=cell),
+            ],
+            records=[_Scored("a", 1), _Scored("b", 2)],
+        )
+
+        @override
+        def __attrs_post_init__(self) -> None:
+            super().__attrs_post_init__()
+            made.append(self.table)
+            edited: list[int] = []
+
+            def count(row: int) -> None:
+                edited.append(row)
+                self.edits.text = f"{len(edited)} edits"
+
+            self.table.cell_edited.connect(count)
+            self.change.clicked.connect(self._change)
+            self.fix.clicked.connect(
+                lambda: setattr(self.table, "cell_styles", {(1, 1): CellStyle(is_enabled=False)})
+            )
+
+        def _change(self) -> None:
+            """Put a record first, and give another score to `b`."""
+            self.table.records = [_Scored("new", 0), _Scored("a", 1), _Scored("b", 7)]
+
+    app = WebApplication(build_main_view=_ScoresMainView).create_starlette_app()
+    return app, made
+
+
+def _score_log(page: Page) -> list[str]:
+    log: list[str] = page.evaluate("window.scoreLog.splice(0)")
+    return log
+
+
+def _scores(table: RecordTableView[_Scored]) -> list[tuple[str, int]]:
+    return [(record.name, record.score) for record in table.records]
+
+
+def test_a_script_sets_the_value_of_its_cell_and_keeps_its_drawing(
+    browser: Browser, tmp_path: Path
+) -> None:
+    app, made = _scores_app(tmp_path)
+    with _serve(app) as url, browser.new_context(base_url=url) as context:
+        page = context.new_page()
+        page.goto("/")
+        expect(page.get_by_text("Drawn 2")).to_be_visible()
+        assert _score_log(page) == ["1 mount", "2 mount"]
+
+        # by the mouse, then by the keyboard: the row stays as it was, and the drawing too
+        page.get_by_role("button", name="2 to 4").click()
+        expect(page.get_by_text("1 edits")).to_be_visible()
+        assert _scores(made[-1]) == [("a", 1), ("b", 4)]
+        expect(page.get_by_role("button", name="2 to 4")).to_be_focused()
+        page.get_by_role("button", name="1 to 4").focus()
+        page.keyboard.press("Enter")
+        expect(page.get_by_text("2 edits")).to_be_visible()
+        assert _scores(made[-1]) == [("a", 4), ("b", 4)]
+        expect(page.get_by_role("button", name="1 to 4")).to_be_focused()
+        expect(page.locator("tr[aria-current=true]")).to_have_count(0)
+        assert _score_log(page) == []
+
+        # the record's own check refuses 9: the drawing goes back
+        page.get_by_role("button", name="2 to 9").click()
+        expect(page.get_by_text("isn't a valid value")).to_be_visible()
+        expect(page.get_by_text("Drawn 4")).to_have_count(2)
+        assert _scores(made[-1]) == [("a", 4), ("b", 4)]
+        assert _score_log(page) == ["2 update value 4"]
+
+        # the app changes the values, and moves the rows: each drawing follows its record
+        page.get_by_role("button", name="Change", exact=True).click()
+        expect(page.get_by_text("Drawn 7")).to_be_visible()
+        assert sorted(_score_log(page)) == ["0 mount", "1 update value 1", "2 update value 7"]
+        page.get_by_role("button", name="2 to 4").click()
+        expect(page.get_by_text("3 edits")).to_be_visible()
+        assert _scores(made[-1]) == [("new", 0), ("a", 1), ("b", 4)]
+
+
+def test_a_click_in_a_script_s_cell_that_can_t_change_selects_its_row(
+    browser: Browser, tmp_path: Path
+) -> None:
+    app, made = _scores_app(tmp_path)
+    with _serve(app) as url, browser.new_context(base_url=url) as context:
+        page = context.new_page()
+        page.goto("/")
+        page.get_by_role("button", name="Fix").click()
+        expect(page.get_by_text("Drawn 2 fixed")).to_be_visible()
+        _score_log(page)
+
+        with _posted(page):
+            page.get_by_role("button", name="2 to 4").click()
+
+        expect(page.locator("tr[aria-current=true]")).to_contain_text("Drawn 2 fixed")
+        assert _score_log(page) == ["2 update value 2"]  # its own value refused: back to it
+        assert _scores(made[-1]) == [("a", 1), ("b", 2)]
+
+
+def test_a_click_in_a_cell_whose_script_failed_selects_its_row(
+    browser: Browser, tmp_path: Path
+) -> None:
+    app, _made = _scores_app(tmp_path)
+    (tmp_path / "score.js").write_text(
+        "export function mount() { throw new Error('no drawing'); }", encoding="utf-8"
+    )
+    with _serve(app) as url, browser.new_context(base_url=url) as context:
+        page = context.new_page()
+        with page.expect_console_message(lambda message: "no drawing" in message.text):
+            page.goto("/")
+
+        page.get_by_role("cell", name="2", exact=True).click()
+
+        expect(page.locator("tr[aria-current=true]")).to_contain_text("b")
+
+
+def test_a_value_of_another_type_that_a_script_sets_is_refused(
+    browser: Browser, tmp_path: Path
+) -> None:
+    app, made = _scores_app(tmp_path)
+    with _serve(app) as url, browser.new_context(base_url=url) as context:
+        page = context.new_page()
+        page.goto("/")
+        with page.expect_console_message(
+            lambda message: "can't hold the value 2.5" in message.text
+        ):
+            page.get_by_role("button", name="2 to 2.5").click()
+        assert _scores(made[-1]) == [("a", 1), ("b", 2)]
+
+
+def test_a_drag_in_a_script_s_cell_goes_on_while_the_table_changes(
+    browser: Browser, tmp_path: Path
+) -> None:
+    app, made = _scores_app(tmp_path)
+    with _serve(app) as url, browser.new_context(base_url=url) as context:
+        page = context.new_page()
+        page.goto("/")
+        expect(page.get_by_text("Drawn 2")).to_be_visible()
+        _score_log(page)
+        box = page.locator("[data-bar='2']").bounding_box()
+        assert box is not None
+        x, y = box["x"], box["y"] + box["height"] / 2
+
+        # each value makes the app draw its table again, which waits for the release
+        page.mouse.move(x + 50, y)
+        page.mouse.down()
+        for edits, score in enumerate((3, 5, 6), start=1):
+            page.mouse.move(x + 20 * score + 10, y)
+            expect(page.get_by_text(f"{edits} edits")).to_be_visible()
+            assert _scores(made[-1]) == [("a", 1), ("b", score)]
+        assert _score_log(page) == []
+
+        # another change of the app meanwhile shows once the user releases
+        with page.expect_response("**/_composeui/**"):
+            page.get_by_role("button", name="Change", exact=True).dispatch_event("click")
+        page.mouse.up()
+        expect(page.get_by_text("Drawn 7")).to_be_visible()
+        assert _score_log(page)[0] == "2 released"
+
+
+#: a script whose cell has no `update`, and shows why it can't set its value
+_PLAIN = """
+export function mount(element, cell) {
+  const button = document.createElement("button");
+  button.textContent = `Plain ${cell.value} ${cell.is_dark ? "dark" : "light"}`;
+  button.onclick = () => {
+    try { cell.set(cell.value + 1); } catch (error) { button.textContent = error.message; }
+  };
+  element.append(button);
+}
+"""
+
+
+@attrs.frozen
+class _Counted:
+    score: int
+    plain: int
+    shown: int
+
+
+def test_an_edited_cell_follows_the_theme_and_the_app_with_or_without_an_update(
+    browser: Browser, tmp_path: Path
+) -> None:
+    (tmp_path / "score.js").write_text(_SCORE, encoding="utf-8")
+    (tmp_path / "plain.js").write_text(_PLAIN, encoding="utf-8")
+    key = f"tests_browser.{tmp_path.name}"
+    score = WebCell(f"{key}_score", folder=tmp_path, script="score.js")
+    plain = WebCell(f"{key}_plain", folder=tmp_path, script="plain.js")
+
+    @define_view
+    class _CountedMainView(MainView):
+        change: ButtonView = child(ButtonView, text="Change")
+        table: RecordTableView[_Counted] = child(
+            RecordTableView[_Counted],
+            columns=[
+                Column("score", "Score", editable=True, web=score),
+                Column("plain", "Plain", editable=True, web=plain),
+                Column("shown", "Shown", web=plain),
+            ],
+            records=[_Counted(1, 20, 30)],
+        )
+
+        @override
+        def __attrs_post_init__(self) -> None:
+            super().__attrs_post_init__()
+            self.change.clicked.connect(
+                lambda: setattr(self.table, "records", [_Counted(1, 25, 30)])
+            )
+
+    app = WebApplication(build_main_view=_CountedMainView).create_starlette_app()
+    with (
+        _serve(app) as url,
+        browser.new_context(base_url=url, color_scheme="light") as context,
+    ):
+        page = context.new_page()
+        page.goto("/")
+        expect(page.get_by_role("button", name="Plain 20 light")).to_be_visible()
+        expect(page.get_by_role("button", name="Plain 30 light")).to_be_visible()
+        expect(page.get_by_text("Drawn 1")).to_be_visible()
+
+        page.emulate_media(color_scheme="dark")
+        expect(page.get_by_role("button", name="Plain 20 dark")).to_be_visible()
+        expect(page.get_by_role("button", name="Plain 30 dark")).to_be_visible()
+        assert _score_log(page) == ["1 mount", "1 update is_dark 1"]
+
+        page.get_by_role("button", name="Change", exact=True).click()
+        expect(page.get_by_role("button", name="Plain 25 dark")).to_be_visible()
+        # the new drawing sets its value too; a column that isn't editable refuses it
+        with _posted(page):
+            page.get_by_role("button", name="Plain 25 dark").click()
+        page.reload()
+        expect(page.get_by_role("button", name="Plain 26 dark")).to_be_visible()
+        page.get_by_role("button", name="Plain 30 dark").click()
+        expect(page.get_by_text("the column isn't editable")).to_be_visible()
 
 
 #: a script that shows the page's theme, in a view or in a cell; `slow` holds the end of `mount`

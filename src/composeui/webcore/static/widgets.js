@@ -11,8 +11,12 @@
    beside it hold the fields' values: an answer swaps those that changed.
 
    The script of a table's cell (see `WebCell`) exports `mount(element, cell)`, whose `cell` holds
-   the cell's `value` and `text`, and `is_dark`. A new value or another theme makes a new drawing,
-   so there is no `update`. The cell's text shows until the script draws, and again if it fails. */
+   the cell's `value` and `text`, and `is_dark`. The cell's text shows until the script draws, and
+   again if it fails.
+   In a column that isn't editable, a new value or another theme makes a new drawing: there is no
+   `update`. In an editable one, `cell.set(value)` changes the value, `cell.is_editable` tells
+   whether the user can, and the drawing stays on its record: `update(cell, changed)` shows what
+   the app changed. Without an `update`, that makes a new drawing. */
 (function () {
   /**
    * @typedef {{update?: (view: WidgetView, changed: Set<string>) => unknown,
@@ -24,12 +28,17 @@
    *   parts: Map<string, Element>, changed: Set<string>}} Widget
    *   `loading`: until `mount` is over; `parts`: the hidden elements read, by field;
    *   `changed`: the fields that `update` has yet to show
-   * @typedef {{element: HTMLElement, place: HTMLElement | null, drawn: Drawn, key: string,
-   *   text: string, className: string, state: "drawn" | "failed" | "removed"}} Cell
-   *   `place`: what the script draws in, once loaded; `text` and `className`: the element's,
-   *   without the drawing; `drawn`: or about to be
-   * @typedef {{mount: (element: HTMLElement,
-   *   cell: {value: unknown, text: string, is_dark: boolean}) => unknown}} CellModule
+   * @typedef {{value: unknown, text: string, is_dark: boolean, is_editable: boolean,
+   *   set: (value: unknown) => void}} CellView
+   * @typedef {{update?: (cell: CellView, changed: Set<string>) => unknown,
+   *   remove?: () => void}} DrawnCell what a cell's `mount` returns
+   * @typedef {{element: HTMLElement, place: HTMLElement | null, drawn: DrawnCell, key: string,
+   *   view: CellView, className: string, changed: Set<string>,
+   *   state: "loading" | "shown" | "failed" | "removed"}} Cell
+   *   `loading`: until `mount` is over; `place`: what the script draws in, once loaded;
+   *   `className`: the element's, without the drawing; `changed`: what the drawing has yet to
+   *   show, in an editable column
+   * @typedef {{mount: (element: HTMLElement, cell: CellView) => unknown}} CellModule
    */
   /** @type {Map<HTMLElement, Widget>} by the element that the script draws in */
   var widgets = new Map();
@@ -252,37 +261,137 @@
     }
     return loading;
   }
+  /** @param {HTMLElement} element @returns {HTMLInputElement | null} the field of a cell that
+      its script edits: it holds the value and posts it */
+  function cellField(element) {
+    var id = element.dataset.setField;
+    return id === undefined ? null
+      : /** @type {HTMLInputElement | null} */ (document.getElementById(id));
+  }
+  /** @param {HTMLElement} element @returns {string} the cell's value, in JSON */
+  function cellValue(element) {
+    var field = cellField(element);
+    return field === null ? /** @type {string} */ (element.dataset.value) : field.value;
+  }
   /** @param {HTMLElement} element @returns {Cell} */
   function startCell(element) {
+    var field = cellField(element);
     /** @type {Cell} */
     var cell = {
-      element: element, place: null, drawn: {}, state: "drawn", key: cellKey(element),
-      text: /** @type {string} */ (element.textContent), className: element.className
+      element: element, place: null, drawn: {}, state: "loading", key: cellKey(element),
+      className: element.className, changed: new Set(),
+      view: {
+        value: JSON.parse(cellValue(element)),
+        text: /** @type {string} */ (element.textContent), is_dark: isDark,
+        is_editable: field !== null && !field.disabled,
+        set: function (value) { setCell(cell, value); }
+      }
     };
     Promise.resolve().then(function () {
       return loadCellModule(element);
     }).then(function (module) {
       if (cell.state === "removed") return {};
-      var value = JSON.parse(/** @type {string} */ (element.dataset.value));
       cell.place = document.createElement("div");
       showPlace(cell);
-      return module.mount(cell.place, {value: value, text: cell.text, is_dark: isDark});
+      cell.changed.clear();
+      return module.mount(cell.place, cell.view);
     }).then(function (drawn) {
-      cell.drawn = /** @type {Drawn | undefined} */ (drawn) || {};
-      if (cell.state === "removed") end(cell);
-    }).catch(function (error) {
-      console.error("The cell " + element.dataset.script + " failed:", error);
-      if (cell.state === "removed") return;
-      cell.state = "failed";
-      cell.element.className = cell.className;
-      if (cell.place !== null) cell.place.replaceWith(cell.text);
-    });
+      cell.drawn = /** @type {DrawnCell | undefined} */ (drawn) || {};
+      if (cell.state === "removed") {
+        end(cell);
+        return;
+      }
+      cell.state = "shown";
+      updateCell(cell);
+    }).catch(function (error) { failCell(cell, error); });
     return cell;
   }
-  /** @param {HTMLElement} element @returns {string} what the script draws the cell from */
+  /** @param {Cell} cell @param {unknown} error */
+  function failCell(cell, error) {
+    console.error("The cell " + cell.element.dataset.script + " failed:", error);
+    if (cell.state === "removed" || cell.state === "failed") return;
+    end(cell);
+    cell.state = "failed";
+    showText(cell);
+    /* no script takes them any more: the clicks and the keys are the row's again */
+    var own = cell.element.closest("[data-own-events]");
+    if (own !== null) own.removeAttribute("data-own-events");
+  }
+  /** @param {Cell} cell */
+  function showText(cell) {
+    cell.element.className = cell.className;
+    cell.element.textContent = cell.view.text;
+  }
+  /** @param {Cell} cell */
+  function updateCell(cell) {
+    if (cell.state !== "shown" || cell.changed.size === 0) return;
+    var changed = cell.changed;
+    cell.changed = new Set();
+    if (!cell.drawn.update) {
+      drawAgain(cell);
+      return;
+    }
+    try {
+      Promise.resolve(cell.drawn.update(cell.view, changed)).catch(function (error) {
+        failCell(cell, error);
+      });
+    } catch (error) {
+      failCell(cell, error);
+    }
+  }
+  /** @param {Cell} cell */
+  function drawAgain(cell) {
+    removeCell(cell);
+    showText(cell);
+    cells.set(cell.element, startCell(cell.element));
+  }
+  /** @param {Cell} cell @param {unknown} value */
+  function setCell(cell, value) {
+    if (cell.element.dataset.setField === undefined) throw new Error("the column isn't editable");
+    var text = JSON.stringify(value);
+    if (text === undefined) throw new Error("the value of the cell isn't JSON");
+    if (cell.state === "failed" || cell.state === "removed") return;
+    var field = cellField(cell.element);
+    if (field === null || text === JSON.stringify(cell.view.value)) return;
+    if (field.disabled) {
+      /* the server would refuse it: the cell goes back to the record's value */
+      cell.changed.add("value");
+      queueMicrotask(function () { updateCell(cell); });
+      return;
+    }
+    cell.view.value = JSON.parse(text);
+    field.value = text;
+    window.ComposeUI.dispatch(field, "input");
+  }
+  /** @param {HTMLElement} element @returns {string} what tells the drawing to keep for the cell:
+      its record in an editable column, else what the script draws it from */
   function cellKey(element) {
     var data = element.dataset;
+    if (data.setField !== undefined) return JSON.stringify([data.script, data.setField]);
     return JSON.stringify([data.script, data.value, element.textContent]);
+  }
+  /* the cell that an answer drew again takes the drawing of the one before */
+  /** @param {Cell} cell @param {HTMLElement} element */
+  function moveCell(cell, element) {
+    cell.element = element;
+    cells.set(element, cell);
+    var field = cellField(element);
+    if (field !== null) {
+      var view = cell.view;
+      view.text = /** @type {string} */ (element.textContent);
+      /* the user's own value, also one that this answer doesn't know yet, is there already:
+         the field keeps it (`typedTexts` of `page.js`) */
+      if (JSON.stringify(JSON.parse(field.value)) !== JSON.stringify(view.value)) {
+        view.value = JSON.parse(field.value);
+        cell.changed.add("value");
+      }
+      if (view.is_editable === field.disabled) {
+        view.is_editable = !field.disabled;
+        cell.changed.add("is_editable");
+      }
+    }
+    showPlace(cell);
+    updateCell(cell);
   }
   /** @param {Cell} cell */
   function showPlace(cell) {
@@ -290,6 +399,16 @@
     cell.element.className = "";  // its text's: a drawing isn't cut at the width of a text
     cell.element.replaceChildren(cell.place);
   }
+  /* what has the focus in a cell loses it as the drawing goes to its new cell */
+  /** @type {HTMLElement | null} */
+  var focused = null;
+  document.addEventListener("htmx:oobBeforeSwap", function (event) {
+    var active = document.activeElement;
+    if (event.defaultPrevented || !(active instanceof HTMLElement)) return;
+    if (active.closest("[data-web-cell]") !== null && event.detail.target.contains(active)) {
+      focused = active;
+    }
+  });
   /* a click on a row draws the table again: a cell that shows the same thing keeps its drawing,
      so that the table doesn't blink */
   function syncCells() {
@@ -311,10 +430,12 @@
         cells.set(element, startCell(element));
         return;
       }
-      kept.element = element;
-      showPlace(kept);
-      cells.set(element, kept);
+      moveCell(kept, element);
     });
+    if (focused !== null && focused.isConnected && document.activeElement === document.body) {
+      focused.focus({preventScroll: true});
+    }
+    focused = null;
     left.forEach(function (same) {
       same.forEach(removeCell);
     });
@@ -333,13 +454,16 @@
       take(widget, "is_dark", isDark);
       update(widget);
     });
-    cells.forEach(function (cell, element) {
+    cells.forEach(function (cell) {
+      cell.view.is_dark = isDark;
       /* one whose script still loads draws in the new theme */
       if (cell.state === "failed" || cell.place === null) return;
-      removeCell(cell);
-      element.className = cell.className;
-      element.textContent = cell.text;
-      cells.set(element, startCell(element));
+      if (cellField(cell.element) === null) {
+        drawAgain(cell);
+        return;
+      }
+      cell.changed.add("is_dark");
+      updateCell(cell);
     });
   }
   darkPreference.addEventListener("change", followTheme);
@@ -367,7 +491,7 @@
     /* the field, or the copy of it that posted (`postTypedCopy` of `page.js`) */
     var id = /** @type {HTMLElement} */ (detail.elt).dataset.typedCopy || detail.elt.id;
     var field = document.getElementById(id);
-    if (field !== null && field.matches("[data-web-widget] ~ [data-field]")) {
+    if (field !== null && field.matches("[data-web-widget] ~ [data-field], [data-own-events] > *")) {
       console.error(detail.xhr.responseText);
     }
   });
