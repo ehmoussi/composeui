@@ -43,12 +43,13 @@ def read_part(path: str) -> cui.Mesh:
   `vtkUnstructuredGrid` first. The `vtk` extra installs VTK. VTK keeps booleans as 0s and 1s:
   each name of `groups` names an array of the cell data that holds booleans, or 0s and 1s. The
   group holds the cells where the array is true, or 1. A grid's wedges can follow VTK 9.6 or
-  VTK 9.7: a wedge turned the way of VTK 9.6 is turned over. A dataset of blocks, such as a
-  `vtkMultiBlockDataSet`, raises an error: join its blocks first, with a `vtkMergeBlocks`.
+  VTK 9.7: a wedge turned the way of VTK 9.6 is turned over. For a dataset of blocks, see
+  [Blocks of a VTK dataset](#blocks-of-a-vtk-dataset).
 - **PyVista.** A PyVista dataset, such as an `UnstructuredGrid` or a `PolyData`, is a VTK
   dataset: `Mesh.from_vtk` takes it too. A group comes from a boolean array of
   `grid.cell_data`. For example, `grid.cell_data["fixed"] = grid.cell_centers().points[:, 0] < 1.0`
-  and `Mesh.from_vtk(grid, groups=["fixed"])` (`pip install pyvista`).
+  and `Mesh.from_vtk(grid, groups=["fixed"])` (`pip install pyvista`). A `MultiBlock` is a
+  [dataset of blocks](#blocks-of-a-vtk-dataset).
 - **Cells of higher order.** A cell of higher order, such as a quadratic tetrahedron or a
   Lagrange hexahedron, keeps its corners: the [mesh view](meshes.md) draws its straight edges.
 - **Cells left out.** A vertex cell is left out, as it has nothing to draw. A polygon, a
@@ -120,3 +121,51 @@ def show_result(view: cui.MeshView, path: str) -> None:
   `ValueError`: read an ELNO field with MEDCoupling. A field per Gauss point, given to
   `Mesh.from_medcoupling` too, raises a `ValueError`. To show one, compute a value per cell,
   such as the largest, with NumPy, and add a [`MeshField`](meshes.md#fields) of it.
+
+## Blocks of a VTK dataset
+
+`Mesh.from_vtk` also takes a dataset of blocks: a `vtkMultiBlockDataSet`, a PyVista `MultiBlock`, or
+a `vtkPartitionedDataSetCollection`. Some of VTK's readers give one, with a block for each part of
+the file. Each block becomes a group of the mesh, so that `MeshView.shown_groups` shows one part
+alone. For example, read an Exodus file with its volumes and its side sets, the faces where a load
+applies:
+
+```python
+from vtkmodules.vtkIOIOSS import vtkIOSSReader
+
+import composeui as cui
+
+
+def read_part(path: str) -> cui.Mesh:
+    """Get the mesh of an Exodus file, a group per volume and per side set."""
+    reader = vtkIOSSReader()
+    reader.AddFileName(path)
+    reader.UpdateInformation()
+    reader.GetSideSetSelection().EnableAllArrays()
+    reader.Update()
+    return cui.Mesh.from_vtk(reader.GetOutputDataObject(0))
+```
+
+- **The names.** A group has the name of its block, such as `surface_1`. When blocks inside
+  different blocks have the same name, each group's name starts with the names of the blocks around
+  it, such as `Side Sets/inlet`. Blocks of the same name side by side make one group. A block
+  without a name is `Block 0`, from its position among the blocks beside it. A block that holds
+  other blocks is not a group.
+- **The blocks left out.** A block without a cell to draw, such as a node set, has no group.
+- **The points shared.** A reader copies a point that two blocks share into each one.
+  `Mesh.from_vtk` joins the points that have exactly the same coordinates, so that the view doesn't
+  draw the faces between two blocks. It doesn't join points that are only close, nor those at a
+  place that one block has twice, such as the two sides of a crack. When VTK gives the points of
+  every block a global id, the ids must be the same too: the two sides of a contact stay apart.
+- **The points kept apart.** Where a field has two values at one place, such as a stress that jumps
+  from steel to rubber, each block keeps its own point and its own value. The view then draws the
+  faces between the two blocks, which show when the mesh is translucent. To join these points, leave
+  the field out with `fields`.
+- **The cells shared.** A cell that two blocks have, on points that they share, is one cell of the
+  mesh, in both groups. It has the values of the first block, or those of the next one where the
+  first has none.
+- **The fields.** A field that a block doesn't have is NaN on the block's own cells and points,
+  which the view draws in grey. `groups` names arrays of the cell data too, which some of the blocks
+  can lack. A field that has other components in another block, such as 6 on the solids and 3 on the
+  shells, is left out. Named in `fields`, it raises a `ValueError`. A name that is point data in one
+  block and cell data in another is a field on the points only.

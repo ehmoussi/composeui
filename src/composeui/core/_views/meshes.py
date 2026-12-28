@@ -7,6 +7,7 @@ import hashlib
 import json
 import math
 import re
+from collections import Counter
 from string import Formatter
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Any, Final, NamedTuple, Optional, Protocol, Union
@@ -33,6 +34,13 @@ if TYPE_CHECKING:
     from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 
     from numpy.typing import ArrayLike, NDArray
+    from vtkmodules.vtkCommonDataModel import (
+        vtkDataObject,
+        vtkDataSet,
+        vtkDataSetAttributes,
+        vtkMultiBlockDataSet,
+        vtkPartitionedDataSetCollection,
+    )
 
 
 class CellType(enum.Enum):
@@ -672,7 +680,7 @@ class Mesh:
         groups: Iterable[str] = (),
         fields: Optional[Iterable[str]] = None,
     ) -> Mesh:
-        """Make a mesh of a VTK dataset, such as a `vtkUnstructuredGrid`.
+        """Make a mesh of a VTK dataset, such as a `vtkUnstructuredGrid`, or of its blocks.
 
         Another dataset, such as a `vtkPolyData` or a `vtkImageData`, becomes a
         `vtkUnstructuredGrid` first. A PyVista dataset is a VTK dataset too. Each name of
@@ -683,81 +691,45 @@ class Mesh:
         arrays, whose names start with ``vtk``, such as ``vtkOriginalCellIds``. When the point
         data and the cell data have the same name, the field is the point data.
 
+        Each block of a `vtkMultiBlockDataSet` or a `vtkPartitionedDataSetCollection` becomes a
+        group with the block's name. When blocks inside different blocks have the same name,
+        the names of the blocks around each one come first, such as ``"Side Sets/inlet"``.
+        Blocks of the same name side by side make one group. A block without a name is
+        ``"Block 0"``, from its position, and a block without cells to draw is left out. The
+        blocks share a point that has the same coordinates in each, and the same global id when
+        VTK gives one, unless a field has two values there: each block then keeps its own. A
+        cell that two blocks have on shared points is one cell in both groups, with the values
+        of the first one. A field has NaN in a block that doesn't have it. None for `fields`
+        leaves out a field that has other components in another block.
+
         A cell of higher order keeps its corners, and a vertex cell is left out. A polygon, a
         polyhedron or another kind of cell raises a `ValueError`: split them into triangles and
         tetrahedra first, with a `vtkDataSetTriangleFilter`, or PyVista's ``triangulate()``. A
         wedge whose first triangle turns away from its other triangle, as VTK 9.6 turns them, is
-        turned over. A dataset of blocks, such as a `vtkMultiBlockDataSet`, raises a `TypeError`.
+        turned over.
 
         It needs VTK, which the `vtk` extra installs.
         """
-        import numpy as np  # noqa: PLC0415 (the mesh extra's: the core imports without it)
-        from vtkmodules.util.numpy_support import vtk_to_numpy  # noqa: PLC0415 (the vtk extra's)
-        from vtkmodules.vtkCommonCore import (  # noqa: PLC0415 (the vtk extra's)
-            VTK_BIT,
-            vtkDataArray,
-            vtkUnsignedCharArray,
-            vtkVersion,
-        )
         from vtkmodules.vtkCommonDataModel import (  # noqa: PLC0415 (the vtk extra's)
             vtkDataSet,
-            vtkDataSetAttributes,
-            vtkUnstructuredGrid,
+            vtkMultiBlockDataSet,
+            vtkPartitionedDataSetCollection,
         )
-        from vtkmodules.vtkFiltersCore import vtkAppendFilter  # noqa: PLC0415 (the vtk extra's)
 
         _check_group_names(groups)
-        if not isinstance(dataset, vtkDataSet):
+        if isinstance(dataset, vtkDataSet):
+            blocks = [_vtk_block((), dataset)]
+        elif isinstance(dataset, (vtkMultiBlockDataSet, vtkPartitionedDataSetCollection)):
+            found = (_vtk_block(path, leaf) for path, leaf in _vtk_leaves(dataset))
+            blocks = [block for block in found if _is_drawn(block.cells.types)]
+        else:
             msg = (
                 f"Cannot make a mesh of a {dataset.GetClassName()}: give a vtkDataSet, such as a"
-                " vtkUnstructuredGrid. Join a dataset's blocks first, with vtkMergeBlocks."
+                " vtkUnstructuredGrid, a vtkMultiBlockDataSet or a"
+                " vtkPartitionedDataSetCollection."
             )
             raise TypeError(msg)
-        grid = dataset
-        if not isinstance(grid, vtkUnstructuredGrid):
-            # copies the points, the cells and their data into a vtkUnstructuredGrid
-            append = vtkAppendFilter()
-            append.AddInputData(dataset)
-            append.Update()
-            grid = append.GetOutput()
-        point_count, links = grid.GetNumberOfPoints(), grid.GetCells()
-        # GetCellTypes() gives the array from VTK 9.6, which deprecates GetCellTypesArray(); an
-        # older VTK, such as ParaView's, has only GetCellTypesArray()
-        version = (vtkVersion.GetVTKMajorVersion(), vtkVersion.GetVTKMinorVersion())
-        types = grid.GetCellTypes() if version >= (9, 6) else grid.GetCellTypesArray()
-        cells = _VtkCells(
-            # a grid without points has no array of coordinates
-            vtk_to_numpy(grid.GetPoints().GetData()) if point_count else np.zeros((0, _SPACE)),
-            vtk_to_numpy(types),
-            vtk_to_numpy(links.GetConnectivityArray()),
-            vtk_to_numpy(links.GetOffsetsArray())[:-1],
-        )
-
-        def numbers(array: vtkDataArray) -> NDArray[Any]:
-            # a VTK before 9.6 makes no NumPy array of bits, such as a mask's: bytes first
-            if array.GetDataType() == VTK_BIT:
-                as_bytes = vtkUnsignedCharArray()
-                as_bytes.DeepCopy(array)
-                array = as_bytes
-            values: NDArray[Any] = vtk_to_numpy(array)
-            return values
-
-        def arrays(data: vtkDataSetAttributes) -> dict[str, NDArray[Any]]:
-            # the arrays of numbers: GetArray gives None for another array, of strings say
-            found = (data.GetArray(index) for index in range(data.GetNumberOfArrays()))
-            return {
-                array.GetName(): numbers(array)
-                for array in found
-                if array is not None and array.GetName()
-            }
-
-        return _vtk_mesh(
-            cells,
-            arrays(grid.GetPointData()),
-            arrays(grid.GetCellData()),
-            groups,
-            fields,
-        )
+        return _vtk_mesh(blocks, list(groups), fields)
 
 
 class MeshioCellBlockLike(Protocol):
@@ -1041,19 +1013,410 @@ def _check_group_names(groups: Iterable[str]) -> None:
         raise TypeError(msg)
 
 
-def _vtk_mesh(
-    cells: _VtkCells,
-    point_data: Mapping[str, ArrayLike],
-    cell_data: Mapping[str, ArrayLike],
-    groups: Iterable[str],
-    fields: Optional[Iterable[str]],
-) -> Mesh:
-    """Make a mesh of the arrays of a VTK grid."""
+class _VtkBlock(NamedTuple):
+    """A dataset of VTK, alone or a block of others, as arrays."""
+
+    #: the names of the blocks around it, then its own; empty for a dataset alone
+    path: tuple[str, ...]
+    cells: _VtkCells
+    #: the global id of each point, the same in each block that has the point, if VTK gives it
+    point_ids: Optional[NDArray[Any]]
+    #: the named arrays of numbers
+    point_data: Mapping[str, NDArray[Any]]
+    cell_data: Mapping[str, NDArray[Any]]
+
+
+def _is_drawn(types: NDArray[Any]) -> bool:
+    """Tell whether cells of the VTK types `types` have more to draw than vertices."""
     import numpy as np  # noqa: PLC0415 (the mesh extra's: the core imports without it)
 
-    points, types = cells.points, cells.types
+    vertices = [code for code, (kind, _corners) in _VTK_KINDS.items() if kind is None]
+    return not np.isin(types, vertices).all()
+
+
+def _vtk_leaves(
+    tree: Union[vtkMultiBlockDataSet, vtkPartitionedDataSetCollection], path: tuple[str, ...] = ()
+) -> Iterator[tuple[tuple[str, ...], vtkDataSet]]:
+    """Get the datasets of a tree of blocks, each with the names of its blocks from the root.
+
+    The partitions of a block, such as those of a parallel computation, have its path.
+    """
+    from vtkmodules.vtkCommonDataModel import (  # noqa: PLC0415 (the vtk extra's)
+        vtkCompositeDataSet,
+        vtkDataSet,
+        vtkMultiBlockDataSet,
+        vtkPartitionedDataSet,
+    )
+
+    blocks = (
+        [tree.GetBlock(index) for index in range(tree.GetNumberOfBlocks())]
+        if isinstance(tree, vtkMultiBlockDataSet)
+        else [
+            tree.GetPartitionedDataSet(index)
+            for index in range(tree.GetNumberOfPartitionedDataSets())
+        ]
+    )
+    for index, block in enumerate(blocks):
+        # GetMetaData alone would add metadata to the user's dataset
+        has_name = tree.HasMetaData(index)
+        name = tree.GetMetaData(index).Get(vtkCompositeDataSet.NAME()) if has_name else None
+        block_path = (*path, name or f"Block {index}")
+        # the only tree that VTK takes inside another one
+        if isinstance(block, vtkMultiBlockDataSet):
+            yield from _vtk_leaves(block, block_path)
+            continue
+        leaves: list[vtkDataObject] = (
+            [block.GetPartition(number) for number in range(block.GetNumberOfPartitions())]
+            if isinstance(block, vtkPartitionedDataSet)
+            else [block]
+        )
+        # an empty block is None, and a table has no cells
+        yield from ((block_path, leaf) for leaf in leaves if isinstance(leaf, vtkDataSet))
+
+
+def _vtk_block(path: tuple[str, ...], dataset: vtkDataSet) -> _VtkBlock:
+    """Get the arrays of a dataset, once made a `vtkUnstructuredGrid`."""
+    import numpy as np  # noqa: PLC0415 (the mesh extra's: the core imports without it)
+    from vtkmodules.util.numpy_support import vtk_to_numpy  # noqa: PLC0415 (the vtk extra's)
+    from vtkmodules.vtkCommonCore import vtkVersion  # noqa: PLC0415 (the vtk extra's)
+    from vtkmodules.vtkCommonDataModel import vtkUnstructuredGrid  # noqa: PLC0415 (the same)
+    from vtkmodules.vtkFiltersCore import vtkAppendFilter  # noqa: PLC0415 (the vtk extra's)
+
+    grid = dataset
+    if not isinstance(grid, vtkUnstructuredGrid):
+        # copies the points, the cells and their data into a vtkUnstructuredGrid
+        append = vtkAppendFilter()
+        append.AddInputData(dataset)
+        append.Update()
+        grid = append.GetOutput()
+    point_count, links = grid.GetNumberOfPoints(), grid.GetCells()
+    # GetCellTypes() gives the array from VTK 9.6, which deprecates GetCellTypesArray(); an
+    # older VTK, such as ParaView's, has only GetCellTypesArray()
+    version = (vtkVersion.GetVTKMajorVersion(), vtkVersion.GetVTKMinorVersion())
+    types = grid.GetCellTypes() if version >= (9, 6) else grid.GetCellTypesArray()
+    cells = _VtkCells(
+        # a grid without points has no array of coordinates
+        vtk_to_numpy(grid.GetPoints().GetData()) if point_count else np.zeros((0, _SPACE)),
+        vtk_to_numpy(types),
+        vtk_to_numpy(links.GetConnectivityArray()),
+        vtk_to_numpy(links.GetOffsetsArray())[:-1],
+    )
+    ids = grid.GetPointData().GetGlobalIds()
+    return _VtkBlock(
+        path,
+        cells,
+        None if ids is None else vtk_to_numpy(ids),
+        _vtk_arrays(grid.GetPointData()),
+        _vtk_arrays(grid.GetCellData()),
+    )
+
+
+def _vtk_arrays(data: vtkDataSetAttributes) -> dict[str, NDArray[Any]]:
+    """Get the named arrays of numbers of a grid's point data or cell data."""
+    from vtkmodules.util.numpy_support import vtk_to_numpy  # noqa: PLC0415 (the vtk extra's)
+    from vtkmodules.vtkCommonCore import (  # noqa: PLC0415 (the vtk extra's)
+        VTK_BIT,
+        vtkUnsignedCharArray,
+    )
+
+    arrays: dict[str, NDArray[Any]] = {}
+    for index in range(data.GetNumberOfArrays()):
+        # None for another array, of strings say
+        array = data.GetArray(index)
+        if array is None or not array.GetName():
+            continue
+        name = array.GetName()
+        # a VTK before 9.6 makes no NumPy array of bits, such as a mask's: bytes first
+        if array.GetDataType() == VTK_BIT:
+            as_bytes = vtkUnsignedCharArray()
+            as_bytes.DeepCopy(array)
+            array = as_bytes
+        arrays[name] = vtk_to_numpy(array)
+    return arrays
+
+
+def _vtk_mesh(
+    blocks: Sequence[_VtkBlock], groups: Sequence[str], fields: Optional[Iterable[str]]
+) -> Mesh:
+    """Make a mesh of the blocks of a VTK dataset, or of the only one."""
+    import numpy as np  # noqa: PLC0415 (the mesh extra's: the core imports without it)
+
+    point_names = list(dict.fromkeys(name for block in blocks for name in block.point_data))
+    cell_names = list(dict.fromkeys(name for block in blocks for name in block.cell_data))
+    mesh_groups = _vtk_groups(blocks, groups, cell_names)
+
+    def arrays_of(name: str) -> list[Optional[NDArray[Any]]]:
+        on_points = name in point_names
+        return [(block.point_data if on_points else block.cell_data).get(name) for block in blocks]
+
+    def by_default(name: str) -> bool:
+        # a group's array is no field, but a point array of the same name is
+        if name.startswith("vtk") or (name in groups and name not in point_names):
+            return False
+        arrays = arrays_of(name)
+        shapes = {array.shape[1:] for array in arrays if array is not None}
+        return _colorable(arrays) and len(shapes) == 1
+
+    available = [*point_names, *(name for name in cell_names if name not in point_names)]
+    point_counts = [len(block.cells.points) for block in blocks]
+    cell_counts = [len(block.cells.types) for block in blocks]
+    values = {
+        name: _joined_values(
+            name, arrays_of(name), point_counts if name in point_names else cell_counts
+        )
+        for name in _picked(fields, available, by_default)
+    }
+    cells = _joined_cells(blocks)
+    if len(blocks) > 1:
+        on_points = [name for name in values if name in point_names]
+        points = _shared_points(blocks, cells.points, [values[name] for name in on_points])
+        cells = cells._replace(
+            points=cells.points[points.kept], connectivity=points.numbers[cells.connectivity]
+        )
+        values.update(
+            {name: _first_values(values[name], points.copies)[points.kept] for name in on_points}
+        )
+        parts, copies = _cells_once(_vtk_parts(cells), points)
+        values.update(
+            {name: _first_values(values[name], copies) for name in values if name not in on_points}
+        )
+        # a cell left out is, in each of its groups, the same cell of the first block
+        first = np.arange(len(cells.types))
+        first[copies.numbers] = copies.firsts
+        mesh_groups = {
+            name: [first[numbers] for numbers in arrays] for name, arrays in mesh_groups.items()
+        }
+    else:
+        parts = _vtk_parts(cells)
+    source_fields = {
+        name: _SourceField(
+            FieldLocation.POINTS if name in point_names else FieldLocation.CELLS, array, None
+        )
+        for name, array in values.items()
+    }
+    return _gathered(cells.points, parts, len(cells.types), mesh_groups, source_fields)
+
+
+def _vtk_groups(
+    blocks: Sequence[_VtkBlock], groups: Sequence[str], cell_names: Sequence[str]
+) -> dict[str, list[NDArray[Any]]]:
+    """Get the numbers of the cells of each group: the named blocks, then the arrays `groups`.
+
+    The cells are numbered across the blocks, in their order.
+    """
+    import numpy as np  # noqa: PLC0415 (the mesh extra's: the core imports without it)
+
+    mesh_groups: dict[str, list[NDArray[Any]]] = {}
+    names = _block_names([block.path for block in blocks])
+    first = 0
+    for block, block_name in zip(blocks, names):
+        count = len(block.cells.types)
+        if block_name is not None:
+            mesh_groups.setdefault(block_name, []).append(np.arange(first, first + count))
+        first += count
+    for name in groups:
+        if name in names:
+            msg = f"Cannot make two groups named {name!r}, of a block and of an array."
+            raise ValueError(msg)
+        if name not in cell_names:
+            found = ", ".join(map(repr, cell_names)) or "none"
+            msg = f"Cannot find the group {name!r}: the arrays of the cell data are {found}."
+            raise ValueError(msg)
+        mesh_groups[name] = []
+        first = 0
+        for block in blocks:
+            count = len(block.cells.types)
+            if name in block.cell_data:
+                chosen = _vtk_chosen(name, block.cell_data[name], count)
+                mesh_groups[name].append(chosen + first)
+            first += count
+    return mesh_groups
+
+
+def _block_names(paths: Sequence[tuple[str, ...]]) -> list[Optional[str]]:
+    """Get the group's name of each block: its own, or its whole path when others have it too."""
+    counts = Counter(path[-1] for path in dict.fromkeys(paths) if path)
+    return [
+        None if not path else path[-1] if counts[path[-1]] == 1 else "/".join(path)
+        for path in paths
+    ]
+
+
+def _vtk_chosen(name: str, chosen: NDArray[Any], count: int) -> NDArray[Any]:
+    """Get the numbers of the cells of the group `name`: where its array `chosen` is 1."""
+    import numpy as np  # noqa: PLC0415 (the mesh extra's: the core imports without it)
+
+    if chosen.shape != (count,):
+        msg = (
+            f"Cannot make the group {name!r} of cell data of shape {chosen.shape}: give a"
+            f" value per cell, of shape {(count,)}."
+        )
+        raise ValueError(msg)
+    # VTK keeps booleans as 0s and 1s
+    if chosen.dtype.kind not in "iu" or not np.isin(chosen, (0, 1)).all():
+        msg = (
+            f"Cannot make the group {name!r} of {chosen.dtype} cell data: give booleans,"
+            " or 0s and 1s."
+        )
+        raise ValueError(msg)
+    return np.flatnonzero(chosen)
+
+
+def _joined_cells(blocks: Sequence[_VtkBlock]) -> _VtkCells:
+    """Get the points and the cells of the blocks, one block after the other."""
+    import numpy as np  # noqa: PLC0415 (the mesh extra's: the core imports without it)
+
+    if len(blocks) == 1:
+        return blocks[0].cells
+    points: list[NDArray[Any]] = [np.zeros((0, _SPACE), dtype=np.float32)]
+    types: list[NDArray[Any]] = [np.zeros(0, dtype=np.uint8)]
+    connectivity: list[NDArray[Any]] = [np.zeros(0, dtype=np.int64)]
+    starts: list[NDArray[Any]] = [np.zeros(0, dtype=np.int64)]
+    first_point = first_place = 0
+    for block in blocks:
+        cells = block.cells
+        points.append(cells.points)
+        types.append(cells.types)
+        connectivity.append(cells.connectivity.astype(np.int64) + first_point)
+        starts.append(cells.starts.astype(np.int64) + first_place)
+        first_point += len(cells.points)
+        first_place += len(cells.connectivity)
+    return _VtkCells(*map(np.concatenate, (points, types, connectivity, starts)))
+
+
+def _joined_values(
+    name: str, arrays: Sequence[Optional[NDArray[Any]]], counts: Sequence[int]
+) -> NDArray[Any]:
+    """Get the values of a field, an array per block: NaN on a block of `counts` without one."""
+    import numpy as np  # noqa: PLC0415 (the mesh extra's: the core imports without it)
+
+    if len(arrays) == 1 and arrays[0] is not None:
+        return arrays[0]
+    given = [array for array in arrays if array is not None]
+    shapes = sorted({array.shape[1:] for array in given})
+    if len(shapes) > 1:
+        msg = (
+            f"Cannot make the field {name!r}: its blocks have {math.prod(shapes[0])} and"
+            f" {math.prod(shapes[1])} components."
+        )
+        raise ValueError(msg)
+    dtype = np.result_type(*given) if len(given) == len(arrays) else _float_type(*given)
+    for array, count in zip(arrays, counts):
+        # vtkIOSSReader gives too many values for a block with the name of another one
+        if array is not None and len(array) != count:
+            msg = f"Cannot make the field {name!r} of {len(array)} values: its block needs {count}."
+            raise ValueError(msg)
+    return np.concatenate(
+        [
+            np.full((count, *shapes[0]), np.nan, dtype=dtype) if array is None else array
+            for array, count in zip(arrays, counts)
+        ],
+        dtype=dtype,
+    )
+
+
+class _Copies(NamedTuple):
+    """The points or the cells that several blocks have, numbered across the blocks."""
+
+    #: the number of each one, that of the first block too, from the last to the first
+    numbers: NDArray[Any]
+    #: the number of the same one in the first block that has it, for each of `numbers`
+    firsts: NDArray[Any]
+
+
+class _SharedPoints(NamedTuple):
+    """How the points of several blocks become those of one mesh."""
+
+    #: the numbers of the points that the mesh keeps, across the blocks
+    kept: NDArray[Any]
+    #: the number in the mesh of each point of the blocks
+    numbers: NDArray[Any]
+    copies: _Copies
+
+
+def _equal_runs(columns: Sequence[NDArray[Any]]) -> tuple[NDArray[Any], NDArray[Any]]:
+    """Get the order that sorts the rows of `columns`, and which of them equal the one before.
+
+    Equal rows keep their order.
+    """
+    import numpy as np  # noqa: PLC0415 (the mesh extra's: the core imports without it)
+
+    order = np.lexsort(columns)
+    is_equal = np.zeros(len(order), dtype=bool)
+    is_equal[1:] = True
+    for column in columns:
+        ordered = column[order]
+        is_equal[1:] &= ordered[1:] == ordered[:-1]
+    return order, is_equal
+
+
+def _shared_points(
+    blocks: Sequence[_VtkBlock], points: NDArray[Any], fields: Sequence[NDArray[Any]]
+) -> _SharedPoints:
+    """Join the points of the blocks that have the same place, id, and values of `fields`.
+
+    A reader of files copies a shared point into each block. Without them joined, the view
+    would draw the faces between two blocks. Points that only have the same place, such as
+    the two sides of a contact, have other ids, or are twice in one block: they stay apart.
+    So do points where a field has two values, such as a stress that jumps between materials.
+    """
+    import numpy as np  # noqa: PLC0415 (the mesh extra's: the core imports without it)
+
+    columns = list(points.T)
+    ids = [block.point_ids for block in blocks if block.point_ids is not None]
+    if len(ids) == len(blocks):
+        columns.append(np.concatenate(ids))
+    order, is_equal = _equal_runs(columns)
+    # the points at one place are a run: its number, for each point
+    runs = np.empty(len(order), dtype=np.int64)
+    ordered_runs = np.cumsum(~is_equal) - 1
+    runs[order] = ordered_runs
+    starts = order[~is_equal]
+    is_apart = np.zeros(len(starts), dtype=bool)
+    block_numbers = np.repeat(np.arange(len(blocks)), [len(block.cells.points) for block in blocks])
+    in_order = block_numbers[order]
+    is_twice = is_equal[1:] & (in_order[1:] == in_order[:-1])
+    is_apart[ordered_runs[1:][is_twice]] = True
+    is_copy = np.bincount(runs, minlength=len(starts)) > 1
+
+    def copies() -> _Copies:
+        numbers = np.flatnonzero((is_copy & ~is_apart)[runs])[::-1]
+        return _Copies(numbers, starts[runs[numbers]])
+
+    found = copies()
+    # blocks that don't touch have no point to compare
+    for values in fields if len(found.numbers) > 0 else ():
+        given = values[found.numbers]
+        # NaN, a block without the field, takes the value of the others
+        differs = (given == given) & (given != _first_values(values, found)[found.firsts])  # noqa: PLR0124 (NaN)
+        is_apart[runs[found.numbers[differs.reshape(len(given), -1).any(axis=1)]]] = True
+    shared = copies()
+    firsts = np.arange(len(points))
+    firsts[shared.numbers] = shared.firsts
+    kept = np.flatnonzero(firsts == np.arange(len(points)))
+    numbers = np.empty(len(points), dtype=np.int64)
+    numbers[kept] = np.arange(len(kept))
+    return _SharedPoints(kept, numbers[firsts], shared)
+
+
+def _first_values(values: NDArray[Any], copies: _Copies) -> NDArray[Any]:
+    """Get `values` with, on the first of each of the copies, the first of theirs that isn't NaN."""
+    import numpy as np  # noqa: PLC0415 (the mesh extra's: the core imports without it)
+
+    filled = values.copy()
+    given = values[copies.numbers]
+    rows, *components = np.nonzero(~np.isnan(given))
+    # from the last copy to the first: NumPy keeps the last value assigned to a place
+    filled[(copies.firsts[rows], *components)] = given[(rows, *components)]
+    return filled
+
+
+def _vtk_parts(cells: _VtkCells) -> list[_Part]:
+    """Get the cells of each VTK type, with their corners in a mesh's order."""
+    import numpy as np  # noqa: PLC0415 (the mesh extra's: the core imports without it)
+
     parts: list[_Part] = []
-    for code in np.unique(types).tolist():
+    for code in np.unique(cells.types).tolist():
         if code not in _VTK_KINDS:
             name = f"VTK's {_VTK_NAMES.get(code, f'type {code}')}"
             raise _unknown_cells(
@@ -1063,59 +1426,50 @@ def _vtk_mesh(
             )
         kind, corners = _VTK_KINDS[code]
         if kind is not None:
-            numbers = np.flatnonzero(types == code)
+            numbers = np.flatnonzero(cells.types == code)
             # the cells of a type may differ in size, as Lagrange cells of two orders
             indices = cells.connectivity[cells.starts[numbers, None] + np.array(corners)]
             if kind is CellType.WEDGE:
-                indices = _outward_wedges(points, indices)
+                indices = _outward_wedges(cells.points, indices)
             parts.append((kind, indices, numbers))
-    mesh_groups = {name: [_vtk_group(name, cell_data, types.shape)] for name in groups}
-    available = [*point_data, *(name for name in cell_data if name not in point_data)]
-
-    def by_default(name: str) -> bool:
-        # a group's array is no field, but a point array of the same name is
-        if name.startswith("vtk") or (name in mesh_groups and name not in point_data):
-            return False
-        return _colorable([point_data[name] if name in point_data else cell_data[name]])
-
-    source_fields = {
-        name: (
-            _SourceField(FieldLocation.POINTS, np.asarray(point_data[name]), None)
-            if name in point_data
-            else _SourceField(FieldLocation.CELLS, np.asarray(cell_data[name]), None)
-        )
-        for name in _picked(fields, available, by_default)
-    }
-    return _gathered(points, parts, len(types), mesh_groups, source_fields)
+    return parts
 
 
-def _vtk_group(
-    name: str, cell_data: Mapping[str, ArrayLike], shape: tuple[int, ...]
-) -> NDArray[Any]:
-    """Get the numbers of the cells of the group `name`: where its array of `cell_data` is 1."""
+def _cells_once(parts: Sequence[_Part], points: _SharedPoints) -> tuple[list[_Part], _Copies]:
+    """Get the parts without the cells that a block before has too, and all their copies.
+
+    A solid cell given twice would have no outer face: a face of two cells is inside the mesh.
+    """
     import numpy as np  # noqa: PLC0415 (the mesh extra's: the core imports without it)
 
-    if name not in cell_data:
-        found = ", ".join(map(repr, cell_data)) or "none"
-        msg = f"Cannot find the group {name!r}: the arrays of the cell data are {found}."
-        raise ValueError(msg)
-    chosen = np.asarray(cell_data[name])
-    if chosen.shape != shape:
-        msg = (
-            f"Cannot make the group {name!r} of cell data of shape {chosen.shape}: give a"
-            f" value per cell, of shape {shape}."
-        )
-        raise ValueError(msg)
-    # VTK keeps booleans as 0s and 1s
-    if chosen.dtype != np.bool_ and (
-        chosen.dtype.kind not in "iu" or not np.isin(chosen, (0, 1)).all()
-    ):
-        msg = (
-            f"Cannot make the group {name!r} of {chosen.dtype} cell data: give booleans,"
-            " or 0s and 1s."
-        )
-        raise ValueError(msg)
-    return np.flatnonzero(chosen)
+    is_shared = np.zeros(len(points.kept), dtype=bool)
+    is_shared[points.numbers[points.copies.numbers]] = True
+    kinds: dict[CellType, list[tuple[NDArray[Any], NDArray[Any]]]] = {}
+    for kind, corners, numbers in parts:
+        kinds.setdefault(kind, []).append((corners, numbers))
+    once: list[_Part] = []
+    copy_numbers: list[NDArray[Any]] = [np.zeros(0, dtype=np.int64)]
+    copy_firsts: list[NDArray[Any]] = [np.zeros(0, dtype=np.int64)]
+    for kind, kind_parts in kinds.items():
+        corners = np.concatenate([part_corners for part_corners, _numbers in kind_parts])
+        numbers = np.concatenate([part_numbers for _corners, part_numbers in kind_parts])
+        by_number = np.argsort(numbers)
+        corners, numbers = corners[by_number], numbers[by_number]
+        # few cells have all their corners on points of several blocks
+        places = np.flatnonzero(is_shared[corners].all(axis=1))
+        order, is_equal = _equal_runs(list(np.sort(corners[places], axis=1).T))
+        runs = np.cumsum(~is_equal) - 1
+        in_order = numbers[places[order]]
+        firsts = in_order[~is_equal][runs]
+        is_copy = (np.bincount(runs) > 1)[runs]
+        copy_numbers.append(in_order[is_copy])
+        copy_firsts.append(firsts[is_copy])
+        is_kept = np.ones(len(numbers), dtype=bool)
+        is_kept[places[order[is_equal]]] = False
+        once.append((kind, corners[is_kept], numbers[is_kept]))
+    numbers = np.concatenate(copy_numbers)
+    descending = np.argsort(-numbers)
+    return once, _Copies(numbers[descending], np.concatenate(copy_firsts)[descending])
 
 
 #: a wedge's corners with each triangle turned the other way: the wedge turned over
