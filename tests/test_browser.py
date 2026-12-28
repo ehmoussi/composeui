@@ -214,7 +214,7 @@ from tests.horizontal import (
     ImportMainView,
     ManyButtonsMainView,
 )
-from tests.knob import KnobMainView, KnobView
+from tests.knob import KnobFormMainView, KnobMainView, KnobView
 from tests.leftpages import LeftPagesMainView
 from tests.links import LinksMainView
 from tests.listview import PIPES, PipesMainView
@@ -19788,6 +19788,31 @@ def test_a_script_and_its_stylesheet_load_again_after_the_network_fails(knob_pag
     ]
     assert page.evaluate("window.knobOutline") == "rgb(1, 2, 3)"
     expect(page.get_by_text("This widget can't be shown.")).to_be_hidden()
+
+
+def test_a_script_draws_the_field_of_a_form_row(browser: Browser) -> None:
+    """Its label names it, and its script knows when the row's check refuses the value."""
+    app = WebApplication(build_main_view=KnobFormMainView).create_starlette_app()
+    with _serve(app) as url, browser.new_context(base_url=url) as context:
+        page = context.new_page()
+        page.goto("/")
+        row = page.get_by_role("group", name="Angle")
+        knob = row.get_by_role("slider", name="Turn")
+        expect(knob).to_have_value("45")
+        expect(knob).to_have_attribute("data-refused", "false")
+
+        knob.press("End")
+        expect(page.get_by_text("Angle of 100")).to_be_visible()
+        expect(row).to_have_accessible_description("At most 90 deg")
+        expect(row).to_have_attribute("aria-invalid", "true")
+        expect(knob).to_have_attribute("data-refused", "true")
+
+        knob.press("Home")  # the app gives the row another label, with a help
+        row = page.get_by_role("group", name="Flat")
+        knob = row.get_by_role("slider", name="Turn")
+        expect(knob).to_have_attribute("data-refused", "false")
+        expect(row).not_to_have_attribute("aria-invalid", "true")
+        expect(row).to_have_accessible_description(re.compile("Along the ground"))
 
 
 def test_an_answer_keeps_the_value_set_since_its_request(knob_page: Page) -> None:

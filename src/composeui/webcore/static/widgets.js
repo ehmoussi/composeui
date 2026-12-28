@@ -12,7 +12,7 @@
   /**
    * @typedef {{update?: (view: WidgetView, changed: Set<string>) => unknown,
    *   remove?: () => void}} Drawn what `mount` returns
-   * @typedef {Record<string, unknown> & {is_enabled: boolean,
+   * @typedef {Record<string, unknown> & {is_enabled: boolean, is_invalid?: boolean,
    *   set: (name: string, value: unknown) => void}} WidgetView
    * @typedef {{root: HTMLElement, element: HTMLElement, view: WidgetView, drawn: Drawn,
    *   state: "loading" | "shown" | "failed" | "removed",
@@ -108,6 +108,12 @@
     widget.root.hidden = state.dataset.hidden === "true";
     widget.root.title = state.dataset.title || "";
     take(widget, "is_enabled", state.dataset.enabled === "true");
+    if (state.dataset.invalid === undefined) return;
+    /* a form row: the root stays, so its label or its help can come and go beside it */
+    take(widget, "is_invalid", state.dataset.invalid === "true");
+    widget.root.setAttribute("aria-describedby", state.dataset.descriptions || "");
+    if (state.dataset.label) widget.root.setAttribute("aria-labelledby", state.dataset.label);
+    else widget.root.removeAttribute("aria-labelledby");
   }
   /** @param {Widget} widget @param {unknown} error */
   function fail(widget, error) {

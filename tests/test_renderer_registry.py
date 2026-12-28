@@ -28,8 +28,18 @@ from composeui.core.registry import (
     has_renderer,
 )
 from composeui.core.reload import rerun_program
-from composeui.core.view import FormInputView, LabelView, MainView, StatusBar, View, define_view
-from tests.knob import KnobMainView
+from composeui.core.renderer import RendererContainer
+from composeui.core.view import (
+    FormInputView,
+    FormSliderView,
+    LabelView,
+    MainView,
+    StatusBar,
+    View,
+    define_view,
+)
+from composeui.core.webwidget import WebWidget
+from tests.knob import KnobForm, KnobMainView, KnobRowView, KnobSliderView
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -75,6 +85,127 @@ def test_the_web_shows_a_view_with_a_script_and_the_other_backends_leave_it_out(
     main_view = KnobMainView()
     main_view.render(RendererType.TEXTUAL)
     assert main_view.knob.renderer is None
+
+
+@pytest.mark.parametrize("backend", [RendererType.QT, RendererType.TEXTUAL])
+@pytest.mark.parametrize(
+    ("view_type", "key"),
+    [(KnobSliderView, "tests_knob.slider"), (KnobRowView, "tests_knob.row")],
+)
+def test_a_view_that_a_script_replaces_on_the_web_shows_as_its_base_elsewhere(
+    backend: RendererType, view_type: type[View], key: str
+) -> None:
+    replaced = QT_RENDERERS if backend is RendererType.QT else TEXTUAL_RENDERERS
+    view = view_type()
+    assert type(create_renderer(backend, key, view)) is replaced["slider"]
+    assert type(create_renderer(RendererType.WEB, key, view)) is WEB_RENDERERS[WEB_WIDGET_KEY]
+
+
+def test_a_subclass_of_a_view_with_a_script_shows_as_the_same_base_elsewhere(
+    tmp_path: Path,
+) -> None:
+    """With the key again, for the page to get its fields too, or with a key of its own."""
+    (tmp_path / "dial.js").write_text("", encoding="utf-8")
+    widget = WebWidget(folder=tmp_path, script="dial.js")
+
+    @define_view(renderer_key="tests_based.first", web=widget)
+    class _First(KnobSliderView):
+        pass
+
+    @define_view(renderer_key="tests_based.first", web=widget)
+    class _Again(_First):
+        pass
+
+    @define_view(renderer_key="tests_based.other", web=widget)
+    class _Other(_First):
+        pass
+
+    @define_view(renderer_key="tests_based.first", web=widget)
+    class _Back(_Other):
+        pass
+
+    for view, key in (
+        (_Back(), "tests_based.first"),
+        (_First(), "tests_based.first"),
+        (_Again(), "tests_based.first"),
+        (_Other(), "tests_based.other"),
+    ):
+        assert type(create_renderer(RendererType.QT, key, view)) is QT_RENDERERS["slider"]
+
+
+@define_view(renderer_key="tests_loop.a")
+class _KeyedView(View):
+    pass
+
+
+@define_view(renderer_key="tests_loop.b")
+class _OtherKeyedView(View):
+    pass
+
+
+def test_a_script_given_to_a_view_under_its_own_key_replaces_no_other(tmp_path: Path) -> None:
+    """Nor do two views whose scripts replace each other: a backend finds no renderer."""
+    (tmp_path / "dial.js").write_text("", encoding="utf-8")
+    widget = WebWidget(folder=tmp_path, script="dial.js")
+
+    @define_view(renderer_key="tests_loop.a", web=widget)
+    class _Again(_KeyedView):
+        pass
+
+    assert not has_renderer(RendererType.QT, "tests_loop.a")
+
+    @define_view(renderer_key="tests_loop.c", web=widget)
+    class _Second(_OtherKeyedView):
+        pass
+
+    @define_view(renderer_key="tests_loop.b", web=widget)
+    class _Third(_Second):
+        pass
+
+    assert not has_renderer(RendererType.QT, "tests_loop.b")
+    assert not has_renderer(RendererType.QT, "tests_loop.c")
+
+
+@define_view(renderer_key="tests_row.angle")
+class _PackageRowView(FormSliderView):
+    """A row whose own field no backend here has a renderer for."""
+
+    note: str = "for that field only"
+
+
+@pytest.mark.parametrize("backend", list(RendererType))
+@pytest.mark.usefixtures("qapp")
+def test_a_row_whose_key_has_no_renderer_shows_the_field_it_subclasses(
+    backend: RendererType, caplog: pytest.LogCaptureFixture, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """With a warning, which tells a key with a mistake."""
+    monkeypatch.setattr("composeui.core.registry._warned_missing_renderers", set())
+    replaced = create_renderer(backend, "slider", _PackageRowView())
+    row = _PackageRowView(label="Angle")
+    row.render(backend)
+
+    assert isinstance(row.renderer, RendererContainer)
+    assert type(row.renderer.get_renderer("field")) is type(replaced)
+    row.note = "changed"  # that field shows nothing of it, and raises nothing
+    assert f"no renderer for {_PackageRowView.__name__} (tests_row.angle)" in caplog.text
+
+
+@pytest.mark.usefixtures("qapp")
+def test_a_script_s_replacement_on_another_backend_logs_nothing(
+    caplog: pytest.LogCaptureFixture, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr("composeui.core.registry._warned_missing_renderers", set())
+    KnobRowView().render(RendererType.QT)
+    assert caplog.text == ""
+
+
+def test_a_row_with_a_script_and_nothing_to_replace_is_left_out_elsewhere() -> None:
+    assert has_renderer(RendererType.WEB, "tests_knob.web_row")
+    assert not has_renderer(RendererType.QT, "tests_knob.web_row")
+    form = KnobForm()
+    form.render(RendererType.TEXTUAL)
+    assert form.tilt.renderer is None
+    assert form.angle.renderer is not None
 
 
 def test_a_view_of_composeui_that_adds_fields_sets_its_renderer_key_again() -> None:

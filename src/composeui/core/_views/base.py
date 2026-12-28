@@ -42,7 +42,12 @@ from composeui.core.reactivity import (
     set_value,
     tell_change,
 )
-from composeui.core.registry import RendererType, add_web_widget, create_renderer
+from composeui.core.registry import (
+    RendererType,
+    add_replaced_key,
+    add_web_widget,
+    create_renderer,
+)
 from composeui.core.renderer import Renderer, RendererContainer
 from composeui.core.signal import Signal
 from composeui.core.translation import (
@@ -193,11 +198,16 @@ def _added_fields(cls: type[View]) -> frozenset[str]:
 
     They hold data unless the renderer has a handler for them. A field of the class that sets
     the key needs a handler: a missing one raises. A subclass whose fields need one too sets the
-    key again.
+    key again. A class whose script replaces another view on the web adds its fields to that
+    view's, whose renderer knows none of them on the other backends.
     """
     names = _ADDED_FIELDS.get(cls)
     if names is None:
-        keyed = next(base for base in cls.__mro__ if "_renderer_key" in vars(base))
+        keyed = next(
+            base
+            for base in cls.__mro__
+            if "_renderer_key" in vars(base) and vars(base).get("_replaced_key") is None
+        )
         shown = {f.name for f in getattr(keyed, "__attrs_attrs__", ())}
         names = frozenset(f.name for f in view_fields(cls) if f.name not in shown)
         _ADDED_FIELDS[cls] = names
@@ -732,6 +742,23 @@ def _fix_collections_on_set(_cls: type, fields: list[Any]) -> list[Any]:
 _ClassT = TypeVar("_ClassT", bound=type)
 
 
+def _add_key(
+    cls: type[Any], key: str, web: Optional[WebWidget], replaced_key: Optional[str]
+) -> None:
+    """Tell the registry what shows the views of `cls`, whose key was `replaced_key` before."""
+    owner = f"{cls.__module__}.{cls.__qualname__}"
+    if web is not None:
+        fields = attrs.fields(cls)
+        check_web_widget(
+            cls,
+            [f.name for f in fields if f.metadata.get(JS_TWO_WAY)],
+            {f.name for f in fields if _LAZY_SIGNAL in f.metadata},
+        )
+        add_web_widget(key, web, owner)
+    if replaced_key is not None and (web is not None or cls._shows_replaced):
+        add_replaced_key(key, replaced_key, owner)
+
+
 @overload
 def define_view(cls: _ClassT) -> _ClassT: ...
 @overload
@@ -773,15 +800,19 @@ def define_view(
 
     `web` names the script that draws the view on the web, in place of a web renderer (see
     `composeui.core.webwidget`). It needs a `renderer_key` with a dot, such as
-    ``"acme_knob.knob"``, which also names the view's renderers on the other backends.
+    ``"acme_knob.knob"``, which also names the view's renderers on the other backends. A backend
+    without one shows a subclass of another view, such as `SliderView`, as that view.
     """
     if web is not None and renderer_key is None:
         msg = "web needs a renderer_key too, such as 'acme_knob.knob'"
         raise TypeError(msg)
 
     def wrap(cls: _ClassT) -> _ClassT:
+        replaced_key = None
         if renderer_key is not None:
-            type.__setattr__(cls, "_renderer_key", renderer_key)
+            replaced_key = cast("type[View]", cls)._take_renderer_key(renderer_key)  # noqa: SLF001 (the views' own rule)
+            if web is not None:
+                type.__setattr__(cls, "_replaced_key", replaced_key)
         options = {"kw_only": True, "slots": False, **kwargs}
         own = options.pop("on_setattr", [])
         hooks = list(own) if isinstance(own, Sequence) else [own]
@@ -806,14 +837,8 @@ def define_view(
                 raise TypeError(msg)
             if factory is not None and not isinstance(defined.__dict__.get(f.name), _LazySignal):
                 type.__setattr__(defined, f.name, _LazySignal(f.name, factory))
-        if web is not None and renderer_key is not None:
-            fields = attrs.fields(defined)
-            check_web_widget(
-                defined,
-                [f.name for f in fields if f.metadata.get(JS_TWO_WAY)],
-                {f.name for f in fields if _LAZY_SIGNAL in f.metadata},
-            )
-            add_web_widget(renderer_key, web, f"{defined.__module__}.{defined.__qualname__}")
+        if renderer_key is not None:
+            _add_key(defined, renderer_key, web, replaced_key)
         register_view_class(defined)
         return defined
 
@@ -861,6 +886,12 @@ class View:
     #: key of this view's renderer in the backend's ``RENDERERS`` mapping
     #: (see `composeui.core.registry`); concrete views set it
     _renderer_key: ClassVar[Optional[str]] = None
+    #: the key of the view that this class's own script replaces on the web, if any; set by each
+    #: class that gives a script, and by no other
+    _replaced_key: ClassVar[Optional[str]]
+    #: whether a class with a key and no script shows as the view that it subclasses too, on a
+    #: backend without a renderer for its key
+    _shows_replaced: ClassVar[bool] = False
     #: its share of a `HorizontalView`'s width when its field sets no `STRETCH`
     default_stretch: ClassVar[int] = 1
     #: whether its field may take a column's spare height (`FILL`)
@@ -1091,6 +1122,13 @@ class View:
         """Forget the view's renderer: `render` makes a new one, and its fields can change."""
         # not its renderer's to hear, as a field's change is
         object.__setattr__(self, "renderer", None)
+
+    @classmethod
+    def _take_renderer_key(cls, key: str) -> Optional[str]:
+        """Have the renderer of `key` show the class's views; get the key it had, if any."""
+        replaced_key = cls._renderer_key
+        type.__setattr__(cls, "_renderer_key", key)
+        return replaced_key
 
     @classmethod
     def _renderer_keys(cls) -> tuple[str, ...]:

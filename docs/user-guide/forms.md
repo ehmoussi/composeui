@@ -22,6 +22,9 @@ Each field has two views:
 | `InputView` | Only the field, anywhere | A search field in a toolbar | ![A standalone text field](../images/widgets/InputView-web.png) |
 | `FormInputView` | A row of a form: its `label`, if any, its field, and the message of its check | Most form fields | ![A text field with a Room details label](../images/widgets/FormInputView-web.png) |
 
+On the web, a script of your own can
+[draw the field of a row](javascript-widgets.md#draw-the-field-of-a-form-row) that ComposeUI lacks.
+
 A row's `label` is one of these:
 
 - **`None`, the default.** The row has no label. On Qt, its field takes the whole width of the

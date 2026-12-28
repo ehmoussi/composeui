@@ -80,10 +80,10 @@ route and no `<script>` tag.
 The `renderer_key` is a name that you choose, with a dot in it. In a package, start it with the name
 of the package's top-level module.
 
-Only the web runs the script. On Qt and Textual, the view doesn't show and the log has a warning,
-unless a package gives it a renderer there (see
-[Share the widget in a package](#share-the-widget-in-a-package)). `cui.renders(DialView)` tells the
-app whether the backend shows it.
+Only the web runs the script. On Qt and Textual, this view doesn't show and the log has a warning.
+`cui.renders(DialView)` tells the app whether the backend shows it. To show the view there too,
+[replace a view of ComposeUI](#show-a-widget-of-composeui-on-qt-and-textual), or give it a renderer
+in a package (see [Share the widget in a package](#share-the-widget-in-a-package)).
 
 ## Exchange values with the script
 
@@ -95,10 +95,11 @@ app whether the backend shows it.
   doesn't run for the values that the script itself set.
 - **`remove()`** runs when the widget leaves the page. Stop there what the script started, such as a
   timer or a listener on `window`.
-- **`view`** holds the fields that the view's class adds, as JSON values, and `view.is_enabled`. A
+- **`view`** holds the view's fields, as JSON values, and `view.is_enabled`. The fields that every
+  view has, such as `tooltip`, stay on the server, and so does a field whose name starts with `_`. A
   list or a tuple is an array. A dict or an `attrs` class is an object. A value that JSON can't
-  hold, such as NaN, raises `TypeError` in Python. A field whose name starts with `_` stays on the
-  server. The page has the other fields even when the view is hidden.
+  hold, such as NaN, raises `TypeError` in Python. The page has the fields even when the view is
+  hidden.
 - **`view.set(name, value)`** changes a field from the script. Python then sets the field, and emits
   its signal. For a field that the script can't change, `set` raises an error in the script.
 
@@ -184,6 +185,116 @@ export function mount(element, view) {
 
 Here, a click on the title makes it larger. It keeps its size when the user comes back to the page.
 
+## Draw the field of a form row
+
+A script can draw the field of a [form](forms.md) row. Subclass the row whose field it replaces,
+such as `FormSliderView`:
+
+```python
+from pathlib import Path
+from typing import Optional
+
+import attrs
+from typing_extensions import override
+
+import composeui as cui
+
+
+@cui.define_view(
+    renderer_key="my_app.angle",
+    web=cui.WebWidget(folder=Path(__file__).parent / "static", script="angle.js"),
+)
+class AngleRow(cui.FormSliderView):
+    """A form row whose angle turns a needle."""
+
+    value: int = attrs.field(default=45, metadata={cui.JS_TWO_WAY: True})
+    color: str = "teal"
+
+
+@cui.define_view
+class PipeForm(cui.FormView):
+    angle: AngleRow = cui.child(AngleRow, label="Angle", maximum=360)
+
+
+@cui.define_view
+class PipeMainView(cui.MainView):
+    form: PipeForm = cui.child(PipeForm)
+
+    @override
+    def __attrs_post_init__(self) -> None:
+        super().__attrs_post_init__()
+        angle = self.form.angle
+        angle.set_validator(self._check_angle, angle.value_changed)
+
+    def _check_angle(self) -> Optional[str]:
+        return "At most 90 degrees" if self.form.angle.value > 90 else None
+
+
+if __name__ == "__main__":
+    cui.run(cui.Application(build_main_view=PipeMainView), default_backend="web")
+```
+
+The script turns a needle with the value, and colors it in red when the row refuses the value:
+
+```javascript
+/* static/angle.js */
+export function mount(element, view) {
+  const input = document.createElement("input");
+  input.type = "range";
+  input.setAttribute("aria-label", "Degrees");
+  const needle = document.createElement("div");
+  needle.style.cssText = "width: 4rem; height: 4px; margin: 2rem";
+  element.append(input, needle);
+
+  function show() {
+    input.min = view.minimum;
+    input.max = view.maximum;
+    input.step = view.step;
+    input.value = view.value;
+    input.disabled = !view.is_enabled;
+    input.setAttribute("aria-invalid", view.is_invalid);
+    needle.style.transform = `rotate(${view.value}deg)`;
+    needle.style.background = view.is_invalid ? "red" : view.color;
+  }
+  show();
+  input.addEventListener("input", () => {
+    view.set("value", Number(input.value));
+    show();
+  });
+
+  return { update: show };
+}
+```
+
+- **ComposeUI draws the row.** The label, its help and the error show as for the other rows. For a
+  screen reader, they name and describe the widget as a group. Still name each control that the
+  script draws, as `aria-label` does here.
+- **The script gets the field's values.** Here, `view` has `value`, `minimum`, `maximum`, `step` and
+  `color`. The label and the validator stay on the server, and so does what the study leaves out,
+  such as `is_filled` or `server_roots`. To give the script such a field, declare it again in your
+  class.
+- **`view.is_invalid`** is `true` while the row shows its value as refused, such as to color the
+  widget in red. When it changes, `changed` holds `"is_invalid"`. Give it to the control as
+  `aria-invalid` too: only the script knows which of its elements holds the value for a screen
+  reader.
+
+### Show a widget of ComposeUI on Qt and Textual
+
+The view that you subclass is also the one that shows on Qt and Textual. There, `AngleRow` is
+ComposeUI's slider, with the same label, the same error and the same `value`. This also works
+outside a form, such as with a subclass of `SliderView`.
+
+- **Your own fields.** Qt and Textual don't show a field that you add, such as `color`. Setting it
+  there is safe, and the study keeps it.
+- **The signals.** Connect the app to a signal that both widgets emit. A slider and a drop-down list
+  have `value_changed`, and a text field has `text_changed` for its `text`. A number field has no
+  signal for its `value`: declare `value_changed` for the script, and connect the field's
+  `text_changed` too for Qt and Textual.
+- **Nothing to replace.** Subclass `FormRowView` itself when no widget of ComposeUI fits. Qt and
+  Textual then leave out the whole row, and the log has a warning. Its validator still runs: give
+  the row one only when `cui.renders` is true for your class, or the user can't see what the form
+  refuses.
+
 ## Serve the script's files
 
 The page can load each script, stylesheet, JSON, font and image file of the folder. **Anyone who can
@@ -256,8 +367,7 @@ a package, ship the JavaScript file, so that the app that installs it compiles n
   size. Use a `ResizeObserver` when the drawing depends on it.
 - **Saved values.** The view's fields go in a study, as for every view (see
   [Saving and loading state](saving-and-loading-state.md)).
-- **No views inside.** A view with a script can't hold other views, and it can't be the field of a
-  form row.
+- **No views inside.** A view with a script can't hold other views.
 
 ## Share the widget in a package
 
@@ -271,7 +381,8 @@ from acme_dial import DialView
 - **Include the scripts in the wheel.** Some build tools leave out the files that aren't Python.
 - **Start the `renderer_key` with the package's name,** such as `"acme_dial.dial"`. A second class
   that gives another script for the same key raises `ValueError`.
-- **Show the view on Qt or Textual too** with a renderer, as
-  [Extend ComposeUI](../technical-guide/extending.md#add-a-widget-from-another-package) explains.
+- **Show a widget of your own on Qt or Textual** with a renderer. It comes before the view that
+  yours [replaces](#show-a-widget-of-composeui-on-qt-and-textual). See
+  [Extend ComposeUI](../technical-guide/extending.md#add-a-widget-from-another-package).
 - **Pin ComposeUI to one minor version,** such as `composeui>=0.8,<0.9`: before 1.0, a minor version
   can change what the script gets.

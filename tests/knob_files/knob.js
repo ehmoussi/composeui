@@ -15,6 +15,7 @@ export function mount(element, view) {
     knob.max = view.maximum;
     knob.value = view.value;
     knob.disabled = !view.is_enabled;
+    knob.dataset.refused = view.is_invalid; // a form row's only
     text.textContent = shown(view.value, view.unit);
   }
   draw();
