@@ -5,29 +5,31 @@
    an object, or a promise of one, whose `update(view, changed)` shows the fields of `view` that
    the app changed, and whose `remove()` ends what it started. Both can be left out. `view` holds
    the view's fields, and `view.set(name, value)` changes one, a JS_TWO_WAY one only.
+   `view.is_dark` tells whether the page shows its dark theme.
 
    The element that the script draws in stays as long as the view's own does. The hidden ones
    beside it hold the fields' values: an answer swaps those that changed.
 
    The script of a table's cell (see `WebCell`) exports `mount(element, cell)`, whose `cell` holds
-   the cell's `value` and `text`. A new value makes a new drawing, so there is no `update`. The
-   cell's text shows until the script draws, and again if it fails. */
+   the cell's `value` and `text`, and `is_dark`. A new value or another theme makes a new drawing,
+   so there is no `update`. The cell's text shows until the script draws, and again if it fails. */
 (function () {
   /**
    * @typedef {{update?: (view: WidgetView, changed: Set<string>) => unknown,
    *   remove?: () => void}} Drawn what `mount` returns
-   * @typedef {Record<string, unknown> & {is_enabled: boolean, is_invalid?: boolean,
-   *   set: (name: string, value: unknown) => void}} WidgetView
+   * @typedef {Record<string, unknown> & {is_enabled: boolean, is_dark: boolean,
+   *   is_invalid?: boolean, set: (name: string, value: unknown) => void}} WidgetView
    * @typedef {{root: HTMLElement, element: HTMLElement, view: WidgetView, drawn: Drawn,
    *   state: "loading" | "shown" | "failed" | "removed",
    *   parts: Map<string, Element>, changed: Set<string>}} Widget
    *   `loading`: until `mount` is over; `parts`: the hidden elements read, by field;
    *   `changed`: the fields that `update` has yet to show
    * @typedef {{element: HTMLElement, place: HTMLElement | null, drawn: Drawn, key: string,
-   *   state: "drawn" | "failed" | "removed"}} Cell
-   *   `place`: what the script draws in, once loaded; `drawn`: or about to be
-   * @typedef {{mount: (element: HTMLElement, cell: {value: unknown, text: string}) => unknown}}
-   *   CellModule
+   *   text: string, className: string, state: "drawn" | "failed" | "removed"}} Cell
+   *   `place`: what the script draws in, once loaded; `text` and `className`: the element's,
+   *   without the drawing; `drawn`: or about to be
+   * @typedef {{mount: (element: HTMLElement,
+   *   cell: {value: unknown, text: string, is_dark: boolean}) => unknown}} CellModule
    */
   /** @type {Map<HTMLElement, Widget>} by the element that the script draws in */
   var widgets = new Map();
@@ -37,6 +39,14 @@
   var cellModules = new Map();
   /** @type {Map<string, Promise<void>>} by address */
   var stylesheets = new Map();
+  var darkPreference = window.matchMedia("(prefers-color-scheme: dark)");
+  /* the theme picked in the Theme menu, else the browser's (`applyTheme` of `page.js`) */
+  /** @returns {boolean} */
+  function isPageDark() {
+    var theme = document.documentElement.dataset.theme;
+    return theme === undefined ? darkPreference.matches : theme === "composeui-dark";
+  }
+  var isDark = isPageDark();
   var FILES = "/_composeui/widget-files/";
   /* a page's markup names the files to run: only those that the app's code gave */
   /** @param {string} url @returns {string} */
@@ -193,7 +203,10 @@
     var widget = {
       root: /** @type {HTMLElement} */ (element.parentElement), element: element, drawn: {},
       state: "loading", parts: new Map(), changed: new Set(),
-      view: {is_enabled: true, set: function (name, value) { set(widget, name, value); }}
+      view: {
+        is_enabled: true, is_dark: isDark,
+        set: function (name, value) { set(widget, name, value); }
+      }
     };
     if (element.dataset.script === undefined) {
       /* the app doesn't agree to what the script needs: the server's message shows */
@@ -241,10 +254,11 @@
   }
   /** @param {HTMLElement} element @returns {Cell} */
   function startCell(element) {
-    var text = /** @type {string} */ (element.textContent);
-    var className = element.className;
     /** @type {Cell} */
-    var cell = {element: element, place: null, drawn: {}, state: "drawn", key: cellKey(element)};
+    var cell = {
+      element: element, place: null, drawn: {}, state: "drawn", key: cellKey(element),
+      text: /** @type {string} */ (element.textContent), className: element.className
+    };
     Promise.resolve().then(function () {
       return loadCellModule(element);
     }).then(function (module) {
@@ -252,7 +266,7 @@
       var value = JSON.parse(/** @type {string} */ (element.dataset.value));
       cell.place = document.createElement("div");
       showPlace(cell);
-      return module.mount(cell.place, {value: value, text: text});
+      return module.mount(cell.place, {value: value, text: cell.text, is_dark: isDark});
     }).then(function (drawn) {
       cell.drawn = /** @type {Drawn | undefined} */ (drawn) || {};
       if (cell.state === "removed") end(cell);
@@ -260,8 +274,8 @@
       console.error("The cell " + element.dataset.script + " failed:", error);
       if (cell.state === "removed") return;
       cell.state = "failed";
-      cell.element.className = className;
-      if (cell.place !== null) cell.place.replaceWith(text);
+      cell.element.className = cell.className;
+      if (cell.place !== null) cell.place.replaceWith(cell.text);
     });
     return cell;
   }
@@ -302,13 +316,33 @@
       cells.set(element, kept);
     });
     left.forEach(function (same) {
-      same.forEach(function (cell) {
-        cell.state = "removed";
-        end(cell);
-        cell.drawn = {};
-      });
+      same.forEach(removeCell);
     });
   }
+  /** @param {Cell} cell */
+  function removeCell(cell) {
+    cell.state = "removed";
+    end(cell);
+    cell.drawn = {};
+  }
+  /* the page went from light to dark, or back */
+  function followTheme() {
+    if (isPageDark() === isDark) return;
+    isDark = !isDark;
+    widgets.forEach(function (widget) {
+      take(widget, "is_dark", isDark);
+      update(widget);
+    });
+    cells.forEach(function (cell, element) {
+      /* one whose script still loads draws in the new theme */
+      if (cell.state === "failed" || cell.place === null) return;
+      removeCell(cell);
+      element.className = cell.className;
+      element.textContent = cell.text;
+      cells.set(element, startCell(element));
+    });
+  }
+  darkPreference.addEventListener("change", followTheme);
   function sync() {
     syncCells();
     widgets.forEach(function (widget, element) {
@@ -337,5 +371,5 @@
       console.error(detail.xhr.responseText);
     }
   });
-  window.ComposeUI.widgets = {sync: sync};
+  window.ComposeUI.widgets = {sync: sync, followTheme: followTheme};
 })();

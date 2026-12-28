@@ -268,10 +268,22 @@ def test_a_field_that_json_can_t_hold_and_a_view_that_holds_views_say_so(tmp_pat
     class _BoxView(cui.View):
         name: cui.LabelView = cui.child(cui.LabelView)
 
+    @cui.define_view(renderer_key="tests_box.lamp", web=widget)
+    class _LampView(cui.View):
+        is_dark: bool = False
+
+    @cui.define_view(renderer_key="tests_box.tags", web=widget)
+    class _TagsView(cui.View):
+        set: str = ""
+
     ratio = _RatioView()
     ratio.render(RendererType.WEB)
     with pytest.raises(TypeError, match=r"_RatioView\.ratio can't go to the page as JSON"):
         _renderer(ratio).to_html()
+    with pytest.raises(TypeError, match=r"_LampView\.is_dark: the page gives the script its own"):
+        _LampView().render(RendererType.WEB)
+    with pytest.raises(TypeError, match=r"_TagsView\.set: the page gives the script its own"):
+        _TagsView().render(RendererType.WEB)
     with pytest.raises(TypeError, match="_BoxView holds views"):
         _BoxView().render(RendererType.WEB)
 

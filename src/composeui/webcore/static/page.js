@@ -157,6 +157,7 @@
     // uPlot can't recolor a chart: drawn again
     if (window.ComposeUI.charts !== undefined) window.ComposeUI.charts.redraw();
     if (window.ComposeUI.meshes !== undefined) window.ComposeUI.meshes.repaint();
+    if (window.ComposeUI.widgets !== undefined) window.ComposeUI.widgets.followTheme();
   }
   /** @param {string} choice */
   function setTheme(choice) {
