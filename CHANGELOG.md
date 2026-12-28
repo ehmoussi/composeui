@@ -121,6 +121,8 @@ backends' modules included, can change in any release without an entry here.
   again: it went blank, then drew its streets again, and stopped a move of the user. A change of the
   map's other settings keeps the map too. When the app gives `center` or `zoom` another value, a
   move that the user made just before no longer replaces it.
+- On the web, a map keeps the focus of the keyboard as its points change. Before, the arrow keys and
+  `+` and `-` stopped working until the user went back to the map.
 - On the web, a map that shows most of the world keeps the zoom that fits its points. The zoom could
   change from one opening of the page to the next and leave points out, and the map jumped at the
   user's first move. When the map is taller than the world, its background now shows above and
