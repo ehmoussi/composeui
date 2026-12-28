@@ -595,6 +595,16 @@ def _documented_examples(card: str) -> list[Example]:
             web_ready="[data-web-cell] svg >> nth=1",
         ),
         Example(
+            "javascript-cells-set",
+            partial(
+                guide.sample, "javascript-widgets", "Change the value of a cell", "ScoresMainView"
+            ),
+            backends=("web",),
+            window=(400, 300),
+            web_target=card,
+            web_ready="[data-web-cell] button >> nth=9",
+        ),
+        Example(
             "mesh-field",
             partial(guide.sample, "meshes", "Fields", "view"),
             backends=("web",),

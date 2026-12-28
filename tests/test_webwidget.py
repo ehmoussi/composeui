@@ -181,7 +181,5 @@ def test_a_cell_s_key_names_one_folder(
 
 def test_a_column_that_a_script_draws_has_no_other_widget(folder: Path) -> None:
     cell = cui.WebCell(f"tests_webwidget.{folder.name}", folder=folder, script="dial.js")
-    with pytest.raises(ValueError, match="a script only shows its cells"):
-        cui.Column("history", "History", editable=True, web=cell)
-    with pytest.raises(ValueError, match="a script only shows its cells"):
+    with pytest.raises(ValueError, match="a script draws its cells"):
         cui.Column("history", "History", widget=cui.CellWidget(cui.CellKind.BUTTON), web=cell)

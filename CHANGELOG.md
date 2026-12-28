@@ -31,7 +31,8 @@ backends' modules included, can change in any release without an entry here.
   says so with `PageNeeds`, and the app agrees in `WebSettings(page_needs=...)`. A script can also
   draw the cells of a column of a `RecordTableView`, such as a small curve, with
   `Column(..., web=WebCell("my_app.line", folder=..., script="line.js"))`. Qt and Textual show the
-  cell's text. Both scripts get `is_dark`, to follow the page's theme. See
+  cell's text. In an `editable` column, the script also changes the value, with
+  `cell.set(value)`. Both scripts get `is_dark`, to follow the page's theme. See
   [Writing a JavaScript widget](https://ehmoussi.github.io/composeui/user-guide/javascript-widgets.html).
 - On Qt, a view of another package that draws with OpenGL can share an app with a `MeshView`, on the
   same page or on another one. A Qt app now imports the packages of its views before its first

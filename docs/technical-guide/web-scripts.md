@@ -323,10 +323,28 @@ swaps that the scripts handle.
   does so in the page's `MutationObserver`, before the browser paints. One import serves all the
   cells of a column. While the app doesn't agree to what the script needs, the cells are text cells,
   and the log gives the line to copy.
+- **The cells that a script edits.** A hidden field beside the drawing holds the value and posts
+  it, as a `JS_TWO_WAY` field does (`set_field_html`). A table changes its rows at any moment, so
+  the field's id names the record, not the row: a number, never given twice (`_row_names`). A row
+  keeps its number while it shows the same object. The new record of an edit takes the number of
+  the old one before the callbacks' rows are named, wherever they put it. For a new object,
+  `detail_key` tells which record it is, else the other cells of the row. Rows that look alike then
+  get new numbers when one of them comes, goes or moves: a value on its way is refused, rather than
+  given to another record. `page.js` keeps by that id a value that the server doesn't have yet, and
+  `widgets.js` keeps the drawing. The server finds the row again by its name, only among the rows
+  shown.
+- **What an edit of a cell draws.** The edit's row alone, as a check box's does (`_drawing_row`),
+  so that a drag sends little. The rows then keep their version, and the page's other rows still
+  act. The whole table comes back when the edit changes more than the row's cells: the styles of
+  the other rows, the row's widgets or its detail (`_beside`). A swap takes the drawing out of the
+  page for a moment, which ends a drag. So `page.js` refuses the parts that hold a pressed cell
+  (`heldCell`), names their answers as lost, and asks for them at the release. The focus goes back
+  to the drawing after the swap. `data-own-events` on the cell keeps its clicks and its keys from
+  the row, until the script fails.
 - **The theme.** Only the page knows it, so `widgets.js` gives `is_dark` itself, and the server
   refuses a field named `is_dark` or `set`. `page.js` calls `followTheme` when the user picks a
-  theme, and `widgets.js` listens to the browser's preference. A view gets an `update`. A cell has
-  none, so it gets its text back, then a new drawing.
+  theme, and `widgets.js` listens to the browser's preference. A view and an editable cell get
+  an `update`. Another cell has none, so it gets its text back, then a new drawing.
 - **What a script needs beyond the policy.** `page_policy` (`headers.py`) opens the page's policy to
   the app's `WebSettings.page_needs`, once for all its sessions: a browser takes the policy with the
   page, and can't have one per widget. The renderer compares the needs of each `WebWidget` with it.

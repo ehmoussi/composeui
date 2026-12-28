@@ -90,19 +90,22 @@ such as `QPushButton`.
 For a web widget that ComposeUI lacks, draw a view with a script:
 `define_view(renderer_key="my_app.dial", web=WebWidget(folder=..., script="dial.js"))`, from
 `composeui.core.webwidget`. The key needs a dot. Mark each field that the script changes with
-`metadata={JS_TWO_WAY: True}`, and give it its `<name>_changed` signal. Qt and Textual show
-the ComposeUI view that the class subclasses, such as `SliderView`, or `FormSliderView` for a form
-row. They don't show a direct subclass of `View` or `FormRowView`: check `renders(DialView)`.
-The page refuses other sites, `eval` and WebAssembly by default: copy libraries into the folder. If
-the script can't do without, give `WebWidget(needs=PageNeeds(images_from=[...]))`, and the same in
+`metadata={JS_TWO_WAY: True}`, and give it its `<name>_changed` signal. Qt and Textual show the
+ComposeUI view that the class subclasses, such as `SliderView`, or `FormSliderView` for a form row.
+They don't show a direct subclass of `View` or `FormRowView`: check `renders(DialView)`. The page
+refuses other sites, `eval` and WebAssembly by default: copy libraries into the folder. If the
+script can't do without, give `WebWidget(needs=PageNeeds(images_from=[...]))`, and the same in
 `WebSettings(page_needs=...)`. Ask the user before you add a need there. To draw the cells of a
 `RecordTableView` with a script, such as a small curve, write
-`Column("history", "Last day", text=last_value, web=WebCell("my_app.line", ...))`, where
-`WebCell` takes the `folder` and `script` of a `WebWidget`. The script exports
-`mount(element, cell)` and reads `cell.value` (JSON) and `cell.text`. It only shows the cell: no
-`update`, no `set`, and the column can't be `editable` or have a `widget`. Qt and Textual show the
-`text`. For a library with a dark theme, read `view.is_dark` or `cell.is_dark`. When the page
-changes theme, a view's `update` gets `"is_dark"` in `changed`, and each cell is mounted again.
+`Column("history", "Last day", text=last_value, web=WebCell("my_app.line", ...))`, where `WebCell`
+takes the `folder` and `script` of a `WebWidget`. The script exports `mount(element, cell)` and
+reads `cell.value` (JSON) and `cell.text`. The column can't have a `widget`. With `editable=True`,
+the script calls `cell.set(value)`, and `mount` returns `{update(cell, changed)}` to show what the
+app changes. An `editable` column can't have a `text`. In another column, the script only shows the
+cell: no `update`, no `set`. Qt and Textual show the cell as text, where the user types the value
+of an `editable` column. For a library with a dark theme, read `view.is_dark` or `cell.is_dark`.
+When the page changes theme, a view's `update` gets `"is_dark"` in `changed`, as an editable cell's
+does, and the other cells are mounted again.
 
 ## Find what ComposeUI already has
 

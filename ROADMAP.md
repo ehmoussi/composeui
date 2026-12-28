@@ -180,8 +180,7 @@ sees. `composeui.core` depends on no LLM library: the app connects the model tha
   folder or a slow database. The tree's search finds only the nodes already read.
 - **A workflow diagram** (When needed). Steps joined by arrows, a click starting a step.
 - **More for a package's widget** (When needed). A package's own web renderer adds scripts and
-  stylesheets to the page, its tests use the drivers of `tests/contracts/`, and the user changes the
-  value of a table's cell that a script draws.
+  stylesheets to the page, and its tests use the drivers of `tests/contracts/`.
 - **Help pages in Markdown** (To research). Folding sections, notes and keys that work on the
   three backends.
 
@@ -193,6 +192,9 @@ sees. `composeui.core` depends on no LLM library: the app connects the model tha
   study runs: at the bottom, it scrolls to each new row; scrolled up, it stays where the user reads,
   as a console does. For rows added at the end without a sort, on the three backends.
 - **Editing cells of a large table** (When needed).
+- **Cells of a large table drawn by a script** (When needed). `web=` on a column of a
+  `SourceTableView`, as on a `Column`, such as a small curve in each of a million rows. The page
+  draws only the rows near those shown. A script that changes the value needs the item above.
 - **A column whose text wraps** (When needed). An option of `Column`, such as `wraps=True`, that
   shows a cell's whole text over lines, not cut with "…", on the three backends. Small tables
   only: the rows of a large table keep one height, which its scrolling needs.

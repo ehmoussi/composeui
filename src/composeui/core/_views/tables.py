@@ -16,7 +16,7 @@ import re
 import types
 import weakref
 from collections import Counter, OrderedDict
-from collections.abc import Callable, Hashable, Mapping, Sequence
+from collections.abc import Callable, Collection, Hashable, Mapping, Sequence
 from pathlib import Path
 from typing import (
     TYPE_CHECKING,
@@ -1534,6 +1534,28 @@ class TableMixin:
         """Get the value of a cell that a script draws, by the cell's index in `rows`."""
         raise NotImplementedError(self._web_value)  # pragma: no cover (no script draws its cells)
 
+    def _row_identity(self, row: int, edited: Collection[int]) -> str:
+        """Get what tells a row from the others while scripts change its `edited` columns."""
+        raise NotImplementedError(self._row_identity)  # pragma: no cover (as `_web_value`)
+
+    def _row_record(self, row: int) -> object:
+        """Get the object that a row shows, which tells it from the rows that look alike."""
+        raise NotImplementedError(self._row_record)  # pragma: no cover (as `_web_value`)
+
+    def _field_type(self, row: int, column: int) -> Any:
+        """Get the type of the value of a cell that a script draws."""
+        raise NotImplementedError(self._field_type)  # pragma: no cover (as `_web_value`)
+
+    def _edit_value(
+        self, row: int, column: int, value: Any, applying: contextlib.AbstractContextManager[None]
+    ) -> object:
+        """Apply the user's edit of a cell that a script draws to `value`, of the cell's type.
+
+        The view sets its rows within `applying`, unless its callbacks answered with their own.
+        Return the row's new record, which these can hold too; None if the edit is refused.
+        """
+        raise NotImplementedError(self._edit_value)  # pragma: no cover (as `_web_value`)
+
     def _link_query(self, row: int, column: int) -> dict[str, str]:
         """Get `link_query`, checked as `query_columns` is: an address takes it as it is."""
         return _checked_query(self.link_query(row, column), f"{type(self).__name__}.link_query")
@@ -1714,10 +1736,16 @@ class TableMixin:
         Return whether the view applied the edit itself, as a `RecordTableView` does:
         else `edit_cell` applies it.
         """
+        return self._emit_with(row, column, text, self._emit_edit)
+
+    def _emit_with(
+        self, row: int, column: int, text: str, emit: Callable[[int, int, str], bool]
+    ) -> bool:
+        """Emit the user's edit with `emit`, as `emit_cell_edited` says."""
         self._edited_rows = replace_cell(self.rows, row, column, text)
         token = _editing_cell.set(True)
         try:
-            return self._emit_edit(row, column, text)
+            return emit(row, column, text)
         except EditRefusedError:
             # the rows answering the edit, as when a callback puts them back itself
             self.rows = [list(cells) for cells in self.rows]
@@ -1909,13 +1937,13 @@ class Column:
     #: column sorts and filters by the value; text built with `T` follows the language
     text: Optional[Callable[[Any], str]] = None
     #: the script that draws the field's value on the web, such as a small curve of a list of
-    #: numbers. Qt and Textual show the cell's text, and so does the web when the script can't
+    #: numbers, and changes it if the column is `editable`. Qt and Textual show the cell's text, and
+    #: so does the web when the script can't
     web: Optional[WebCell] = None
 
     def __attrs_post_init__(self) -> None:
-        if self.web is not None and (self.editable or self.widget is not None):
-            msg = f"Column {self.field!r}: a script only shows its cells, so the column"
-            msg += " isn't editable and has no widget"
+        if self.web is not None and self.widget is not None:
+            msg = f"Column {self.field!r}: a script draws its cells, so the column has no widget"
             raise ValueError(msg)
         if self.text is None:
             return
@@ -2007,7 +2035,8 @@ class RecordTableView(TableView, Generic[RecordT]):
     `ColorLegendView`.
 
     A column with a `Column.web` has its cells drawn on the web by a script, which gets the
-    field's value and the cell's text.
+    field's value and the cell's text. In an editable column, the script changes the value, as the
+    user's edit.
 
     A row can expand to show a detail under it, a view of its own, e.g. a table of the
     record's parts. A subclass builds a record's detail (`build_detail`), and `has_detail`
@@ -2302,7 +2331,8 @@ class RecordTableView(TableView, Generic[RecordT]):
         """Get what tells `record` apart from the other records: the record itself by default.
 
         A record changed, with the same key, keeps its detail, and stays expanded; e.g. a
-        key of its name or id.
+        key of its name or id. It also keeps what the user does in a cell that a script edits
+        (`Column.web`), such as a slider that they drag while the record changes.
         """
         return cast("Hashable", record)
 
@@ -2461,24 +2491,75 @@ class RecordTableView(TableView, Generic[RecordT]):
     def _web_value(self, row: int, column: int) -> Any:
         return getattr(self.records[row], self.columns[column].field)
 
+    @override
+    def _field_type(self, row: int, column: int) -> Any:
+        fields = attrs.fields_dict(attrs.resolve_types(type(self.records[row])))
+        return fields[self.columns[column].field].type
+
+    @override
+    def _row_identity(self, row: int, edited: Collection[int]) -> str:
+        if type(self).detail_key is not RecordTableView.detail_key:
+            return repr(self.detail_key(self.records[row]))
+        # without a key, the cells that the scripts leave alone
+        return repr([cell for i, cell in enumerate(self.rows[row]) if i not in edited])
+
+    @override
+    def _row_record(self, row: int) -> object:
+        return self.records[row]
+
+    @override
+    def _edit_value(
+        self, row: int, column: int, value: Any, applying: contextlib.AbstractContextManager[None]
+    ) -> object:
+        made: list[RecordT] = []
+
+        def emit(row: int, column: int, text: str) -> bool:
+            return self._emit_value(row, column, text, value, applying, made)
+
+        if self._emit_with(row, column, _cell_text(value), emit):
+            text = self.rows[row][column]
+            emit_if_made(cast("View", self), "cell_edit_applied", row, column, text)
+        return made[0] if len(made) > 0 else None
+
     def _refuse_edit(self, message: str, column: int, text: str) -> None:
         """Tell the user why the table refuses their edit of `column` to `text`."""
         main_view = main_view_of(self)
         if main_view is not None:
             main_view.notify(message.format(header=self.headers[column], text=text), LogType.ERROR)
 
+    def _refuse_value(self, column: int, text: str) -> None:
+        self._refuse_edit(self.tr('{header}: "{text}" isn\'t a valid value'), column, text)
+
     @override
     def _emit_edit(self, row: int, column: int, text: str) -> bool:
+        try:
+            value = _parse_cell(text, self._field_type(row, column))
+        except _BAD_STATE_ERRORS as error:
+            self._refuse_value(column, text)
+            raise EditRefusedError from error
+        return self._emit_value(row, column, text, value, contextlib.nullcontext(), [])
+
+    def _emit_value(  # noqa: PLR0913 (what `_edit_value` adds to an edit)
+        self,
+        row: int,
+        column: int,
+        text: str,
+        value: Any,
+        applying: contextlib.AbstractContextManager[None],
+        made: list[RecordT],
+    ) -> bool:
+        """Emit the edit of a cell to `value`, which shows as `text`, as `_emit_edit` does.
+
+        `made` gets the new record, before the callbacks do. See `_edit_value` for `applying`.
+        """
         old = self.records[row]
         name = self.columns[column].field
-        field_type: Any = attrs.fields_dict(attrs.resolve_types(type(old)))[name].type
         try:
-            value = _parse_cell(text, field_type)
             # with the record's own checks. `old` as `Any`: mypy's attrs plugin doesn't take a bound
             # type variable
             new: RecordT = attrs.evolve(cast("Any", old), **{name: value})
         except _BAD_STATE_ERRORS as error:
-            self._refuse_edit(self.tr('{header}: "{text}" isn\'t a valid value'), column, text)
+            self._refuse_value(column, text)
             raise EditRefusedError from error
         if self._has_details() and any(
             self.detail_key(record) == self.detail_key(new)
@@ -2491,6 +2572,7 @@ class RecordTableView(TableView, Generic[RecordT]):
         assert self._edited_rows is not None  # set by `emit_cell_edited`, its only caller
         # as the table will show it, to keep it selected once the records come back
         self._edited_rows[row] = self._cells(new, self.columns)
+        made.append(new)
         records, rows = self.records, self.rows
         super()._emit_edit(row, column, text)
         self.record_edited.emit(old, new)
@@ -2498,7 +2580,8 @@ class RecordTableView(TableView, Generic[RecordT]):
             return False
         # the edited row keeps its detail, its expansion and its menu, if its key changed
         self._renamed = (self.detail_key(old), self.detail_key(new))
-        self.records = [*records[:row], new, *records[row + 1 :]]
+        with applying:
+            self.records = [*records[:row], new, *records[row + 1 :]]
         return True
 
 

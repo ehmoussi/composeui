@@ -11,7 +11,7 @@
      `page.js`'s Enter, which runs first: it dispatches the `activate` selecting the row. */
   document.addEventListener("keydown", function (event) {
     var target = /** @type {Element} */ (event.target);
-    if (event.key === "Enter" && target.closest("input,select,button") === null) {
+    if (event.key === "Enter" && target.closest("input,select,button,[data-own-events]") === null) {
       activateRow(target, "key");
     }
   }, true);
@@ -43,7 +43,7 @@
   }
   /** @param {Element} target @returns {HTMLElement | null} */
   function rowOf(target) {
-    if (target.closest("input,select,button,a,[data-edit]") !== null) return null;
+    if (target.closest("input,select,button,a,[data-edit],[data-own-events]") !== null) return null;
     return /** @type {HTMLElement | null} */ (target.closest("tr[data-activate]"));
   }
   /** @param {Element} target @param {"key" | "click" | "dblclick"} how */
@@ -86,7 +86,7 @@
     if (event.button !== 0 || !event.shiftKey) return;
     var target = /** @type {Element} */ (event.target);
     /* the clicks that select a row (see `page.js`), those on a cell that edits included */
-    if (target.closest("input,select,button,[data-cui-link]") !== null) return;
+    if (target.closest("input,select,button,[data-cui-link],[data-own-events]") !== null) return;
     var row = /** @type {HTMLElement | null} */ (
       target.closest("tr[data-activate][aria-selected]")
     );
