@@ -29,7 +29,9 @@ from composeui.core.view import (
     ListSource,
     MainView,
     SelectionMode,
+    SourceTableView,
     TableView,
+    VerticalView,
     child,
     define_view,
     replace_cell,
@@ -1628,6 +1630,47 @@ def test_a_large_table_draws_the_rows_around_the_view_as_it_scrolls(
         f"/_composeui/widget/{table_id}", data={"event": "select", "position": "0"}
     )
     assert selected.status_code == 400
+
+
+@define_view
+class _RowsPage(VerticalView):
+    table: SourceTableView = child(SourceTableView, selection_mode=SelectionMode.MULTIPLE)
+
+
+@define_view
+class _RowsPageMainView(MainView):
+    page: _RowsPage = child(_RowsPage)
+
+
+@pytest.mark.parametrize("hides_page", [False, True], ids=["table", "container"])
+def test_a_hidden_large_table_refuses_what_its_page_posts(hides_page: bool) -> None:
+    """Such as a click on its way as a job hides the table, or the column that holds it."""
+    main_view = _RowsPageMainView()
+    app = WebApplication(build_main_view=lambda: main_view)
+    with _Browser(app.create_starlette_app()) as client:
+        client.get("/")
+        page = main_view.page
+        table = page.table
+        table.source = MillionSource()
+        table.selected_ids = [0]
+        selections: list[Sequence[int]] = []
+        table.selection_changed.connect(selections.append)
+        hidden: VerticalView | SourceTableView = page if hides_page else table
+        url = f"/_composeui/widget/{_widget_id(table.renderer)}"
+        posts = [
+            {"event": "select", "position": "3"},
+            {"event": "sort", "column": "value"},
+            {"event": "copy"},
+            {"event": "scroll", "start": "500"},
+        ]
+
+        hidden.is_visible = False
+        assert [client.post(url, data=post).status_code for post in posts] == [400] * 4
+        assert (list(table.selected_ids), table.sort_column, selections) == ([0], None, [])
+
+        hidden.is_visible = True
+        assert [client.post(url, data=post).status_code for post in posts] == [200] * 4
+        assert (len(selections), table.sort_column) == (1, "value")
 
 
 def test_a_large_table_s_header_sorts_by_its_column_from_the_top(

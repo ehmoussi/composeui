@@ -43,6 +43,9 @@ backends' modules included, can change in any release without an entry here.
   unsaved changes were lost.
 - On the web, a click that selects a row of a long `TableView` or `RecordTableView` no longer moves
   the page. Before, the row clicked could leave the screen.
+- On the web, a hidden `SourceTableView` refuses a click, a sort or a search that still arrives,
+  such as one the user made as a job hid the table. Before, the click selected its row, and
+  `selection_changed` was emitted.
 - On Qt, an `IntInputView` or a `FormIntInputView` emitted `text_changed` each time the user pressed
   Enter in it, also when the text didn't change. The field now emits the signal only when its
   `value` changes, also to `None` as the user empties it. After a step of the arrows, a callback of
