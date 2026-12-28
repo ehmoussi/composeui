@@ -154,6 +154,9 @@ backends' modules included, can change in any release without an entry here.
 - On the web, a table's search keeps the text that the user types while the table's rows change,
   such as in a table of measures that the app updates each second. Before, each change of the rows
   erased the keys typed in the last 300 ms.
+- A filter by a whole number too large for the table's source, such as `9999999999999999999` with a
+  `SqliteSource` or a `DataFrameSource`, keeps the right rows. The source raised an error, and the
+  table then showed all its rows under the filter.
 - On the web, the editor of "+ Filter" above a table keeps what the user fills in while the table's
   rows change. Before, each change of the rows emptied the editor, and moved the focus to it while
   the user typed elsewhere.

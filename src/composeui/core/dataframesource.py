@@ -332,12 +332,16 @@ class DataFrameSource:
         if operator is FilterOperator.MATCHES:
             text = _as_text(cell)
             return text.str.contains(f"(?i){value.pattern}")
+        within = _within_limits(row_filter, frame.collect_schema()[column.name])
+        if isinstance(within, bool):
+            return ~cell.is_null() & nw.lit(within)
+        row_filter = within
         if operator is FilterOperator.RANGE:
-            on_one_clock, lower = _on_one_clock(cell, value, time_zone)
+            on_one_clock, lower = _on_one_clock(cell, row_filter.value, time_zone)
             _, upper = _on_one_clock(cell, row_filter.upper, time_zone)
             compared = on_one_clock.is_between(lower, upper)
         else:
-            on_one_clock, compared_value = _on_one_clock(cell, value, time_zone)
+            on_one_clock, compared_value = _on_one_clock(cell, row_filter.value, time_zone)
             compared = _comparison(on_one_clock, operator, compared_value)
         # an empty cell fails, though pandas' NaN differs from any value
         return ~cell.is_null() & compared
@@ -478,6 +482,34 @@ def _text_condition(text: nw.Expr, operator: FilterOperator, value: str) -> nw.E
     return text.str.ends_with(value)
 
 
+def _int_limits(dtype: Any) -> tuple[int, int]:
+    """Get the lowest and the highest int that the frame's library compares with `dtype`."""
+    from composeui.core._narwhals import nw
+
+    if dtype in (nw.UInt64, nw.UInt128):
+        return 0, (1 << (64 if dtype == nw.UInt64 else 128)) - 1
+    bits = 128 if dtype == nw.Int128 else 64
+    return -(1 << (bits - 1)), (1 << (bits - 1)) - 1
+
+
+def _within_limits(row_filter: Filter, dtype: Any) -> Union[Filter, bool]:
+    """Get `row_filter` with ints that `dtype` holds: a library fails on another one.
+
+    Or whether each cell of the column passes it, when the ints asked are past all of them.
+    """
+    value, upper = row_filter.value, row_filter.upper
+    if not isinstance(value, int):
+        return row_filter
+    lowest, highest = _int_limits(dtype)
+    if row_filter.operator is FilterOperator.RANGE:
+        if value > highest or upper < lowest:
+            return False
+        return attrs.evolve(row_filter, value=max(value, lowest), upper=min(upper, highest))
+    if lowest <= value <= highest:
+        return row_filter
+    return bool(_comparison(0, row_filter.operator, value))  # as for any cell
+
+
 def _on_one_clock(cell: nw.Expr, value: Any, time_zone: Optional[str]) -> tuple[nw.Expr, Any]:
     """Get a cell and a filter's value that the frame's library can compare.
 
@@ -495,7 +527,7 @@ def _on_one_clock(cell: nw.Expr, value: Any, time_zone: Optional[str]) -> tuple[
     return utc, value.astimezone(datetime.timezone.utc).replace(tzinfo=None)
 
 
-def _comparison(cell: nw.Expr, operator: FilterOperator, value: object) -> nw.Expr:
+def _comparison(cell: Any, operator: FilterOperator, value: object) -> Any:
     if operator is FilterOperator.EQUAL:
         return cell == value
     if operator is FilterOperator.NOT_EQUAL:
