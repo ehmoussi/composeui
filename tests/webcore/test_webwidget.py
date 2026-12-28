@@ -29,7 +29,7 @@ from composeui.webcore.changes import collect_dirty
 from composeui.webcore.headers import page_policy
 from composeui.webcore.webapplication import WebApplication
 from composeui.webcore.webrenderer import handle_event, render_dirty
-from tests.knob import KnobFormMainView, KnobMainView, KnobView
+from tests.knob import KnobFormMainView, KnobMainView, KnobRowView, KnobView
 from tests.webcore.support import _Browser, _element, _find, _swapped, _widget_id
 
 if TYPE_CHECKING:
@@ -493,6 +493,24 @@ def test_a_folder_s_secrets_pages_and_links_out_of_it_stay_on_the_server(tmp_pat
     assert {name for name, status in answers.items() if status == 200} == {"page.js"}
     # opened on its own, a drawing runs no script
     assert "default-src 'none'" in drawing.headers["content-security-policy"]
+
+
+@cui.define_view(renderer_key="tests_other.fancy_knob")
+class _FancyKnobView(KnobRowView):
+    """A package's knob with a renderer of its own on another backend."""
+
+
+@cui.define_view
+class _FancyKnobMainView(cui.MainView):
+    knob: _FancyKnobView = cui.child(_FancyKnobView, label="Angle")
+
+
+def test_a_row_under_a_new_key_shows_with_the_script_of_the_row_that_it_subclasses() -> None:
+    app = WebApplication(build_main_view=_FancyKnobMainView)
+    with _Browser(app.create_starlette_app()) as client:
+        address = "/_composeui/widget-files/tests_other.fancy_knob/knob.js"
+        assert f'data-script="{address}"' in client.get("/").text
+        assert client.get(address).status_code == 200
 
 
 _MAP_NEEDS = cui.PageNeeds(images_from=["https://tiles.example.org"], workers=True)
