@@ -236,6 +236,11 @@ swaps that the scripts handle.
   applies a gamma to that one, and the points would differ from Qt's. deck.gl writes the hovered
   point's text as its tooltip's `text`, never as HTML. The legend is HTML under the canvas, as a
   `ColorLegendView` is.
+- **A map's viewport.** `maps.js` gives deck.gl `normalize: false` and `repeat: true`. By default,
+  deck.gl raises the zoom until the world fills the height, but not at a new width: the zoom of the
+  fit would then depend on the order of the events. By default, deck.gl also draws the world once,
+  from -180 to 180, without what is across the date line from the center. `maps.js` keeps the center
+  in the world itself, because deck.gl does not with `normalize: false`.
 - **A text editor's Copy all and Save.** `page.js` copies the `<textarea>`'s value, and saves it
   as a file made in the page (a `Blob` URL with the `download` name of `export_filename`), not by
   a route of the server. The field posts an edit after a pause, or as it loses the focus, and a

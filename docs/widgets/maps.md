@@ -46,7 +46,8 @@ class PickupsMainView(cui.MainView):
 - **Your own center or zoom.** Set `center` to a `MapPoint` to fix the center, or set `zoom`
   to fix the zoom. Each one is independent: the other one still fits the points. The zoom
   goes from 0 to 19, the levels of OpenStreetMap. Qt can raise the minimum zoom to fill
-  its widget, so a zoom limit or a very small map can stop the points from all fitting.
+  its widget, so a zoom limit or a very small map can stop the points from all fitting. The web
+  keeps the zoom: a map taller than the world shows its background above and below.
 - **The user's viewport.** After the user pans or zooms, `center` and `zoom` hold the
   user's viewport. New points and a new size then keep it. To fit the points again, set
   both `center` and `zoom` to `None`.

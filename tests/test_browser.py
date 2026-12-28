@@ -107,6 +107,7 @@ from composeui.core.view import (
     LogType,
     MainView,
     MapMarker,
+    MapPoint,
     MapView,
     Menu,
     Mesh,
@@ -1112,6 +1113,83 @@ def test_map_shows_the_points_on_both_sides_of_the_date_line(browser: Browser) -
         assert bounds is not None
         page.mouse.move(bounds["x"] + bounds["width"] - 32, bounds["y"] + 200)
         expect(page.get_by_text("East", exact=True)).to_be_visible()
+
+
+def test_map_of_the_whole_world_keeps_its_zoom_and_stays_in_sight(browser: Browser) -> None:
+    height = 900  # more than the world at the zoom of the fit
+
+    def build_view() -> ColoredMapMainView:
+        view = ColoredMapMainView()
+        view.map.height = height
+        view.map.center = view.map.zoom = None
+        view.map.points = [
+            MapMarker(latitude=0, longitude=longitude, value=0, radius=8)
+            for longitude in (-160, -80, 0, 80, 160)
+        ]
+        view.map.color_scale = ColorScale(("#ff0000", "#00ff00"), low=0, high=1)
+        return view
+
+    app = WebApplication(build_main_view=build_view).create_starlette_app()
+    with (
+        _serve(app) as url,
+        browser.new_context(base_url=url, viewport={"width": 500, "height": 1200}) as context,
+    ):
+        page = context.new_page()
+        page.goto("/")
+        region = page.get_by_role("region", name="Depths")
+        expect(region).to_have_attribute("aria-busy", "false")
+        canvas = region.locator("canvas")
+
+        def assert_fitted() -> None:
+            assert _is_red(canvas, 32, height // 2)
+            assert _is_red(canvas, -32, height // 2)
+
+        _eventually(assert_fitted)
+        page.set_viewport_size({"width": 440, "height": 1200})
+        _eventually(assert_fitted)
+        bounds = region.bounding_box()
+        assert bounds is not None
+        x, y = bounds["x"] + 100, bounds["y"] + 100
+        page.mouse.move(x, y)
+        page.mouse.down()
+        page.mouse.move(x + 20, y, steps=4)
+
+        def assert_moved_only() -> None:
+            assert _is_red(canvas, 52, height // 2)
+            assert _is_red(canvas, -12, height // 2)
+
+        _eventually(assert_moved_only)
+        page.mouse.move(x + 20, y + 700, steps=10)
+        page.mouse.up()
+        # the center stops at the top of the world: the equator half of the world's height below
+        # (the points span 280 degrees, as the fit leaves out one gap of 80 between two of them)
+        world = (bounds["width"] - 64) * 360 / 280
+
+        def assert_in_sight() -> None:
+            assert _is_red(canvas, 52, round(height / 2 + world / 2))
+
+        _eventually(assert_in_sight)
+
+
+def test_a_double_click_zooms_a_map_across_the_date_line(browser: Browser) -> None:
+    def build_view() -> MapMainView:
+        view = MapMainView()
+        view.map.center = MapPoint(latitude=0, longitude=179)
+        view.map.zoom = 4
+        return view
+
+    app = WebApplication(build_main_view=build_view).create_starlette_app()
+    with _serve(app) as url, browser.new_context(base_url=url) as context:
+        page = context.new_page()
+        page.goto("/")
+        region = page.get_by_role("region", name="Pickup locations")
+        expect(region).to_have_attribute("aria-busy", "false")
+        bounds = region.bounding_box()
+        assert bounds is not None
+        # 300 pixels east of the center: the zoom's animation passes the longitude 180
+        x, y = bounds["x"] + bounds["width"] / 2 + 300, bounds["y"] + bounds["height"] / 2
+        page.mouse.dblclick(x, y)
+        expect(page.get_by_text(re.compile(r"Zoom 5; center -?0\.\d+, -167\."))).to_be_visible()
 
 
 def test_map_fits_loaded_points_and_resizes_without_pinning_the_viewport(browser: Browser) -> None:
