@@ -23,6 +23,10 @@ backends' modules included, can change in any release without an entry here.
   `BREADCRUMB` and `NONE` on the router inside the page choose another display.
   `Router.current_path` gives the whole route shown. See
   [Pages inside a page](https://ehmoussi.github.io/composeui/widgets/organizing-the-window.html#pages-inside-a-page).
+- `address_views` of a `MainView` or a `PageView` names the views whose state the page's address
+  holds on the web, such as filters, tabs, and a table's sort: a copy of the address opens the same
+  view. On every backend, a `LinkView` whose `query` has their keys sets them. See
+  [Links that keep the state](https://ehmoussi.github.io/composeui/widgets/organizing-the-window.html#links-that-keep-the-state).
 - On the web, a script of the app or of a package can draw a view:
   `define_view(renderer_key="my_app.dial", web=WebWidget(folder=..., script="dial.js"))`. The script
   gets the view's fields, and can change those marked with `JS_TWO_WAY`. It can also draw the field

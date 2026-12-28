@@ -101,7 +101,8 @@ A page can show one record of many, such as one run among the runs. A query says
 `navigate("run", {"run": "42"})` shows the page on the route `run`, and the page reads the
 query in its router's `current_query`. A new query on the same page is a change too:
 `route_changed` emits the route again. The main toolbar's entries show their pages without a
-query.
+query. A key that the page names in `address_views` sets its view instead (see
+[Links that keep the state](#links-that-keep-the-state)).
 
 Each navigation adds an entry to the history, which Back leaves. A choice that only refines what
 the page shows, such as a run chosen in a list, can replace the current entry instead:
@@ -184,6 +185,121 @@ trail.crumbs = (cui.Crumb("Runs", route="runs"), cui.Crumb("Run 42"))  # `trail`
 
 Qt shows the crumbs in a `QLabel`, Textual in a row, and the web in a `<nav>` that a screen reader
 names with `label` ("Breadcrumb" by default).
+
+### Links that keep the state
+
+On the web, a page's address can hold what its views show, such as the filters and the sort of a
+table. The user copies the address, and the person who opens it sees the same view. Name these
+views in `address_views`, each by the key that the address uses:
+
+```python
+from collections.abc import Mapping
+
+import composeui as cui
+
+
+@cui.define_view
+class EventsPage(cui.PageView):
+    route = "events"
+    page_title = "Events"
+
+    kind: cui.ComboBoxView[str] = cui.child(
+        cui.ComboBoxView[str],
+        values={"All": "all", "Volcano": "volcano", "Earthquake": "earthquake"},
+        value="all",
+    )
+    table: cui.TableView = cui.child(
+        cui.TableView,
+        headers=["Place", "Magnitude"],
+        rows=[["Etna", "3.1"], ["Lima", "5.6"]],
+        sortable_columns=[0, 1],
+    )
+
+    def address_views(self) -> Mapping[str, cui.View]:
+        return {"kind": self.kind, "table": self.table}
+
+
+@cui.define_view
+class Pages(cui.Router):
+    events: EventsPage = cui.child(EventsPage)
+
+
+@cui.define_view
+class EventsMainView(cui.MainView):
+    pages: Pages = cui.child(Pages)
+```
+
+The user chooses "Volcano", then sorts the table by magnitude, the largest first. The address
+becomes `/events?kind=volcano&table.sort=-1`.
+
+- **The keys.** A key is made of letters, digits, `_`, and `-`, and is never `tab`. Two views of one
+  address can't have the same key. The app raises `ValueError` for a wrong key as it starts, or as
+  the first page loads on the web.
+- **The views that it takes.** A field of one line, a number, a date, a choice, a check box, a
+  slider, tabs, and a table. Another view, or a file path, raises `TypeError` then too.
+- **The values.** A choice is a text, a number or a date itself, or the name of an enum member, so
+  the address works in another language. Several choices have a comma between them, and `*` is all
+  of them. A comma inside a choice is written `\,`. A choice of another type is its position in
+  `values`, from 0: an old link can then name another choice once the list changes. A check box is
+  `1` or `0`, a tab its index from 0, and a date `2026-12-31`. A range is `50..300`, and an end left
+  out is the limit. An empty text is no value.
+- **A table.** The address holds its sort (`table.sort`, with a `-` for a descending one), its
+  search (`table.search`), and each filter (`table.<column>`). A column is the field of a record,
+  the name of a source's column, or the position of a `TableView`'s column, from 0: `table.sort=-1`
+  sorts the second column, the largest first. A column named `sort` or `search` takes two dots, such
+  as `table..sort`.
+- **What differs from the start.** The address leaves out a view that shows what it showed as the
+  app started. For a choice without `values` at that time, the start is what the app chose with the
+  first ones. An address with one key or more sets the declared views that it leaves out back to
+  their start. An address without any key leaves them all as they are, and the browser then goes to
+  the address that holds them.
+- **The main view.** `address_views` of a `MainView` holds the views that show beside every page,
+  and those of an app without pages, whose address is then `/?kind=volcano`. The address holds the
+  main view's, and those of the page shown.
+- **The history.** A choice of the user replaces the address: Back leaves the page in one step.
+- **Data that a job loads.** A value whose choices, limits, or columns are not there yet waits for
+  them. Another choice in that view cancels it, by the user or by the app's code. New and Open
+  cancel it too. While a value waits, the other values of its address show again when the choices or
+  the limits of their views change.
+- **A value that the view can't take.** For a choice that no longer exists, the view shows its
+  start, or the other choices that the address has for it. The address keeps the missing choice
+  until another one, as it may come back with other data. For a number past the limits of a slider,
+  the slider shows the limit. A number or date field takes a value out of its limits, as when the
+  user types it: check it before you use it. The app ignores any other wrong value, such as a text
+  for a number.
+
+The query of a `LinkView` or of `navigate` takes these keys on every backend, such as
+`query={"kind": "volcano"}`. A link with one key or more sets the views of its page, and sets those
+that it leaves out back to their start. A link without any key leaves them as they are. The same
+rule applies to the views of the main view, apart from those of the page. `current_query` holds only
+the rest of the query. On the web, a link opened in a new tab is an address: it sets the views of
+the main view too.
+
+On the web, Back restores what the views showed, except to an address without any key: the views
+then stay as they are. Qt and Textual show no address, and Back there does not restore what the
+views showed.
+
+A `reactive` method runs again when an address or a link sets a view that it reads. The signals of
+the views, such as `value_changed`, only report what the user does. An app that filters its rows in
+a callback must therefore connect it to `route_changed` too. The router emits this signal when a
+link or an address sets these views. It emits it again when a value that waited shows. An app
+without pages has no `route_changed`: use a `reactive` method.
+
+The address holds neither the data nor the open study: another user sees the same choices, applied
+to the data of their own session. When the values take more than 2,000 characters, the address holds
+none of them.
+
+Any site can link to an address of the app, so choose the views with care:
+
+- Declare what the page shows, such as its filters, and not the inputs of a study. An address
+  changes a view even while it is disabled or hidden, and doesn't mark the study as changed.
+- Leave out what is private: the values show in the browser's history and in the server's logs.
+- An address sets no `/regex/` filter of a table, as a costly one can stop the server: a copy of the
+  address opens the table without it. A click on a link of the app sets it, but not a link opened in
+  a new tab.
+
+[`src/examples/earthquakes/dashboard.py`](../../src/examples/earthquakes/dashboard.py) keeps its
+filters and its table in its address.
 
 ### Page width
 

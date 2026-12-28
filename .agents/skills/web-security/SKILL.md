@@ -115,7 +115,12 @@ the checklist; the [OWASP Top 10](https://owasp.org/Top10/) is the overview.
    or fires a signal, is a POST. GET, HEAD and OPTIONS only read, except a
    poll that names failed posts (rule 11). Never act on a query
    parameter of a GET (the old `GET /state?trigger=` did, and a link from another site
-   fired Save).
+   fired Save). One exception: a page's load shows the page, the router's query and the views that
+   the app names in `address_views` (`core/_views/address.py`), as its address asks. Any site can
+   link there, so it sets only the views named, never a path, never a hidden or disabled tab, never
+   a `/regex/` filter that the table doesn't have yet or didn't start with, and never a text past
+   `MAX_ADDRESS_QUERY`. It emits only `Router.route_changed` and a large table's `ordered`: their
+   callbacks must only show.
 2. **A download that must act first** posts a form (as `cui-save` does): htmx can't start a
    download, and a link would be a GET. Or the app's code gives it with `MainView.download` in
    an htmx post or a job: the answers name a ticket, and the page fetches it with a GET that

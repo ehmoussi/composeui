@@ -444,6 +444,7 @@ def test_the_view_module_only_exports_the_views_and_sets_up_the_shapes_last() ->
 #: the test modules of a backend named after no module of it, with what they cover
 OTHER_TEST_MODULES = {
     "webcore": {
+        "address": "the web side of `core/_views/address.py`",
         "reload": "the web side of `core/reload.py`",
         "security": "the defenses of `headers.py`, `origin.py` and `limits.py`",
     },

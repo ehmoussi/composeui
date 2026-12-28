@@ -5,7 +5,7 @@ from __future__ import annotations
 import enum
 import re
 import weakref
-from collections.abc import Callable, Hashable, Sequence
+from collections.abc import Callable, Hashable, Mapping, Sequence
 from typing import (
     TYPE_CHECKING,
     Any,
@@ -529,6 +529,21 @@ class PageView(View):
         super().__attrs_post_init__()
         self.title = self.page_title
         self.section = self.page_section
+
+    def address_views(self) -> Mapping[str, View]:
+        """Get the views whose state the page's address holds on the web, each by its key.
+
+        None by default. The app overrides it, e.g. ``return {"type": self.kind}``: once the user
+        chooses, the address holds ``type=volcano``, and a copy of it opens the same view. It
+        takes fields of one line, dates, choices, check boxes, sliders, tabs, and tables, with
+        their sort, search and filters. The app calls it once, as it starts. On
+        the web, it calls it once per session. On every backend, a `LinkView` whose `query` has
+        these keys sets the views too.
+
+        Anyone with the address reads these values, and it sets a view even while it is disabled
+        or hidden: leave out what is private, and what the user must not change.
+        """
+        return {}
 
     @property
     def title(self) -> str:

@@ -156,6 +156,7 @@ from composeui.webcore import headers, order
 from composeui.webcore.order import ORDER_TIMEOUT
 from composeui.webcore.page import ANSWER_HEADER, PAGE_VERSION
 from composeui.webcore.webapplication import WebApplication, WebModelApplication
+from tests.addressed import EventsMainView
 from tests.batman import BatmanMainView
 from tests.bookings import BookingMainView
 from tests.buildings import (
@@ -6831,6 +6832,79 @@ def test_back_leaves_the_runs_chosen_with_replace_in_one_step(browser: Browser) 
         expect(page).to_have_url(f"{url}/inputs?run=3")
         expect(page.get_by_role("textbox")).to_be_visible()
         expect(page.get_by_text("Submitted:")).to_be_hidden()
+
+
+class _EventsApp(WebApplication[EventsMainView]):
+    """Pages whose filters are in their address."""
+
+    def __init__(self) -> None:
+        super().__init__(build_main_view=EventsMainView)
+
+
+def test_a_copied_address_opens_the_filters_and_back_leaves_them_in_one_step(
+    browser: Browser,
+) -> None:
+    with (
+        _serve(_EventsApp().create_starlette_app()) as url,
+        browser.new_context(base_url=url) as alice,
+        browser.new_context(base_url=url) as bob,
+    ):
+        page = alice.new_page()
+        page.goto("/help")
+        with _posted(page):
+            page.get_by_role("link", name="Events").click()
+        expect(page).to_have_url(f"{url}/events")
+        place = page.get_by_placeholder("Place")
+        for text in ("Etna", "Lima"):
+            place.fill(text)
+            place.press("Tab")
+            expect(page).to_have_url(f"{url}/events?place={text}")
+
+        shared = bob.new_page()
+        shared.goto(page.url)
+        expect(shared.get_by_placeholder("Place")).to_have_value("Lima")
+
+        # the choices replaced the address of their page
+        page.go_back()
+        expect(page.get_by_role("link", name="Volcanoes")).to_be_visible()
+        expect(page).to_have_url(f"{url}/help")
+        page.go_forward()
+        expect(page.get_by_placeholder("Place")).to_have_value("Lima")
+
+
+@pytest.mark.parametrize("leaves", [False, True])
+def test_an_address_that_the_browser_refuses_goes_in_later_on_its_page_only(
+    browser: Browser, *, leaves: bool
+) -> None:
+    """As Safari refuses a change past a number of them in a short time."""
+    with (
+        _serve(_EventsApp().create_starlette_app()) as url,
+        browser.new_context(base_url=url) as context,
+    ):
+        page = context.new_page()
+        page.add_init_script(
+            """(() => {
+              const replace = history.replaceState;
+              let refused = 0;
+              history.replaceState = function (state, title, address) {
+                if (String(address).includes("place=") && refused++ === 0) {
+                  console.info("address refused");
+                  throw new DOMException("Too many calls", "SecurityError");
+                }
+                return replace.apply(this, arguments);
+              };
+            })()"""
+        )
+        page.clock.install()
+        page.goto("/events")
+        page.get_by_placeholder("Place").fill("Etna")
+        with page.expect_console_message(lambda message: message.text == "address refused"):
+            page.get_by_placeholder("Place").press("Tab")
+        if leaves:
+            page.get_by_role("link", name="Help").click()
+            expect(page).to_have_url(f"{url}/help")
+        page.clock.run_for(2000)  # past the second that the script waits
+        expect(page).to_have_url(f"{url}/help" if leaves else f"{url}/events?place=Etna")
 
 
 class _SaveShowsResultsApp(WebApplication[PagesMainView]):

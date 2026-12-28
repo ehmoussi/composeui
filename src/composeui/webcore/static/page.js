@@ -1308,6 +1308,21 @@
     return request.getResponseHeader("HX-Push-Url") ||
       request.getResponseHeader("HX-Replace-Url") || "";
   }
+  var ADDRESS_RETRY_MS = 1000;
+  var addressTimer = 0;
+  /** Put in the address what the page's views now show (`address_views`), in the same entry of
+      the history. A browser refuses too many changes in a short time, as Safari does past 100
+      in 30 s: the last one goes in later, unless the page moves to another address first.
+      @param {string} address "" for the same one */
+  function showAddress(address) {
+    if (address === "") return;
+    clearTimeout(addressTimer);
+    try {
+      history.replaceState(history.state, "", address);
+    } catch (error) {
+      addressTimer = window.setTimeout(function () { showAddress(address); }, ADDRESS_RETRY_MS);
+    }
+  }
   /* The answers that the page went on without: lost with the network, or too late to show in
      their order. The page asks at once for what they brought: each request names them, and the
      server sends again the widgets, as they now are (`AnswerOrder`). */
@@ -1349,7 +1364,9 @@
            before htmx handles the answer, which may swap it out itself. */
         var isReplaced = !element.isConnected;
         try {
+          if (newAddress(request) !== "") clearTimeout(addressTimer);
           handle.call(request, loaded);
+          showAddress(request.getResponseHeader("X-ComposeUI-Address") || "");
           if (isReplaced && request.status === 200) {
             var isGet = event.detail.requestConfig.verb === "get";
             swapAnswer(request, request.responseText, isGet ? "#" + target.id : undefined);

@@ -187,6 +187,9 @@ that the table no longer has or selects, and warns of it (see
 `selection_changed`, and the edited row always use indexes into `rows`, whatever the
 order. When a search or a filter hides a selected row, the table deselects it.
 
+On the web, the page's address can hold the sort, the search, and the filters (see
+[Links that keep the state](organizing-the-window.md#links-that-keep-the-state)).
+
 ### A value shown as text
 
 A `Column` with `text` shows each value of its field as the function returns it. The column

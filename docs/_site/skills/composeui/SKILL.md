@@ -307,6 +307,13 @@ See https://ehmoussi.github.io/composeui/user-guide/building-views.html#structur
   `link_query(row, column)`**, such as a record's field or the study's id. Assign `records`
   again when a value that it reads changes alone.
   See https://ehmoussi.github.io/composeui/widgets/table-cells.html#a-link-s-query-from-the-record
+- **Keep filters, tabs and a table's sort in the page's address with `address_views()`** on the
+  `PageView`, or on the `MainView` for the views beside every page and for an app without pages:
+  return `{"kind": self.kind}`. A copied address opens the same view on the web, and a `LinkView`
+  whose `query` has the key sets it on every backend. Read these views in a `@cui.reactive` method:
+  their signals report only the user's changes. Declare no private value and no input of a study:
+  any site can link to an address that sets them. See
+  https://ehmoussi.github.io/composeui/widgets/organizing-the-window.html#links-that-keep-the-state
 - **Give `allowed=AllowedUrls(hosts={...})` to `fill_from_url` for a URL from a user.** Without it,
   the import trusts the URL: any host, any redirect, and local files.
 - **Import a Parquet file with `fill_from_frame(table, frame)`**, from

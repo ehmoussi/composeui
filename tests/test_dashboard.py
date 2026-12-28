@@ -306,6 +306,15 @@ def test_a_day_s_end_takes_its_times_in_the_column_s_time_zone(time_zone: Option
     assert filtered(frame, view).get_column("at").dt.hour().to_list() == [23]
 
 
+@pytest.mark.parametrize("time_zone", [None, "America/New_York", "Asia/Tokyo"])
+def test_the_first_and_last_days_of_the_calendar_keep_every_time(time_zone: Optional[str]) -> None:
+    at = [datetime.datetime.fromisoformat(t) for t in ("2024-03-01T23:30", "2024-03-02T00:30")]
+    frame = pl.DataFrame({"at": at}).with_columns(pl.col("at").dt.replace_time_zone(time_zone))
+    view = Days()
+    view.days.value = (datetime.date.min, datetime.date.max)  # e.g. typed as "no end"
+    assert filtered(frame, view).height == 2
+
+
 def test_a_date_range_of_a_column_of_days_keeps_both_ends() -> None:
     days = [datetime.date(2024, 3, day) for day in (1, 2, 3, 4)]
     frame = pl.DataFrame({"at": days})

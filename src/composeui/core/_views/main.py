@@ -35,6 +35,7 @@ from composeui.core._files import partial_path
 from composeui.core._json import read_json
 from composeui.core._views import base
 from composeui.core._views.actions import FileMenu, LanguageMenu, ThemeMenu
+from composeui.core._views.address import ViewsAddress
 from composeui.core._views.base import (
     _BAD_STATE_ERRORS,
     _OMITTED_TYPES,
@@ -737,6 +738,10 @@ class MainView(View):
     _study_file: Optional[tuple[str, int]] = attrs.field(
         default=None, init=False, repr=False, eq=False, metadata={OMIT: True}
     )
+    #: the views that the address holds (`address_views`); None until the app started
+    _address: Optional[ViewsAddress] = attrs.field(
+        default=None, init=False, repr=False, eq=False, metadata={OMIT: True}
+    )
     #: how many saved values the study last loaded left out (`leave_out`)
     _left_out_count: int = attrs.field(
         default=0, init=False, repr=False, eq=False, metadata={OMIT: True}
@@ -828,6 +833,28 @@ class MainView(View):
             return views
         # never rendered: no backend shows it, or binds its shortcuts
         return [view for view in views if view is not self.file_menu]
+
+    def address_views(self) -> Mapping[str, View]:
+        """Get the views whose state the app's address holds on the web, each by its key.
+
+        None by default. The app overrides it, e.g. ``return {"type": self.kind}``: once the user
+        chooses, the address holds ``type=volcano``, and a copy of it opens the same view. It
+        takes fields of one line, dates, choices, check boxes, sliders, tabs, and tables, with
+        their sort, search and filters. The app calls it once, as it starts. On
+        the web, it calls it once per session. On every backend, a `LinkView` whose `query` has
+        these keys sets the views too.
+
+        Anyone with the address reads these values, and it sets a view even while it is disabled
+        or hidden: leave out what is private, and what the user must not change.
+        """
+        return {}
+
+    def _views_address(self) -> ViewsAddress:
+        """Get the views that the address holds, made as the app starts (`_mark_saved`)."""
+        address = self._address
+        if address is None:
+            address = self._address = ViewsAddress(self)
+        return address
 
     @classmethod
     def add_arguments(cls, parser: argparse.ArgumentParser) -> None:
@@ -954,6 +981,8 @@ class MainView(View):
         if adapt is not None:
             data = adapt(data)
         self.jobs.drop()  # working for the study replaced
+        if self._address is not None:
+            self._address.forget()
         left_out: list[tuple[str, tuple[object, ...]]] = []
         token = _left_out.set(left_out)
         try:
@@ -1034,6 +1063,8 @@ class MainView(View):
         _check_main_thread("MainView.reset_state")
         initial = self._initial_view()
         self.jobs.drop()  # working for the study replaced
+        if self._address is not None:
+            self._address.forget()
         # one batch: the reactive methods run once, on the new study, after the clear; one
         # may show a message about it
         with batch():
@@ -1160,7 +1191,11 @@ class MainView(View):
         The app's start, New, Open and Save do it, and a job started with the study once it
         gave its result (`starting_study`).
         """
+        is_start = self._saved_study is None
         self._saved_study = self._study_mark()
+        address = self._views_address()
+        if is_start:  # the app's own code may have navigated before, and set the views since
+            address.take_start()
         if self._autosave is not None:
             self._autosave.forget()  # older than the study saved, opened or started
 

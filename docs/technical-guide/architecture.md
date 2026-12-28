@@ -101,7 +101,8 @@ added to hold data (see below). Do not add manual `update()` or `refresh()` call
 `__all__`, and its last line sets up the `Shape` union, once every class it needs exists. Each
 family of views has its module in `core/_views/`, as the three backends' renderers do: `inputs.py`,
 `controls.py`, `choices.py`, `content.py`, `charts.py`, `graphics.py`, `tables.py`, `files.py`,
-`forms.py`, `actions.py`, `dialogs.py`, `containers.py`, `navigation.py` and `meshes.py`. The
+`forms.py`, `actions.py`, `dialogs.py`, `containers.py`, `navigation.py` and `meshes.py`.
+`address.py` holds what a page's address keeps of the views (`address_views`). The
 backends have no `meshes.py`: the web draws a mesh in `_renderers/graphics.py`, and Qt in
 `qtcore/meshrenderer.py`, which `_renderers/graphics.py` loads only when a mesh is drawn.
 `base.py` holds

@@ -16,6 +16,7 @@ from starlette.responses import (
     Response,
     StreamingResponse,
 )
+from typing_extensions import assert_never
 
 from composeui.core import chartimage
 from composeui.core._turns import EndlessWaitError
@@ -48,7 +49,7 @@ from composeui.webcore.page import (
     ReloadReason,
 )
 from composeui.webcore.rendertarget import SESSION_QUERY, TAB_QUERY
-from composeui.webcore.session import SessionEndedError, answering
+from composeui.webcore.session import AddressChange, SessionEndedError, answering
 from composeui.webcore.stale import (
     BUSY_HEADING,
     BUSY_MESSAGE,
@@ -456,7 +457,20 @@ def homepage(request: Request) -> Response:
     path = _tab_path(request, session_id, "/") if home is None else session.url(home)
     if path is not None:
         return RedirectResponse(path, status_code=303, headers=_NO_STORE)
-    return _page_response(request, session, *_loaded_page(request, session))
+    with session.lock:  # as `page`
+        session.open_home(_page_query(request))
+        path = _completed_address(request, session)
+        loaded = None if path is not None else _loaded_page(request, session)
+    if loaded is None:
+        return RedirectResponse(str(path), status_code=303, headers=_NO_STORE)
+    return _page_response(request, session, *loaded)
+
+
+def _completed_address(request: Request, session: WebSession) -> str | None:
+    """Get where to send a page whose address leaves out what its views show; None to stay."""
+    if WITHOUT_TIME_ZONE_QUERY in request.query_params:
+        return None  # its address must keep it: without it, the page asks the time zone again
+    return session.address_to_complete(_page_query(request))
 
 
 def _no_page(request: Request, route: str) -> Response:
@@ -498,7 +512,9 @@ def page(request: Request) -> Response:
     with session.lock:
         is_found = session.open_route(route, _page_query(request))
         if is_found and path is None:
-            loaded = _loaded_page(request, session)
+            path = _completed_address(request, session)
+            if path is None:
+                loaded = _loaded_page(request, session)
     if not is_found:
         if is_new:
             _store(request).drop(session_id)
@@ -700,14 +716,28 @@ async def _widget_response(request: Request, session: WebSession, answer: Answer
     return _answered(session, answer)
 
 
+def _address_header(change: AddressChange) -> str:
+    """Get the header that gives the page its new address.
+
+    htmx puts it in the history as it shows another page. The page's script does it for the
+    same page, whose answer then shows early as any other (`page.js`).
+    """
+    if change is AddressChange.NEW_ENTRY:
+        return "HX-Push-Url"
+    if change is AddressChange.SAME_ENTRY:
+        return "HX-Replace-Url"
+    if change is AddressChange.SAME_PAGE:
+        return "X-ComposeUI-Address"
+    assert_never(change)
+
+
 def _answered(session: WebSession, answer: Answer) -> Response:
     """Send the fragments of `answer`; a navigation puts its page's address in the history."""
     headers = dict(_NO_STORE)
     if answer.number is not None:
         headers[ANSWER_HEADER] = str(answer.number)
     if answer.moved is not None:
-        header = "HX-Replace-Url" if answer.moved.replaces else "HX-Push-Url"
-        headers[header] = session.url(answer.moved.path)
+        headers[_address_header(answer.moved.change)] = session.url(answer.moved.path)
     return HTMLResponse(answer.body, headers=headers)
 
 

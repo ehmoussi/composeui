@@ -42,6 +42,7 @@ from composeui.core._views.containers import (
 )
 from composeui.core._views.dialogs import dialogs_in
 from composeui.core._views.forms import FormView
+from composeui.core.reactivity import batch
 from composeui.core.registry import RendererType, renders_on_demand
 from composeui.core.signal import Signal, SignalNoArgs
 from composeui.core.translation import (
@@ -52,6 +53,8 @@ from composeui.core.translation import (
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Mapping
+
+    from composeui.core._views.address import ViewsAddress
 
 #: the query key that the web backend's addresses take for their tab's session
 TAB_QUERY: Final = "tab"
@@ -116,11 +119,13 @@ class Router(View):
     #: never saved, loaded or reset
     current_route: str = attrs.field(default="", metadata={OMIT: True})
     #: what the shown page shows, such as ``{"run": "42"}``; change it with `navigate`. On
-    #: the web, it is the query of the page's address. The routers inside the page shown hold
-    #: the same one. Navigation too, as `current_route`
+    #: the web, the page's address holds it, then the `address_views`. The routers inside the
+    #: page shown hold the same one. Navigation too, as `current_route`
     current_query: dict[str, str] = attrs.field(factory=dict, metadata={OMIT: True})
-    #: a different page of this router is shown, or the same page with another
-    #: `current_query`, by its route. A router inside a page emits its own, after this one
+    #: the router shows a different page, or the same page with another `current_query`: gives
+    #: the page's route. Emitted too when a link or an address changes the views of
+    #: `address_views`, and again when a value that waited shows. A router inside a page emits
+    #: its own, after this one
     route_changed: Signal[str] = attrs.Factory(Signal[str])
     #: how many calls of `navigate` run: a callback of `route_changed` may navigate again
     _navigations: int = attrs.field(
@@ -217,6 +222,8 @@ class Router(View):
     ) -> None:
         """Show the page on `route`, with `query` as `current_query` (none by default).
 
+        The keys of the pages' `address_views` set their views, and aren't in `current_query`.
+
         A route such as ``results/charts`` shows the page ``charts`` of the router inside the
         page ``results``. ``results`` alone shows the first page inside it. On a router inside
         a page, `route` starts from this router: the outer pages show too, and without
@@ -237,20 +244,27 @@ class Router(View):
         path = path_inside(self, route)
         root._navigate(path, query or {}, replace=replace)  # noqa: SLF001 (this class's)
 
-    def _navigate(self, path: str, query: Mapping[str, str], *, replace: bool) -> None:
-        """Show the pages on `path`, from this router, which no page holds."""
+    def _navigate(
+        self, path: str, query: Mapping[str, str], *, replace: bool, is_address: bool = False
+    ) -> None:
+        """Show the pages on `path`, from this router, which no page holds.
+
+        `query` is the one of a page's whole address with `is_address`, else of a link: it sets
+        the views that the pages put in their address (`ViewsAddress.show`).
+        """
         steps = self._steps(path)
         new_query = _checked_query(query, "A query")
         before = (self.current_path, self.current_query)
-        # first: the route's change shows the page, which reads its query
-        for router, route in steps:
-            if (route, new_query) != (router.current_route, router.current_query):
-                router._is_unannounced = True  # noqa: SLF001 (this class's)
-            router.current_query = dict(new_query)
-        # the inner pages first: an outer page is built as it then stands
-        for router, route in reversed(steps):
-            router._show(route)  # noqa: SLF001 (this class's)
-        is_changed = (self.current_path, self.current_query) != before
+        address = self._views_address()
+        has_new_views = False
+        # one batch: a reactive method, or a callback, sees the views with their page and query
+        with batch():
+            if address is not None:
+                pages = [router.page(route) for router, route in steps]
+                views_query, new_query = address.split(pages, new_query)
+                has_new_views = address.show(pages, views_query, is_whole=is_address)
+            self._show_steps(steps, new_query, is_told=has_new_views)
+        is_changed = has_new_views or (self.current_path, self.current_query) != before
         for show in self._shown:
             show()
         if self._navigations == 0:
@@ -265,6 +279,32 @@ class Router(View):
             if self._navigations == 0:
                 for callback in self._settled:
                     callback(self._adds_entry)
+
+    def _show_steps(
+        self, steps: list[tuple[Router, str]], query: dict[str, str], *, is_told: bool
+    ) -> None:
+        """Show the page of each of `steps` with `query`; tell each router's with `is_told`."""
+        # first: the route's change shows the page, which reads its query
+        for router, route in steps:
+            if is_told or (route, query) != (router.current_route, router.current_query):
+                router._is_unannounced = True  # noqa: SLF001 (this class's)
+            router.current_query = dict(query)
+        # the inner pages first: an outer page is built as it then stands
+        for router, route in reversed(steps):
+            router._show(route)  # noqa: SLF001 (this class's)
+
+    def _views_address(self) -> Optional[ViewsAddress]:
+        """Get the views that the addresses of this router's pages hold; None if it has none."""
+        main_view = main_view_of(self)
+        address = None if main_view is None else main_view._views_address()  # noqa: SLF001 (the main view's own)
+        return address if address is not None and address.takes(self) else None
+
+    def _tell_views_changed(self) -> None:
+        """Emit `route_changed` of the routers shown: their address' views changed since."""
+        routers = shown_routers(self)
+        for router in routers:
+            router._is_unannounced = True  # noqa: SLF001 (this class's)
+        self._announce(routers)
 
     def _announce(self, routers: list[Router]) -> None:
         """Emit `route_changed` of each of `routers` whose page changed, the outer ones first."""
@@ -589,7 +629,8 @@ class LinkView(View):
     """A link to a page of the app's router: a click shows the page on `route`, with `query`.
 
     The query says what the page shows, such as ``{"run": "42"}``: the page reads it in
-    `Router.current_query`. On the web, the link has the page's address, such as
+    `Router.current_query`. The keys of its `PageView.address_views` set their views instead. On
+    the web, the link has the page's address, such as
     ``/runs?run=42``: a middle click, or a click with Ctrl, opens it in a new tab of the
     browser, which `WebSettings.session_per_tab` gives a session of its own. A route such as
     ``results/charts`` shows a page inside another one (see `Router`). Without a route, a
@@ -604,7 +645,7 @@ class LinkView(View):
     #: the route of the page it shows; none for a link that only emits `clicked`. The route and
     #: the query are the app's setup, not study data
     route: str = attrs.field(default="", validator=[_check_route], metadata={OMIT: True})
-    #: what the page shows, in `Router.current_query`
+    #: what the page shows: `Router.current_query`, and the views of its `address_views`
     query: dict[str, str] = attrs.field(
         factory=dict, validator=[_check_link_query], metadata={OMIT: True}
     )
