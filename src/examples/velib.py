@@ -16,10 +16,12 @@ One service reads the feed every minute for every session. The app keeps its las
 in memory, a day or two, its own history: the feed gives only the present. An empty or full
 station raises an alarm, which becomes critical after 15 minutes and waits for the user's
 acknowledgement. A click on a station of the map selects it in the table of the stations, and the
-table's selection shows on the map.
+table's selection shows on the map. The map colors each district (arrondissement) of Paris by its
+share of empty stations, and a click on one filters the table.
 
-Data from Vélib' Métropole, under the Open Database License (ODbL)
-(https://www.velib-metropole.fr/donnees-open-data-gbfs-du-service-velib-metropole).
+Data from Vélib' Métropole (https://www.velib-metropole.fr/donnees-open-data-gbfs-du-service-velib-metropole)
+and the City of Paris (https://opendata.paris.fr/explore/dataset/arrondissements/), under the
+Open Database License (ODbL).
 """
 
 from __future__ import annotations
@@ -29,6 +31,7 @@ import gzip
 import json
 import math
 from array import array
+from collections import Counter
 from datetime import datetime, timedelta, timezone
 from typing import TYPE_CHECKING, Any, Optional
 from urllib.request import Request, urlopen
@@ -45,6 +48,9 @@ if TYPE_CHECKING:
     from starlette.applications import Starlette
 
 FEED = "https://velib-metropole-opendata.smovengo.cloud/opendata/Velib_Metropole/"
+DISTRICTS = (  # the outlines of the 20 districts of Paris
+    "https://opendata.paris.fr/api/explore/v2.1/catalog/datasets/arrondissements/exports/geojson"
+)
 READ_EVERY = 60.0  # seconds between two reads of the feed, for every session
 WATCH_EVERY = 15.0  # seconds between two looks of a session at the service
 CRITICAL_AFTER = timedelta(minutes=15)  # an alarm older than this is critical
@@ -67,6 +73,14 @@ class Station:
     ebike: int
     docks: int
     is_renting: bool
+    #: from 1 to 20, None in the suburbs
+    district: Optional[int] = attrs.field(init=False)
+
+    @district.default
+    def _read_district(self) -> Optional[int]:
+        """Read the code, e.g. 16107 in the 16th: a few stations stand just across the border."""
+        number = int(self.code) // 1000 if self.code.isdecimal() else 0
+        return number if number in range(1, 21) else None
 
     @property
     def bikes(self) -> int:
@@ -79,9 +93,9 @@ class Reading:
     stations: tuple[Station, ...]
 
 
-def read_json(name: str) -> Any:
+def read_json(url: str) -> Any:
     request = Request(  # noqa: S310 (fixed HTTPS URL)
-        FEED + name, headers={"User-Agent": "composeui-example", "Accept-Encoding": "gzip"}
+        url, headers={"User-Agent": "composeui-example", "Accept-Encoding": "gzip"}
     )
     with urlopen(request, timeout=30) as response:  # noqa: S310 (fixed HTTPS URL)
         body = response.read()
@@ -95,10 +109,10 @@ def read_feed(job: cui.Job[Reading]) -> Reading:  # in its thread
     # The places change rarely, but reading them again keeps this short: 60 kB a minute.
     places = {
         place["stationCode"]: place
-        for place in read_json("station_information.json")["data"]["stations"]
+        for place in read_json(FEED + "station_information.json")["data"]["stations"]
     }
     job.raise_if_canceled()  # the app stops: no second request
-    status = read_json("station_status.json")
+    status = read_json(FEED + "station_status.json")
     try:
         return _reading(places, status)
     except (KeyError, TypeError, AttributeError) as error:
@@ -134,6 +148,11 @@ def _reading(places: dict[str, Any], status: Any) -> Reading:
     return Reading(
         datetime.fromtimestamp(status["lastUpdatedOther"], timezone.utc), tuple(stations)
     )
+
+
+def read_districts(job: cui.Job[list[cui.MapArea]]) -> list[cui.MapArea]:  # in its thread
+    job.raise_if_canceled()
+    return cui.areas_of(read_json(DISTRICTS), key="c_ar")
 
 
 class AlarmKind(enum.Enum):
@@ -183,6 +202,7 @@ class Situation:
     reading: Optional[Reading] = None
     alarms: tuple[Alarm, ...] = ()
     totals: tuple[Totals, ...] = ()
+    districts: tuple[cui.MapArea, ...] = ()  # empty until their outlines are read
     error: str = ""  # the last read's failure, until a read succeeds
 
 
@@ -197,6 +217,7 @@ class Supervision:
 
     def __init__(self) -> None:
         self.situation = Situation()
+        self.outlines: Sequence[cui.MapArea] = ()
         self._alarms: dict[str, Alarm] = {}
         self._totals: list[Totals] = []
         self._times: list[datetime] = []
@@ -214,7 +235,15 @@ class Supervision:
             return
         self._raise_alarms(reading)
         self._record(reading)
-        self._publish(reading=reading, error="")
+        self._publish(
+            reading=reading, districts=districts_of(self.outlines, reading.stations), error=""
+        )
+
+    def draw_districts(self, outlines: Sequence[cui.MapArea]) -> None:
+        self.outlines = outlines
+        reading = self.situation.reading
+        if reading is not None:  # else the first reading colors them
+            self._publish(districts=districts_of(outlines, reading.stations))
 
     def fail(self, error: Exception) -> None:
         text = str(error) or type(error).__name__
@@ -301,6 +330,29 @@ class Supervision:
         )
 
 
+def districts_of(
+    outlines: Sequence[cui.MapArea], stations: Sequence[Station]
+) -> tuple[cui.MapArea, ...]:
+    """Color each district by its share of empty stations, without those closed for works."""
+    renting: Counter[object] = Counter(
+        station.district for station in stations if station.is_renting
+    )
+    empty: Counter[object] = Counter(
+        station.district for station in stations if alarm_kind(station) is AlarmKind.EMPTY
+    )
+    districts = []
+    for outline in outlines:
+        number, count = outline.key, renting[outline.key]
+        districts.append(
+            attrs.evolve(
+                outline,
+                value=empty[number] / count if count > 0 else None,
+                text=f"District {number}: {empty[number]} of {count} stations empty",
+            )
+        )
+    return tuple(districts)
+
+
 def waits_for_user(alarm: Alarm) -> bool:
     """Tell whether an alarm waits for the user's acknowledgement: one that is or was critical.
 
@@ -320,6 +372,15 @@ def velib(context: cui.ServiceContext) -> Iterator[Supervision]:
     reader = context.jobs.task(read_feed, every=READ_EVERY)
     reader.finished.connect(supervision.add)
     reader.failed.connect(supervision.fail)
+    mapper = context.jobs.task(read_districts)
+    mapper.finished.connect(supervision.draw_districts)
+
+    def read_missing_districts() -> None:  # again at each reading, after a failure
+        if not supervision.outlines:
+            mapper.start()
+
+    reader.finished.connect(read_missing_districts)
+    read_missing_districts()
     reader.start()
     yield supervision
 
@@ -372,6 +433,11 @@ class Overview(cui.HorizontalView):
         title="Empty and full stations",
         height=240,
         selection_mode=cui.SelectionMode.MULTIPLE,
+        # the same colors at each reading: the darkest from 20% of empty stations
+        area_color_scale=cui.ColorScale(("#fcae91", "#fb6a4a", "#a50f15"), low=0, high=0.2),
+        area_opacity=0.75,
+        area_legend_title="Share of empty stations in each district",
+        area_value_format="{:.0%}",
     )
     city: cui.ChartView = cui.child(
         cui.ChartView,
@@ -407,7 +473,10 @@ class AlarmsTab(cui.TabPage):
 class Stations(cui.HorizontalView):
     # about 1,500 stations: they scroll in the table, beside the chart of those selected
     table: cui.SourceTableView = cui.child(
-        cui.SourceTableView, selection_mode=cui.SelectionMode.MULTIPLE, max_height=400
+        cui.SourceTableView,
+        selection_mode=cui.SelectionMode.MULTIPLE,
+        max_height=400,
+        filterable_columns=["name", "district"],
     )
     followed: cui.ChartView = cui.child(
         cui.ChartView,
@@ -439,7 +508,8 @@ class VelibView(cui.DashboardView):
     overview: Overview = cui.child(Overview)
     tabs: Tabs = cui.child(Tabs)
     credit: cui.LabelView = cui.child(
-        cui.LabelView, text="Data: Vélib' Métropole, under the Open Database License (ODbL)"
+        cui.LabelView,
+        text="Data: Vélib' Métropole and City of Paris, under the Open Database License (ODbL)",
     )
 
     @override
@@ -450,6 +520,7 @@ class VelibView(cui.DashboardView):
             Station,
             {
                 "name": "Station",
+                "district": "District",
                 "mechanical": "Mechanical",
                 "ebike": "E-bikes",
                 "docks": "Free docks",
@@ -463,7 +534,9 @@ class VelibView(cui.DashboardView):
         self.follower.finished.connect(self._show_followed)
         self.tabs.alarms.table.cell_clicked.connect(self._acknowledge)
         self.tabs.stations.row.table.selection_changed.connect(self._follow)
+        self.tabs.stations.row.table.ordered.connect(self._mark_places)
         self.overview.places.selection_changed.connect(self._follow_places)
+        self.overview.places.area_clicked.connect(self._show_district)
         # also when a web session comes back from the disk
         self.loaded.connect(self._start_watching)
 
@@ -494,6 +567,7 @@ class VelibView(cui.DashboardView):
             for alarm in situation.alarms
             if alarm.state is not AlarmState.NORMAL
         ]
+        self.overview.places.areas = list(situation.districts)
         waiting = sum(waits_for_user(alarm) for alarm in situation.alarms)
         self.tabs.alarms.badge = str(waiting) if waiting > 0 else ""
         alarms = self.tabs.alarms.table
@@ -532,15 +606,37 @@ class VelibView(cui.DashboardView):
         job.finished.connect(self.show)
 
     def _follow(self, _codes: object = None) -> None:
-        codes = self.tabs.stations.row.table.selected_ids
-        self.overview.places.selected_keys = codes
-        self.follower.start_latest(list(codes))
+        self._mark_places()
+        self.follower.start_latest(list(self.tabs.stations.row.table.selected_ids))
 
-    def _follow_places(self, codes: Sequence[Any]) -> None:
+    def _filtered_district(self) -> list[int]:
+        text = self.tabs.stations.row.table.filters.get("district", "")
+        return [int(text)] if text.isdecimal() else []
+
+    def _mark_places(self) -> None:
+        """Mark on the map the stations selected in the table, and the district it shows."""
+        codes = self.tabs.stations.row.table.selected_ids
+        self.overview.places.selected_keys = [*codes, *self._filtered_district()]
+
+    def _show_district(self, district: cui.MapArea) -> None:
         table = self.tabs.stations.row.table
-        # the next reading deselects the rows that the table hides
         table.search = ""
-        table.filters = {}
+        # a second click shows every station again
+        is_shown = self._filtered_district() == [district.key]
+        table.filters = {} if is_shown else {"district": str(district.key)}
+        self.tabs.current_index = 1
+        self._follow()
+
+    def _follow_places(self, keys: Sequence[Any]) -> None:
+        if [key for key in keys if isinstance(key, int)] != self._filtered_district():
+            return  # a click on a district: see `_show_district`
+        codes = [key for key in keys if isinstance(key, str)]
+        table = self.tabs.stations.row.table
+        districts = {station.district for station in self._source.records if station.code in codes}
+        if table.search != "" or [table.filters] != [{"district": str(each)} for each in districts]:
+            # the next reading deselects the rows that the table hides
+            table.search = ""
+            table.filters = {}
         table.selected_ids = codes
         self.tabs.current_index = 1  # the stations, with their chart
         self._follow()

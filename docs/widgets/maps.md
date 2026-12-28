@@ -396,4 +396,6 @@ for the hour that a slider picks
 (`uv run --extra pyside6 python -m examples.uberpickups --backend qt`, or `web`). The
 [world earthquakes example](../../src/examples/earthquakes/dashboard.py) shows the 5,000 strongest
 of the events that its filters select, colored by their depth and sized by their magnitude. The
-pointer over an event shows its magnitude, depth, and place.
+pointer over an event shows its magnitude, depth, and place. The
+[Vélib' example](../../src/examples/velib.py) colors the districts of Paris by their share of empty
+stations, under the stations in alarm.

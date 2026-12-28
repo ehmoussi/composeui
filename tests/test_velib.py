@@ -38,6 +38,7 @@ if TYPE_CHECKING:
     from typing_extensions import Self
 
 SAMPLE = Path(velib.__file__).with_name("velib-sample.json.gz")
+OUTLINES = SAMPLE.with_name("velib-districts.json.gz")
 START = datetime(2026, 12, 19, 7, tzinfo=timezone.utc)  # 08:00 in Paris
 
 
@@ -49,16 +50,22 @@ class Feed:
             recorded = json.load(sample)
         self.information: dict[str, Any] = recorded["station_information"]
         self.statuses: list[dict[str, Any]] = recorded["station_status"]
+        with gzip.open(OUTLINES, "rt", encoding="utf-8") as outlines:
+            self.districts: Any = json.load(outlines)
         self.position = 0
         self.error: Optional[Callable[[], Exception]] = None
         self.reads = 0
+        self.districts_reads = 0
         self._lock = threading.Lock()  # the service's thread reads while the test changes
 
-    def read_json(self, name: str) -> Any:
+    def read_json(self, url: str) -> Any:
         with self._lock:
+            if url == velib.DISTRICTS:
+                self.districts_reads += 1
+                return self.districts
             if self.error is not None:
                 raise self.error()  # a new one at each read, as a real failure
-            if name == "station_information.json":
+            if url == velib.FEED + "station_information.json":
                 return self.information
             self.reads += 1
             return self.statuses[self.position]
@@ -321,6 +328,40 @@ def test_a_reading_that_the_feed_gives_again_changes_nothing() -> None:
     assert supervision.situation is situation
 
 
+def test_a_district_takes_its_share_of_empty_stations_without_those_closed() -> None:
+    ring = [(2.3, 48.8), (2.4, 48.8), (2.4, 48.9)]
+    outlines = [cui.MapArea(polygons=[[ring]], key=number) for number in (1, 16, 20)]
+    stations = (
+        station("1001", 0, 20, renting=False),
+        station("16001", 0, 20),
+        station("16002", 20, 0),
+        station("16003", 5, 5),
+        station("16107", 5, 5),
+        station("20001", 3, 3),
+        station("21016", 0, 20),  # in the suburbs
+    )
+    assert [each.district for each in stations] == [1, 16, 16, 16, 16, 20, None]
+    supervision = Supervision()
+    supervision.add(reading(0, *stations))
+    assert list(supervision.situation.districts) == []
+
+    supervision.draw_districts(outlines)  # their outlines come after the first reading
+
+    assert [(area.value, area.text) for area in supervision.situation.districts] == [
+        (None, "District 1: 0 of 0 stations empty"),
+        (0.25, "District 16: 1 of 4 stations empty"),
+        (0, "District 20: 0 of 1 stations empty"),
+    ]
+    supervision.add(reading(1, station("16001", 0, 20), station("16002", 0, 20)))
+    assert [area.value for area in supervision.situation.districts] == [None, 1, None]
+
+    supervision = Supervision()
+    supervision.draw_districts(outlines)  # before the first reading, which then colors them
+    assert list(supervision.situation.districts) == []
+    supervision.add(reading(0, *stations))
+    assert [area.value for area in supervision.situation.districts] == [None, 0.25, 0]
+
+
 def test_the_history_keeps_the_last_readings_with_a_gap_where_a_station_was_missing(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -414,8 +455,8 @@ def test_the_feed_is_asked_compressed_and_read_either_way(
 
     monkeypatch.setattr(velib, "urlopen", answer)
 
-    assert velib.read_json("station_status.json") == {"ttl": 60}
-    assert requests == [(velib.FEED + "station_status.json", "gzip", 30)]
+    assert velib.read_json("https://example.org/feed.json") == {"ttl": 60}
+    assert requests == [("https://example.org/feed.json", "gzip", 30)]
 
 
 def _end(view: VelibView) -> None:
@@ -570,6 +611,73 @@ def test_the_map_and_the_table_share_the_stations_selected(
     stations.table.selected_ids = [other]
     stations.table.selection_changed.emit([other])  # as the user's selection does
     assert places.selected_keys == [other]
+
+
+def test_a_click_on_a_district_shows_its_stations_alone(dashboard: VelibView, feed: Feed) -> None:
+    places, stations = dashboard.overview.places, dashboard.tabs.stations.row
+    dashboard.jobs.wait(until=lambda: places.areas != [])
+    assert len(places.areas) == 20
+    inside, outside = (
+        next(code for code in _codes(feed) if code.startswith(district))
+        for district in ("160", "180")
+    )
+    stations.table.search = "no station has this name"
+    stations.table.selected_ids = [inside, outside]
+    stations.table.selection_changed.emit([inside, outside])  # as the user's selection does
+
+    places.click_at(48.852, 2.262, None)  # in the 16th, beside its stations
+
+    source = stations.table.source
+    assert source is not None
+    expected = sum(int(code) // 1000 == 16 for code in _codes(feed))
+    assert stations.table.count_text == f"{expected} of {source.count():,}"
+    assert dashboard.tabs.current_index == 1
+    assert list(stations.table.selected_ids) == [inside]
+    assert places.selected_keys == [inside, 16]
+    # the user can remove the filter
+    assert "district" in stations.table.filterable_columns
+
+    # a station of the district keeps the filter; the table shows one of another district again
+    markers = [point for point in places.points if isinstance(point, cui.MapMarker)]
+    for in_district in (True, False):
+        place = next(each for each in markers if str(each.key).startswith("16") is in_district)
+        places.click_at(place.latitude, place.longitude, place)
+        assert stations.table.filters == ({"district": "16"} if in_district else {})
+        assert place.key in stations.table.selected_ids
+        assert (16 in places.selected_keys) is in_district
+
+    # another district replaces it, and a second click shows every station again
+    stations.table.selected_ids = []
+    stations.table.selection_changed.emit([])  # as the user's selection does
+    for latitude, longitude, district in ((48.852, 2.262, [16]), (48.892, 2.345, [18])):
+        places.click_at(latitude, longitude, None)
+        assert places.selected_keys == district
+    places.click_at(48.892, 2.345, None)
+    assert places.selected_keys == []
+    assert stations.table.filters == {}
+
+    places.click_at(48.892, 2.345, None)
+    stations.table.filters = {}  # as the user does in the table's bar
+    assert places.selected_keys == []
+
+
+def test_the_districts_not_read_leave_the_stations_and_are_read_at_a_later_reading(
+    feed: Feed,
+) -> None:
+    outlines, feed.districts = feed.districts, {"error": "maintenance"}
+    with _dashboard() as dashboard:
+        _wait_for(dashboard, f"Stations at {feed.time(0)}")
+        assert dashboard.overview.places.points != []
+        assert dashboard.overview.places.areas == []
+
+        feed.districts = outlines
+        feed.go_to(1)
+
+        dashboard.jobs.wait(until=lambda: dashboard.overview.places.areas != [])
+        reads = feed.districts_reads
+        feed.go_to(2)
+        _wait_for(dashboard, f"Stations at {feed.time(2)}")
+        assert feed.districts_reads == reads  # once they are read
 
 
 def _codes(feed: Feed) -> list[str]:
