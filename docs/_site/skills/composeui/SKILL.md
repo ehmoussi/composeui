@@ -95,7 +95,13 @@ the ComposeUI view that the class subclasses, such as `SliderView`, or `FormSlid
 row. They don't show a direct subclass of `View` or `FormRowView`: check `renders(DialView)`.
 The page refuses other sites, `eval` and WebAssembly by default: copy libraries into the folder. If
 the script can't do without, give `WebWidget(needs=PageNeeds(images_from=[...]))`, and the same in
-`WebSettings(page_needs=...)`. Ask the user before you add a need there.
+`WebSettings(page_needs=...)`. Ask the user before you add a need there. To draw the cells of a
+`RecordTableView` with a script, such as a small curve, write
+`Column("history", "Last day", text=last_value, web=WebCell("my_app.line", ...))`, where
+`WebCell` takes the `folder` and `script` of a `WebWidget`. The script exports
+`mount(element, cell)` and reads `cell.value` (JSON) and `cell.text`. It only shows the cell: no
+`update`, no `set`, and the column can't be `editable` or have a `widget`. Qt and Textual show the
+`text`.
 
 ## Find what ComposeUI already has
 

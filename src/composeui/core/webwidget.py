@@ -1,8 +1,9 @@
-"""A widget that a script of the app, or of a package, draws on the web page.
+"""A widget, or a table's cells, that a script of the app or of a package draws on the web page.
 
 Give a `WebWidget` to `define_view` to show a view on the web with your own JavaScript. The
 script gets the view's fields, and changes the fields that the view lets it change
-(`JS_TWO_WAY`). See "Writing a JavaScript widget" in the user guide.
+(`JS_TWO_WAY`). Give a `WebCell` to `Column.web` to draw the cells of a table's column.
+See "Writing a JavaScript widget" in the user guide.
 """
 
 from __future__ import annotations
@@ -12,13 +13,15 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, Callable, Final
 
 import attrs
+from typing_extensions import override
 
 from composeui.core._files import folder_file
+from composeui.core.registry import add_web_widget
 
 if TYPE_CHECKING:
     from collections.abc import Iterable
 
-__all__ = ["JS_TWO_WAY", "PageNeeds", "WebWidget"]
+__all__ = ["JS_TWO_WAY", "PageNeeds", "WebCell", "WebWidget"]
 
 #: Field metadata key for a field that the script of a `WebWidget` can change: True. The view
 #: needs a signal named after the field, such as ``value_changed`` for ``value``, which emits
@@ -185,6 +188,25 @@ class WebWidget:
                 kinds = " or ".join(sorted(suffixes))
                 msg = f"{name!r} isn't a {kinds} file of the widget's folder {self.folder}"
                 raise ValueError(msg)
+
+
+@attrs.frozen
+class WebCell(WebWidget):
+    """The script that draws the cells of a table's column on the web, such as a small curve.
+
+    Give it to `Column.web`. `key` names it as a view's ``renderer_key`` does: a name with a dot,
+    which starts with the package's name in a package. The other arguments are those of
+    `WebWidget`. Raise `ValueError` for a key without a dot, and when a view, or a cell of another
+    folder, already has the key.
+    """
+
+    key: str
+
+    @override
+    def __attrs_post_init__(self) -> None:
+        super().__attrs_post_init__()
+        # its folder: a cell made again, as a reload does, replaces the one before
+        add_web_widget(self.key, self, f"the WebCell of {self.folder}")
 
 
 def check_web_widget(cls: type[Any], two_way: list[str], signals: set[str]) -> None:

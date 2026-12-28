@@ -226,6 +226,8 @@ assert files.rows == [["small.txt", "171 B"], ["mesh.med", "3.4 KiB"]]
 - **No edits.** The user's text can't go back to the value. So a column with `text` refuses
   `editable=True`, and the widgets that read or change the cell's text: check boxes,
   comboboxes, and paths. A button or a link shows the text.
+- **A drawing on the web.** A script of the app can draw the value instead, such as a small curve:
+  see [Draw the cells of a table](../user-guide/javascript-widgets.md#draw-the-cells-of-a-table).
 
 ### How cells and headers look
 

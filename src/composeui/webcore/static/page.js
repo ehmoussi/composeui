@@ -128,7 +128,7 @@
     var widgets = window.ComposeUI.widgets;
     if (widgets !== undefined) {
       widgets.sync();
-    } else if (document.querySelector("[data-web-widget]") !== null) {
+    } else if (document.querySelector("[data-web-widget], [data-web-cell]") !== null) {
       loadLibrary(widgetsLoader, /** @type {string} */ (PAGE_SCRIPT.dataset.widgets), syncWidgets);
     }
   }
@@ -3073,7 +3073,8 @@
     new MutationObserver(function (changes) {
       /* what a script draws in its own widget, maybe at each move of the mouse */
       if (changes.every(function (change) {
-        return /** @type {Element} */ (change.target).closest("[data-web-widget]") !== null;
+        var target = /** @type {Element} */ (change.target);
+        return target.closest("[data-web-widget], [data-web-cell]") !== null;
       })) return;
       syncInvalidFields();
       syncSidebarToggles();

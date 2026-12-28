@@ -24,7 +24,11 @@ from composeui.core._views.base import view_fields
 from composeui.core.registry import RendererType
 from composeui.core.renderer import RendererContainer
 from composeui.webcore._renderers.forms import WebFormLabelRenderer
-from composeui.webcore._renderers.webwidget import RefusedValueError, WebWidgetRenderer
+from composeui.webcore._renderers.webwidget import (
+    RefusedValueError,
+    WebWidgetRenderer,
+    cell_json,
+)
 from composeui.webcore.changes import collect_dirty
 from composeui.webcore.headers import page_policy
 from composeui.webcore.webapplication import WebApplication
@@ -619,3 +623,91 @@ def test_the_page_s_policy_opens_only_to_what_the_app_agreed_to() -> None:
         " connect-src 'self' https://tile.openstreetmap.org; base-uri 'none'; form-action 'self';"
         " frame-ancestors 'none'"
     )
+
+
+@attrs.frozen
+class _History:
+    unit: str
+    values: Any
+
+
+@attrs.frozen
+class _Sensor:
+    name: str
+    history: _History
+
+
+def _last(history: _History) -> str:
+    return f"{history.values[-1]} < 9"
+
+
+_SPARKLINE = cui.WebCell(
+    "tests_cells.line",
+    folder=Path(__file__).parent.parent / "knob_files",
+    script="knob.js",
+    needs=cui.PageNeeds(workers=True),
+)
+
+
+@cui.define_view
+class _SensorsMainView(cui.MainView):
+    sensors: cui.RecordTableView[_Sensor] = cui.child(
+        cui.RecordTableView[_Sensor],
+        columns=[
+            cui.Column("name", "Name", sortable=True),
+            cui.Column("history", "History", text=_last, web=_SPARKLINE),
+        ],
+        records=[
+            _Sensor("a", _History("bar", [1.5, float("nan")])),
+            _Sensor("b", _History("bar", [2.0, 3.0])),
+        ],
+    )
+
+
+def _sensors_page(needs: cui.PageNeeds) -> str:
+    settings = cui.WebSettings(page_needs=needs)
+    app = WebApplication(build_main_view=_SensorsMainView, settings=settings)
+    with _Browser(app.create_starlette_app()) as client:
+        html: str = client.get("/").text
+        return html
+
+
+def test_a_cell_that_a_script_draws_holds_its_value_and_its_text() -> None:
+    html = unescape(_sensors_page(cui.PageNeeds(workers=True)))
+
+    # a missing measure doesn't stop the page: JSON has no NaN
+    assert 'data-value="{"unit":"bar","values":[1.5,null]}">nan < 9</div>' in html
+    assert 'data-value="{"unit":"bar","values":[2.0,3.0]}">3.0 < 9</div>' in html
+    assert html.count('data-script="/_composeui/widget-files/tests_cells.line/knob.js"') == 2
+
+
+def test_a_cell_of_a_sorted_table_holds_the_value_of_its_own_row() -> None:
+    main_view = _SensorsMainView()
+    main_view.sensors.sort_column = 0
+    main_view.sensors.sort_descending = True
+    settings = cui.WebSettings(page_needs=cui.PageNeeds(workers=True))
+    app = WebApplication(build_main_view=lambda: main_view, settings=settings)
+    with _Browser(app.create_starlette_app()) as client:
+        html = unescape(client.get("/").text)
+    assert html.index('[2.0,3.0]}">3.0') < html.index('[1.5,null]}">nan')
+
+
+def test_a_cell_s_script_gets_numpy_s_values() -> None:
+    """Records often come from a frame, whose cells hold NumPy's numbers and arrays."""
+    np = pytest.importorskip("numpy")
+    assert cell_json(np.int64(3)) == "3"
+    assert cell_json({"values": np.array([1.5, np.nan])}) == '{"values":[1.5,null]}'
+    with pytest.raises(TypeError, match="set is not JSON serializable"):
+        cell_json({"values": {1}})
+
+
+def test_a_cell_shows_its_text_until_the_app_agrees_to_what_its_script_needs(
+    caplog: pytest.LogCaptureFixture, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr("composeui.webcore._renderers.webwidget._REFUSED", set())
+
+    html = _sensors_page(cui.PageNeeds())
+    assert "data-web-cell" not in html
+    assert "3.0 &lt; 9</td>" in html
+    (message,) = _errors(caplog)
+    assert message.startswith("The WebCell 'tests_cells.line' doesn't show")

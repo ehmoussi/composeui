@@ -7,7 +7,11 @@
    the view's fields, and `view.set(name, value)` changes one, a JS_TWO_WAY one only.
 
    The element that the script draws in stays as long as the view's own does. The hidden ones
-   beside it hold the fields' values: an answer swaps those that changed. */
+   beside it hold the fields' values: an answer swaps those that changed.
+
+   The script of a table's cell (see `WebCell`) exports `mount(element, cell)`, whose `cell` holds
+   the cell's `value` and `text`. A new value makes a new drawing, so there is no `update`. The
+   cell's text shows until the script draws, and again if it fails. */
 (function () {
   /**
    * @typedef {{update?: (view: WidgetView, changed: Set<string>) => unknown,
@@ -19,9 +23,18 @@
    *   parts: Map<string, Element>, changed: Set<string>}} Widget
    *   `loading`: until `mount` is over; `parts`: the hidden elements read, by field;
    *   `changed`: the fields that `update` has yet to show
+   * @typedef {{element: HTMLElement, place: HTMLElement | null, drawn: Drawn, key: string,
+   *   state: "drawn" | "failed" | "removed"}} Cell
+   *   `place`: what the script draws in, once loaded; `drawn`: or about to be
+   * @typedef {{mount: (element: HTMLElement, cell: {value: unknown, text: string}) => unknown}}
+   *   CellModule
    */
   /** @type {Map<HTMLElement, Widget>} by the element that the script draws in */
   var widgets = new Map();
+  /** @type {Map<HTMLElement, Cell>} by the element that holds the cell's text */
+  var cells = new Map();
+  /** @type {Map<string, Promise<CellModule>>} by address: one import for a column's cells */
+  var cellModules = new Map();
   /** @type {Map<string, Promise<void>>} by address */
   var stylesheets = new Map();
   var FILES = "/_composeui/widget-files/";
@@ -36,6 +49,8 @@
   /* the pauses before a file that didn't load is asked again: a short cut of the network
      doesn't take the widget away until the page is loaded again */
   var RETRY_PAUSES_MS = [500, 1000, 2000];
+  /** @type {Map<string, number>} how many times each file didn't load, by address */
+  var loadFailures = new Map();
   /**
    * @template T
    * @param {string} url @param {(address: string) => Promise<T>} load @param {number} [failures]
@@ -43,12 +58,16 @@
    */
   function loadRetrying(url, load, failures) {
     var count = failures || 0;
-    // a module whose import failed stays failed at its address: another one asks again
-    var address = count === 0 ? url : url + "?retry=" + count;
+    /* a module whose import failed stays failed at its address: another one asks again, also for
+       a widget that shows later */
+    var failed = loadFailures.get(url) || 0;
+    var address = failed === 0 ? url : url + "?retry=" + failed;
     return load(address).catch(function (error) {
       /* `import` gives a `TypeError` for a file that didn't come: another error is the
          script's own, which comes again */
-      if (count === RETRY_PAUSES_MS.length || !(error instanceof TypeError)) throw error;
+      if (!(error instanceof TypeError)) throw error;
+      loadFailures.set(url, failed + 1);
+      if (count === RETRY_PAUSES_MS.length) throw error;
       return new Promise(function (resolve) {
         window.setTimeout(resolve, RETRY_PAUSES_MS[count]);
       }).then(function () { return loadRetrying(url, load, count + 1); });
@@ -126,7 +145,7 @@
     widget.element.setAttribute("aria-busy", "false");
     /** @type {HTMLElement} */ (widget.root.querySelector(":scope > [role=alert]")).hidden = false;
   }
-  /** @param {Widget} widget */
+  /** @param {Widget | Cell} widget */
   function end(widget) {
     try {
       if (widget.drawn.remove) widget.drawn.remove();
@@ -205,7 +224,93 @@
     }).catch(function (error) { fail(widget, error); });
     return widget;
   }
+  /** @param {HTMLElement} element @returns {Promise<CellModule>} */
+  function loadCellModule(element) {
+    var url = checkedUrl(/** @type {string} */ (element.dataset.script));
+    var loading = cellModules.get(url);
+    if (loading === undefined) {
+      /** @type {string[]} */
+      var styles = JSON.parse(/** @type {string} */ (element.dataset.stylesheets));
+      loading = Promise.all(styles.map(checkedUrl).map(loadStylesheet)).then(function () {
+        return loadRetrying(url, function (address) { return import(address); });
+      });
+      cellModules.set(url, loading);
+      loading.catch(function () { cellModules.delete(url); });  // the next cells ask again
+    }
+    return loading;
+  }
+  /** @param {HTMLElement} element @returns {Cell} */
+  function startCell(element) {
+    var text = /** @type {string} */ (element.textContent);
+    var className = element.className;
+    /** @type {Cell} */
+    var cell = {element: element, place: null, drawn: {}, state: "drawn", key: cellKey(element)};
+    Promise.resolve().then(function () {
+      return loadCellModule(element);
+    }).then(function (module) {
+      if (cell.state === "removed") return {};
+      var value = JSON.parse(/** @type {string} */ (element.dataset.value));
+      cell.place = document.createElement("div");
+      showPlace(cell);
+      return module.mount(cell.place, {value: value, text: text});
+    }).then(function (drawn) {
+      cell.drawn = /** @type {Drawn | undefined} */ (drawn) || {};
+      if (cell.state === "removed") end(cell);
+    }).catch(function (error) {
+      console.error("The cell " + element.dataset.script + " failed:", error);
+      if (cell.state === "removed") return;
+      cell.state = "failed";
+      cell.element.className = className;
+      if (cell.place !== null) cell.place.replaceWith(text);
+    });
+    return cell;
+  }
+  /** @param {HTMLElement} element @returns {string} what the script draws the cell from */
+  function cellKey(element) {
+    var data = element.dataset;
+    return JSON.stringify([data.script, data.value, element.textContent]);
+  }
+  /** @param {Cell} cell */
+  function showPlace(cell) {
+    if (cell.place === null) return;
+    cell.element.className = "";  // its text's: a drawing isn't cut at the width of a text
+    cell.element.replaceChildren(cell.place);
+  }
+  /* a click on a row draws the table again: a cell that shows the same thing keeps its drawing,
+     so that the table doesn't blink */
+  function syncCells() {
+    /** @type {Map<string, Cell[]>} */
+    var left = new Map();
+    cells.forEach(function (cell, element) {
+      if (element.isConnected) return;
+      cells.delete(element);
+      if (cell.state === "failed") return;
+      var same = left.get(cell.key);
+      if (same === undefined) left.set(cell.key, [cell]);
+      else same.push(cell);
+    });
+    document.querySelectorAll("[data-web-cell]").forEach(function (found) {
+      var element = /** @type {HTMLElement} */ (found);
+      if (cells.has(element)) return;
+      var kept = left.size === 0 ? undefined : (left.get(cellKey(element)) || []).pop();
+      if (kept === undefined) {
+        cells.set(element, startCell(element));
+        return;
+      }
+      kept.element = element;
+      showPlace(kept);
+      cells.set(element, kept);
+    });
+    left.forEach(function (same) {
+      same.forEach(function (cell) {
+        cell.state = "removed";
+        end(cell);
+        cell.drawn = {};
+      });
+    });
+  }
   function sync() {
+    syncCells();
     widgets.forEach(function (widget, element) {
       if (element.isConnected) return;
       widgets.delete(element);

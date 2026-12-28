@@ -21,7 +21,10 @@ backends' modules included, can change in any release without an entry here.
   gets the view's fields, and can change those marked with `JS_TWO_WAY`. It can also draw the field
   of a form row. A subclass of a view of ComposeUI, such as `FormSliderView`, shows as that view on
   Qt and Textual. A script that needs more than the page allows, such as images of another site,
-  says so with `PageNeeds`, and the app agrees in `WebSettings(page_needs=...)`. See
+  says so with `PageNeeds`, and the app agrees in `WebSettings(page_needs=...)`. A script can also
+  draw the cells of a column of a `RecordTableView`, such as a small curve, with
+  `Column(..., web=WebCell("my_app.line", folder=..., script="line.js"))`. Qt and Textual show the
+  cell's text. See
   [Writing a JavaScript widget](https://ehmoussi.github.io/composeui/user-guide/javascript-widgets.html).
 - On Qt, a view of another package that draws with OpenGL can share an app with a `MeshView`, on the
   same page or on another one. A Qt app now imports the packages of its views before its first

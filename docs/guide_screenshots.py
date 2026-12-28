@@ -480,6 +480,16 @@ def _documented_examples(card: str) -> list[Example]:
             web_action=_turn_needle_too_far,
         ),
         Example(
+            "javascript-cells",
+            partial(
+                guide.sample, "javascript-widgets", "Draw the cells of a table", "SensorsMainView"
+            ),
+            backends=("web",),
+            window=(400, 300),
+            web_target=card,
+            web_ready="[data-web-cell] svg >> nth=1",
+        ),
+        Example(
             "mesh-field",
             partial(guide.sample, "meshes", "Fields", "view"),
             backends=("web",),

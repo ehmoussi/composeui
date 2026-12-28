@@ -1,4 +1,4 @@
-"""The route of the files that a script of the app or of a package uses (`WebWidget`).
+"""The route of the files that a script of the app or of a package uses (`WebWidget`, `WebCell`).
 
 The browser asks for each one again at each page, as it can change while the server runs, and gets
 it only when it changed. The address holds no version: a script names its other files by their
