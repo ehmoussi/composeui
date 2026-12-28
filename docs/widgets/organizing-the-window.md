@@ -8,10 +8,10 @@ columns, and grids, see [Laying out views](../user-guide/laying-out-views.md).
 ## Pages
 
 A `Router` shows one page at a time. It adds a toolbar with an entry per page, or a side list
-(see [Pages in a side list](#pages-in-a-side-list)). Each page is
-a `PageView` with:
+(see [Pages in a side list](#pages-in-a-side-list)). A page can hold pages too (see
+[Pages inside a page](#pages-inside-a-page)). Each page is a `PageView` with:
 
-- a `route`: a unique name made of letters, digits, `_`, and `-`;
+- a `route`: a name, unique in its router, made of letters, digits, `_`, and `-`;
 - a `page_title`: its entry in the toolbar.
 
 | Qt | Textual | Web |
@@ -100,7 +100,8 @@ app with three pages: Overview, Sequences, and Report.
 A page can show one record of many, such as one run among the runs. A query says which one:
 `navigate("run", {"run": "42"})` shows the page on the route `run`, and the page reads the
 query in its router's `current_query`. A new query on the same page is a change too:
-`route_changed` emits the route again. The toolbar's entries show their pages without a query.
+`route_changed` emits the route again. The main toolbar's entries show their pages without a
+query.
 
 Each navigation adds an entry to the history, which Back leaves. A choice that only refines what
 the page shows, such as a run chosen in a list, can replace the current entry instead:
@@ -414,6 +415,130 @@ buttons at the top of its sidebar. The web shows a menu at the top of the sideba
 In [`src/examples/earthquakes/application.py`](../../src/examples/earthquakes/application.py),
 the pages are listed above the filters, under the sections Catalogue and Review, and the Sequences
 page shows the number of sequences left to review.
+
+### Pages inside a page
+
+A page can hold a router of its own, for example the tables and the charts of the results. Declare
+it as any other view of the page:
+
+```python
+import composeui as cui
+
+
+@cui.define_view
+class TablesPage(cui.PageView):
+    route = "tables"
+    page_title = "Tables"
+
+    summary: cui.TableView = cui.child(
+        cui.TableView,
+        headers=["Pipe", "Flow"],
+        rows=[["Main pipe", "12.4"], ["Branch pipe", "3.1"]],
+    )
+
+
+@cui.define_view
+class ChartsPage(cui.PageView):
+    route = "charts"
+    page_title = "Charts"
+
+    flow: cui.ChartView = cui.child(cui.ChartView, title="Flow")
+
+
+@cui.define_view
+class ResultPages(cui.Router):
+    tables: TablesPage = cui.child(TablesPage)  # Results opens on it
+    charts: ChartsPage = cui.child(ChartsPage)
+
+
+@cui.define_view
+class ResultsPage(cui.PageView):
+    route = "results"
+    page_title = "Results"
+
+    pages: ResultPages = cui.child(ResultPages)
+
+
+@cui.define_view
+class HomePage(cui.PageView):
+    route = "home"
+    page_title = "Home"
+
+    latest: cui.LinkView = cui.child(
+        cui.LinkView, text="Charts of run 42", route="results/charts", query={"run": "42"}
+    )
+
+
+@cui.define_view
+class Pages(cui.Router):
+    home: HomePage = cui.child(HomePage)
+    results: ResultsPage = cui.child(ResultsPage)
+
+
+@cui.define_view
+class AppMainView(cui.MainView):
+    pages: Pages = cui.child(Pages)
+```
+
+The entries of the inner pages show in a second row, below the entries of the main pages, while
+Results is shown:
+
+| Qt | Textual | Web |
+| --- | --- | --- |
+| ![Tables and Charts in a second toolbar, below Home and Results](../images/guide/inner-pages-qt.png) | ![The same two entries in a second row of the terminal](../images/guide/inner-pages-textual.png) | ![Tables and Charts as underlined tabs below the page header](../images/guide/inner-pages-web.png) |
+
+- **A route with several parts.** `results/charts` is the route of an inner page, for `navigate` on
+  the main router, a `LinkView`, a `Crumb` and a cell's link. On the web, its address is
+  `/results/charts?run=42`. The route `results` alone opens the first inner page.
+- **`navigate` of the inner router** takes the route inside it, such as `charts`, and shows the
+  pages around it too. The main router's `current_path` gives the whole route shown.
+- **One query for all.** The routers of the page shown have the same `current_query`. An entry of
+  an inner page keeps it: the user stays on run 42 from the charts to the tables. An entry of a main
+  page clears it. `navigate` of an inner router keeps it too while its page shows, unless you give
+  another one.
+- **`route_changed`** emits on each router whose page changed, the outer one first. A new query
+  emits on each router of the page shown.
+- **Back and Forward** show the inner pages again too.
+
+Two layers of pages are enough for most apps. With more, the user has more places to look at before
+the content. When an inner page holds a router too, one row replaces the inner toolbars: a
+breadcrumb. It shows on every page of Results, also on those without a third layer. A click on the
+title of an inner page lists the pages beside it. A click on the first title, the main page's, shows
+its first inner page:
+
+| Qt | Textual | Web |
+| --- | --- | --- |
+| ![Results, Charts, Flow in a row below Home and Results, in place of the second toolbar](../images/guide/page-trail-qt.png) | ![The same breadcrumb in the terminal](../images/guide/page-trail-textual.png) | ![The breadcrumb below the page header, with the list of Pressure and Flow open](../images/guide/page-trail-web.png) |
+
+Qt docks each row as a toolbar below the window's toolbars, and opens the list of a title as a menu.
+Textual shows a row of texts below its toolbar. The web shows the rows below the page header. On a
+wide screen, they stay there while the page scrolls.
+
+To choose another display, set `navigation` on the first router inside the page:
+
+- **`PageNavigation.AUTO`,** the default, shows a toolbar with two layers, and the breadcrumb with
+  three or more.
+- **`PageNavigation.TOOLBAR`** always shows a toolbar for each inner router.
+- **`PageNavigation.BREADCRUMB`** always shows the breadcrumb, also with two layers.
+- **`PageNavigation.NONE`** shows nothing. The app's own links show the pages. The main view's
+  router can use it too.
+
+```python
+import composeui as cui
+
+
+@cui.define_view
+class ResultPages(cui.Router):
+    navigation = cui.PageNavigation.BREADCRUMB
+```
+
+The deeper routers follow this choice. A deeper router can only hide its entries, with `NONE`: then
+its page's title stays in the breadcrumb, without a list. The main view's router can't be a
+`BREADCRUMB`, and only it can be a `SIDE_LIST`.
+
+A page has at most one router, in its views or in their rows and columns. A second one raises
+`ValueError`. A router in a tab or in a dialog is apart: its pages have no such route, and no
+address on the web.
 
 ## More about organizing the window
 

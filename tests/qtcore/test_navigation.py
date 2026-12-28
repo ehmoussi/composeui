@@ -47,6 +47,7 @@ from composeui.core.view import (
     ButtonView,
     InputView,
     MainView,
+    PageNavigation,
     Router,
     SourceColumn,
     SourceTableView,
@@ -59,13 +60,16 @@ from composeui.qtcore._renderers.actions import QtActionRenderer
 from composeui.qtcore._renderers.navigation import QtMainRenderer, QtMainWindow
 from composeui.qtcore.qtapplication import _telling_outdated
 from composeui.qtcore.qtrenderer import QtWidgetRenderer
-from composeui.qtcore.widgets.qpageentry import QPageEntry
+from composeui.qtcore.widgets.qpageentry import QPageEntry, QPageToolBar
+from composeui.qtcore.widgets.qpagetrail import QPageCrumb
 from composeui.qtcore.widgets.qsidebar import QSidebar
 from tests.downloading import ReportMainView
+from tests.innerpages import PlainResultPages, ResultPages, inner_pages_view
 from tests.markdown import HelpMainView
 from tests.opening import HELP_URL, OpeningMainView
 from tests.pages import (
     PagesMainView,
+    PagesRouter,
 )
 from tests.pipeform import PipeMainView
 from tests.sidebar import SidebarMainView, SideListMainView
@@ -788,3 +792,149 @@ def test_an_app_whose_click_an_upgraded_database_refuses_goes_on_and_says_to_res
         " Restart the app, or ask the person who runs it to."
     )
     assert "DatabaseVersionError" in done.stderr
+
+
+def test_back_shows_again_the_page_inside_a_page(qtbot: QtBot) -> None:
+    view = inner_pages_view(ResultPages)
+    view.render(RendererType.QT)
+    window = _qt_widget(view)
+    qtbot.addWidget(window)
+    window.show()
+    with qtbot.waitActive(window):
+        window.activateWindow()
+    view.router.navigate("results/charts/flow")
+    view.router.navigate("results/tables")
+    _press(qtbot, window, QKeySequence.StandardKey.Back)
+    assert view.router.current_path == "results/charts/flow"
+    _press(qtbot, window, QKeySequence.StandardKey.Back)
+    assert view.router.current_path == "home"
+
+
+def test_the_shortcut_of_a_page_inside_a_page_works_while_the_outer_one_shows(
+    qtbot: QtBot,
+) -> None:
+    view = inner_pages_view(ResultPages)  # in the breadcrumb, whose lists are closed
+    view.router.results.pages.pages[1].action.shortcut = "Ctrl+G"
+    view.render(RendererType.QT)
+    window = _qt_widget(view)
+    qtbot.addWidget(window)
+    window.show()
+    with qtbot.waitActive(window):
+        window.activateWindow()
+    view.router.navigate("results")
+    qtbot.keyClick(window, Qt.Key.Key_G, Qt.KeyboardModifier.ControlModifier)
+    assert view.router.current_path == "results/charts/pressure"
+    view.router.navigate("home")
+    qtbot.keyClick(window, Qt.Key.Key_G, Qt.KeyboardModifier.ControlModifier)
+    assert view.router.current_path == "home"
+
+
+def test_a_page_inside_a_page_is_built_the_first_time_it_shows(qtbot: QtBot) -> None:
+    view = inner_pages_view(PlainResultPages)
+    view.render(RendererType.QT)
+    qtbot.addWidget(_qt_widget(view))
+    charts = view.router.results.pages.pages[1]
+    view.router.navigate("results")
+    assert charts.renderer is None
+    view.router.navigate("results/charts")
+    assert charts.renderer is not None
+
+
+@define_view
+class _NoEntriesPages(PagesRouter):
+    navigation = PageNavigation.NONE
+
+
+@define_view
+class _NoEntriesMainView(MainView):
+    app_title = "No entries"
+    extension = ".none"
+
+    router: _NoEntriesPages = child(_NoEntriesPages)
+
+
+def test_a_router_without_navigation_shows_its_pages_and_no_entry(qtbot: QtBot) -> None:
+    view = _NoEntriesMainView()
+    view.render(RendererType.QT)
+    window = _qt_widget(view)
+    qtbot.addWidget(window)
+    window.show()
+    assert window.findChildren(QPageToolBar) == []
+    view.router.navigate("results")
+    assert _widget(view.router.results.total).isVisible()
+
+
+def test_the_views_of_a_page_inside_a_page_line_up_with_those_around_it(qtbot: QtBot) -> None:
+    view = inner_pages_view(PlainResultPages)
+    view.render(RendererType.QT)
+    window = _qt_widget(view)
+    qtbot.addWidget(window)
+    window.show()
+    link = _widget(view.router.home.link)
+    outer = link.mapTo(window, link.rect().topLeft()).x()
+    view.router.navigate("results/tables")
+    inner = view.router.results.pages
+    assert isinstance(inner, PlainResultPages)
+    label = _widget(inner.tables.label)
+    assert label.mapTo(window, label.rect().topLeft()).x() == outer
+
+
+def test_the_page_shown_is_bold_at_the_end_of_the_breadcrumb_only(qtbot: QtBot) -> None:
+    view = inner_pages_view(ResultPages)
+    view.render(RendererType.QT)
+    window = _qt_widget(view)
+    qtbot.addWidget(window)
+    window.show()
+
+    def bold() -> list[str]:
+        crumbs = window.findChildren(QPageCrumb)
+        return [crumb.text() for crumb in crumbs if crumb.isVisible() and crumb.font().bold()]
+
+    view.router.navigate("results/charts/flow")
+    qtbot.waitUntil(lambda: bold() == ["Flow"])
+    view.router.navigate("results/tables")
+    qtbot.waitUntil(lambda: bold() == ["Tables"])
+
+
+def test_a_page_hidden_since_the_breadcrumb_listed_it_is_not_shown(qtbot: QtBot) -> None:
+    view = inner_pages_view(ResultPages)
+    view.render(RendererType.QT)
+    window = _qt_widget(view)
+    qtbot.addWidget(window)
+    window.show()
+    view.router.navigate("results/tables")
+    QApplication.processEvents()  # the window places the breadcrumb
+    (crumb,) = [each for each in window.findChildren(QPageCrumb) if each.text() == "Tables"]
+    assert crumb.list_menu is not None
+    crumb.list_menu.popup(window.mapToGlobal(window.rect().center()))
+    charts = crumb.list_menu.actions()[1]
+    assert charts.text() == "Charts"
+    view.router.results.pages.pages[1].action.is_visible = False  # e.g. by a job
+    qtbot.mouseClick(
+        crumb.list_menu,
+        Qt.MouseButton.LeftButton,
+        pos=crumb.list_menu.actionGeometry(charts).center(),
+    )
+    assert view.router.current_path == "results/tables"
+
+
+def test_a_click_on_a_title_of_the_breadcrumb_opens_its_list(qtbot: QtBot) -> None:
+    view = inner_pages_view(ResultPages)
+    view.render(RendererType.QT)
+    window = _qt_widget(view)
+    qtbot.addWidget(window)
+    window.show()
+    view.router.navigate("results/tables")
+    QApplication.processEvents()  # the window places the breadcrumb
+    (crumb,) = [each for each in window.findChildren(QPageCrumb) if each.text() == "Tables"]
+    menu = crumb.list_menu
+    assert menu is not None
+
+    def pick() -> None:
+        place = menu.actionGeometry(menu.actions()[1]).center()
+        qtbot.mouseClick(menu, Qt.MouseButton.LeftButton, pos=place)
+
+    # the click waits until its list closes
+    menu.aboutToShow.connect(lambda: QTimer.singleShot(0, pick))
+    qtbot.mouseClick(crumb, Qt.MouseButton.LeftButton)
+    assert view.router.current_path == "results/charts/pressure"

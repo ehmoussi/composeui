@@ -26,6 +26,7 @@ from typing_extensions import assert_never, override
 
 from composeui.core._views.base import FilledView, filled_view, filled_views, may_fill
 from composeui.core._views.dialogs import dialogs_in
+from composeui.core._views.navigation import outer_router
 from composeui.core.registry import RendererType
 from composeui.core.view import (
     Align,
@@ -38,6 +39,7 @@ from composeui.core.view import (
     ListView,
     Orientation,
     PageView,
+    Router,
     SplitterView,
     TabPage,
     TabView,
@@ -134,9 +136,12 @@ def _add_content_widget(
         _adopt_dialogs(view, widget)
         return
     _adopt_dialogs(view, layout.parentWidget())
-    if isinstance(view, (PageView, FormView)) and not isinstance(view, GroupFormView):
-        # a page insets its own views, and a plain form its rows, with its layout's margins
-        layout.addWidget(widget)
+    is_inner_router = isinstance(view, Router) and outer_router(view) is not None
+    is_plain_form = isinstance(view, FormView) and not isinstance(view, GroupFormView)
+    if isinstance(view, PageView) or is_plain_form or is_inner_router:
+        # a page insets its own views, a plain form its rows, with its layout's margins, and the
+        # pages of a router inside a page their views, in line with those around the router
+        layout.addWidget(widget, stretch)
     else:
         # inset like a plain form's rows
         inset = QVBoxLayout()

@@ -4,12 +4,15 @@ from __future__ import annotations
 
 import enum
 import functools
+import re
+import weakref
 from collections import deque
 from collections.abc import Callable
 from typing import (
     TYPE_CHECKING,
     ClassVar,
     Final,
+    Literal,
     Optional,
     TypeVar,
 )
@@ -28,8 +31,17 @@ from composeui.core._views.base import (
     emit_if_made,
     main_view_of,
 )
-from composeui.core._views.containers import _ROUTE_PATTERN, PageView
+from composeui.core._views.containers import (
+    _ROUTE_PATTERN,
+    ExpanderView,
+    GridView,
+    HorizontalView,
+    PageView,
+    SplitterView,
+    VerticalView,
+)
 from composeui.core._views.dialogs import dialogs_in
+from composeui.core._views.forms import FormView
 from composeui.core.registry import RendererType, renders_on_demand
 from composeui.core.signal import Signal, SignalNoArgs
 from composeui.core.translation import (
@@ -43,6 +55,10 @@ if TYPE_CHECKING:
 
 #: the query key that the web backend's addresses take for their tab's session
 TAB_QUERY: Final = "tab"
+
+#: what a link's route can be: a page's, then those of the pages inside it, such as
+#: ``results/charts``
+ROUTE_PATH_PATTERN: Final = re.compile(rf"{_ROUTE_PATTERN.pattern}(?:/{_ROUTE_PATTERN.pattern})*")
 
 _T = TypeVar("_T")
 
@@ -58,11 +74,21 @@ def _checked_query(query: Mapping[str, _T], owner: str) -> dict[str, _T]:
 class PageNavigation(enum.Enum):
     """Where a router shows the entries of its pages, which the user picks a page from."""
 
-    #: a row at the top of the window, or in the web page's header
+    #: a row, as `TOOLBAR`. For the routers inside a page, one breadcrumb, as `BREADCRUMB`, once
+    #: a page of theirs holds a router too
+    AUTO = enum.auto()
+    #: a row at the top of the window, or in the web page's header. For the routers inside a
+    #: page, a row each, below it
     TOOLBAR = enum.auto()
     #: a column at the top of the main view's `SidebarView`, the pages grouped by their
-    #: `PageView.section`
+    #: `PageView.section`. Not for a router inside a page
     SIDE_LIST = enum.auto()
+    #: for the routers inside a page only: one row below the window's toolbar, with the title
+    #: of the page that each router shows. A click on the title of an inner router's page lists
+    #: that router's pages
+    BREADCRUMB = enum.auto()
+    #: nowhere: links, a `BreadcrumbView` or code show the pages
+    NONE = enum.auto()
 
 
 @define_view
@@ -72,20 +98,29 @@ class Router(View):
     Its page fields are the pages, in the entries' order. It starts on the first page;
     triggering a page's `action` navigates to the page, and only the shown page's action
     is checked. Pages can't be added or removed once built.
+
+    A page can hold a router of its own, among its views or in their layouts: its pages are
+    inside the page, on routes such as ``results/charts``. The `navigation` of this first
+    router inside the page says where the entries show of all the routers inside it. A router
+    in a tab or in a dialog is apart: its pages have no such route.
     """
 
     _renderer_key = "router"
     #: where the entries of the pages show; a subclass sets it:
-    #: ``navigation = PageNavigation.SIDE_LIST``, which needs a `SidebarView` in the main view
-    navigation: ClassVar[PageNavigation] = PageNavigation.TOOLBAR
+    #: ``navigation = PageNavigation.SIDE_LIST``, which needs a `SidebarView` in the main
+    #: view. A router deeper than the first one inside a page follows that one, but for
+    #: ``PageNavigation.NONE``, which hides its own entries
+    navigation: ClassVar[PageNavigation] = PageNavigation.AUTO
 
     #: the shown page's route; change it with `navigate`. Navigation, not study data:
     #: never saved, loaded or reset
     current_route: str = attrs.field(default="", metadata={OMIT: True})
     #: what the shown page shows, such as ``{"run": "42"}``; change it with `navigate`. On
-    #: the web, it is the query of the page's address. Navigation too, as `current_route`
+    #: the web, it is the query of the page's address. The routers inside the page shown hold
+    #: the same one. Navigation too, as `current_route`
     current_query: dict[str, str] = attrs.field(factory=dict, metadata={OMIT: True})
-    #: a different page is shown, or the same page with another `current_query`, by its route
+    #: a different page of this router is shown, or the same page with another
+    #: `current_query`, by its route. A router inside a page emits its own, after this one
     route_changed: Signal[str] = attrs.Factory(Signal[str])
     #: how many calls of `navigate` run: a callback of `route_changed` may navigate again
     _navigations: int = attrs.field(
@@ -101,6 +136,24 @@ class Router(View):
     #: whether the history gets an entry for it (`_adds_entry`)
     _settled: list[Callable[[bool], None]] = attrs.field(
         factory=list, init=False, repr=False, eq=False, metadata={OMIT: True}
+    )
+    #: called once the routers hold the page shown, before `route_changed`: a renderer shows
+    #: the entries of the routers inside it
+    _shown: list[Callable[[], None]] = attrs.field(
+        factory=list, init=False, repr=False, eq=False, metadata={OMIT: True}
+    )
+    #: the router that has the page holding this one, weak as a view's parent; None for none
+    _outer: Optional[Callable[[], Optional[Router]]] = attrs.field(
+        default=None, init=False, repr=False, eq=False, metadata={OMIT: True}
+    )
+    #: the router inside each page that holds one, by the page's route
+    _inner: dict[str, Router] = attrs.field(
+        factory=dict, init=False, repr=False, eq=False, metadata={OMIT: True}
+    )
+    #: its page changed and `route_changed` wasn't emitted yet: a callback of an outer router
+    #: may show another page first
+    _is_unannounced: bool = attrs.field(
+        default=False, init=False, repr=False, eq=False, metadata={OMIT: True}
     )
 
     @override
@@ -119,6 +172,17 @@ class Router(View):
                 msg = f"Two pages of {type(self).__name__} have the route {page.route!r}."
                 raise ValueError(msg)
             routes.add(page.route)
+            inner = _router_in(page)
+            if inner is not None:
+                if inner.navigation is PageNavigation.SIDE_LIST:
+                    msg = (
+                        f"{type(inner).__name__}, inside {type(page).__name__}, can't list its"
+                        " pages in the sidebar (PageNavigation.SIDE_LIST): only the main view's"
+                        " router can."
+                    )
+                    raise ValueError(msg)
+                inner._outer = weakref.ref(self)  # noqa: SLF001 (this class's)
+                self._inner[page.route] = inner
             page.action.is_checkable = True
             page.action.triggered.connect(functools.partial(self.navigate, page.route))
         if len(self.pages) > 0:
@@ -138,10 +202,25 @@ class Router(View):
         """Get the page on `route`, or None if no page has it."""
         return next((page for page in self.pages if page.route == route), None)
 
+    @property
+    def current_path(self) -> str:
+        """Get the route of the page shown, with those of the pages shown inside it.
+
+        Such as ``results/charts``: `navigate` shows the page on it again. It is
+        `current_route` for a page without a router inside it.
+        """
+        routes = [router.current_route for router in shown_routers(self)]
+        return "/".join(route for route in routes if route)  # none on a router without pages
+
     def navigate(
         self, route: str, query: Optional[Mapping[str, str]] = None, *, replace: bool = False
     ) -> None:
         """Show the page on `route`, with `query` as `current_query` (none by default).
+
+        A route such as ``results/charts`` shows the page ``charts`` of the router inside the
+        page ``results``. ``results`` alone shows the first page inside it. On a router inside
+        a page, `route` starts from this router: the outer pages show too, and without
+        `query`, the pages keep the current one if this router already shows.
 
         The page is a new entry of the history, which Back leaves; with `replace`, it
         replaces the current one, e.g. for a choice that only refines what the page shows.
@@ -152,28 +231,81 @@ class Router(View):
         Raise `ValueError` if no page has the route, or if the query holds ``"tab"``, which
         the web's addresses take.
         """
-        if self.page(route) is None:
-            routes = [page.route for page in self.pages]
-            msg = f"{type(self).__name__} has no page on {route!r}, only on {routes}."
-            raise ValueError(msg)
-        new_query = _checked_query(query or {}, "A query")
-        is_changed = route != self.current_route or new_query != self.current_query
+        root = outermost_router(self)
+        if query is None and root is not self and _is_among(self, shown_routers(root)):
+            query = self.current_query
+        path = path_inside(self, route)
+        root._navigate(path, query or {}, replace=replace)  # noqa: SLF001 (this class's)
+
+    def _navigate(self, path: str, query: Mapping[str, str], *, replace: bool) -> None:
+        """Show the pages on `path`, from this router, which no page holds."""
+        steps = self._steps(path)
+        new_query = _checked_query(query, "A query")
+        before = (self.current_path, self.current_query)
         # first: the route's change shows the page, which reads its query
-        self.current_query = new_query
-        self._show(route)
+        for router, route in steps:
+            if (route, new_query) != (router.current_route, router.current_query):
+                router._is_unannounced = True  # noqa: SLF001 (this class's)
+            router.current_query = dict(new_query)
+        # the inner pages first: an outer page is built as it then stands
+        for router, route in reversed(steps):
+            router._show(route)  # noqa: SLF001 (this class's)
+        is_changed = (self.current_path, self.current_query) != before
+        for show in self._shown:
+            show()
         if self._navigations == 0:
             self._adds_entry = False
         if is_changed and not replace:
             self._adds_entry = True
         self._navigations += 1
         try:
-            if is_changed:
-                self.route_changed.emit(route)
+            self._announce([router for router, _ in steps])
         finally:
             self._navigations -= 1
             if self._navigations == 0:
                 for callback in self._settled:
                     callback(self._adds_entry)
+
+    def _announce(self, routers: list[Router]) -> None:
+        """Emit `route_changed` of each of `routers` whose page changed, the outer ones first."""
+        for router in routers:
+            # a callback of an outer router may have shown another page, and told this router's
+            # change; else the next navigation to this page tells it
+            if router._is_unannounced and _is_among(router, shown_routers(self)):  # noqa: SLF001 (this class's)
+                router._is_unannounced = False  # noqa: SLF001 (this class's)
+                router.route_changed.emit(router.current_route)
+
+    def has_path(self, path: str) -> bool:
+        """Tell whether a page is on `path`, such as ``results/charts``, from this router."""
+        try:
+            self._steps(path)
+        except ValueError:
+            return False
+        return True
+
+    def _steps(self, path: str) -> list[tuple[Router, str]]:
+        """Get the routers that show the page on `path`, each with its page's route.
+
+        Past `path`, each router inside the page shows its first one.
+        """
+        steps: list[tuple[Router, str]] = []
+        routes = deque(path.split("/"))
+        router: Optional[Router] = self
+        while router is not None and (len(routes) > 0 or len(router.pages) > 0):
+            route = routes.popleft() if len(routes) > 0 else router.pages[0].route
+            if router.page(route) is None:
+                known = [page.route for page in router.pages]
+                msg = f"{type(router).__name__} has no page on {route!r}, only on {known}."
+                raise ValueError(msg)
+            steps.append((router, route))
+            router = router._inner.get(route)  # noqa: SLF001 (this class's)
+        if len(routes) > 0:
+            msg = (
+                f"{type(self).__name__} has no page on {path!r}:"
+                f" {'/'.join(route for _, route in steps)!r} holds no router."
+            )
+            raise ValueError(msg)
+        return steps
 
     @override
     def _render_children(self, renderer_type: RendererType) -> None:
@@ -200,6 +332,140 @@ class Router(View):
         for page in self.pages:
             page.action.is_checked = page.route == route
         self.current_route = route
+
+
+#: the views that lay out a page's own views: a router in one is inside the page
+_LAYOUTS: Final = (
+    HorizontalView,
+    VerticalView,
+    GridView,
+    SplitterView,
+    ExpanderView,
+    FormView,
+)
+
+
+def _router_in(page: PageView) -> Optional[Router]:
+    """Get the router among the views of `page` and in their layouts; None without one.
+
+    Not one in a tab, which shows with its tab only, nor in a dialog. No other view is read: each
+    session of a web app comes here for each of its pages. Raise `ValueError` for
+    two: a route such as ``results/charts`` couldn't tell which one has the page.
+    """
+    found: Optional[Router] = None
+    views = deque(page.content_views)
+    while len(views) > 0:
+        view = views.popleft()
+        if isinstance(view, Router):
+            if found is not None:
+                msg = (
+                    f"{type(page).__name__} holds two routers, {type(found).__name__} and"
+                    f" {type(view).__name__}: a page can hold one."
+                )
+                raise ValueError(msg)
+            found = view
+        elif isinstance(view, _LAYOUTS):
+            views.extend(view.children_views)
+    return found
+
+
+def outer_router(router: Router) -> Optional[Router]:
+    """Get the router that has the page holding `router`; None for a router in no page."""
+    return None if router._outer is None else router._outer()  # noqa: SLF001 (this module's)
+
+
+def outermost_router(router: Router) -> Router:
+    """Get the router whose pages hold `router`, at any depth, and that no page holds."""
+    while (outer := outer_router(router)) is not None:
+        router = outer
+    return router
+
+
+def path_inside(router: Router, route: str) -> str:
+    """Get the route, from the outermost router, of the page of `router` on `route`."""
+    routes = [route]
+    while (outer := outer_router(router)) is not None:
+        inner = outer._inner.items()  # noqa: SLF001 (this module's)
+        routes.append(next(outer_route for outer_route, held in inner if held is router))
+        router = outer
+    return "/".join(reversed(routes))
+
+
+def _is_among(router: Router, routers: Iterable[Router]) -> bool:
+    return any(other is router for other in routers)
+
+
+def shown_routers(router: Router) -> list[Router]:
+    """Get `router`, then the one inside the page it shows, and so on."""
+    routers: list[Router] = []
+    shown: Optional[Router] = router
+    while shown is not None:
+        routers.append(shown)
+        shown = shown._inner.get(shown.current_route)  # noqa: SLF001 (this module's)
+    return routers
+
+
+def inner_routers(router: Router) -> list[Router]:
+    """Get the routers inside the pages of `router`, at any depth, each after its outer one."""
+    routers: list[Router] = []
+    for inner in router._inner.values():  # noqa: SLF001 (this module's)
+        routers += [inner, *inner_routers(inner)]
+    return routers
+
+
+#: where the entries of a router show, `PageNavigation.AUTO` decided
+EntriesPlace = Literal[
+    PageNavigation.TOOLBAR,
+    PageNavigation.SIDE_LIST,
+    PageNavigation.BREADCRUMB,
+    PageNavigation.NONE,
+]
+
+
+def entries_place(router: Router) -> EntriesPlace:
+    """Get where the entries of `router` show: the first router inside a page decides for it all.
+
+    With `PageNavigation.BREADCRUMB`, a router without entries (`lists_pages`) still shows the
+    title of its page.
+    """
+    first: Optional[Router] = None  # the first one inside the outermost router's page
+    current = router
+    while (outer := outer_router(current)) is not None:
+        first, current = current, outer
+    place = router.navigation if first is None else first.navigation
+    if place is PageNavigation.AUTO:
+        is_deep = first is not None and len(first._inner) > 0  # noqa: SLF001 (this module's)
+        return PageNavigation.BREADCRUMB if is_deep else _row_of(router)
+    return _row_of(router) if place is PageNavigation.TOOLBAR else place
+
+
+def _row_of(router: Router) -> EntriesPlace:
+    """Get the place of a router among those with a row each: none for one without entries."""
+    return PageNavigation.TOOLBAR if lists_pages(router) else PageNavigation.NONE
+
+
+def lists_pages(router: Router) -> bool:
+    """Tell whether `router` shows the entries of its pages."""
+    return router.navigation is not PageNavigation.NONE
+
+
+def shown_rows(router: Router) -> tuple[list[Router], list[Router]]:
+    """Get the routers inside the page of `router` shown, by how their entries show below its own.
+
+    First those with a row each, then the steps of the breadcrumb: `router` itself, then those
+    inside its page; none without a breadcrumb.
+    """
+    rows: list[Router] = []
+    steps: list[Router] = []
+    for inner in shown_routers(router)[1:]:
+        place = entries_place(inner)
+        if len(inner.pages) == 0:
+            continue
+        if place is PageNavigation.TOOLBAR:
+            rows.append(inner)
+        elif place is PageNavigation.BREADCRUMB:
+            steps.append(inner)
+    return rows, [router, *steps] if len(steps) > 0 else []
 
 
 #: the pages that Back reaches, at most, as in a browser's tab
@@ -245,7 +511,7 @@ class NavigationHistory:
             self._is_replaying = False
 
     def _entry(self) -> tuple[str, dict[str, str]]:
-        return (self._router.current_route, dict(self._router.current_query))
+        return (self._router.current_path, dict(self._router.current_query))
 
     def _note_shown(self, adds_entry: bool) -> None:
         entry = self._entry()
@@ -310,9 +576,10 @@ def _check_link_query(_view: LinkView, _attribute: object, query: Mapping[str, s
 
 def _check_route(_owner: object, attribute: attrs.Attribute[str], route: str) -> None:
     """Refuse a route that no page can have, which would make a wrong address."""
-    if route and _ROUTE_PATTERN.fullmatch(route) is None:
+    if route and ROUTE_PATH_PATTERN.fullmatch(route) is None:
         msg = (
-            f"{attribute.name} is {route!r}: a route is made of letters, digits, '_' and '-' only."
+            f"{attribute.name} is {route!r}: a route is made of letters, digits, '_' and '-'"
+            " only, with a '/' before the route of a page inside another."
         )
         raise ValueError(msg)
 
@@ -324,8 +591,9 @@ class LinkView(View):
     The query says what the page shows, such as ``{"run": "42"}``: the page reads it in
     `Router.current_query`. On the web, the link has the page's address, such as
     ``/runs?run=42``: a middle click, or a click with Ctrl, opens it in a new tab of the
-    browser, which `WebSettings.session_per_tab` gives a session of its own. Without a
-    route, a click only emits `clicked`, as a button's does.
+    browser, which `WebSettings.session_per_tab` gives a session of its own. A route such as
+    ``results/charts`` shows a page inside another one (see `Router`). Without a route, a
+    click only emits `clicked`, as a button's does.
     """
 
     _renderer_key = "link"

@@ -12,9 +12,20 @@ from typing_extensions import assert_never, override
 from composeui.core._views.actions import THEME_TEXT, scheme_text
 from composeui.core._views.base import filled_view
 from composeui.core._views.main import LOG_OUT_TEXT
-from composeui.core._views.navigation import address_of
+from composeui.core._views.navigation import (
+    address_of,
+    entries_place,
+    inner_routers,
+    lists_pages,
+    outer_router,
+    outermost_router,
+    path_inside,
+    shown_routers,
+    shown_rows,
+)
 from composeui.core.renderer import MainRenderer
 from composeui.core.view import (
+    ActionView,
     BreadcrumbView,
     ColorScheme,
     DialogView,
@@ -209,6 +220,157 @@ def page_path(route: str, query: Mapping[str, str] | None = None) -> str:
     return address_of(route, query or {})
 
 
+class WebPageBarsRenderer(WebRenderer[Router]):
+    """The rows below the header: the entries of the routers inside the page shown.
+
+    A row of links per router, or one breadcrumb for them all (`entries_place`). A fragment of
+    its own, apart from the router's, that a navigation swaps whole: its links hold the page's
+    query. Its element stays without any row, for the next page's.
+    """
+
+    _role = "page_bars"
+
+    @property
+    @override
+    def is_enabled(self) -> bool:
+        # as their entries: a router disabled, its pages' content, still lets the user leave them
+        return True
+
+    def mark_changed(self) -> None:
+        """Swap the rows with the next answer."""
+        self._mark_dirty(self._view, self.widget_id, None)
+
+    def holds_entry(self, action: ActionView) -> bool:
+        """Tell whether `action` is of a page of a router inside a page."""
+        return all(page.action is not action for page in self._view.pages)
+
+    def names(self, action: ActionView) -> bool:
+        """Tell whether the rows have the title of the page of `action`.
+
+        As an entry, as a crumb, or as the name of a row for screen readers (`_row_html`).
+        """
+        titles = [router.current_page for router in shown_routers(self._view)]
+        return self.lists(action) or any(
+            page is not None and page.action is action for page in titles
+        )
+
+    def lists(self, action: ActionView) -> bool:
+        """Tell whether the rows show the entry of `action` now."""
+        rows, steps = shown_rows(self._view)
+        return any(
+            page.action is action
+            for router in (*rows, *(step for step in steps[1:] if lists_pages(step)))
+            for page in router.pages
+        )
+
+    @override
+    def _root_attributes(self, *, oob: bool) -> Markup:
+        # the router's own `is_visible` and tooltip are its pages'
+        swap = Markup(' hx-swap-oob="true"') if oob else ""
+        return Html('id="{}"{} data-cui="{}"').format(self.widget_id, swap, self._role)
+
+    @override
+    def to_html(self, *, oob: bool = False) -> Markup:
+        rows, steps = shown_rows(self._view)
+        content = Markup("").join(self._row_html(router) for router in rows)
+        if len(steps) > 0:
+            content += self._trail_html(steps)
+        # below the header, which sticks at the top (3.5rem): on a wide screen, where it takes one
+        # line, the rows stay with it. Over the page, for the lists that open from them
+        return Html("<div {}{}>{}</div>").format(
+            self._root_attributes(oob=oob),
+            Markup(
+                ' class="relative z-10 border-b border-base-300 bg-base-100 px-4 lg:sticky'
+                ' lg:top-14"'
+            )
+            if content
+            else "",
+            content,
+        )
+
+    def _links(self, router: Router, placement: Placement) -> Markup:
+        links: list[Markup] = []
+        for page in router.pages:
+            renderer = page.action.renderer
+            assert isinstance(renderer, WebActionRenderer)  # rendered with its router
+            renderer.placement = placement
+            renderer.list_holder = self
+            renderer.href = page_path(path_inside(router, page.route), self._view.current_query)
+            links.append(renderer.to_html())
+        return Markup("").join(links)
+
+    def _row_html(self, router: Router) -> Markup:
+        outer = outer_router(router)
+        page = None if outer is None else outer.current_page
+        assert page is not None  # the page that holds it
+        return Html(
+            '<nav aria-label="{}" data-cui="inner_page_tabs" class="tabs tabs-border tabs-sm'
+            ' flex-nowrap overflow-x-auto">{}</nav>'
+        ).format(page.title, self._links(router, Placement.PAGE))
+
+    def _trail_html(self, steps: list[Router]) -> Markup:
+        items: list[Markup] = []
+        for index, router in enumerate(steps):
+            page = router.current_page
+            assert page is not None  # a step's router has pages
+            is_last = index == len(steps) - 1
+            path = path_inside(router, router.current_route)
+            current = Markup(' aria-current="page"') if is_last else ""
+            # the outermost router's entries are in the header or in the sidebar
+            if index > 0 and lists_pages(router):
+                item = Html(
+                    '<div class="dropdown" data-fit-dropdown>'
+                    '<div tabindex="0" role="button" class="btn btn-ghost btn-sm gap-1 px-2 {}"'
+                    ' aria-haspopup="menu"><span{}>{}</span>'
+                    '<span class="opacity-60">{}</span></div>'
+                    '<ul tabindex="0" class="menu dropdown-content z-30 mt-1 w-max min-w-40'
+                    ' rounded-box border border-base-300 bg-base-100 p-2 shadow-lg"'
+                    " data-close-dropdown>{}</ul></div>"
+                ).format(
+                    "" if is_last else "font-normal",
+                    current,
+                    page.title,
+                    _icon("chevron"),
+                    self._links(router, Placement.SIDE),
+                )
+            elif is_last:
+                item = Html('<span class="px-2 text-xs font-semibold"{}>{}</span>').format(
+                    current, page.title
+                )
+            else:
+                item = Html(
+                    '<a class="btn btn-ghost btn-sm px-2 font-normal"{link}'
+                    ' hx-post="/_composeui/widget/{widget_id}"'
+                    " hx-vals='{values}' hx-swap=\"none\">{title}</a>"
+                ).format(
+                    link=link_attributes(page_path(path, self._view.current_query)),
+                    widget_id=self.widget_id,
+                    values=json.dumps({"event": "show", "path": path}),
+                    title=page.title,
+                )
+            separator = (
+                Markup('<span aria-hidden="true" class="opacity-50">\u203a</span>')
+                if index > 0
+                else ""
+            )
+            items.append(Html('<li class="flex items-center">{}{}</li>').format(separator, item))
+        return Html(
+            '<nav aria-label="Breadcrumb" data-cui="page_trail">'
+            '<ol class="flex flex-wrap items-center py-1">{}</ol></nav>'
+        ).format(Markup("").join(items))
+
+    @override
+    def dispatch(self, event: str, form: Mapping[str, str]) -> None:
+        if event != "show":
+            super().dispatch(event, form)  # raises
+        path = form.get("path", "")
+        _, steps = shown_rows(self._view)
+        if path not in {path_inside(step, step.current_route) for step in steps}:
+            self.mark_changed()  # a stale page: as the breadcrumb now is
+            return
+        self._view.navigate(path, self._view.current_query)
+
+
 class WebRouterRenderer(WebRenderer[Router]):
     """The current page, and the toolbar of the pages' links.
 
@@ -216,7 +378,9 @@ class WebRouterRenderer(WebRenderer[Router]):
     `is_visible` to the page. An app's many pages don't weigh on each response, nor the
     browser's page. Navigating swaps the router, so the page left goes, and the page
     shown comes as it stands now. The toolbar has no fragment of its own: the main
-    renderer puts it in the header, and each link swaps on its own.
+    renderer puts it in the header, and each link swaps on its own. The entries of the routers
+    inside the pages show below the header (`WebPageBarsRenderer`), which the outermost router
+    holds.
     """
 
     _role = "router"
@@ -226,6 +390,8 @@ class WebRouterRenderer(WebRenderer[Router]):
     def __init__(self, view: Router) -> None:
         super().__init__(view)
         self._refresh_dispatcher["current_route"] = self._refresh_current_route
+        #: the rows below the header; None on a router inside a page, or without one inside
+        self.bars: WebPageBarsRenderer | None = None
         #: the pages built, the most recently shown first
         self._shown: list[WebPageRenderer] = []
         #: the page shown as the session's last answer went out: the browser's, whose posts
@@ -249,19 +415,44 @@ class WebRouterRenderer(WebRenderer[Router]):
         if self._target is not None:
             self._target.routers.add(self)
         # the children are rendered first: make each page's action a link to it
-        navigation = self._view.navigation
-        if navigation is PageNavigation.TOOLBAR:
+        place = entries_place(self._view)
+        if place is PageNavigation.TOOLBAR:
             placement = Placement.PAGE
-        elif navigation is PageNavigation.SIDE_LIST:
+        elif place is PageNavigation.SIDE_LIST or place is PageNavigation.BREADCRUMB:
             placement = Placement.SIDE
+        elif place is PageNavigation.NONE:
+            placement = Placement.OMITTED
         else:  # pragma: no cover
-            assert_never(navigation)
+            assert_never(place)
+        self._render_bars()
+        is_inner = outer_router(self._view) is not None
         for page in self._view.pages:
             if page.route == self._view.current_route:
                 self._note_shown(page)
             assert isinstance(page.action.renderer, WebActionRenderer)
             page.action.renderer.placement = placement
             page.action.renderer.href = page_path(page.route)
+            page.action.renderer.find_bars = self._find_bars
+            if is_inner:
+                self._adopt([page.action])  # freed with its page
+
+    def _render_bars(self) -> None:
+        """Make the rows below the header, on the outermost router of an app that has them."""
+        router = self._view
+        is_outermost = outer_router(router) is None
+        if self.bars is None and is_outermost and len(inner_routers(router)) > 0:
+            self.bars = WebPageBarsRenderer(router)
+            self.bars.render()
+            router._shown.append(self.bars.mark_changed)  # noqa: SLF001 (the router's own hook)
+
+    def bars_html(self) -> Markup:
+        """Get the rows below the header, for the whole page; empty for an app without them."""
+        return Markup("") if self.bars is None else self.bars.to_html()
+
+    def _find_bars(self) -> WebPageBarsRenderer | None:
+        """Get the rows that show its pages, once the outermost router is rendered, the last."""
+        renderer = outermost_router(self._view).renderer
+        return renderer.bars if isinstance(renderer, WebRouterRenderer) else None
 
     @staticmethod
     def _no_change(_view: Router, _rendered_object: str, _value: object) -> None:
@@ -347,6 +538,9 @@ class WebRouterRenderer(WebRenderer[Router]):
         ).format(lists)
 
     def toolbar_html(self) -> Markup:
+        """Get the header's links to the pages; empty when the sidebar lists them, or nothing."""
+        if entries_place(self._view) is not PageNavigation.TOOLBAR:
+            return Markup("")
         links = Markup("").join(
             page.action.renderer.to_html()
             for page in self._view.pages
@@ -493,6 +687,7 @@ def _router_of(main_view: MainView) -> Router | None:
 def check_routes(main_view: MainView) -> None:
     """Raise `ValueError` if a page of the main view's router has an address the backend uses."""
     router = _router_of(main_view)
+    # only the first part of an address can be the backend's: the others follow a page's
     if any(page.route == INTERNAL_ROUTE for page in (router.pages if router else [])):
         msg = f"The web backend uses the address of the route {INTERNAL_ROUTE!r}: rename it."
         raise ValueError(msg)
@@ -686,7 +881,7 @@ class WebMainRenderer(MainRenderer[MainView, str]):
         menus: list[str] = []
         toolbars: list[str] = []
         content: list[str] = []
-        toolbar = ""
+        toolbar = bars = Markup("")
         sidebar: WebSidebarRenderer | None = None
         filled = filled_view(self._view)
         for child_view in self._view.children_views:
@@ -708,13 +903,9 @@ class WebMainRenderer(MainRenderer[MainView, str]):
             elif isinstance(child_view.renderer, WebSidebarRenderer):
                 sidebar = child_view.renderer
             else:
-                if (
-                    child_view is self.router
-                    and isinstance(child_view.renderer, WebRouterRenderer)
-                    and self.router.navigation is PageNavigation.TOOLBAR
-                ):
-                    # else the sidebar lists the pages
+                if isinstance(child_view.renderer, WebRouterRenderer):
                     toolbar = child_view.renderer.toolbar_html()
+                    bars = child_view.renderer.bars_html()
                 content.append(_column_html([child_view], filled))
         # the pages' toolbar wraps to a row of its own on a narrow screen
         wrap = " flex-wrap" if toolbar else ""
@@ -768,7 +959,7 @@ class WebMainRenderer(MainRenderer[MainView, str]):
                 join2=Markup("").join(menus),
                 user_menu=self.user_menu_html(),
                 THEME_MENU=theme_menu_html(self._view.tr),
-                value2=sidebar.drawer_html(main) if sidebar else main,
+                value2=sidebar.drawer_html(bars + main) if sidebar else bars + main,
                 status_bar=self._status_html(),
                 dialogs_html=self._dialogs_html(),
             ),

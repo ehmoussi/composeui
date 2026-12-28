@@ -14,13 +14,12 @@ pytest.importorskip("httpx2" if sys.version_info >= (3, 11) else "httpx")
 
 from typing import TYPE_CHECKING
 
+from composeui.core.application import WebSettings
 from composeui.webcore.page import PAGE_VERSION, VERSION_HEADER
-from tests.webcore.support import _Browser
+from tests.webcore.support import _Browser, _HelloApp
 
 if TYPE_CHECKING:
     from starlette.testclient import TestClient
-
-    from tests.webcore.support import _HelloApp
 
 #: what htmx sends from a page before this version: its addresses had no `/_composeui`
 _OLDER_HTMX = {"HX-Request": "true"}
@@ -56,17 +55,15 @@ def test_a_page_of_another_version_reloads_where_its_address_is_gone(
     assert answer.text == ""
 
 
-def test_the_reloaded_page_shows_the_session_that_the_older_page_s_request_made(
-    app: _HelloApp,
-) -> None:
+def test_an_older_page_s_request_leaves_no_session_beside_the_reloaded_page_s() -> None:
+    app = _HelloApp(WebSettings(max_sessions=1))
     with _Browser(app.create_starlette_app()) as browser:
-        # a cookie of no session, e.g. before the upgrade: the address of a page makes one
+        # a cookie of no session, e.g. before the upgrade
         answer = browser.get("/jobs", headers=_OLDER_HTMX)
-        browser.get("/")  # the reload
+        reloaded = browser.get("/")
 
     assert answer.headers["hx-refresh"] == "true"
-    # its cookie came with the reload's answer: no second session, left to expire
-    assert len(app.session_views) == 1
+    assert reloaded.status_code == 200  # else 503: a first session, left to expire
 
 
 @pytest.mark.parametrize(

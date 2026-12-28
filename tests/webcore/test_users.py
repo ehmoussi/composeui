@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import asyncio
-import base64
 import functools
 import secrets
 import sys
@@ -28,6 +27,7 @@ from tests.hello import HelloMainView
 from tests.webcore.support import (
     _action_id,
     _Browser,
+    _cookie_data,
     _field_id,
     _find,
     _HelloApp,
@@ -50,12 +50,6 @@ if TYPE_CHECKING:
 _USERS = WebSettings(
     user_header="Remote-User", user_name_header="Remote-Name", user_email_header="Remote-Email"
 )
-
-
-def _cookie_data(cookie: str) -> str:
-    """Get the text of Starlette's session cookie: its data, before its signature."""
-    data = cookie.split(".", maxsplit=1)[0]
-    return base64.b64decode(data + "=" * (-len(data) % 4)).decode("utf-8")
 
 
 @define_view

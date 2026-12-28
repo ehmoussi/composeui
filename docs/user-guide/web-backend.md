@@ -110,7 +110,8 @@ for a server that you start yourself, such as `uvicorn examples.velib:create_app
   the user or by code such as a job's callback, the browser's history gets the new address. So back,
   forward, bookmarks, and reloads land on that page. A route cannot be `_composeui`: the backend
   serves its own addresses under `/_composeui/`. An address that is no page's gives a 404 error, not
-  the first page.
+  the first page. A [page inside a page](../widgets/organizing-the-window.md#pages-inside-a-page) is
+  at the routes of both, such as `/results/charts`.
 - **Icons** are the image files that actions name (`action.icon = "icons/run.svg"`, the
   path that Qt reads). The backend serves them. An SVG icon is drawn in the color of the
   text, so it follows the light and dark themes: only its shape counts, as with a Lucide or

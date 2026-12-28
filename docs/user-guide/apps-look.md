@@ -241,6 +241,9 @@ These are the parts that carry a `data-cui`:
 | `brand` | The app's icon and title, in the header |
 | `page_tabs` | The tabs of the router's pages, in the header |
 | `page_list` | The list of the router's pages, at the top of the sidebar, with `PageNavigation.SIDE_LIST` |
+| `page_bars` | The rows below the header, of the [pages inside the page shown](../widgets/organizing-the-window.md#pages-inside-a-page); empty for a page without any |
+| `inner_page_tabs` | A row of tabs in `page_bars`, for each router inside the page shown |
+| `page_trail` | The breadcrumb in `page_bars`, in place of the rows of tabs |
 | `sidebar` | The sidebar |
 | `content` | The page's column, under the header |
 | `card` | The page's views, in the column, on the page itself: it has no box of its own |

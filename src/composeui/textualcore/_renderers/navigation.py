@@ -15,7 +15,16 @@ from textual_fspicker.path_filters import Filter, Filters
 from typing_extensions import assert_never, override
 
 from composeui.core._views.files import save_download
-from composeui.core._views.navigation import NavigationHistory
+from composeui.core._views.navigation import (
+    NavigationHistory,
+    entries_place,
+    inner_routers,
+    lists_pages,
+    outer_router,
+    outermost_router,
+    path_inside,
+    shown_routers,
+)
 from composeui.core.renderer import MainRenderer
 from composeui.core.view import (
     BreadcrumbView,
@@ -48,13 +57,16 @@ from composeui.textualcore.textualrenderer import (
 )
 from composeui.textualcore.widgets.composeenlarge import put_back_inside
 from composeui.textualcore.widgets.composelink import ComposeBreadcrumb, ComposeLink
+from composeui.textualcore.widgets.composemenubutton import ComposeMenuPopup
 from composeui.textualcore.widgets.composesidebar import ComposeSidebar
 from composeui.textualcore.widgets.composestatusbar import ComposeStatusBar
 from composeui.textualcore.widgets.composetoolbar import (
+    ComposeInnerToolbar,
     ComposePageList,
     ComposeToolbar,
     ComposeToolbarButton,
     ComposeToolbars,
+    ComposeTrailSeparator,
 )
 
 if TYPE_CHECKING:
@@ -63,7 +75,7 @@ if TYPE_CHECKING:
 
     from textual.widget import Widget
 
-    from composeui.core.view import Crumb, DownloadedFile, StreamContent
+    from composeui.core.view import Crumb, DownloadedFile, PageView, StreamContent
 
 
 LOGGER = logging.getLogger("COMPOSEUI")
@@ -177,6 +189,110 @@ class TextualSidebarRenderer(TextualWidgetRenderer[SidebarView, ComposeSidebar])
         self._view.toggled.emit(is_expanded)
 
 
+class _TextualPageStep:
+    """A router's step in the breadcrumb: its page's title, and the list of its pages, if any."""
+
+    def __init__(self, router: Router, *, has_list: bool) -> None:
+        self.router = router
+        self._has_list = has_list
+        self.button = ComposeToolbarButton()
+        #: before the button; hidden for the first step
+        self.separator = ComposeTrailSeparator()
+        self.button.triggered.connect(self._open)
+        for page in router.pages:
+            assert isinstance(page.action.renderer, TextualActionRenderer)
+            page.action.renderer.title_changed = functools.partial(self._change_title, page)
+
+    def show(self, *, is_shown: bool, is_first: bool, is_last: bool) -> None:
+        self.button.display = is_shown
+        self.button.set_class(is_last, "-last-crumb")
+        self.separator.display = is_shown and not is_first
+        page = self.router.current_page
+        assert page is not None  # a step's router has pages
+        self._show_title(page.title)
+
+    def _show_title(self, title: str) -> None:
+        # `Content`: the title as it is, not as Textual's markup
+        self.button.label = Content(f"{title} ▾" if self._has_list else title)
+
+    def _change_title(self, page: PageView, title: str) -> None:
+        if self.router.current_page is page:
+            app = self.button.app if self.button.is_attached else None
+            _call_on_app_thread(app, functools.partial(self._show_title, title))
+
+    def _open(self) -> None:
+        """List the router's pages under its title, or show its page as it opens."""
+        if not self._has_list:
+            root = outermost_router(self.router)
+            root.navigate(path_inside(self.router, self.router.current_route), root.current_query)
+            return
+        pages = [page for page in self.router.pages if page.action.is_visible]
+        entries: list[tuple[str, bool] | None] = [
+            (
+                f"{'✓' if page.route == self.router.current_route else ' '} {page.title}"
+                + (f"  {page.badge}" if page.badge else ""),
+                page.action.is_enabled,
+            )
+            for page in pages
+        ]
+        self.button.app.push_screen(
+            ComposeMenuPopup(entries, self.button.region), functools.partial(self._pick, pages)
+        )
+
+    @staticmethod
+    def _pick(pages: list[PageView], index: int | None) -> None:
+        if index is None:
+            return
+        action = pages[index].action
+        if action.is_enabled and action.is_visible:  # a job may have changed it since
+            action.triggered.emit()
+
+
+class _TextualPageBars:
+    """The rows below the toolbars: the entries of the routers inside the page shown.
+
+    A toolbar per router, or one breadcrumb for them all (`entries_place`). The rows of every
+    page are there from the start, as the pages are, and show with their page.
+    """
+
+    def __init__(self, router: Router) -> None:
+        self._router = router
+        self._toolbars: list[tuple[Router, ComposeToolbar]] = []
+        self._steps: list[_TextualPageStep] = []
+        for inner in inner_routers(router):
+            if len(inner.pages) == 0:
+                continue
+            place = entries_place(inner)
+            if place is PageNavigation.TOOLBAR:
+                assert isinstance(inner.renderer, TextualRouterRenderer)  # rendered with its page
+                assert isinstance(inner.renderer.entries, ComposeToolbar)
+                self._toolbars.append((inner, inner.renderer.entries))
+            elif place is PageNavigation.BREADCRUMB:
+                self._steps.append(_TextualPageStep(inner, has_list=lists_pages(inner)))
+        if len(self._steps) > 0:
+            # its entries are in a toolbar or in the sidebar
+            self._steps.insert(0, _TextualPageStep(router, has_list=False))
+        self._trail = ComposeInnerToolbar(
+            *(widget for step in self._steps for widget in (step.separator, step.button))
+        )
+        self.show()
+
+    @property
+    def widgets(self) -> list[Widget]:
+        """The rows, in the order that they show in."""
+        return [*(toolbar for _, toolbar in self._toolbars), self._trail]
+
+    def show(self) -> None:
+        """Show the rows of the page shown, and hide the others."""
+        shown = {id(router) for router in shown_routers(self._router)}
+        for router, toolbar in self._toolbars:
+            toolbar.display = id(router) in shown
+        steps = [step for step in self._steps if id(step.router) in shown]
+        for index, step in enumerate(self._steps):
+            step.show(is_shown=step in steps, is_first=index == 0, is_last=step is steps[-1])
+        self._trail.display = len(steps) > 1
+
+
 class TextualRouterRenderer(TextualWidgetRenderer[Router, ContentSwitcher]):
     """The pages, one shown at a time, and a toolbar of their actions docked at the top.
 
@@ -189,10 +305,9 @@ class TextualRouterRenderer(TextualWidgetRenderer[Router, ContentSwitcher]):
         super().__init__(view)
         #: the pages' actions: a toolbar that the main renderer docks
         #: (`PageNavigation.TOOLBAR`), or a list at the top of the main view's sidebar
-        #: (`PageNavigation.SIDE_LIST`)
+        #: (`PageNavigation.SIDE_LIST`); None when they show elsewhere, or nowhere
         self.entries: ComposeToolbar | ComposePageList | None = None
-        #: the pages shown, which the app's Back and Forward keys show again
-        self.history = NavigationHistory(view)
+        self._bars: _TextualPageBars | None = None
         # the query is the pages' to read: the window shows no address
         self._refresh_dispatcher.update(
             {"current_route": self._refresh_current_route, "current_query": self._no_address}
@@ -201,14 +316,16 @@ class TextualRouterRenderer(TextualWidgetRenderer[Router, ContentSwitcher]):
     @override
     def render(self) -> None:
         if self._rendered_object is None:
+            place = entries_place(self._view)
             buttons: list[ComposeToolbarButton] = []
             slots: list[Widget] = []
             for page in self._view.pages:
-                assert isinstance(page.action.renderer, TextualActionRenderer)
-                button = ComposeToolbarButton()
-                button.triggered.connect(page.action.triggered.emit)
-                page.action.renderer.button = button
-                buttons.append(button)
+                if place is PageNavigation.TOOLBAR or place is PageNavigation.SIDE_LIST:
+                    assert isinstance(page.action.renderer, TextualActionRenderer)
+                    button = ComposeToolbarButton()
+                    button.triggered.connect(page.action.triggered.emit)
+                    page.action.renderer.button = button
+                    buttons.append(button)
                 page_widgets = (
                     [page.renderer.widget]
                     if isinstance(page.renderer, TextualPageRenderer)
@@ -218,10 +335,10 @@ class TextualRouterRenderer(TextualWidgetRenderer[Router, ContentSwitcher]):
                 slot = Vertical(*page_widgets, id=_slot_id(page.route))
                 slot.styles.height = "auto"
                 slots.append(slot)
-            navigation = self._view.navigation
-            if navigation is PageNavigation.TOOLBAR:
-                self.entries = ComposeToolbar(*buttons)
-            elif navigation is PageNavigation.SIDE_LIST:
+            if place is PageNavigation.TOOLBAR:
+                is_inner = outer_router(self._view) is not None
+                self.entries = (ComposeInnerToolbar if is_inner else ComposeToolbar)(*buttons)
+            elif place is PageNavigation.SIDE_LIST:
                 page_list = ComposePageList(buttons)
                 self.entries = page_list
                 for page in self._view.pages:
@@ -230,11 +347,30 @@ class TextualRouterRenderer(TextualWidgetRenderer[Router, ContentSwitcher]):
                         self._show_sections, page_list, page.action
                     )
                 self._show_sections(page_list, None, "", None)
+            elif place is PageNavigation.BREADCRUMB or place is PageNavigation.NONE:
+                pass  # `_TextualPageBars` lists them, or nothing does
             else:  # pragma: no cover
-                assert_never(navigation)
+                assert_never(place)
             self._rendered_object = ContentSwitcher(
                 *slots, initial=_slot_id(self._view.current_route)
             )
+            if outer_router(self._view) is not None:
+                for page in self._view.pages:
+                    assert isinstance(page.action.renderer, TextualActionRenderer)
+                    # its key works while the page around the router shows, as on Qt
+                    page.action.renderer.menu_button = self._rendered_object
+
+    def make_bars(self) -> list[Widget]:
+        """Get the entries of the routers inside the pages, to dock below the toolbars."""
+        if len(inner_routers(self._view)) == 0:
+            return []
+        self._bars = _TextualPageBars(self._view)
+        self._view._shown.append(self._show_bars)  # noqa: SLF001 (the router's own hook)
+        return self._bars.widgets
+
+    def _show_bars(self) -> None:
+        assert self._bars is not None  # made
+        _call_on_app_thread(self._get_app(), self._bars.show)
 
     @staticmethod
     def _no_address(_view: Router, _rendered_object: ContentSwitcher, _value: object) -> None:
@@ -340,7 +476,8 @@ class TextualMainRenderer(MainRenderer[MainView, _ComposeUIApp]):
         entries = router.entries
         if isinstance(entries, ComposeToolbar):
             return [entries]
-        assert entries is not None
+        if entries is None:
+            return []
         # the main view has a sidebar (`MainView`)
         sidebar = next(
             view.renderer.widget
@@ -365,6 +502,7 @@ class TextualMainRenderer(MainRenderer[MainView, _ComposeUIApp]):
         toolbars: list[Widget] = []
         docked: list[Widget] = []
         sidebars: list[Widget] = []
+        page_bars: list[Widget] = []
         for child_view, widget in self._shown_views():
             if isinstance(child_view, StatusBar):
                 docked.append(widget)
@@ -378,12 +516,15 @@ class TextualMainRenderer(MainRenderer[MainView, _ComposeUIApp]):
             elif isinstance(child_view, SidebarView):
                 sidebars.append(widget)
             elif isinstance(child_view.renderer, TextualRouterRenderer):
-                self.history = child_view.renderer.history
+                self.history = NavigationHistory(cast("Router", child_view))
+                page_bars.extend(child_view.renderer.make_bars())
                 toolbars.extend(self._place_entries(child_view.renderer))
                 scrollable.append(widget)
             else:
                 scrollable.append(widget)
         self._dock_zones()
+        # below every toolbar, also those of later fields
+        toolbars += page_bars
         if len(toolbars) > 0:
             docked.append(ComposeToolbars(*toolbars))
         _fill(self._view)

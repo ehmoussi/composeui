@@ -218,6 +218,7 @@ from tests.horizontal import (
     ImportMainView,
     ManyButtonsMainView,
 )
+from tests.innerpages import InnerPagesMainView
 from tests.knob import KnobFormMainView, KnobMainView, KnobView
 from tests.leftpages import LeftPagesMainView
 from tests.links import LinksMainView
@@ -5846,6 +5847,34 @@ def test_back_and_forward_go_through_the_pages_shown(pages_page: Page, pages_bas
     page.go_forward()
     expect(page).to_have_url(f"{pages_base_url}/results")
     expect(total).to_be_visible()
+
+
+def test_a_list_of_the_breadcrumb_leads_to_the_pages_inside_a_page(browser: Browser) -> None:
+    app = WebApplication(build_main_view=InnerPagesMainView).create_starlette_app()
+    with _serve(app) as url, browser.new_context(base_url=url) as context:
+        page = context.new_page()
+        page.goto("/")
+        page.get_by_role("link", name="Run 42").click()
+        expect(page).to_have_url(f"{url}/results/charts/pressure?run=42")
+        expect(page.get_by_text("The pressure")).to_be_visible()
+
+        trail = page.get_by_role("navigation").filter(has_text="Charts")
+        flow = trail.get_by_role("link", name="Flow")
+        expect(flow).to_be_hidden()
+        trail.get_by_role("button", name="Pressure").click()
+        flow.click()
+        expect(page).to_have_url(f"{url}/results/charts/flow?run=42")
+        compute = page.get_by_role("button", name="Compute the flow")
+        expect(compute).to_be_visible()
+        expect(flow).to_be_hidden()  # its list closed with the page chosen
+
+        trail.get_by_role("link", name="Results").click()
+        expect(page).to_have_url(f"{url}/results/tables?run=42")
+        expect(page.get_by_text("The tables")).to_be_visible()
+
+        page.go_back()
+        expect(page).to_have_url(f"{url}/results/charts/flow?run=42")
+        expect(compute).to_be_visible()
 
 
 class _HeldResultsApp(WebApplication[PagesMainView]):

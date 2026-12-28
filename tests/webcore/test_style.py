@@ -20,6 +20,7 @@ from composeui.core.webstyle import Palette, Theme, WebStyle
 from composeui.webcore._renderers.navigation import WebMainRenderer
 from composeui.webcore.webapplication import WebApplication
 from tests.hello import HelloMainView
+from tests.innerpages import PlainResultPages, ResultPages, inner_pages_view
 from tests.pages import PagesMainView
 from tests.sidebar import SidebarMainView, SideListMainView
 from tests.webcore.support import _Browser
@@ -192,7 +193,19 @@ def test_the_server_refuses_to_start_without_the_folder(tmp_path: Path) -> None:
 
 
 #: the parts of the page that an app's stylesheet selects, as the user guide lists them
-_SHELL_HOOKS = {"header", "brand", "content", "card", "page_tabs", "page_list", "sidebar", "row"}
+_SHELL_HOOKS = {
+    "header",
+    "brand",
+    "content",
+    "card",
+    "page_tabs",
+    "page_list",
+    "page_bars",
+    "inner_page_tabs",
+    "page_trail",
+    "sidebar",
+    "row",
+}
 
 
 def test_the_page_s_parts_carry_their_hooks() -> None:
@@ -202,5 +215,12 @@ def test_the_page_s_parts_carry_their_hooks() -> None:
         main_view.render(RendererType.WEB)
         assert isinstance(main_view.renderer, WebMainRenderer)
         hooks |= set(re.findall(r'data-cui="([a-z_]+)"', main_view.renderer.page_html()))
+
+    for pages in (PlainResultPages, ResultPages):
+        inner_view = inner_pages_view(pages)
+        inner_view.router.navigate("results")
+        inner_view.render(RendererType.WEB)
+        assert isinstance(inner_view.renderer, WebMainRenderer)
+        hooks |= set(re.findall(r'data-cui="([a-z_]+)"', inner_view.renderer.page_html()))
 
     assert sorted(_SHELL_HOOKS - hooks) == []

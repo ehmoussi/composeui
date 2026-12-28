@@ -19,7 +19,7 @@ from starlette.responses import (
 
 from composeui.core import chartimage
 from composeui.core._turns import EndlessWaitError
-from composeui.core._views.containers import _ROUTE_PATTERN
+from composeui.core._views.navigation import ROUTE_PATH_PATTERN
 from composeui.core.client import building_for_browser
 from composeui.core.model import DATABASE_VERSION_MESSAGE
 from composeui.core.view import StreamContent
@@ -307,9 +307,18 @@ def _session_or_new(request: Request) -> tuple[str, WebSession, bool] | None:
         return None
     session_id, session = found
     request.scope[SESSION_SCOPE] = session
-    if not _store(request).per_tab:
-        request.session[SESSION_KEY] = session_id  # the same, but for a new session
+    _name_session(request, session_id)  # the same, but for a new session
     return session_id, session, session_id != asked
+
+
+def _name_session(request: Request, session_id: object) -> None:
+    """Have the browser's cookie name its session, but for one per tab; None for no session."""
+    if _store(request).per_tab:
+        return
+    if session_id is None:
+        request.session.pop(SESSION_KEY, None)
+    else:
+        request.session[SESSION_KEY] = session_id
 
 
 def _tab_path(request: Request, session_id: str, path: str) -> str | None:
@@ -450,22 +459,35 @@ def homepage(request: Request) -> Response:
     return _page_response(request, session, *_loaded_page(request, session))
 
 
+def _no_page(request: Request, route: str) -> Response:
+    """Answer an address that no page's route can be: not found, but for a final `/`.
+
+    That one goes to the address without it, as Starlette does for its other routes.
+    """
+    if route.endswith("/") and ROUTE_PATH_PATTERN.fullmatch(route[:-1]) is not None:
+        query = f"?{request.url.query}" if request.url.query else ""
+        # the pattern takes no first "/": never another site's address
+        return RedirectResponse(f"/{route[:-1]}{query}", status_code=307, headers=_NO_STORE)
+    return PlainTextResponse("Not Found", status_code=404, headers=_NO_STORE)
+
+
 @_loaded_again
 def page(request: Request) -> Response:
-    """Show the app on the page of the address's route (`/<route>`).
+    """Show the app on the page of the address's route, such as `/results/charts`.
 
     An address no page has is not found, rather than sent to a page: a browser asks
     for addresses of its own (e.g. `/favicon.ico`), which must not navigate. One that no
-    route can be (`_ROUTE_PATTERN`), such as the icon's, gets no session: with a session
-    per tab, each page's load would else build one. With a session per tab, the session
-    made for another one ends there: no tab holds it.
+    route can be (`ROUTE_PATH_PATTERN`), such as the icon's, gets no session: with a session
+    per tab, each page's load would else build one. The session made for another one ends
+    there: no page holds it, and it would take one of the server's (`max_sessions`).
     """
     route = request.path_params["route"]
-    if _ROUTE_PATTERN.fullmatch(route) is None:
-        return PlainTextResponse("Not Found", status_code=404, headers=_NO_STORE)
+    if ROUTE_PATH_PATTERN.fullmatch(route) is None:
+        return _no_page(request, route)
     instead = _before_session(request)
     if instead is not None:
         return instead
+    asked = _session_id(request)
     found = _session_or_new(request)
     if found is None:
         return _too_many_sessions()
@@ -478,8 +500,9 @@ def page(request: Request) -> Response:
         if is_found and path is None:
             loaded = _loaded_page(request, session)
     if not is_found:
-        if is_new and _store(request).per_tab:
+        if is_new:
             _store(request).drop(session_id)
+            _name_session(request, asked)
         return PlainTextResponse("Not Found", status_code=404, headers=_NO_STORE)
     if loaded is None:
         return RedirectResponse(str(path), status_code=303, headers=_NO_STORE)

@@ -45,8 +45,13 @@ from composeui.textualcore.widgets.composesourcetable import ComposeDataFilterTa
 from composeui.textualcore.widgets.composestatusbar import ComposeStatusBar
 from composeui.textualcore.widgets.composetable import ComposeRowEditor
 from composeui.textualcore.widgets.composetexteditor import ComposeTextEditorBox
-from composeui.textualcore.widgets.composetoolbar import ComposeToolbarButton
+from composeui.textualcore.widgets.composetoolbar import (
+    ComposeToolbar,
+    ComposeToolbarButton,
+    ComposeTrailSeparator,
+)
 from composeui.textualcore.widgets.composetree import ComposeSearchTree, ComposeTree
+from tests.contracts.support import main_rows
 from tests.textualcore.support import _widget
 
 if TYPE_CHECKING:
@@ -63,11 +68,13 @@ if TYPE_CHECKING:
 class TextualDriver:
     def __init__(self) -> None:
         self._pilot: Optional[Pilot[Any]] = None
+        self._main_view: Optional[MainView] = None
 
     @asynccontextmanager
     async def open(self, main_view: MainView) -> AsyncGenerator[None, None]:
         _add_reference_to_signals(main_view, None)  # as an app does
         main_view.render(RendererType.TEXTUAL)
+        self._main_view = main_view
         assert isinstance(main_view.renderer, TextualMainRenderer)
         app = main_view.renderer.app
         assert app is not None
@@ -344,6 +351,9 @@ class TextualDriver:
         return [(str(option.prompt), not option.disabled) for option in options]
 
     async def pick_menu_entry(self, view: View, text: str) -> None:
+        await self._pick_listed(text)
+
+    async def _pick_listed(self, text: str) -> None:
         assert self._pilot is not None
         listed = self._pilot.app.screen.query_one(OptionList)
         (place,) = [i for i, option in enumerate(listed.options) if str(option.prompt) == text]
@@ -427,6 +437,50 @@ class TextualDriver:
         # by key: a button can take a click only some time after the last
         await self._focus(renderer.button)
         await self._press("enter")
+
+    def inner_rows(self) -> list[list[str]]:
+        assert self._pilot is not None
+        rows = [
+            [
+                ("> " if button.variant == "primary" else "") + " ".join(str(button.label).split())
+                for button in bar.query(ComposeToolbarButton)
+                if button.display
+            ]
+            for bar in self._pilot.app.query(ComposeToolbar)
+            if bar.display
+        ]
+        return rows[main_rows(self._main_view) :]
+
+    def step_separators(self) -> int:
+        assert self._pilot is not None
+        return sum(mark.display for mark in self._pilot.app.query(ComposeTrailSeparator))
+
+    async def click_step(self, title: str) -> list[str]:
+        assert self._pilot is not None
+        trail = self._pilot.app.query(ComposeToolbar).last()
+        (button,) = [
+            button
+            for button in trail.query(ComposeToolbarButton)
+            if button.display and str(button.label).removesuffix(" ▾") == title
+        ]
+        # Textual ignores a press for 0.2 s after the last one of the same button
+        await self.wait_until(lambda: not button.has_class("-active"))
+        await self._focus(button)
+        await self._press("enter")
+        popup = self._pilot.app.screen
+        if not isinstance(popup, ComposeMenuPopup):
+            return []
+        return [
+            str(option.prompt).replace("✓", ">").strip().replace("  ", " ")
+            + (" (off)" if option.disabled else "")
+            for option in popup.query_one(OptionList).options
+        ]
+
+    async def pick_step_page(self, title: str) -> None:
+        assert self._pilot is not None
+        options = self._pilot.app.screen.query_one(OptionList).options
+        (text,) = [str(option.prompt) for option in options if title in str(option.prompt)]
+        await self._pick_listed(text)
 
     def dialog_buttons(self, view: View) -> list[str]:
         screen = _form_screen(view)

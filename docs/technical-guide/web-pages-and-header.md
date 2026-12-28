@@ -27,6 +27,14 @@ pages that a session frees and builds again, and the header, icons, and images o
   whose entries are all hidden (`.cui-page-list` in the stylesheet), so a change of an entry's
   visibility swaps only that entry too. On a phone, `page.js` closes the drawer once a link in
   it is followed, as the page it shows is under the drawer.
+- **Pages inside a page.** The outermost router holds the whole route: only it navigates, answers
+  to addresses, and keeps the history. The rows of the inner entries are a fragment of their own
+  (`WebPageBarsRenderer`), below the header and apart from the router's fragment. A navigation swaps
+  it whole, as its links hold the page's query. A badge or a title of an inner page swaps it too,
+  without the page's fields. The fragment is there on each page, empty without inner pages, so
+  that a swap finds it. The server refuses an entry whose row the page shown doesn't have. A
+  breadcrumb's title posts the route that it showed: when it is no longer one of the breadcrumb's,
+  the server swaps the breadcrumb and shows no other page.
 - **Links.** A link to a page (`LinkView`, a crumb, a link cell, a toolbar entry) is an `<a>`
   with its page's address, whose htmx post waits for the custom event `cui-follow`
   (`link_attributes`). htmx calls `preventDefault` on each click of an `<a>` it posts from,

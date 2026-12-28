@@ -66,6 +66,30 @@ class _RowButton(QToolButton):
         )
 
 
+class _TabButton(QToolButton):
+    """A tool button drawn as a tab: a text, underlined for the page shown, without a frame."""
+
+    #: the height of the line under the page shown
+    _LINE = 2
+
+    @override
+    def paintEvent(self, _event: QPaintEvent) -> None:
+        painter = QStylePainter(self)
+        option = QStyleOptionToolButton()
+        self.initStyleOption(option)
+        # neither pressed nor checked: only the pointer draws a panel
+        option.state &= ~(QStyle.StateFlag.State_On | QStyle.StateFlag.State_Sunken)
+        palette = self.palette()
+        if not self.isChecked():
+            option.palette.setColor(
+                QPalette.ColorRole.ButtonText, palette.color(QPalette.ColorRole.PlaceholderText)
+            )
+        painter.drawComplexControl(QStyle.ComplexControl.CC_ToolButton, option)
+        if self.isChecked():
+            line = self.rect().adjusted(0, self.height() - self._LINE, 0, 0)
+            painter.fillRect(line, palette.color(QPalette.ColorRole.Highlight))
+
+
 class QPageEntry(QWidget):
     """A page's entry: a button of the page's action, then its badge, if any.
 
@@ -111,10 +135,15 @@ class QPageEntry(QWidget):
 
 
 class QPageToolBar(QToolBar):
-    """The toolbar of a router's pages, which the window docks: their entries in a row."""
+    """The toolbar of a router's pages, which the window docks: their entries in a row.
 
-    def __init__(self, **kwargs: Any) -> None:
+    The entries of the pages inside a page (`is_inner`) are drawn as tabs, apart from the main
+    pages' above them.
+    """
+
+    def __init__(self, *, is_inner: bool = False, **kwargs: Any) -> None:
         super().__init__(**kwargs)
+        self._is_inner = is_inner
         self.setMovable(False)
         self.toggleViewAction().setVisible(False)  # no way to close it
         #: the toolbar's action of each entry, which shows it
@@ -122,7 +151,7 @@ class QPageToolBar(QToolBar):
 
     def add_entry(self, action: QAction) -> QPageEntry:
         """Add the entry of a page's `action` at the end of the row, and return it."""
-        button = QToolButton()
+        button = _TabButton() if self._is_inner else QToolButton()
         # as the toolbar shows an action's button: its icon alone, if it has one
         button.setToolButtonStyle(self.toolButtonStyle())
         self.toolButtonStyleChanged.connect(button.setToolButtonStyle)

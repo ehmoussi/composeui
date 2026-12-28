@@ -42,6 +42,8 @@ from composeui.qtcore.theme import choose_scheme
 from composeui.qtcore.widgets.qplaintext import plain_tool_tip
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
+
     from composeui.core.view import View
     from composeui.qtcore.widgets.qpageentry import QPageEntry, QPageList, QPageToolBar
 
@@ -53,6 +55,9 @@ class QtActionRenderer(QtWidgetRenderer[ActionView, QAction]):
         #: set by its ribbon: its group, tab and ribbon, which stop it while one is hidden or
         #: disabled. Its shortcut works whatever tab is shown, so its button can't stop it
         self.holders: tuple[View, ...] = ()
+        #: set by the breadcrumb showing a page's title: called once the action has its new text,
+        #: which the `QAction` doesn't tell, as its signals are blocked then
+        self.title_changed: Callable[[], None] | None = None
         #: set by its ribbon group: its button, which Qt, unlike a toolbar's, doesn't hide
         #: with its action
         self.button: QToolButton | None = None
@@ -151,6 +156,8 @@ class QtActionRenderer(QtWidgetRenderer[ActionView, QAction]):
             QtActionRenderer._refresh_tooltip(view, rendered_object, "")
         if self.entry is not None:
             self.entry.set_badge(self.entry.badge)  # its name for screen readers
+        if self.title_changed is not None:
+            self.title_changed()
 
     @override
     @staticmethod

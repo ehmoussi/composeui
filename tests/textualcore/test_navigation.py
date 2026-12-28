@@ -27,6 +27,7 @@ from composeui.core.sqlitemodel import DatabaseModel, SqliteDatabase, SqliteTabl
 from composeui.core.view import (
     ButtonView,
     MainView,
+    PageNavigation,
     StreamContent,
     child,
     define_view,
@@ -35,12 +36,14 @@ from composeui.textualcore._renderers.actions import TextualActionRenderer
 from composeui.textualcore._renderers.navigation import TextualMainRenderer
 from composeui.textualcore.textualrenderer import TextualWidgetRenderer
 from composeui.textualcore.widgets.composedialog import ComposeDialog
+from composeui.textualcore.widgets.composemenubutton import ComposeMenuPopup
 from composeui.textualcore.widgets.composesidebar import ComposeSidebar
-from composeui.textualcore.widgets.composetoolbar import ComposeToolbarButton
+from composeui.textualcore.widgets.composetoolbar import ComposeInnerToolbar, ComposeToolbarButton
 from tests.dialogs import ClearDialog
 from tests.downloading import ReportMainView
+from tests.innerpages import ResultPages, inner_pages_view
 from tests.opening import HELP_URL, OpeningMainView
-from tests.pages import PagesMainView
+from tests.pages import PagesMainView, PagesRouter
 from tests.sidebar import SidebarMainView, SideListMainView
 from tests.textualcore.support import (
     _app_of,
@@ -361,3 +364,87 @@ async def test_a_read_refused_by_an_upgraded_database_is_told_for_a_job_else_end
                     await _wait_until(pilot, lambda: "Restart the app" in view.notification.message)
                 else:
                     await _wait_until(pilot, lambda: not app.is_running)
+
+
+@pytest.mark.asyncio
+async def test_the_key_of_a_page_inside_a_page_works_while_the_outer_one_shows() -> None:
+    view = inner_pages_view(ResultPages)
+    router = view.router
+    router.results.pages.pages[1].action.shortcut = "Ctrl+G"
+    app = _app_of(view)
+    async with app.run_test() as pilot:
+        await pilot.press("ctrl+g")
+        assert router.current_path == "home"
+        router.navigate("results")
+        await pilot.pause()
+        await pilot.press("ctrl+g")
+        assert router.current_path == "results/charts/pressure"
+        await pilot.press("alt+left")
+        assert router.current_path == "results/tables"
+
+
+@pytest.mark.asyncio
+async def test_a_page_disabled_since_the_breadcrumb_listed_it_is_not_shown() -> None:
+    view = inner_pages_view(ResultPages)
+    router = view.router
+    router.navigate("results")
+    app = _app_of(view)
+    async with app.run_test() as pilot:
+        await pilot.pause()
+        button = [button for button in app.query(ComposeToolbarButton) if button.display][-1]
+        button.focus()
+        await pilot.press("enter")
+        await pilot.pause()
+        assert isinstance(app.screen, ComposeMenuPopup)
+        router.results.pages.pages[1].action.is_enabled = False  # e.g. by a job
+        await pilot.press("down", "enter")
+        await pilot.pause()
+        assert not isinstance(app.screen, ComposeMenuPopup)
+        assert router.current_path == "results/tables"
+
+        await pilot.press("enter", "escape")  # closed without a page picked
+        await pilot.pause()
+        assert router.current_path == "results/tables"
+
+
+@define_view
+class _NoEntriesPages(PagesRouter):
+    navigation = PageNavigation.NONE
+
+
+@define_view
+class _NoEntriesMainView(MainView):
+    app_title = "No entries"
+    extension = ".none"
+
+    router: _NoEntriesPages = child(_NoEntriesPages)
+
+
+@pytest.mark.asyncio
+async def test_a_router_without_navigation_shows_its_pages_and_no_entry() -> None:
+    view = _NoEntriesMainView()
+    app = _app_of(view)
+    async with app.run_test() as pilot:
+        assert len(app.query(ComposeToolbarButton)) == 0
+        view.router.navigate("results")
+        await pilot.pause()
+        assert _widget(view.router.results.total).region.height > 0
+
+
+@pytest.mark.asyncio
+async def test_the_page_shown_is_bold_at_the_end_of_the_breadcrumb_only() -> None:
+    view = inner_pages_view(ResultPages)
+    app = _app_of(view)
+
+    def bold() -> list[str]:
+        trail = app.query(ComposeInnerToolbar).last()
+        buttons = trail.query(ComposeToolbarButton)
+        return [str(each.label) for each in buttons if each.display and each.styles.text_style.bold]
+
+    async with app.run_test() as pilot:
+        view.router.navigate("results/charts/flow")
+        await pilot.pause()
+        assert bold() == ["Flow ▾"]
+        view.router.navigate("results/tables")
+        await pilot.pause()
+        assert bold() == ["Tables ▾"]

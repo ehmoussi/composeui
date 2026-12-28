@@ -279,7 +279,7 @@ def create_starlette_app(  # noqa: PLR0913 (each sets a part of the server)
                 ],
             ),
             # last: a page's address takes any first segment the others leave
-            Route("/{route}", page),
+            Route("/{route:path}", page),
         ],
         middleware=[
             # outermost: every response, a refusal too, carries them

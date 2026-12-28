@@ -39,6 +39,79 @@ class RunTable(views.RecordTableView[guide.Run]):
     pass
 
 
+@views.define_view
+class PressurePage(views.PageView):
+    route = "pressure"
+    page_title = "Pressure"
+
+
+@views.define_view
+class FlowPage(views.PageView):
+    route = "flow"
+    page_title = "Flow"
+
+    summary: views.TableView = views.child(
+        views.TableView,
+        headers=["Pipe", "Flow"],
+        rows=[["Main pipe", "12.4"], ["Branch pipe", "3.1"]],
+    )
+
+
+@views.define_view
+class ChartPages(views.Router):
+    pressure: PressurePage = views.child(PressurePage)
+    flow: FlowPage = views.child(FlowPage)
+
+
+@views.define_view
+class ChartsPage(views.PageView):
+    route = "charts"
+    page_title = "Charts"
+
+    pages: ChartPages = views.child(ChartPages)
+
+
+@views.define_view
+class ResultPages(views.Router):
+    charts: ChartsPage = views.child(ChartsPage)
+
+
+@views.define_view
+class ResultsPage(views.PageView):
+    route = "results"
+    page_title = "Results"
+
+    pages: ResultPages = views.child(ResultPages)
+
+
+@views.define_view
+class HomePage(views.PageView):
+    route = "home"
+    page_title = "Home"
+
+
+@views.define_view
+class MainPages(views.Router):
+    home: HomePage = views.child(HomePage)
+    results: ResultsPage = views.child(ResultsPage)
+
+
+@views.define_view
+class TrailMainView(views.MainView):
+    """Pages on three layers, whose inner ones show in a breadcrumb."""
+
+    app_title = "Pipes"
+    has_file_menu = False
+
+    pages: MainPages = views.child(MainPages)
+
+
+def _trail() -> TrailMainView:
+    main_view = TrailMainView()
+    main_view.pages.navigate("results/charts/flow")
+    return main_view
+
+
 def _preview(make_view: Callable[[], views.View]) -> views.MainView:
     return Preview(sample=make_view())
 
@@ -72,6 +145,17 @@ def _open_sidebar(page: Page) -> None:
 def _show_results(page: Page) -> None:
     page.get_by_role("navigation", name="Pages").get_by_role("link", name="Results").click()
     page.get_by_role("cell", name="Main pipe", exact=True).wait_for()
+
+
+def _show_inner_results(page: Page) -> None:
+    page.get_by_role("link", name="Results", exact=True).click()
+    page.get_by_role("cell", name="Main pipe", exact=True).wait_for()
+
+
+def _open_trail_list(page: Page) -> None:
+    page.goto(page.url.split("/home")[0].rstrip("/") + "/results/charts/flow")
+    page.get_by_role("navigation", name="Breadcrumb").get_by_role("button", name="Flow").click()
+    page.get_by_role("link", name="Pressure").wait_for()
 
 
 def _focus_splitter(page: Page) -> None:
@@ -380,6 +464,27 @@ def _documented_examples(card: str) -> list[Example]:
             terminal=(62, 14),
             fits_height=("web",),
             web_action=_show_results,
+        ),
+        Example(
+            "inner-pages",
+            partial(
+                guide.sample,
+                "organizing-the-window",
+                "Pages inside a page",
+                "AppMainView",
+                setup=guide.inner_results_page,
+            ),
+            window=(680, 260),
+            terminal=(62, 10),
+            fits_height=("web",),
+            web_action=_show_inner_results,
+        ),
+        Example(
+            "page-trail",
+            _trail,
+            window=(680, 260),
+            terminal=(62, 10),
+            web_action=_open_trail_list,
         ),
         Example(
             "tabs",
