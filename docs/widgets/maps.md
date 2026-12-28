@@ -55,8 +55,9 @@ class PickupsMainView(cui.MainView):
   its widget, so a zoom limit or a very small map can stop the points from all fitting. The web
   keeps the zoom: a map taller than the world shows its background above and below.
 - **The user's viewport.** After the user pans or zooms, `center` and `zoom` hold the
-  user's viewport. New points, a new size, or another `world_longitude` then keep it. To fit the
-  points again, set both `center` and `zoom` to `None`.
+  user's viewport. New points, a new size, or another `world_longitude` then keep it. When code
+  gives `center` or `zoom` another value, the map moves there, also when the user moved it just
+  before. To fit the points again, set both `center` and `zoom` to `None`.
 - **Height.** `height` is in pixels, 400 by default.
 - **Pan and zoom.** The user drags to pan and turns the mouse wheel to zoom. On a map that
   has the focus, the arrow keys pan, and `+` and `-` zoom.
@@ -267,8 +268,9 @@ ComposeUI has no offline street map yet, and no other tile server.
   the GPU, and finds the point under the pointer there too, to show its text. The page's script
   finds the point clicked. A map wider than the world shows the world again on each side, and its
   points too. The legend of the values is HTML under the map. The browser needs WebGL2. New points
-  build the map again: it fits the points, or keeps the viewport of the user. A new selection does
-  not.
+  replace the old ones in the map shown, which keeps its tiles: it fits the points, or keeps the
+  viewport of the user. New points also let the user finish a move of the map. The server sends all
+  the points at each change, but not for a new selection.
 - **Textual** does not show a `MapView`. The other views of the app still show.
 
 | Qt | Web |

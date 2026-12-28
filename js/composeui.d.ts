@@ -36,7 +36,6 @@ declare global {
   interface HTMLElement {
     chartObserver?: ResizeObserver;
     chartLegend?: HTMLElement;
-    mapObserver?: ResizeObserver;
     windowTimer?: number;
     widestValue?: number;
   }
@@ -210,6 +209,8 @@ declare global {
 
   /* a map's JSON (`WebMapRenderer.to_html`) */
   interface MapSpec {
+    /* counts the app's changes of the center and the zoom: a move of the user sends it back */
+    number: number;
     latitude: number;
     longitude: number;
     zoom: number | null;
@@ -226,11 +227,12 @@ declare global {
     tiles: boolean;
     enabled: boolean;
   }
-  /* a map that `maps.js` drew */
+  /* a map drawn, whose element the next swap can replace */
   interface DrawnMap {
-    deck: any;
+    moveInto: (element: HTMLElement) => void;
     /* mark the points that the page's `[data-map-selected]` names */
-    showSelected(): void;
+    showSelected: () => void;
+    close: () => void;
   }
   interface MapState {
     latitude: number;

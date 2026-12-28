@@ -36,7 +36,7 @@ swaps that the scripts handle.
   `maps.js`; vtk.js, then `meshes.js`), one after the other. A failed load is forgotten, and asked
   again on a later change of the page, up to five times: never as the other file arrives. Once both
   are there, each change of the page goes to the script before any check that a chart is shown, so a
-  chart swapped out is moved or destroyed, and a map finalized.
+  chart or a map swapped out is moved into its new element, or destroyed.
 
 ## Charts
 
@@ -244,6 +244,18 @@ swaps that the scripts handle.
   read the pixels of the graphics card. The page posts the index and the place of the point. The
   server compares the place with its own point at this index, and selects nothing when they differ:
   a job can have changed the points since the page drew them.
+- **A map kept across the swaps.** A swap gives the map a new element. `maps.js` moves the `Deck`
+  into it, with the same tile layer, which holds the tiles loaded, and a new layer of points. A
+  change of any other field of the view is taken in place too. deck.gl listens to the pointer on its
+  parent, not on its canvas. So the parent is a `<div>` of the script's own, which moves with the
+  canvas: a drag that new points interrupt goes on. The hovered point's text is hidden, as the
+  point can be gone.
+- **The user's viewport or the app's.** The page posts a drag or a turn of the wheel 0.15 s after
+  its last step, so new points can come before the server knows it. The page then keeps the user's
+  viewport. The number in `data-map` counts the times that the app changed `center` or `zoom`, as
+  the number of a chart's region does. At another number, the page shows the server's viewport. The
+  page sends the number back with each move, and the server drops a move of an older number, which
+  came before the app's change. A disabled map always shows the server's viewport.
 - **A map's viewport.** `maps.js` gives deck.gl `normalize: false` and `repeat: true`. By default,
   deck.gl raises the zoom until the world fills the height, but not at a new width: the zoom of the
   fit would then depend on the order of the events. By default, deck.gl also draws the world once,

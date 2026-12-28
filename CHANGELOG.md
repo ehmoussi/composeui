@@ -117,6 +117,10 @@ backends' modules included, can change in any release without an entry here.
 - On the web, a map shows its points and its streets on both sides of the date line. Of two points
   at the longitudes 170 and -170, it showed only one. A map wider than the world shows the world
   again on each side, and its points too.
+- On the web, new points replace the old ones in the map shown. Before, each change built the map
+  again: it went blank, then drew its streets again, and stopped a move of the user. A change of the
+  map's other settings keeps the map too. When the app gives `center` or `zoom` another value, a
+  move that the user made just before no longer replaces it.
 - On the web, a map that shows most of the world keeps the zoom that fits its points. The zoom could
   change from one opening of the page to the next and leave points out, and the map jumped at the
   user's first move. When the map is taller than the world, its background now shows above and
