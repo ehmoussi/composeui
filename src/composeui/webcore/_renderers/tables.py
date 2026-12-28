@@ -243,6 +243,8 @@ class WebFilterBarRenderer(WebRenderer[TView]):
         self._editor: tuple[int | None, str] | None = None
         #: why the editor's text can't filter, once the user added it
         self._editor_error: str | None = None
+        #: counts the editor's openings: the page keeps the form of one through a swap
+        self._editor_opening = 0
         #: whether "+ Filter" takes the focus back, the editor or a chip just gone
         self._focus_add_filter = False
         #: the column whose chip takes the focus, its filter just added: Enter reopens it
@@ -315,11 +317,13 @@ class WebFilterBarRenderer(WebRenderer[TView]):
 
     @override
     def kept_state(self) -> object | None:
-        return None if self._editor is None else (self._editor, self._editor_error)
+        if self._editor is None:
+            return None
+        return self._editor, self._editor_error, self._editor_opening
 
     @override
     def restore_state(self, state: Any) -> None:
-        self._editor, self._editor_error = state
+        self._editor, self._editor_error, self._editor_opening = state
 
     def _mark_parts(self, *parts: str) -> None:
         """Swap these parts of the table: "bar", "count" or "error", or its own."""
@@ -469,9 +473,25 @@ class WebFilterBarRenderer(WebRenderer[TView]):
             value="" if takes_pattern else " hidden",
             value2=" checked" if is_pattern else "",
         )
+        # the page keeps the form that the user fills in through a swap of the whole table, such as
+        # at new rows (`tables.js`): the one of the same opening, with the same columns and texts.
+        # Not of the same column and value, which a value refused changes here alone.
+        form_key = [
+            self._editor_opening,
+            [
+                [
+                    column,
+                    self._filtered.headers[column],
+                    self._filtered.filter_placeholder(column),
+                    self._pattern_placeholder(column),
+                ]
+                for column in columns
+            ],
+            sorted(texts.items()),
+        ]
         return Html(
             '<form id="{widget_id}-editor" class="flex flex-wrap items-center gap-2"'
-            "{post}>"
+            ' data-filter-editor="{form_key}"{post}>'
             '<select name="column" class="select select-sm w-auto" data-filter-column'
             ' aria-label="{get}">{options}</select>'
             "{pattern}"
@@ -486,6 +506,7 @@ class WebFilterBarRenderer(WebRenderer[TView]):
             "{get2}</button></form>"
         ).format(
             widget_id=self.widget_id,
+            form_key=hashlib.blake2b(json.dumps(form_key).encode(), digest_size=8).hexdigest(),
             post=self._post({"event": "add_filter"}),
             get=texts.get("column", ""),
             options=options,
@@ -560,6 +581,7 @@ class WebFilterBarRenderer(WebRenderer[TView]):
         column = self._column(form, self._filterable_columns())
         text = self._filtered.filters.get(column, "") if column is not None else ""
         self._editor, self._editor_error = (column, text), None
+        self._editor_opening += 1
         self._mark_parts("bar")
 
     def _close_editor(self, _form: Mapping[str, str]) -> None:

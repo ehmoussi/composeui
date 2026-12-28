@@ -17087,6 +17087,67 @@ def test_enter_in_a_table_s_search_posts_again_a_text_that_the_network_lost(
         expect(page.get_by_text("1 of 4")).to_be_visible()
 
 
+def test_a_table_s_filter_editor_keeps_what_the_user_fills_in_as_new_rows_come(
+    browser: Browser,
+) -> None:
+    main_view = _MeasuredRoomsMainView()
+    with _page_of(browser, main_view) as page:
+        measure = page.get_by_role("button", name="Measure")
+        value = page.get_by_label("Value", exact=True)
+        with _posted(page):
+            page.get_by_role("button", name="+ Filter").click()
+        page.get_by_title("Regular expression").click()  # drawn as a button
+        # through a swap, another, and one after the server refused the value
+        for measure_number, text in enumerate(("^Bdroom", "^Bedroom(", "^Bedroom"), start=1):
+            held = _hold_the_first(page)
+            measure.click()
+            _wait_for_held(page, held, 1)
+            value.fill(text)
+            value.press("Home")
+            _let_go(page, held)
+            page.unroute("**/_composeui/widget/**")
+            rows = page.get_by_role("row").filter(has_text=str(30 + measure_number))
+            expect(rows).to_have_count(4)
+            expect(value).to_have_value(text)
+            expect(value).to_be_focused()
+            expect(value).to_have_js_property("selectionStart", 0)
+            expect(page.get_by_label("Regular expression")).to_be_checked()
+            if text == "^Bedroom(":
+                with _posted(page):
+                    value.press("Enter")
+                expect(value).to_have_attribute("aria-invalid", "true")
+
+        # the user types elsewhere, with the editor open
+        search = page.get_by_label("Search", exact=True)
+        held = _hold_the_first(page)
+        measure.click()
+        _wait_for_held(page, held, 1)
+        search.press_sequentially("B")
+        _let_go(page, held)
+        page.unroute("**/_composeui/widget/**")
+        expect(page.get_by_role("row").filter(has_text="34")).not_to_have_count(0)
+        expect(search).to_be_focused()
+        search.press("Backspace")
+
+        with _posted(page):
+            value.press("Enter")
+        expect(page.get_by_title("Edit the filter")).to_be_visible()
+        expect(page.get_by_role("row").filter(has_text="34")).to_have_count(1)
+        assert main_view.rooms.filters == {0: "/^Bedroom/"}
+
+        # another filter's editor doesn't keep the text of the one it replaces
+        with _posted(page):
+            page.get_by_role("button", name="+ Filter").click()
+        value.fill("Hall")
+        with _posted(page):
+            page.get_by_title("Edit the filter").click()
+        expect(value).to_have_value("^Bedroom")
+        value.fill("^Hall")
+        with _posted(page):
+            page.get_by_title("Edit the filter").click()  # opened again
+        expect(value).to_have_value("^Bedroom")
+
+
 def test_a_table_s_search_button_or_escape_empties_it_and_shows_every_row(rooms_page: Page) -> None:
     page = rooms_page
     page.goto("/")

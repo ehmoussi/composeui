@@ -364,6 +364,11 @@ swaps that the scripts handle.
   table, its search included, and the text typed stays. As the server does nothing at the end of its
   edit, the search posts no `change`. Only a text that the server may not have yet goes, at once,
   when the user presses Enter, leaves the search or empties it.
+- **A table's filter editor.** The server gets what the user fills in only with "Add". When an
+  answer brings the whole table, `tables.js` puts the page's own form in place of the new one, and
+  the focus back where it was in the form. It does so only while both have the same
+  `data-filter-editor`, which changes as the editor opens again, and with the table's columns,
+  headers and texts.
 - **A number or a date left.** The field's `data-finished-text` says that its text changes once it
   is left. In a decimal field, `page.js` writes a comma as a point before it posts the text, so the
   point shows even when the network loses the answer. The browser also sends `change` and `focusout`

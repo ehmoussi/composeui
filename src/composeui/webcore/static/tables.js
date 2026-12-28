@@ -253,6 +253,37 @@
     var hint = isPattern ? patternHint : option.dataset.placeholder;
     value.placeholder = /** @type {string} */ (hint);
   });
+  /* An element moved loses the focus, which htmx gives back to a new element only. The swap runs
+     within the same task. */
+  /** @param {Element} element */
+  function focusAfterSwap(element) {
+    var field = /** @type {HTMLInputElement} */ (element);
+    var start = field.type === "text" ? field.selectionStart : null;
+    var end = field.type === "text" ? field.selectionEnd : null;
+    queueMicrotask(function () {
+      field.focus({preventScroll: true});
+      if (start !== null) field.setSelectionRange(start, end);
+    });
+  }
+  /* an answer that draws the whole table again, such as at new rows, keeps the editor that the
+     user fills in, whose text the server doesn't have yet: the same element, with what was typed.
+     Not one that the server opened since, or draws with other texts or columns. */
+  document.addEventListener("htmx:oobBeforeSwap", function (event) {
+    if (event.defaultPrevented) return;  /* refused (`page.js`): the editor stays as it is */
+    event.detail.fragment.querySelectorAll("[data-filter-editor]").forEach(function (element) {
+      var next = /** @type {HTMLElement} */ (element);
+      var editor = document.getElementById(next.id);
+      if (editor !== null && editor.dataset.filterEditor === next.dataset.filterEditor) {
+        /* it takes the focus as it opens only: the user may type elsewhere since */
+        editor.querySelectorAll("[autofocus]").forEach(function (field) {
+          field.removeAttribute("autofocus");
+        });
+        var focused = document.activeElement;
+        if (focused !== null && editor.contains(focused)) focusAfterSwap(focused);
+        next.replaceWith(editor);
+      }
+    });
+  });
   /* a large table draws the rows around the view alone (see `WebSourceTableRenderer`): once
      the user stops scrolling its frame outside them, post the row under the headers and
      how far down the rows it is, in rows' heights, which the frame's hidden fields take,
