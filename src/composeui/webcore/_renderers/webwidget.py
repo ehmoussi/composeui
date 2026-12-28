@@ -27,7 +27,7 @@ from composeui.core._views.base import (
     OMIT,
     view_fields,
 )
-from composeui.core.registry import web_widget
+from composeui.core.registry import web_widget, web_widget_key
 from composeui.core.view import CONVERTER, FormRowView, View
 from composeui.core.webwidget import JS_TWO_WAY
 from composeui.webcore.markup import Html
@@ -87,7 +87,7 @@ def _kept_fields(keyed: type[View]) -> set[str]:
         if not attrs.has(base):
             continue
         fields = attrs.fields(base)
-        if "_replaced_key" in vars(base):  # it gives a script
+        if vars(base).get("_gives_script", False):
             declared.update(field.name for field in fields if not field.inherited)
         else:
             settings.update(field.name for field in fields if field.metadata.get(OMIT))
@@ -98,8 +98,12 @@ def _fields_of(cls: type[View]) -> _Fields:
     fields = _FIELDS.get(cls)
     if fields is None:
         attrs.resolve_types(cast("type[AttrsInstance]", cls))
-        # the class that gives the script: a subclass without a key of its own adds data
-        keyed = next(base for base in cls.__mro__ if "_renderer_key" in vars(base))
+        # the nearest class with the script's key: a subclass without a key, or with another one
+        # for its own renderer on Qt or Textual, adds data that the page must not get
+        key = web_widget_key(cast("str", cls._renderer_key))
+        nearest = next(base for base in cls.__mro__ if "_renderer_key" in vars(base))
+        with_key = (base for base in cls.__mro__ if vars(base).get("_renderer_key") == key)
+        keyed = next(with_key, nearest)  # an unrelated view can share the key of a subclass
         given = {field.name for field in view_fields(keyed)}
         base = FormRowView if issubclass(cls, FormRowView) else View
         kept = frozenset(_kept_fields(keyed))

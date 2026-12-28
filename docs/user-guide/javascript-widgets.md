@@ -87,8 +87,8 @@ of the package's top-level module.
 
 Only the web runs the script. On Qt and Textual, this view doesn't show and the log has a warning.
 `cui.renders(DialView)` tells the app whether the backend shows it. To show the view there too,
-[replace a view of ComposeUI](#show-a-widget-of-composeui-on-qt-and-textual), or give it a renderer
-in a package (see [Share the widget in a package](#share-the-widget-in-a-package)).
+[replace a view of ComposeUI](#show-a-widget-of-composeui-on-qt-and-textual), or
+[give it your own Qt and Textual widgets](../technical-guide/extending.md#give-a-view-your-own-qt-and-textual-widgets).
 
 ## Exchange values with the script
 
@@ -678,6 +678,6 @@ from acme_dial import DialView
   that gives another script for the same key raises `ValueError`.
 - **Show a widget of your own on Qt or Textual** with a renderer. It comes before the view that
   yours [replaces](#show-a-widget-of-composeui-on-qt-and-textual). See
-  [Extend ComposeUI](../technical-guide/extending.md#add-a-widget-from-another-package).
+  [Give a view your own Qt and Textual widgets](../technical-guide/extending.md#give-a-view-your-own-qt-and-textual-widgets).
 - **Pin ComposeUI to one minor version,** such as `composeui>=0.8,<0.9`: before 1.0, a minor version
   can change what the script gets.

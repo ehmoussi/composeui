@@ -819,6 +819,127 @@ _FAILING_RENDER_APP = _SUPERVISOR_WAITS_LONGER + textwrap.dedent(
 )
 
 
+#: a Qt app with a widget of its own, whose module only the view names. It logs each render and
+#: model's close, with the widget's version and the process; version 2 closes the window
+_OWN_WIDGET_APP = _SUPERVISOR_WAITS_LONGER + textwrap.dedent(
+    """
+    import os, pathlib, sys
+    from qtpy.QtCore import QTimer
+    from qtpy.QtWidgets import QApplication
+    import composeui as cui
+    from composeui.core.model import Model
+    from composeui.qtcore.qtapplication import QtApplication, QtModelApplication
+
+    WITH_MODEL = "WITHOUT_MODEL" not in os.environ
+    BASE = QtModelApplication if WITH_MODEL else QtApplication
+
+    def log(event):
+        version = getattr(sys.modules.get("own_dial"), "VERSION", 0)
+        with pathlib.Path(os.environ["RUNS_LOG"]).open("a") as file:
+            file.write(f"{event}|{version}|{os.getpid()}\\n")
+
+    class LoggedModel(Model):
+        def close(self):
+            log("close")
+
+    @cui.define_view(renderer_key="own.dial", qt="own_dial:QtDial")
+    class DialView(cui.View):
+        pass
+
+    @cui.define_view(renderer_key="own.lost", qt="own_missing:QtLost")
+    class LostView(cui.View):
+        pass
+
+    @cui.define_view
+    class LostTabs(cui.TabView):
+        shown: cui.LabelView = cui.child(cui.LabelView)
+        lost: LostView = cui.child(LostView)
+
+    @cui.define_view
+    class DialMainView(cui.MainView):
+        dial: DialView = cui.child(DialView)
+        # on a tab never opened: its library isn't installed, which stops no reload
+        tabs: LostTabs = cui.child(LostTabs)
+
+    class LoggingApplication(BASE):
+        def render(self, renderer_type):
+            super().render(renderer_type)
+            log("render")
+            if sys.modules["own_dial"].VERSION == 2:
+                QTimer.singleShot(0, QApplication.quit)
+
+    def work(job):
+        job.sleep(60)
+        log("job over")
+
+    def setup(main_view, model):
+        main_view.jobs.start(work)
+
+    options = {"build_model": LoggedModel, "setup_model": setup} if WITH_MODEL else {}
+    LoggingApplication(build_main_view=DialMainView, **options).run()
+    """
+)
+_OWN_WIDGET = """
+from qtpy.QtWidgets import QDial
+from composeui.qtcore.qtrenderer import QtWidgetRenderer
+
+VERSION = 1
+
+class QtDial(QtWidgetRenderer):
+    def render(self):
+        if self._rendered_object is None:
+            self._rendered_object = QDial()
+            self.refresh()
+"""
+
+
+@pytest.mark.parametrize("with_model", [True, False])
+def test_a_qt_app_whose_own_widget_can_t_be_imported_keeps_its_window(
+    with_model: bool, tmp_path: Path
+) -> None:
+    """As for an error in the program itself, though only the view names the widget's module."""
+    pytest.importorskip("qtpy.QtWidgets")
+    log = tmp_path / "runs.log"
+    widget = tmp_path / "own_dial.py"
+    widget.write_text(_OWN_WIDGET)
+    script = tmp_path / "app.py"
+    script.write_text(_OWN_WIDGET_APP)
+    output = tmp_path / "output.txt"
+    with output.open("wb") as file:
+        program = subprocess.Popen(  # noqa: S603 (a command the code builds, no user input)
+            [sys.executable, str(script), "--reload"],
+            cwd=tmp_path,
+            env={
+                **os.environ,
+                **_temp_env(tmp_path),
+                "QT_QPA_PLATFORM": "offscreen",
+                "RUNS_LOG": str(log),
+                **({} if with_model else {"WITHOUT_MODEL": "1"}),
+            },
+            stdout=file,
+            stderr=subprocess.STDOUT,
+        )
+    try:
+        _wait_for(lambda: "render|1" in _text(log) and _follows(tmp_path))
+        widget.write_text(_OWN_WIDGET.replace("VERSION = 1", "VERSION = ("))  # a syntax error
+        _wait_for(lambda: "The changed code fails" in output.read_text(errors="replace"))
+        widget.write_text(_OWN_WIDGET.replace("VERSION = 1", "VERSION = 2"))
+        assert program.wait(timeout=_TIMEOUT) == 0
+    finally:
+        _stop(program)
+        # pytest shows it when the test fails
+        sys.stdout.write(f"{_text(log)}\n{output.read_text(errors='replace')}")
+
+    events = [line.split("|") for line in log.read_text().splitlines()]
+    (window,) = {pid for event, _, pid in events if event == "render"}  # one process
+    assert [version for event, version, _ in events if event == "render"] == ["1", "2"]
+    ended = [event for event, _, pid in events if event != "render" and pid == window]
+    # the code that failed, whose model closes after its job
+    assert ended[:2] == (["job over", "close"] if with_model else [])
+    # then the code replaced and the window closed
+    assert ended.count("close") == (3 if with_model else 0)
+
+
 @pytest.mark.parametrize("with_model", [True, False])
 def test_a_qt_app_whose_changed_code_can_t_show_runs_it_again_in_a_new_process(
     with_model: bool,

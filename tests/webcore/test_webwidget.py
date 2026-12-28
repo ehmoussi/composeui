@@ -33,7 +33,7 @@ from composeui.webcore._renderers.webwidget import (
 from composeui.webcore.changes import collect_dirty
 from composeui.webcore.headers import page_policy
 from composeui.webcore.webapplication import WebApplication
-from composeui.webcore.webrenderer import handle_event, render_dirty
+from composeui.webcore.webrenderer import WebRenderer, handle_event, render_dirty
 from tests.knob import KnobFormMainView, KnobMainView, KnobRowView, KnobView
 from tests.webcore.support import _Browser, _Element, _element, _find, _swapped, _widget_id
 
@@ -354,8 +354,9 @@ def test_a_form_row_tells_its_script_its_error_its_label_and_its_help() -> None:
     assert _element(render_dirty(dirty), state_id).attributes["data-label"] == ""
 
 
+@pytest.mark.parametrize("qt", [None, "tests.angle_qt:QtAngle"])
 def test_a_setting_declared_again_by_a_class_with_a_script_reaches_the_scripts_below(
-    tmp_path: Path,
+    tmp_path: Path, qt: Optional[str]
 ) -> None:
     """Also past a class without a script, whose own declaration keeps it on the server."""
     (tmp_path / "bar.js").write_text("", encoding="utf-8")
@@ -365,7 +366,7 @@ def test_a_setting_declared_again_by_a_class_with_a_script_reaches_the_scripts_b
     class _First(cui.FormFilePathInputView):
         extensions: dict[str, tuple[str, ...]] = attrs.field(factory=dict)
 
-    @cui.define_view(renderer_key="tests_bar.plain")
+    @cui.define_view(renderer_key="tests_bar.plain", qt=qt)
     class _Plain(_First):
         server_roots: tuple[Path, ...] = (tmp_path,)
 
@@ -378,6 +379,37 @@ def test_a_setting_declared_again_by_a_class_with_a_script_reaches_the_scripts_b
     html = _row_field(row).to_html()
     assert _find(html, f"{_row_field(row).widget_id}-field-extensions") is not None
     assert str(tmp_path) not in html
+
+
+def test_what_a_subclass_adds_for_its_qt_widget_stays_on_the_server(tmp_path: Path) -> None:
+    """Its key names its own renderer on Qt; the page shows the script of the view it subclasses."""
+    (tmp_path / "bar.js").write_text("", encoding="utf-8")
+    widget = cui.WebWidget(folder=tmp_path, script="bar.js")
+
+    @cui.define_view(renderer_key="tests_bar.shown", web=widget)
+    class _Shown(cui.View):
+        level: int = 3
+
+    @cui.define_view(renderer_key="tests_bar.qt", qt="tests.angle_qt:QtAngle")
+    class _WithQt(_Shown):
+        folder: Path = tmp_path
+
+    view = _WithQt()
+    view.render(RendererType.WEB)
+    assert isinstance(view.renderer, WebRenderer)
+    html = view.renderer.to_html()
+    assert _find(html, f"{view.renderer.widget_id}-field-level") is not None
+    assert str(tmp_path) not in html
+
+    # another view with the same key and class, which subclasses none of them, shows too
+    @cui.define_view(renderer_key="tests_bar.qt", qt="tests.angle_qt:QtAngle")
+    class _Unrelated(cui.View):
+        folder: Path = tmp_path
+
+    unrelated = _Unrelated()
+    unrelated.render(RendererType.WEB)
+    assert isinstance(unrelated.renderer, WebRenderer)
+    assert unrelated.renderer.to_html() != ""
 
 
 def test_a_setting_that_the_script_doesn_t_get_changes_nothing_on_the_page() -> None:

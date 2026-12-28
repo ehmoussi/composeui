@@ -1,0 +1,362 @@
+"""An app's own renderer classes, which its views name in `define_view`."""
+
+from __future__ import annotations
+
+import importlib
+import subprocess
+import sys
+import types
+from pathlib import Path
+from typing import TYPE_CHECKING, Optional
+
+import pytest
+
+import composeui as cui
+from composeui.core.registry import (
+    RendererType,
+    create_renderer,
+    forget_views_of,
+    has_renderer,
+    web_widget,
+)
+from composeui.core.reload import rerun_program
+from composeui.core.renderer import RendererContainer
+from tests.angle import AngleMainView, AngleRow, AngleView
+from tests.packages import install_package
+
+if TYPE_CHECKING:
+    from collections.abc import Iterator
+
+    from pytestqt.qtbot import QtBot
+
+# the tests show the views on each backend
+pytest.importorskip("composeui.qtcore.renderers")
+pytest.importorskip("composeui.textualcore.renderers")
+pytest.importorskip("composeui.webcore.renderers")
+from qtpy.QtWidgets import QDial
+
+from composeui.textualcore._renderers.navigation import TextualMainRenderer
+from composeui.webcore.webrenderer import WebRenderer
+from tests.angle_qt import QtAngle
+from tests.angle_textual import AngleWidget
+
+#: a module with a web renderer class, whose text a test changes
+_NOTE = """
+from markupsafe import Markup
+
+from composeui.webcore.webrenderer import WebRenderer
+
+
+class Note(WebRenderer):
+    _role = "note"
+
+    def to_html(self, *, oob=False):
+        return Markup("<p>A note</p>")
+
+
+RENDERERS = {"fake_widgets.note": Note, "fake_widgets.own": Note}
+"""
+
+
+@cui.define_view(renderer_key="fake_widgets.note")
+class _PackagedView(cui.View):
+    """A view that shows with the renderer of its package."""
+
+
+@cui.define_view(renderer_key="fake_widgets.own", web="own_note:Note")
+class _OwnView(cui.View):
+    """A view whose package has a renderer too."""
+
+
+@cui.define_view(renderer_key="tests_own.derived", textual="own_note:Note")
+class _DerivedView(AngleView):
+    """A view with a class of its own on Textual only."""
+
+    note: str = "for Textual only"
+
+
+@cui.define_view(renderer_key="tests_own.volume")
+class _Volume(cui.SliderView):
+    """A slider with a key that nothing shows."""
+
+
+@cui.define_view(renderer_key="tests_own.volume", qt="tests.angle_qt:QtAngle")
+class _QtVolume(_Volume):
+    """It takes the same key again, for its own widget on Qt."""
+
+
+@pytest.fixture
+def folder(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Path]:
+    """Get a folder whose modules the test can import, forgotten after it."""
+    monkeypatch.syspath_prepend(str(tmp_path))
+    yield tmp_path
+    modules = ("own_note", "own_broken", "own_views")
+    for name in modules:
+        sys.modules.pop(name, None)
+    forget_views_of(modules)
+
+
+def test_qt_shows_the_app_s_own_widget(qtbot: QtBot) -> None:
+    view = AngleView(value=45)
+    turned: list[int] = []
+    view.value_changed.connect(turned.append)
+    view.render(RendererType.QT)
+    assert isinstance(view.renderer, QtAngle)
+    dial = view.renderer.qt_object
+    assert isinstance(dial, QDial)
+    qtbot.addWidget(dial)
+    assert dial.value() == 45
+
+    dial.setValue(90)
+    assert (view.value, turned) == (90, [90])
+    view.value = 10
+    assert (dial.value(), turned) == (10, [90])
+
+
+def test_a_form_row_shows_the_app_s_own_field_where_it_has_one(
+    qtbot: QtBot, caplog: pytest.LogCaptureFixture, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """With ComposeUI's label and error; elsewhere, the field that the row subclasses."""
+    monkeypatch.setattr("composeui.core.registry._warned_missing_renderers", set())
+    row = AngleRow(label="Angle", value=45, maximum=360)
+    row.render(RendererType.QT)
+    assert isinstance(row.renderer, RendererContainer)
+    field = row.renderer.get_renderer("field")
+    assert isinstance(field, QtAngle)
+    assert field.qt_object is not None
+    qtbot.addWidget(field.qt_object)
+    row.value = 90
+    row.unit = "turns"  # a field that this widget doesn't show
+    assert field.qt_object.value() == 90
+
+    web_row = AngleRow(label="Angle")
+    slider = create_renderer(RendererType.WEB, "slider", web_row)
+    web_row.render(RendererType.WEB)
+    assert isinstance(web_row.renderer, RendererContainer)
+    assert type(web_row.renderer.get_renderer("field")) is type(slider)
+    assert caplog.text == ""  # the replacement is meant
+
+
+@pytest.mark.asyncio
+async def test_textual_shows_the_app_s_own_widget() -> None:
+    main_view = AngleMainView()
+    turned: list[int] = []
+    main_view.angle.value_changed.connect(turned.append)
+    main_view.render(RendererType.TEXTUAL)
+    assert isinstance(main_view.renderer, TextualMainRenderer)
+    app = main_view.renderer.app
+    assert app is not None
+    async with app.run_test() as pilot:
+        widget = app.query_one(AngleWidget)
+        assert widget.angle == 45
+
+        widget.focus()
+        await pilot.press("right")
+        await pilot.pause()
+        assert (main_view.angle.value, turned) == (50, [50])
+        main_view.angle.value = 10
+        assert (widget.angle, turned) == (10, [50])
+
+
+def test_the_web_shows_the_app_s_own_class_and_imports_no_other_backend_s() -> None:
+    """An app served without Qt can name its Qt widgets."""
+    code = (
+        "import sys\n"
+        "from composeui.core.registry import RendererType\n"
+        "from tests.angle import AngleMainView\n"
+        "assert 'tests.angle_web' not in sys.modules\n"
+        "main_view = AngleMainView()\n"
+        "main_view.render(RendererType.WEB)\n"
+        "print(main_view.angle.renderer.to_html())\n"
+        "print([n for n in ('tests.angle_qt', 'tests.angle_textual', 'qtpy', 'textual')"
+        " if n in sys.modules])\n"
+    )
+    ran = subprocess.run(  # noqa: S603 (this Python, on the code above)
+        [sys.executable, "-c", code], capture_output=True, text=True, check=False, timeout=60
+    )
+    assert ran.returncode == 0, ran.stderr
+    html, others = ran.stdout.splitlines()
+    assert "45 degrees</p>" in html
+    assert others == "[]"
+
+
+@pytest.mark.usefixtures("packages")
+def test_the_view_s_own_class_comes_before_a_package_s(folder: Path) -> None:
+    install_package(folder, "fake-widgets", "web = fake_widgets:RENDERERS", {"fake_widgets": _NOTE})
+    (folder / "own_note.py").write_text(_NOTE)
+
+    packaged = create_renderer(RendererType.WEB, "fake_widgets.note", _PackagedView())
+    own = create_renderer(RendererType.WEB, "fake_widgets.own", _OwnView())
+    assert type(packaged).__module__ == "fake_widgets"
+    assert type(own).__module__ == "own_note"
+
+
+def test_a_view_defined_again_shows_what_it_names_now(folder: Path) -> None:
+    """A reload defines the view again, and imports its changed module again."""
+    module = folder / "own_note.py"
+    module.write_text(_NOTE)
+
+    def define(web: Optional[str]) -> str:
+        @cui.define_view(renderer_key="tests_own.again", web=web)
+        class _Note(cui.View):
+            pass
+
+        renderer = create_renderer(RendererType.WEB, "tests_own.again", _Note())
+        assert renderer is None or isinstance(renderer, WebRenderer)
+        return "" if renderer is None else str(renderer.to_html())
+
+    assert define("own_note:Note") == "<p>A note</p>"
+    module.write_text(_NOTE.replace("A note", "A longer note"))
+    del sys.modules["own_note"]
+    importlib.invalidate_caches()
+    assert define("own_note:Note") == "<p>A longer note</p>"
+    assert define(None) == ""
+
+
+def test_a_reload_forgets_the_views_renamed_and_takes_them_back_when_it_fails(
+    folder: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.chdir(folder)  # the program's code, imported again
+    script = folder / "app.py"
+    program = types.ModuleType("__main__")
+    program.__file__ = str(script)
+    monkeypatch.setitem(sys.modules, "__main__", program)
+
+    def write(name: str, end: str) -> None:
+        """Name the view and its renderer class `name`."""
+        (folder / "own_note.py").write_text(_NOTE.replace("Note", name))
+        (folder / "own_views.py").write_text(
+            "import composeui as cui\n"
+            f"@cui.define_view(renderer_key='tests_own.reload', web='own_note:{name}')\n"
+            f"class {name}(cui.View):\n"
+            "    pass\n"
+        )
+        script.write_text(
+            f"import own_views\nfrom composeui.core.reload import keep_rerun\n{end}\n"
+        )
+
+    def shown() -> str:
+        return type(create_renderer(RendererType.WEB, "tests_own.reload", cui.View())).__name__
+
+    write("First", "keep_rerun('the app')")
+    rerun_program()
+    assert shown() == "First"
+    write("Second", "keep_rerun('the app')")
+    rerun_program()
+    assert shown() == "Second"
+    (folder / "own_late.py").write_text("")
+    write("Third", "import own_late\nraise ValueError('not yet')")
+    with pytest.raises(ValueError, match="not yet"):
+        rerun_program()
+    assert shown() == "Second"  # the window keeps the previous code
+    assert "own_late" not in sys.modules  # imported again once the previous code asks for it
+
+    write("Fourth", "keep_rerun('the app')")
+    (folder / "own_late.py").write_text(
+        "from composeui.core.reload import keep_rerun\nkeep_rerun('another')\n"
+    )
+    with pytest.raises(RuntimeError, match="a module that a view names runs an app"):
+        rerun_program(lambda _app: importlib.import_module("own_late"))
+    assert shown() == "Second"
+
+
+def test_a_view_has_a_script_on_the_web_and_its_own_class_on_qt(tmp_path: Path) -> None:
+    """A subclass that takes the key again, for its own fields to show, changes neither."""
+    (tmp_path / "angle.js").write_text("", encoding="utf-8")
+    script = cui.WebWidget(folder=tmp_path, script="angle.js")
+
+    @cui.define_view(renderer_key="tests_own.both", web=script, qt="tests.angle_qt:QtAngle")
+    class _Both(cui.View):
+        value: int = 0
+
+    @cui.define_view(renderer_key="tests_own.both")
+    class _Again(_Both):
+        folder: Path = tmp_path
+
+    for view in (_Both(), _Again()):
+        assert isinstance(create_renderer(RendererType.QT, "tests_own.both", view), QtAngle)
+        assert create_renderer(RendererType.WEB, "tests_own.both", view) is not None
+    assert web_widget("tests_own.both") == script
+    assert web_widget("tests_angle.angle") is None  # a class, which has no script to serve
+
+
+def test_a_view_defined_again_without_a_class_replaces_no_other() -> None:
+    def define(qt: Optional[str]) -> bool:
+        @cui.define_view(renderer_key="tests_own.slider", qt=qt)
+        class _Slider(cui.SliderView):
+            pass
+
+        return has_renderer(RendererType.WEB, "tests_own.slider")
+
+    assert define("own_note:Note")
+    assert not define(None)
+
+
+def test_a_subclass_that_adds_a_class_to_its_key_shows_as_the_view_they_subclass() -> None:
+    view = _QtVolume(value=3)
+    assert isinstance(create_renderer(RendererType.QT, "tests_own.volume", view), QtAngle)
+    slider = create_renderer(RendererType.WEB, "slider", cui.SliderView())
+    assert type(create_renderer(RendererType.WEB, "tests_own.volume", view)) is type(slider)
+
+
+@pytest.mark.parametrize(
+    "path",
+    ["own_note", "own_note:", ":Note", "own_note.Note", "own-note:Note", "a:b:c", "a:B.C", ""],
+)
+def test_a_text_that_names_no_class_is_refused_as_the_view_is_defined(path: str) -> None:
+    with pytest.raises(ValueError, match=r"_Wrong: qt='.*' isn't a module and a renderer class"):
+
+        @cui.define_view(renderer_key="tests_own.wrong", qt=path)
+        class _Wrong(cui.View):
+            pass
+
+
+@pytest.mark.parametrize(
+    ("path", "error"),
+    [
+        ("own_missing:Note", "No module named 'own_missing'"),
+        ("own_note:Missing", "has no attribute 'Missing'"),
+        ("own_broken:Note", "No module named 'not_installed'"),
+    ],
+)
+def test_a_class_that_can_t_be_imported_names_the_view_and_its_text(
+    folder: Path, path: str, error: str
+) -> None:
+    (folder / "own_note.py").write_text(_NOTE)
+    (folder / "own_broken.py").write_text("import not_installed\n")
+
+    @cui.define_view(renderer_key="tests_own.lost", web=path)
+    class _Lost(cui.View):
+        pass
+
+    with pytest.raises(ImportError, match=rf"_Lost: web='{path}' can't be imported: .*{error}"):
+        _Lost().render(RendererType.WEB)
+
+
+def test_a_class_needs_a_renderer_key() -> None:
+    with pytest.raises(TypeError, match="textual needs a renderer_key"):
+        cui.define_view(textual="own_note:Note")
+
+
+@pytest.mark.parametrize(
+    ("key", "error"),
+    [
+        ("label", "'label' of a widget needs a dot"),
+        ("tests_angle.angle", r"AngleView and .*_Refused both give a qt widget"),
+    ],
+)
+def test_a_class_can_t_take_the_key_of_another_view(key: str, error: str) -> None:
+    with pytest.raises(ValueError, match=error):
+
+        @cui.define_view(renderer_key=key, qt="own_note:Note")
+        class _Refused(cui.View):
+            pass
+
+
+def test_a_subclass_shows_as_its_base_where_it_has_no_class_of_its_own() -> None:
+    own = create_renderer(RendererType.WEB, "tests_angle.angle", AngleView())
+    derived = _DerivedView()
+    derived.render(RendererType.WEB)
+    assert own is not None
+    assert type(derived.renderer) is type(own)
+    derived.note = "changed"  # the base's renderer shows nothing of it, and raises nothing

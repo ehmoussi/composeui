@@ -40,7 +40,7 @@ def test_a_view_with_a_script_needs_a_renderer_key_with_a_dot(folder: Path) -> N
     with pytest.raises(TypeError, match="web needs a renderer_key"):
         cui.define_view(web=widget)
 
-    with pytest.raises(ValueError, match="'label' of a web widget needs a dot"):
+    with pytest.raises(ValueError, match="'label' of a widget needs a dot"):
 
         @cui.define_view(renderer_key="label", web=widget)
         class _Dial(cui.View):

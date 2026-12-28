@@ -38,6 +38,11 @@ backends' modules included, can change in any release without an entry here.
   `page_files = WebFiles(folder=..., scripts=("knob.js",))`. The page loads them when it shows the
   first widget that needs them. See
   [Add scripts to a web renderer](https://ehmoussi.github.io/composeui/technical-guide/extending.html#add-scripts-to-a-web-renderer).
+- An app can show a view with its own Qt and Textual widgets, without a package to install:
+  `define_view(renderer_key="my_app.angle", qt="my_app.qt_widgets:QtAngle",
+  textual="my_app.textual_widgets:TextualAngle")`. `web` can name a renderer class in the same way.
+  Each module is imported only on its backend. See
+  [Give a view your own Qt and Textual widgets](https://ehmoussi.github.io/composeui/technical-guide/extending.html#give-a-view-your-own-qt-and-textual-widgets).
 - On Qt, a view of another package that draws with OpenGL can share an app with a `MeshView`, on the
   same page or on another one. A Qt app now imports the packages of its views before its first
   widget, so that a package can choose how Qt uses OpenGL. Before, such a view could fail once a
