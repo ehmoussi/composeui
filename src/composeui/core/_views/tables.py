@@ -904,7 +904,8 @@ class HeaderGroup:
 
 
 #: the milliseconds a table's filter bar waits after the last key typed in its search
-#: before it searches: one search for a word, not one per letter (Enter searches at once)
+#: before it searches: one search for a word, not one per letter (Enter searches at once).
+#: On the web, a table's search waits the pause of every text field, as long (`page.js`)
 SEARCH_DELAY_MS = 300
 
 #: the text of a table's filter bar, which the renderers show

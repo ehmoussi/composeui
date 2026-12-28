@@ -713,7 +713,14 @@
   /** @param {HTMLInputElement} field */
   function finishFieldEdit(field) {
     var text = typedTexts.get(field.id);
-    if (text === undefined || !text.isEdited || isSwapping) return;
+    if (text === undefined || isSwapping) return;
+    if ("search" in field.dataset) {
+      /* the server does nothing at the end of its edit: only a text that it may not have goes,
+         also at a second Enter after a post without an answer */
+      postTypedText([field.id, text]);
+      return;
+    }
+    if (!text.isEdited) return;
     text.isEdited = false;
     if (field.dataset.finishedText === "decimal" && field.value.includes(",")) {
       /* a comma counts as a point, which the field shows: here, as an answer can be lost */
@@ -732,6 +739,7 @@
   }
   document.addEventListener("change", finishEdit);
   document.addEventListener("focusout", finishEdit);
+  document.addEventListener("search", finishEdit); /* a table's search, emptied by its button */
   document.addEventListener("keydown", function (event) {
     var isLine = /** @type {Element} */ (event.target).tagName === "INPUT";
     if (event.key === "Enter" && isLine && !event.isComposing) finishEdit(event);
@@ -864,6 +872,7 @@
         text.sent = next.value;
       } else {
         next.defaultValue = field.value;
+        showClearButton(next);
         fieldsToSettle.add(id);
         kept.push(next);
       }
@@ -1780,13 +1789,16 @@
   /* a search of a table or a tree shows its clear button while it holds text (see
      `WebFilterBarRenderer` and `WebTreeRenderer`); the button empties it, and its `search`
      event posts it at once, as Escape does in the browsers that clear the field on it */
-  document.addEventListener("input", function (event) {
-    var target = /** @type {HTMLInputElement} */ (event.target);
-    if (!("search" in target.dataset)) return;
+  /** @param {HTMLInputElement} field */
+  function showClearButton(field) {
+    if (!("search" in field.dataset)) return;
     var button = /** @type {HTMLElement | null} */ (
-      target.parentElement && target.parentElement.querySelector("[data-clear-search]")
+      field.parentElement && field.parentElement.querySelector("[data-clear-search]")
     );
-    if (button !== null) button.hidden = target.value === "";
+    if (button !== null) button.hidden = field.value === "";
+  }
+  document.addEventListener("input", function (event) {
+    showClearButton(/** @type {HTMLInputElement} */ (event.target));
   });
   document.addEventListener("click", function (event) {
     var button = /** @type {Element} */ (event.target).closest("[data-clear-search]");
@@ -1797,7 +1809,9 @@
     field.value = "";
     /** @type {HTMLElement} */ (button).hidden = true;
     field.focus();
-    field.dispatchEvent(new Event("search"));
+    /* a table's posts as a field typed in does */
+    if ("typedText" in field.dataset) field.dispatchEvent(new Event("input", {bubbles: true}));
+    field.dispatchEvent(new Event("search", {bubbles: true}));
   });
   /* a slider's value follows its handle while it is dragged: the server only hears of the
      moves once the handle rests, and its answer never swaps the slider back */

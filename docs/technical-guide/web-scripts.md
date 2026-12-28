@@ -352,6 +352,11 @@ swaps that the scripts handle.
   when another answer replaces the field meanwhile. The browser's own `change` is not enough: a
   field swapped in as the user types has none, and a swap that takes away the field typed in sends
   one. So `page.js` also listens to `focusout` and Enter, and posts one `change` per edit.
+- **A table's search.** A renderer marks the search above a table with `data-typed-text` too,
+  without `data-live-text`: it posts 300 ms after the last key, as `search`. New rows swap the whole
+  table, its search included, and the text typed stays. As the server does nothing at the end of its
+  edit, the search posts no `change`. Only a text that the server may not have yet goes, at once,
+  when the user presses Enter, leaves the search or empties it.
 - **A number or a date left.** The field's `data-finished-text` says that its text changes once it
   is left. In a decimal field, `page.js` writes a comma as a point before it posts the text, so the
   point shows even when the network loses the answer. The browser also sends `change` and `focusout`

@@ -210,15 +210,17 @@ a form. `jobs_poll` runs no event: its response sends the changes that the threa
 - **htmx patched to send each click at once.** htmx 2 sends one request at a time per element.
   Unpatched, it held a click on a button until the answer to the button's click before. A click on a
   table's row left meanwhile, and the button then acted on that later row. Of the clicks held, htmx
-  sent only the last, and none when an answer had replaced the button. A third patch of
-  `make web-deps` sends a post at once, whatever its element has under way, and the server handles
-  the posts in the order that they leave (see [Sessions on the web](web-sessions.md)). A `GET`, such
-  as a poll, keeps htmx's queue. So does an element with an `hx-sync`, its own or one of an element
-  around it: the searches use `this:queue last`, as only their last text counts. So do the file
-  inputs of Open and of a `PickFileAction`. The server takes a file once it is received: a small
-  file, chosen while a large one is on its way, would come first, and the large one would replace
-  it. The button of a file's field or cell takes no click while its file goes, also once another
-  answer draws it again.
+  sent only the last, and none when an answer had replaced the button. A third patch of `make
+  web-deps` sends a post at once, whatever its element has under way, and the server handles the
+  posts in the order that they leave (see [Sessions on the web](web-sessions.md)). A `GET`, such as
+  a poll, keeps htmx's queue. So does an element with an `hx-sync`, its own or one of an element
+  around it: the searches of a tree and of a list of choices use `this:queue last`, as only their
+  last text counts. A table's search posts as a text field does (see [The page's
+  scripts](web-scripts.md#listeners-tables-and-types)). `this:queue last` is also on the file inputs
+  of Open and of a `PickFileAction`. The server takes a file once it is received: a small file,
+  chosen while a large one is on its way, would come first, and the large one would replace it. The
+  button of a file's field or cell takes no click while its file goes, also once another answer
+  draws it again.
 - **htmx patched to keep a text all selected.** After a swap, htmx 2 gives the focused field its
   selection back, but not one that starts at the first character: it takes the 0 for no selection.
   A user who selected a whole text just before an answer drew its field again then typed before the
