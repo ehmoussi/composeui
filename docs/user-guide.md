@@ -160,6 +160,15 @@ not in the package: run them from a clone of the repository (see
 - [The web backend](user-guide/web-backend.md)
   - [How the web differs from a window](user-guide/web-backend.md#how-the-web-differs-from-a-window)
   - [A session per tab](user-guide/web-backend.md#a-session-per-tab)
+- [Writing a JavaScript widget](user-guide/javascript-widgets.md)
+  - [Draw a view with your script](user-guide/javascript-widgets.md#draw-a-view-with-your-script)
+  - [Exchange values with the script](user-guide/javascript-widgets.md#exchange-values-with-the-script)
+    - [Fields that the script changes](user-guide/javascript-widgets.md#fields-that-the-script-changes)
+    - [Keep what the user did in the widget](user-guide/javascript-widgets.md#keep-what-the-user-did-in-the-widget)
+  - [Serve the script's files](user-guide/javascript-widgets.md#serve-the-scripts-files)
+  - [Write the script in TypeScript](user-guide/javascript-widgets.md#write-the-script-in-typescript)
+  - [Know what the page does with the widget](user-guide/javascript-widgets.md#know-what-the-page-does-with-the-widget)
+  - [Share the widget in a package](user-guide/javascript-widgets.md#share-the-widget-in-a-package)
 - [Testing your app](user-guide/testing.md)
   - [Test the views](user-guide/testing.md#test-the-views)
   - [Test a component](user-guide/testing.md#test-a-component)
@@ -197,6 +206,7 @@ user-guide/running-the-app
 user-guide/users-computer-and-browser
 user-guide/apps-look
 user-guide/web-backend
+user-guide/javascript-widgets
 user-guide/testing
 user-guide/testing-services-and-models
 user-guide/coding-agents

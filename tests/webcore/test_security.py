@@ -203,6 +203,8 @@ def test_every_response_carries_the_security_headers(app: _HelloApp, tmp_path: P
             browser.get("/_composeui/download/any"),  # no such file
             browser.get("/_composeui/style/theme.css"),  # no theme
             browser.get("/_composeui/style/files/studio.css"),  # no style folder
+            browser.get("/_composeui/widget-files/tests_knob.knob/knob.js"),
+            browser.get("/_composeui/widget-files/tests_knob.knob/knob.css"),  # its own policy
             browser.post("/_composeui/state", headers={"Sec-Fetch-Site": "cross-site"}),  # refused
             browser.get("/", headers={"Host": "attacker.example"}),  # another site's name: refused
             # a page of an ended session: a page that says its study wasn't saved

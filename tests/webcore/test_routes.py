@@ -502,6 +502,7 @@ _READING = {
     ("/_composeui/icon/{name}", "GET"): "an icon",
     ("/_composeui/style/theme.css", "GET"): "the app's colors",
     ("/_composeui/style/files/{name:path}", "GET"): "the app's style files",
+    ("/_composeui/widget-files/{key}/{name:path}", "GET"): "the files of a widget's own script",
     ("/_composeui/static", "GET"): "the page's scripts and styles",
 }
 

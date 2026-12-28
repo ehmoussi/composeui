@@ -1,0 +1,262 @@
+"""The web renderer of a view that a script of the app or of a package draws (`WebWidget`).
+
+The page's `widgets.js` calls the script. The script draws in an element that no answer swaps, so
+it keeps what the user did there, such as a zoom. Beside it, each field of the view has a hidden
+element of its own that holds its value as JSON: an answer swaps those of the fields that changed.
+
+The element of a field that the script changes (`JS_TWO_WAY`) is a text field that the user never
+sees: `page.js` posts its value as it does a typed text, one post at a time, before any other post,
+and again when an answer is lost.
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+from typing import TYPE_CHECKING, Any, Final, cast
+from urllib.parse import quote
+
+import attrs
+from markupsafe import Markup
+from typing_extensions import override
+
+from composeui.core._json import read_json
+from composeui.core._views.base import (
+    _BAD_STATE_ERRORS,
+    _added_fields,
+    view_fields,
+)
+from composeui.core.registry import web_widget
+from composeui.core.view import CONVERTER, View
+from composeui.core.webwidget import JS_TWO_WAY
+from composeui.webcore.markup import Html
+from composeui.webcore.webrenderer import _WHOLE, UnsupportedEventError, WebRenderer
+
+if TYPE_CHECKING:
+    from collections.abc import Mapping
+
+    from attrs import AttrsInstance
+
+_LOGGER = logging.getLogger("COMPOSEUI")
+#: what the page knows of the view beside its own fields: shown, enabled, its tooltip
+_STATE: Final = ""
+
+
+class RefusedValueError(UnsupportedEventError):
+    """A value that the view's field can't hold, or for a field that the page can't change."""
+
+    def __init__(self, renderer: WebWidgetRenderer, reason: str) -> None:
+        super().__init__(renderer, "input")
+        self.args = (reason,)
+
+
+@attrs.frozen
+class _Fields:
+    """The fields of a view class that its script gets."""
+
+    #: whether the script changes each, by name
+    shown: dict[str, bool]
+    #: the type of each, its annotation resolved
+    types: dict[str, Any]
+
+
+#: read once per class: a session has a renderer for each view
+_FIELDS: dict[type[View], _Fields] = {}
+
+
+def _fields_of(cls: type[View]) -> _Fields:
+    fields = _FIELDS.get(cls)
+    if fields is None:
+        left_out = {field.name for field in view_fields(View)} | _added_fields(cls)
+        attrs.resolve_types(cast("type[AttrsInstance]", cls))
+        shown = [
+            field
+            for field in view_fields(cls)
+            if field.name not in left_out and not field.name.startswith("_")
+        ]
+        fields = _Fields(
+            {field.name: bool(field.metadata.get(JS_TWO_WAY)) for field in shown},
+            {field.name: field.type for field in shown},
+        )
+        _FIELDS[cls] = fields
+    return fields
+
+
+def _is_same(value: Any, posted: Any) -> bool:
+    """Tell whether two JSON values are equal: 5 and 5.0 are, 1 and True aren't."""
+    if isinstance(value, dict) and isinstance(posted, dict):
+        return value.keys() == posted.keys() and all(
+            _is_same(value[key], posted[key]) for key in value
+        )
+    if isinstance(value, list) and isinstance(posted, list):
+        return len(value) == len(posted) and all(map(_is_same, value, posted))
+    return isinstance(value, bool) == isinstance(posted, bool) and bool(value == posted)
+
+
+def _as_json(value: Any) -> str:
+    return json.dumps(CONVERTER.unstructure(value), allow_nan=False, separators=(",", ":"))
+
+
+class WebWidgetRenderer(WebRenderer[View]):
+    _role = "web_widget"
+    is_labelable = False
+    _part_marks = ("_changed",)
+
+    def __init__(self, view: View) -> None:
+        super().__init__(view)
+        if len(view.children_views) > 0:
+            msg = f"{type(view).__name__} holds views: its script can't show them"
+            raise TypeError(msg)
+        self._fields = _fields_of(type(view)).shown
+        #: the fields whose elements the next answer swaps, `_STATE` for the view's own state
+        self._changed: set[str] = set()
+        self._refresh_dispatcher.update(dict.fromkeys(self._fields, self._mark_dirty))
+
+    @override
+    def refresh_attribute(self, attr_name: str, value: Any) -> None:
+        if attr_name in self._fields:
+            self._changed.add(attr_name)
+        else:
+            self._mark_state()
+        super().refresh_attribute(attr_name, value)
+
+    @override
+    def show_again(self, parts: Mapping[str, Any] = _WHOLE) -> None:
+        if len(parts) == 0:
+            self._mark_state()
+            self._changed.update(self._fields)
+        super().show_again(parts)
+
+    def _mark_state(self) -> None:
+        """Swap the view's state, and the fields that the page posts, disabled with it."""
+        self._changed.add(_STATE)
+        self._changed.update(name for name, is_two_way in self._fields.items() if is_two_way)
+
+    @override
+    def to_html(self, *, oob: bool = False) -> Markup:
+        changed, self._changed = self._changed, set()
+        if oob:
+            # in the order of the fields, the state first
+            names = [name for name in (_STATE, *self._fields) if name in changed]
+            return Markup("").join(self._part_html(name, oob=True) for name in names)
+        key = type(self._view)._renderer_key  # noqa: SLF001 (the views' own rule)
+        assert key is not None  # `define_view` asks for one with a script
+        widget = web_widget(key)
+        assert widget is not None  # the registry gives this renderer to such views only
+        folder = f"/_composeui/widget-files/{key}/"
+        return Html(
+            '<div {root}><div data-web-widget="{widget_id}" data-script="{script}"'
+            ' data-stylesheets="{stylesheets}" aria-busy="true"></div>'
+            '<div role="alert" class="alert alert-error alert-soft" hidden>{failed}</div>'
+            "{parts}</div>"
+        ).format(
+            root=self._root_attributes(oob=False),
+            widget_id=self.widget_id,
+            script=folder + quote(widget.script),
+            stylesheets=json.dumps([folder + quote(name) for name in widget.stylesheets]),
+            failed=self._view.tr("This widget can't be shown. Reload the page to try again."),
+            parts=Markup("").join(
+                self._part_html(name, oob=False) for name in (_STATE, *self._fields)
+            ),
+        )
+
+    def _part_html(self, name: str, *, oob: bool) -> Markup:
+        """Get the element that holds the value of the field `name`, or the view's state."""
+        swap = Markup(' hx-swap-oob="true"') if oob else Markup()
+        if name == _STATE:
+            return Html(
+                '<div id="{}-state"{} data-hidden="{}" data-title="{}" data-enabled="{}"'
+                " hidden></div>"
+            ).format(
+                self.widget_id,
+                swap,
+                json.dumps(not self._view.is_visible),
+                self._title(),
+                json.dumps(self.is_enabled),
+            )
+        value = self._field_json(name)
+        if not self._fields[name]:
+            return Html(
+                '<div id="{}-field-{}"{} data-field="{}" data-value="{}" hidden></div>'
+            ).format(self.widget_id, name, swap, name, value)
+        return Html(
+            '<input id="{widget_id}-field-{name}"{swap} data-field="{name}" type="text"'
+            ' name="value" value="{value}" hx-post="/_composeui/widget/{widget_id}"'
+            ' hx-vals="{vals}" data-typed-text data-moved-pause="0" hx-trigger="typed"'
+            ' data-post-event hx-swap="none" autocomplete="off" hidden{disabled}>'
+        ).format(
+            widget_id=self.widget_id,
+            name=name,
+            swap=swap,
+            value=value,
+            vals=json.dumps({"field": name}),
+            # hidden too: the server refuses its post, which the script would never know
+            disabled="" if self.is_enabled and self._is_view_shown else Markup(" disabled"),
+        )
+
+    def _field_json(self, name: str) -> str:
+        value = getattr(self._view, name)
+        try:
+            return _as_json(value)
+        except (TypeError, ValueError) as error:
+            msg = (
+                f"{type(self._view).__name__}.{name} can't go to the page as JSON: {error}. Give"
+                " the field numbers, texts, lists or dicts, or start its name with _ to keep it"
+                " on the server"
+            )
+            raise TypeError(msg) from error
+
+    @override
+    def dispatch(self, event: str, form: Mapping[str, str]) -> None:
+        if event != "input":
+            super().dispatch(event, form)
+        name = form.get("field", "")
+        if not self._fields.get(name, False):
+            msg = f"{type(self._view).__name__} has no JS_TWO_WAY field {name!r}"
+            raise RefusedValueError(self, msg)
+        value, shown = self._posted_value(name, form.get("value", ""))
+        before = self._field_json(name)
+        # the page can post a value again, e.g. after a post that failed: emitted once
+        if shown == before:
+            return
+        field = attrs.fields_dict(cast("type[AttrsInstance]", type(self._view)))[name]
+        try:
+            if field.validator is not None:
+                field.validator(self._view, field, value)
+        except (ValueError, TypeError) as error:
+            # the user's value, out of the field's limits: the page goes back to the view's
+            _LOGGER.debug("%s.%s refused: %s", type(self._view).__name__, name, error)
+            self._send(name)
+            return
+        with self.stop_refresh():
+            setattr(self._view, name, value)
+        after = self._field_json(name)
+        if after != shown:  # changed by a hook of the field
+            self._send(name)
+        if after == before:  # e.g. a value cut at the limit where it was
+            return
+        getattr(self._view, f"{name}_changed").emit(getattr(self._view, name))
+
+    def _posted_value(self, name: str, text: str) -> tuple[Any, str]:
+        """Read the JSON `text` as the type of the field `name`; raise unless it is that type's.
+
+        Give the value, and its JSON as the page gets it.
+
+        A conversion alone would take 5.7 as the int 5, or any text as a true bool: the value
+        must give the same JSON again.
+        """
+        try:
+            posted = read_json(text)
+            value = CONVERTER.structure(posted, _fields_of(type(self._view)).types[name])
+            shown = _as_json(value)
+            if _is_same(read_json(shown), posted):
+                return value, shown
+        except _BAD_STATE_ERRORS:
+            pass
+        msg = f"{type(self._view).__name__}.{name} can't hold the value {text[:100]}"
+        raise RefusedValueError(self, msg)
+
+    def _send(self, name: str) -> None:
+        """Have the next answer bring the field `name`, whose value the page doesn't show."""
+        self._changed.add(name)
+        self._mark_dirty(self._view, self.widget_id, None)

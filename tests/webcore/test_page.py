@@ -188,6 +188,7 @@ def test_the_page_names_each_static_file_by_its_content(client: TestClient) -> N
         "/_composeui/static/tables.js",
         "/_composeui/static/uPlot.iife.min.js",
         "/_composeui/static/vtk.min.js",
+        "/_composeui/static/widgets.js",
     ]
     for address in addresses:
         body = client.get(address).content

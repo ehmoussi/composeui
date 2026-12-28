@@ -42,7 +42,7 @@ from composeui.core.reactivity import (
     set_value,
     tell_change,
 )
-from composeui.core.registry import RendererType, create_renderer
+from composeui.core.registry import RendererType, add_web_widget, create_renderer
 from composeui.core.renderer import Renderer, RendererContainer
 from composeui.core.signal import Signal
 from composeui.core.translation import (
@@ -52,6 +52,7 @@ from composeui.core.translation import (
     no_translation,
     translate_again,
 )
+from composeui.core.webwidget import JS_TWO_WAY, WebWidget, check_web_widget
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Iterator, Mapping
@@ -735,11 +736,19 @@ _ClassT = TypeVar("_ClassT", bound=type)
 def define_view(cls: _ClassT) -> _ClassT: ...
 @overload
 def define_view(
-    cls: None = None, *, renderer_key: Optional[str] = None, **kwargs: Any
+    cls: None = None,
+    *,
+    renderer_key: Optional[str] = None,
+    web: Optional[WebWidget] = None,
+    **kwargs: Any,
 ) -> Callable[[_ClassT], _ClassT]: ...
 @dataclass_transform(kw_only_default=True, field_specifiers=(attrs.field,))
 def define_view(
-    cls: Union[_ClassT, None] = None, *, renderer_key: Optional[str] = None, **kwargs: Any
+    cls: Union[_ClassT, None] = None,
+    *,
+    renderer_key: Optional[str] = None,
+    web: Optional[WebWidget] = None,
+    **kwargs: Any,
 ) -> Union[_ClassT, Callable[[_ClassT], _ClassT]]:
     """Define a view class: an `attrs` class whose field changes reach its renderer.
 
@@ -756,11 +765,19 @@ def define_view(
     A plain field that an app adds to a view of ComposeUI holds the app's data: no widget shows
     it, and the reactive methods that read it run again when it changes.
 
-    `renderer_key` names the renderer that shows the view, for a view that a package outside
-    ComposeUI adds with its renderers (see `composeui.core.registry`). The renderer must then
-    show each field of the view that changes. A subclass without `renderer_key` can add fields
-    for data. Give it the same `renderer_key` if the renderer must show its fields too.
+    `renderer_key` names the renderer that shows the view, for a view that an app or a package
+    adds, with its renderers (see `composeui.core.registry`) or with a script (`web`). The
+    renderer must then show each field of the view that changes. A subclass without
+    `renderer_key` can add fields for data. Give it the same `renderer_key` if the renderer must
+    show its fields too.
+
+    `web` names the script that draws the view on the web, in place of a web renderer (see
+    `composeui.core.webwidget`). It needs a `renderer_key` with a dot, such as
+    ``"acme_knob.knob"``, which also names the view's renderers on the other backends.
     """
+    if web is not None and renderer_key is None:
+        msg = "web needs a renderer_key too, such as 'acme_knob.knob'"
+        raise TypeError(msg)
 
     def wrap(cls: _ClassT) -> _ClassT:
         if renderer_key is not None:
@@ -789,6 +806,14 @@ def define_view(
                 raise TypeError(msg)
             if factory is not None and not isinstance(defined.__dict__.get(f.name), _LazySignal):
                 type.__setattr__(defined, f.name, _LazySignal(f.name, factory))
+        if web is not None and renderer_key is not None:
+            fields = attrs.fields(defined)
+            check_web_widget(
+                defined,
+                [f.name for f in fields if f.metadata.get(JS_TWO_WAY)],
+                {f.name for f in fields if _LAZY_SIGNAL in f.metadata},
+            )
+            add_web_widget(renderer_key, web, f"{defined.__module__}.{defined.__qualname__}")
         register_view_class(defined)
         return defined
 

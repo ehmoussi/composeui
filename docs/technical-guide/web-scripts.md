@@ -16,7 +16,8 @@ swaps that the scripts handle.
   - `tables.js` runs once after `page.js`, before the body: row activation, cell editing, the
     check-all box, a large table's scroll windows, and its clipboard.
   - `charts.js` loads with uPlot, `maps.js` with deck.gl, and `meshes.js` with vtk.js, once
-    the page shows the first chart, map or mesh.
+    the page shows the first chart, map or mesh. `widgets.js` loads once the page shows the first
+    view that an app's own script draws.
 - **Compressed once, kept by the browser.** `CompressedStaticFiles` (`staticfiles.py`) reads and
   compresses each file at gzip level 9 at its first request, in a thread, and keeps both forms in
   memory: about 6 MB for all of them. `GZipMiddleware` would compress a file again at each
@@ -29,8 +30,8 @@ swaps that the scripts handle.
   of a file outside the folder's own, goes to Starlette's `StaticFiles`, uncompressed.
 - **Classic scripts, no bundler.** Each script keeps its code in a closure, and shares only what the
   others use, under `window.ComposeUI`: `dispatch`, `fetch`, `saveFile`, `onceReleased` and the name
-  of the `ANSWER_SHOWN` event from `page.js`, and the `sync` functions of `charts.js`, `maps.js` and
-  `meshes.js`, which they add once loaded. `page.js` calls them from its observer.
+  of the `ANSWER_SHOWN` event from `page.js`, and the `sync` functions of `charts.js`, `maps.js`,
+  `meshes.js` and `widgets.js`, which they add once loaded. `page.js` calls them from its observer.
 - **The library, then the script.** `page.js` loads uPlot, then `charts.js` (deck.gl, then
   `maps.js`; vtk.js, then `meshes.js`), one after the other. A failed load is forgotten, and asked
   again on a later change of the page, up to five times: never as the other file arrives. Once both
@@ -267,6 +268,43 @@ swaps that the scripts handle.
   route at its load and after an ask, only when it differs from the server's. It doesn't watch the
   permission's `change` event: headless Chromium fires none, so no test could check it, and the next
   load reports the change.
+
+## Widgets of an app's own script
+
+`WebWidgetRenderer` shows a view defined with a `WebWidget`, and `widgets.js` calls its script.
+[Writing a JavaScript widget](../user-guide/javascript-widgets.md) gives what the script gets.
+
+- **The script's element is never swapped.** An answer that swapped it would end the widget, with
+  what the user did in it. The view's values go beside it, in a hidden element for each field. An
+  answer swaps only the elements of the fields that changed. `widgets.js` sees a new element, reads
+  its JSON, and calls `update`. An element of its own holds the view's visibility, its tooltip and
+  whether it is enabled. `widgets.js` copies the first two to the root, as no answer swaps the root
+  either, and gives the third to the script as `view.is_enabled`.
+- **One element for each field, not one for all.** The page can drop an answer that a later one
+  overtook, or lose one. Each field's element follows the rules of every swap: the marks of a lost
+  answer go again (`_part_marks`), and an older answer never replaces a newer value.
+- **`set` posts as a typed text does.** The element of a `JS_TWO_WAY` field is a hidden text field
+  with `data-typed-text` and a pause of 0 (`data-moved-pause`). `page.js` then sends one value at a
+  time and the last one always, sends it before the post of a click, several fields in the order of
+  their edits, and again after a post that failed. The field is of the type `text`, not `hidden`:
+  the default value of a `hidden` one changes with its value, so `page.js` would not see that it was
+  edited.
+- **The server checks each value.** `cattrs` converts it to the type of the field. It converts too
+  much: `"3"` and `3.5` give an `int`. So the renderer writes the value as JSON again, and refuses
+  the post when the two differ. The answer is 400, whose text `widgets.js` writes in the console.
+- **The states of a widget.** It is `loading` until its `mount` is over, then `shown`. `failed` and
+  `removed` are final. A widget that leaves the page while its script loads never draws. One that
+  leaves during its `mount` ends once `mount` gives its `remove`. The fields that change during
+  `mount` go to `update` after it.
+- **A file that doesn't load.** `widgets.js` asks for the script or the stylesheet again after 0.5,
+  1 and 2 seconds, each time at another address (`?retry=1`): a browser can keep a failed import at
+  its address. It doesn't ask again for a script whose own code is wrong, such as a syntax error.
+  A file that the script imports itself keeps its address, so it may not load again.
+- **The files.** `GET /_composeui/widget-files/{key}/{name}` (`widgetfiles.py`) serves a file of the
+  folder of a view defined with a `WebWidget`. It refuses a hidden file, a file whose type isn't in
+  a short list, and a path or a link out of the folder. The browser asks for the file again at each
+  page and gets 304 when it didn't change: an address with a version would not reach the files that
+  a script imports by their relative path.
 
 ## Listeners, tables, and types
 

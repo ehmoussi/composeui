@@ -162,8 +162,11 @@ The backends then find the view's renderer:
   key that ComposeUI has, for a key that doesn't start with the name of the entry point's
   top-level module, and for a key that two distributions add. Only the first copy of a
   distribution on the path counts, as for an import.
-- **No scripts of its own on the web.** The page serves only ComposeUI's scripts and
-  stylesheets, so a web renderer of a package writes HTML that these scripts already handle.
+- **A script of its own on the web, without a web renderer.** Give the view's script to
+  `define_view(web=WebWidget(...))`, and leave out the `web` entry point (see
+  [Writing a JavaScript widget](../user-guide/javascript-widgets.md)). The script comes before a web
+  renderer of the same key. A web renderer of a package adds no script to the page: it writes HTML
+  that ComposeUI's scripts already handle.
 - **No `hx-sync` on a control that acts, nor on an element around it.** htmx reads it from the
   closest one that has it. The page sends each `hx-post` at once, and the server handles them in the
   order of the user's clicks. With `hx-sync="this:queue all"`, a button holds a click until the

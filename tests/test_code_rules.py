@@ -545,9 +545,10 @@ def test_a_view_is_defined_in_a_function_only_for_a_value_of_the_function() -> N
     wrong: list[str] = []
     for path in paths:
         for view, local in _views_in_functions(path):
+            # its decorators too: a script's folder is an argument of `define_view`
             read = {
                 node.id
-                for statement in view.body
+                for statement in [*view.body, *view.decorator_list]
                 for node in ast.walk(statement)
                 if isinstance(node, ast.Name) and isinstance(node.ctx, ast.Load)
             }

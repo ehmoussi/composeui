@@ -23,8 +23,8 @@
   /* the event that a request gets once its answer shows, or once it failed (`showAnswers`) */
   var ANSWER_SHOWN = "composeui:answer-shown";
   /* what the page's other scripts share: `dispatch`, `fetch`, `saveFile`, `ANSWER_SHOWN` and
-     `onceReleased` from here, then `charts`, `maps` and `meshes`, which their scripts add once
-     loaded */
+     `onceReleased` from here, then `charts`, `maps`, `meshes` and `widgets`, which their scripts
+     add once loaded */
   window.ComposeUI = {dispatch: dispatch, fetch: fetchOwn, saveFile: saveFile,
     ANSWER_SHOWN: ANSWER_SHOWN, onceReleased: onceReleased};
   /* the most bytes of files that the page sends together: no limit without the attribute,
@@ -120,6 +120,16 @@
       } else {
         loadLibrary(meshesLoader, /** @type {string} */ (PAGE_SCRIPT.dataset.meshes), syncMeshes);
       }
+    }
+  }
+  /* the app's own widgets (`widgets.js`), which import their scripts themselves */
+  var widgetsLoader = newLoader();
+  function syncWidgets() {
+    var widgets = window.ComposeUI.widgets;
+    if (widgets !== undefined) {
+      widgets.sync();
+    } else if (document.querySelector("[data-web-widget]") !== null) {
+      loadLibrary(widgetsLoader, /** @type {string} */ (PAGE_SCRIPT.dataset.widgets), syncWidgets);
     }
   }
   /* the theme picked in the header's Theme menu: Light or Dark win over the browser's
@@ -575,7 +585,7 @@
     event.detail.xhr.setRequestHeader("X-ComposeUI-Page", PAGE_ID);
     if (event.detail.requestConfig.verb !== "post") return;
     keepTypedPost(event.detail.elt, event.detail.xhr);
-    postTypedTexts();
+    postTypedTexts(event.detail.elt);
     postNumber += 1;
     event.detail.xhr.composeuiPost = postNumber;
     event.detail.xhr.setRequestHeader("X-ComposeUI-Post", String(postNumber));
@@ -602,17 +612,19 @@
   }
   /** @typedef {{sent: string, known: string, posts: XMLHttpRequest[], hasFailed: boolean,
    *   finishPost: XMLHttpRequest | null,
-   *   isSlow: boolean, isEdited: boolean, typedAt: number, isComposing: boolean,
+   *   isSlow: boolean, isEdited: boolean, typedAt: number, edit: number, isComposing: boolean,
    *   timer: number | undefined}} TypedText `sent`: the last text posted, or that the server
    *   showed; `known`: the last one that the server took or showed; `posts`: those whose answer
    *   doesn't show yet; `hasFailed`: the last one got no answer;
    *   `finishPost`: the first post that told the end of the edit, if the last one did;
    *   `isSlow`: the last answer to a new text took more than `SLOW_ANSWER_MS`;
    *   `isEdited`: typed in since the last `change` posted;
+   *   `edit`: the number of its last edit, among those of every field;
    *   `isComposing`: the last key didn't end a character, such as an accented or a Chinese
    *   one, or on a phone a word */
   /** @type {Map<string, TypedText>} by the field's id, which a swap keeps */
   var typedTexts = new Map();
+  var editNumber = 0;
   /** @param {string} id @returns {HTMLInputElement | null} */
   function typedField(id) {
     return /** @type {HTMLInputElement | null} */ (document.getElementById(id));
@@ -630,11 +642,13 @@
     var text = typedTexts.get(field.id);
     if (text === undefined) {
       text = {sent: field.defaultValue, known: field.defaultValue, posts: [], hasFailed: false,
-        finishPost: null, isSlow: false, isEdited: false, typedAt: 0, isComposing: false,
+        finishPost: null, isSlow: false, isEdited: false, typedAt: 0, edit: 0, isComposing: false,
         timer: undefined};
       typedTexts.set(field.id, text);
     }
     text.typedAt = performance.now();
+    editNumber += 1;
+    text.edit = editNumber;
     text.isEdited = true;
     text.isComposing = /** @type {InputEvent} */ (event).isComposing;
     postAfterPause(field.id, text);
@@ -722,16 +736,28 @@
     var isLine = /** @type {Element} */ (event.target).tagName === "INPUT";
     if (event.key === "Enter" && isLine && !event.isComposing) finishEdit(event);
   });
-  function postTypedTexts() {
-    typedTexts.forEach(function (text, id) {
-      var field = typedField(id);
-      if (field === null) typedTexts.delete(id); /* its page or its dialog was left */
-      else if (field.value !== text.sent) postTypedCopy(field, "typed");
-      /* the server may have finished the edit, only its answer lost: it finishes it once */
-      else if (text.hasFailed && text.finishPost !== null) {
-        postTypedCopy(field, "change", text.finishPost.composeuiPost);
-      } else if (text.hasFailed) postTypedCopy(field, "typed");
-    });
+  /* In the order of their edits, as a callback of one can read another: a script can change
+     several at once (`widgets.js`). So a field's own post, `next`, takes only those edited
+     before it: the others go after it. */
+  /** @param {HTMLElement} [next] the element whose post leaves after them, if a request does */
+  function postTypedTexts(next) {
+    var own = next && typedTexts.get(next.dataset.typedCopy || next.id);
+    var texts = Array.from(typedTexts).filter(function (entry) {
+      return own === undefined || entry[1].edit < own.edit;
+    }).sort(function (one, other) { return one[1].edit - other[1].edit; });
+    texts.forEach(postTypedText);
+  }
+  /** @param {[string, TypedText]} entry */
+  function postTypedText(entry) {
+    var id = entry[0];
+    var text = entry[1];
+    var field = typedField(id);
+    if (field === null) typedTexts.delete(id); /* its page or its dialog was left */
+    else if (field.value !== text.sent) postTypedCopy(field, "typed");
+    /* the server may have finished the edit, only its answer lost: it finishes it once */
+    else if (text.hasFailed && text.finishPost !== null) {
+      postTypedCopy(field, "change", text.finishPost.composeuiPost);
+    } else if (text.hasFailed) postTypedCopy(field, "typed");
   }
   /** @param {HTMLInputElement} field @param {string} type
       @param {number} [lost] the number of the post without an answer that this one repeats */
@@ -3039,11 +3065,16 @@
     syncCharts();
     syncMaps();
     syncMeshes();
+    syncWidgets();
     loadCalendars();
     syncSidebarToggles();
     keepConsoles();
     keepEditors();
-    new MutationObserver(function () {
+    new MutationObserver(function (changes) {
+      /* what a script draws in its own widget, maybe at each move of the mouse */
+      if (changes.every(function (change) {
+        return /** @type {Element} */ (change.target).closest("[data-web-widget]") !== null;
+      })) return;
       syncInvalidFields();
       syncSidebarToggles();
       openDialogs();
@@ -3053,6 +3084,7 @@
       syncCharts();
       syncMaps();
       syncMeshes();
+      syncWidgets();
       loadCalendars();
       keepConsoles();
       keepEditors();

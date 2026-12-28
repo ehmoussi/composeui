@@ -49,6 +49,19 @@ SKILL = DOCS / "_site" / "skills" / "composeui" / "SKILL.md"
 FENCE = re.compile(
     r"^(?P<indent> *)```python\n(?P<code>.*?)^(?P=indent)```$", re.MULTILINE | re.DOTALL
 )
+#: a script of a page's example, which names its file in its first line
+SCRIPT = re.compile(
+    r"^```javascript\n(?P<code>/\* (?P<path>[\w./]+) \*/\n.*?)^```$", re.MULTILINE | re.DOTALL
+)
+
+
+def _write_scripts(folder: Path) -> None:
+    """Write the scripts of the pages' examples in `folder`, beside the example that names them."""
+    for page in PAGES:
+        for match in SCRIPT.finditer(page.read_text(encoding="utf-8")):
+            path = folder / match["path"]
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(match["code"], encoding="utf-8")
 
 
 def _examples() -> Iterator[tuple[str, str]]:
@@ -247,6 +260,7 @@ def test_each_complete_example_runs(
             for alias in node.names:
                 pytest.importorskip(alias.name)
     monkeypatch.chdir(tmp_path)
+    _write_scripts(tmp_path)
     # an example runs outside an app, whatever app a test built before it in this process
     monkeypatch.setattr("composeui.core.application._Running.backend", None)
     tests = [

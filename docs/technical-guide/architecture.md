@@ -59,8 +59,11 @@ import. On Python 3.9, the app imports them when it starts.
 - A view names its renderer with its `_renderer_key` class variable, for example
   `"label"`. A view of another package sets it with `define_view(renderer_key=...)`.
 - `create_renderer(renderer_type, key, view)` imports the renderers module of the backend
-  and looks up the key. When the backend does not register the key, it looks for it in the
-  package that the key's first part names, through the `composeui.renderers` entry points (see
+  and looks up the key. On the web, a view defined with a `WebWidget` then gets the
+  renderer of the `"web_widget"` key, which has the page call its script (see
+  [Widgets of an app's own script](web-scripts.md#widgets-of-an-apps-own-script)). When the backend
+  does not register the key, it looks for it in the package that the key's first part names,
+  through the `composeui.renderers` entry points (see
   [Add a widget from another package](extending.md#add-a-widget-from-another-package)). When no
   package registers the key either, it returns `None` and logs a warning once per backend
   and key. The backend leaves the view out.
@@ -71,7 +74,8 @@ import. On Python 3.9, the app imports them when it starts.
   and tab up front. See [Pages, tabs, and dialogs](web-pages-and-header.md#pages-tabs-and-dialogs)
   for the web backend.
 
-The three backends register the same keys, except for maps and meshes, which Textual omits.
+The three backends register the same keys, except for maps and meshes, which Textual omits, and for
+`"web_widget"`, which only the web has.
 `test_every_backend_registers_the_same_renderer_keys_except_graphical_views` checks this contract.
 
 ## Views and renderers

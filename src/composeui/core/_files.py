@@ -20,7 +20,7 @@ import tempfile
 import threading
 import time
 import uuid
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
@@ -205,3 +205,18 @@ def _remove_at_exit() -> None:
             if len(left) == 0 and not any((folder / _PARTIALS_NAME).glob("*.json")):
                 _Scratch.connections.pop(folder).close()  # Windows doesn't remove an open file
                 shutil.rmtree(folder, ignore_errors=True)
+
+
+def folder_file(folder: Path, name: str, suffixes: frozenset[str]) -> Path | None:
+    """Get the file of `folder`, a resolved path, that a page asks as `name`; None if refused.
+
+    Refused: a hidden file, a way out of the folder, a link out of it, and a suffix that isn't
+    one of `suffixes`.
+    """
+    parts = PurePosixPath(name).parts
+    if any(part.startswith(".") for part in parts) or "\\" in name or "\0" in name:
+        return None
+    path = (folder / name).resolve()
+    if not path.is_relative_to(folder) or path.suffix.lower() not in suffixes or not path.is_file():
+        return None
+    return path

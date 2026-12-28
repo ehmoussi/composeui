@@ -1,0 +1,368 @@
+"""Tests of the web renderer of a view that a script draws, and of the script's files."""
+
+from __future__ import annotations
+
+import sys
+
+import pytest
+
+pytest.importorskip("starlette")
+# Starlette's test client: httpx2, which needs Python 3.11, or httpx before it
+pytest.importorskip("httpx2" if sys.version_info >= (3, 11) else "httpx")
+
+import contextlib
+import json
+from typing import TYPE_CHECKING, Any, Optional
+
+import attrs
+from typing_extensions import override
+
+import composeui as cui
+from composeui.core._views.base import view_fields
+from composeui.core.registry import RendererType
+from composeui.webcore._renderers.webwidget import RefusedValueError, WebWidgetRenderer
+from composeui.webcore.changes import collect_dirty
+from composeui.webcore.webapplication import WebApplication
+from composeui.webcore.webrenderer import handle_event, render_dirty
+from tests.knob import KnobMainView, KnobView
+from tests.webcore.support import _Browser, _element, _find, _swapped, _widget_id
+
+if TYPE_CHECKING:
+    from collections.abc import Iterator
+    from pathlib import Path
+
+    from starlette.testclient import TestClient
+
+_FILES = "/_composeui/widget-files/tests_knob.knob/"
+
+
+def _renderer(view: cui.View) -> WebWidgetRenderer:
+    assert isinstance(view.renderer, WebWidgetRenderer)
+    return view.renderer
+
+
+def _sent(markup: str, view: cui.View) -> dict[str, Any]:
+    """Get the values of the fields of `view` in `markup`, "" for the view's own state."""
+    widget_id = _widget_id(view.renderer)
+    values: dict[str, Any] = {}
+    if _find(markup, f"{widget_id}-state") is not None:
+        values[""] = _element(markup, f"{widget_id}-state").attributes
+    for field in view_fields(type(view)):
+        part = _find(markup, f"{widget_id}-field-{field.name}")
+        if part is not None:
+            text = part.attributes.get("data-value", part.attributes.get("value"))
+            values[field.name] = json.loads(text or "")
+    return values
+
+
+@pytest.fixture
+def knob_view() -> KnobMainView:
+    main_view = KnobMainView()
+    main_view.render(RendererType.WEB)
+    return main_view
+
+
+def test_the_page_gets_the_fields_of_the_view_but_the_private_ones(knob_view: KnobMainView) -> None:
+    html = _renderer(knob_view.knob).to_html()
+
+    sent = _sent(html, knob_view.knob)
+    del sent[""]
+    assert sent == {"title": "Knob", "value": 3, "maximum": 100, "unit": "bar"}
+    assert "kept on the server" not in html
+
+
+@cui.define_view
+class _CountedKnobView(KnobView):
+    count: int = 4
+
+
+def test_a_field_that_a_subclass_adds_for_its_data_stays_on_the_server() -> None:
+    knob = _CountedKnobView()
+    knob.render(RendererType.WEB)
+    assert set(_sent(_renderer(knob).to_html(), knob)) == {"", "title", "value", "maximum", "unit"}
+
+
+def test_an_answer_brings_only_the_fields_that_changed(knob_view: KnobMainView) -> None:
+    """A large field, such as a figure's data, doesn't go again with each small change."""
+    knob = knob_view.knob
+    renderer = _renderer(knob)
+    with collect_dirty() as dirty:
+        knob.unit = "psi"
+        knob.maximum = 50
+    html = render_dirty(dirty)
+
+    assert _sent(html, knob) == {"maximum": 50, "unit": "psi"}
+    _swapped(html, f"{renderer.widget_id}-field-unit")
+    # the element that the script draws in never goes: a swap would end the widget
+    assert _find(html, renderer.widget_id) is None
+
+    with collect_dirty() as dirty:
+        knob.is_visible = False
+        knob.is_enabled = False
+        knob.tooltip = "Turn me"
+    html = render_dirty(dirty)
+    sent = _sent(html, knob)
+    assert set(sent) == {"", "value"}
+    assert (sent[""]["data-hidden"], sent[""]["data-enabled"]) == ("true", "false")
+    assert sent[""]["data-title"] == "Turn me"
+    assert "disabled" in _element(html, f"{renderer.widget_id}-field-value").attributes
+
+
+@cui.define_view
+class _BoxView(cui.VerticalView):
+    knob: KnobView = cui.child(KnobView)
+
+
+def test_the_script_sets_nothing_while_its_container_is_hidden() -> None:
+    """The server refuses its post, as of any widget that the page doesn't show."""
+    box = _BoxView()
+    box.render(RendererType.WEB)
+    with collect_dirty() as dirty:
+        box.is_visible = False
+    field = _element(render_dirty(dirty), f"{_renderer(box.knob).widget_id}-field-value")
+    assert "disabled" in field.attributes
+
+
+def test_a_lost_answer_s_fields_go_again_and_a_page_lost_whole_gets_all(
+    knob_view: KnobMainView,
+) -> None:
+    knob = knob_view.knob
+    renderer = _renderer(knob)
+    with collect_dirty() as dirty:
+        knob.unit = "psi"
+        lost = renderer.changed_parts()
+        render_dirty(dirty)
+    with collect_dirty() as dirty:
+        renderer.show_again(lost)
+    assert _sent(render_dirty(dirty), knob) == {"unit": "psi"}
+
+    with collect_dirty() as dirty:
+        renderer.show_again()
+    assert set(_sent(render_dirty(dirty), knob)) == {"", "title", "value", "maximum", "unit"}
+
+
+def test_the_page_s_value_reaches_the_view_and_its_signal_once(knob_view: KnobMainView) -> None:
+    knob = knob_view.knob
+    turns: list[int] = []
+    knob.value_changed.connect(turns.append)
+
+    fragments = handle_event(_renderer(knob), "input", {"field": "value", "value": "12"})
+    assert (knob.value, turns, knob_view.status.text) == (12, [12], "Turned to 12")
+    assert _sent(fragments, knob) == {}  # the page has it already
+    handle_event(_renderer(knob), "input", {"field": "value", "value": "12"})
+    assert turns == [12]
+
+
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [
+        ("maximum", "7"),  # not JS_TWO_WAY
+        ("is_enabled", "false"),
+        ("_note", '"read"'),
+        ("missing", "1"),
+        ("value", '"12"'),
+        ("value", "12.5"),
+        ("value", "true"),
+        ("value", "null"),
+        ("value", "NaN"),
+        ("value", "[1]"),
+        ("value", "not JSON"),
+        ("value", ""),
+        pytest.param("value", "[" * 100_000, id="nested too deep"),  # Windows limits an id
+    ],
+)
+def test_a_value_that_the_field_can_t_take_is_refused(
+    knob_view: KnobMainView, field: str, value: str
+) -> None:
+    knob = knob_view.knob
+    turns: list[int] = []
+    knob.value_changed.connect(turns.append)
+    before = (knob.value, knob.maximum, knob.is_enabled)
+
+    with pytest.raises(RefusedValueError):
+        handle_event(_renderer(knob), "input", {"field": field, "value": value})
+
+    assert (knob.value, knob.maximum, knob.is_enabled) == before
+    assert turns == []
+
+
+@attrs.frozen
+class _Mark:
+    x: float
+    note: Optional[str] = None
+
+
+def _upper(_view: Any, _field: Any, value: str) -> str:
+    return value.upper()
+
+
+@pytest.fixture
+def photo(tmp_path: Path) -> cui.View:
+    """Render a view whose fields hold records, a limit, and a value that a hook changes."""
+    (tmp_path / "photo.js").write_text("", encoding="utf-8")
+
+    @cui.define_view(
+        renderer_key="tests_photo.photo", web=cui.WebWidget(folder=tmp_path, script="photo.js")
+    )
+    class _PhotoView(cui.View):
+        marks: list[_Mark] = attrs.field(factory=list, metadata={cui.JS_TWO_WAY: True})
+        zoom: float = attrs.field(
+            default=1.0, validator=attrs.validators.ge(1.0), metadata={cui.JS_TWO_WAY: True}
+        )
+        code: str = attrs.field(default="A", on_setattr=_upper, metadata={cui.JS_TWO_WAY: True})
+        marks_changed: cui.Signal[list[_Mark]] = attrs.field(factory=cui.Signal)
+        zoom_changed: cui.Signal[float] = attrs.field(factory=cui.Signal)
+        code_changed: cui.Signal[str] = attrs.field(factory=cui.Signal)
+
+    view = _PhotoView()
+    view.render(RendererType.WEB)
+    return view
+
+
+def test_a_field_of_records_takes_the_page_s_records(photo: Any) -> None:
+    posted = [{"x": 2, "note": "crack"}, {"x": 0.5, "note": None}]
+    handle_event(_renderer(photo), "input", {"field": "marks", "value": json.dumps(posted)})
+    assert photo.marks == [_Mark(2.0, "crack"), _Mark(0.5)]
+
+    refused: list[Any] = [[{"x": 1, "note": None, "more": 1}], [{"x": True, "note": None}], {}]
+    for wrong in refused:
+        with pytest.raises(RefusedValueError):
+            handle_event(_renderer(photo), "input", {"field": "marks", "value": json.dumps(wrong)})
+    assert len(photo.marks) == 2
+
+
+def test_a_value_that_the_view_refuses_or_changes_goes_back_to_the_page(photo: Any) -> None:
+    """Else the widget would go on showing what the view doesn't hold."""
+    zooms: list[float] = []
+    codes: list[str] = []
+    photo.zoom_changed.connect(zooms.append)
+    photo.code_changed.connect(codes.append)
+
+    fragments = handle_event(_renderer(photo), "input", {"field": "zoom", "value": "0.5"})
+    assert (photo.zoom, zooms, _sent(fragments, photo)) == (1.0, [], {"zoom": 1.0})
+
+    fragments = handle_event(_renderer(photo), "input", {"field": "code", "value": '"b"'})
+    assert (photo.code, codes, _sent(fragments, photo)) == ("B", ["B"], {"code": "B"})
+    # back to what the view had: nothing changed for the app
+    fragments = handle_event(_renderer(photo), "input", {"field": "code", "value": '"b"'})
+    assert (codes, _sent(fragments, photo)) == (["B"], {"code": "B"})
+
+
+def test_a_field_that_json_can_t_hold_and_a_view_that_holds_views_say_so(tmp_path: Path) -> None:
+    (tmp_path / "box.js").write_text("", encoding="utf-8")
+    widget = cui.WebWidget(folder=tmp_path, script="box.js")
+
+    @cui.define_view(renderer_key="tests_box.ratio", web=widget)
+    class _RatioView(cui.View):
+        ratio: float = float("nan")
+
+    @cui.define_view(renderer_key="tests_box.box", web=widget)
+    class _BoxView(cui.View):
+        name: cui.LabelView = cui.child(cui.LabelView)
+
+    ratio = _RatioView()
+    ratio.render(RendererType.WEB)
+    with pytest.raises(TypeError, match=r"_RatioView\.ratio can't go to the page as JSON"):
+        _renderer(ratio).to_html()
+    with pytest.raises(TypeError, match="_BoxView holds views"):
+        _BoxView().render(RendererType.WEB)
+
+
+class _KnobApp(WebApplication[KnobMainView]):
+    def __init__(self) -> None:
+        super().__init__(build_main_view=KnobMainView)
+        self.session_views: list[KnobMainView] = []
+
+    @override
+    def setup_session(self, main_view: KnobMainView) -> None:
+        self.session_views.append(main_view)
+
+
+@pytest.fixture
+def app() -> _KnobApp:
+    return _KnobApp()
+
+
+@pytest.fixture
+def knob_client(app: _KnobApp) -> Iterator[TestClient]:
+    with _Browser(app.create_starlette_app()) as client:
+        client.get("/")
+        yield client
+
+
+def test_a_post_changes_the_view_and_a_wrong_or_disabled_one_doesn_t(
+    app: _KnobApp, knob_client: TestClient
+) -> None:
+    (main_view,) = app.session_views
+    knob: KnobView = main_view.knob
+    address = f"/_composeui/widget/{_widget_id(knob.renderer)}"
+    form = {"event": "input", "field": "value"}
+
+    assert "Turned to 8" in knob_client.post(address, data={**form, "value": "8"}).text
+    refused = knob_client.post(address, data={**form, "value": '"8"'})
+    assert (refused.status_code, refused.text) == (
+        400,
+        'KnobView.value can\'t hold the value "8"',
+    )
+    knob.is_enabled = False
+    knob_client.post(address, data={**form, "value": "9"})
+    assert knob.value == 8
+
+
+def test_the_page_loads_the_script_and_the_files_beside_it(knob_client: TestClient) -> None:
+    page = knob_client.get("/").text
+    assert f'data-script="{_FILES}knob.js"' in page
+
+    script = knob_client.get(_FILES + "knob.js")
+    assert script.headers["content-type"].startswith("text/javascript")
+    assert "export function mount" in script.text
+    assert knob_client.get(_FILES + "scale.js").status_code == 200
+    # the server's folder changes with the app: the browser asks each time, for a short answer
+    assert script.headers["cache-control"] == "no-cache"
+    # a worker takes the policy of its script: only a file that isn't one gets its own
+    assert "default-src 'none'" not in script.headers["content-security-policy"]
+    kept = knob_client.get(_FILES + "knob.js", headers={"If-None-Match": script.headers["etag"]})
+    assert (kept.status_code, kept.text) == (304, "")
+
+
+@pytest.mark.parametrize(
+    "address",
+    [
+        _FILES + "missing.js",
+        _FILES + "%2e%2e/knob.py",
+        _FILES + "%2e%2e/knob_files/knob.js",
+        _FILES + "..%5cknob.js",
+        "/_composeui/widget-files/tests_knob.other/knob.js",
+        "/_composeui/widget-files/label/knob.js",
+    ],
+)
+def test_no_other_file_is_served(knob_client: TestClient, address: str) -> None:
+    assert knob_client.get(address).status_code == 404
+
+
+def test_a_folder_s_secrets_pages_and_links_out_of_it_stay_on_the_server(tmp_path: Path) -> None:
+    folder = tmp_path / "files"
+    folder.mkdir()
+    for name in ("page.js", ".env.js", "page.html", "notes.txt", "drawing.svg"):
+        (folder / name).write_text("text", encoding="utf-8")
+    (tmp_path / "outside.js").write_text("text", encoding="utf-8")
+    (folder / "sub").mkdir()
+    with contextlib.suppress(OSError):  # Windows, for a user who can't make one: then missing
+        (folder / "link.js").symlink_to(tmp_path / "outside.js")
+
+    @cui.define_view(
+        renderer_key="tests_folder.view", web=cui.WebWidget(folder=folder, script="page.js")
+    )
+    class _FolderView(cui.View):
+        pass
+
+    files = "/_composeui/widget-files/tests_folder.view/"
+    with _Browser(_KnobApp().create_starlette_app()) as client:
+        answers = {
+            name: client.get(files + name).status_code
+            for name in ("page.js", ".env.js", "page.html", "notes.txt", "link.js", "sub")
+        }
+        drawing = client.get(files + "drawing.svg")
+    assert {name for name, status in answers.items() if status == 200} == {"page.js"}
+    # opened on its own, a drawing runs no script
+    assert "default-src 'none'" in drawing.headers["content-security-policy"]

@@ -9,6 +9,9 @@ group per backend: its name is the backend (``qt``, ``textual`` or ``web``) and 
 a mapping like ``RENDERERS``. Each key starts with the package's name, such as
 ``composeui_cad.geometry``: a backend loads a package's renderers only to look for a key of
 that package that it doesn't have itself.
+
+A view that a script draws on the web (`composeui.core.webwidget`) needs no web renderer: the
+backend shows it with its own renderer of such views, `WEB_WIDGET_KEY`.
 """
 
 from __future__ import annotations
@@ -27,11 +30,16 @@ if TYPE_CHECKING:
     from importlib.metadata import EntryPoint
 
     from composeui.core.renderer import Renderer
+    from composeui.core.webwidget import WebWidget
 
 __all__ = ["Backend", "RendererType", "create_renderer"]
 
 #: the group of the entry points by which a package adds renderers to a backend
 RENDERERS_GROUP = "composeui.renderers"
+#: the web backend's renderer of each view that a script draws (`add_web_widget`)
+WEB_WIDGET_KEY = "web_widget"
+#: a key of such a view, which is also a part of its files' address
+_WEB_WIDGET_KEY_PATTERN = re.compile(r"\w[\w-]*(\.\w[\w-]*)+", re.ASCII)
 
 
 class Backend(NamedTuple):
@@ -74,6 +82,31 @@ _Factory = Callable[[Any], "Renderer[Any, Any]"]
 _logger = logging.getLogger("COMPOSEUI")
 _warned_missing_renderers: set[tuple[RendererType, str]] = set()
 _warning_lock = Lock()
+#: the scripts that draw views on the web, each with the view class that gave it, by key
+_web_widgets: dict[str, tuple[str, WebWidget]] = {}
+
+
+def add_web_widget(key: str, widget: WebWidget, owner: str) -> None:
+    """Show on the web the views of the renderer key `key` with the script of `widget`.
+
+    `owner` names the view class that gives it. The class defined again, as a reload does,
+    replaces its widget. Raise `ValueError` for a key without a dot, which only ComposeUI's
+    views have, and for another widget of another class.
+    """
+    if _WEB_WIDGET_KEY_PATTERN.fullmatch(key) is None:
+        msg = f"the renderer key {key!r} of a web widget needs a dot, as 'acme_knob.knob'"
+        raise ValueError(msg)
+    known = _web_widgets.get(key)
+    if known is not None and known[0] != owner and known[1] != widget:
+        msg = f"{known[0]} and {owner} both give a web widget for the renderer key {key!r}"
+        raise ValueError(msg)
+    _web_widgets[key] = (owner, widget)
+
+
+def web_widget(key: str) -> WebWidget | None:
+    """Get the script that draws the views of `key` on the web; None if no view gave one."""
+    known = _web_widgets.get(key)
+    return None if known is None else known[1]
 
 
 def _built_in(renderer_type: RendererType) -> Mapping[str, _Factory]:
@@ -81,8 +114,14 @@ def _built_in(renderer_type: RendererType) -> Mapping[str, _Factory]:
 
 
 def _factory(renderer_type: RendererType, key: str) -> _Factory | None:
-    """Get the renderer class of `key`: the backend's own, else the one its package adds."""
-    factory = _built_in(renderer_type).get(key)
+    """Get the renderer class of `key`: the backend's own, else the one its package adds.
+
+    On the web, a view's own script comes before its package's renderers.
+    """
+    built_in = _built_in(renderer_type)
+    factory = built_in.get(key)
+    if factory is None and renderer_type is RendererType.WEB and key in _web_widgets:
+        factory = built_in.get(WEB_WIDGET_KEY)
     if factory is None:
         factory = _package_renderers(renderer_type, key.partition(".")[0]).get(key)
     return factory

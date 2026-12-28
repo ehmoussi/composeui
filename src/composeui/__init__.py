@@ -27,6 +27,7 @@ import composeui.core.theme as _theme
 import composeui.core.translation as _translation
 import composeui.core.view as _view
 import composeui.core.webstyle as _webstyle
+import composeui.core.webwidget as _webwidget
 from composeui.core.application import *
 from composeui.core.application import LOGGER
 from composeui.core.chartimage import *
@@ -50,6 +51,7 @@ from composeui.core.theme import *
 from composeui.core.translation import *
 from composeui.core.view import *
 from composeui.core.webstyle import *
+from composeui.core.webwidget import *
 
 __all__ = ["LOGGER", "SIGNAL_LOGGER", "RendererType", "__version__"]
 __all__ += _application.__all__
@@ -72,6 +74,7 @@ __all__ += _theme.__all__
 __all__ += _translation.__all__
 __all__ += _view.__all__
 __all__ += _webstyle.__all__
+__all__ += _webwidget.__all__
 
 #: the version of the installed package, from its tag (setuptools-scm)
 __version__ = version("composeui")
