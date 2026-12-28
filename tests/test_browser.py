@@ -1396,6 +1396,25 @@ def test_the_text_of_a_map_s_point_goes_with_the_point(changing_map_page: Page) 
     expect(text).to_be_hidden()
 
 
+def test_new_points_leave_the_keys_to_the_map(changing_map_page: Page) -> None:
+    page = changing_map_page
+    region = page.get_by_role("region", name="Depths")
+    held: list[Route] = []
+
+    def hold(route: Route) -> None:
+        held.append(route)
+
+    page.route("**/_composeui/widget/**", hold, times=1)
+    page.get_by_role("button", name="New points").click()
+    region.focus()
+    _wait_requested(page, lambda: len(held) == 1)
+    with _posted(page):
+        held[0].continue_()
+    expect(region).to_have_attribute("data-map", re.compile("London"))
+    page.keyboard.press("ArrowRight")
+    expect(page.get_by_text(re.compile(r"^Center 48\.860, 2\.36"))).to_be_visible()
+
+
 def test_new_points_let_the_user_finish_moving_the_map(changing_map_page: Page) -> None:
     page = changing_map_page
     region = page.get_by_role("region", name="Depths")

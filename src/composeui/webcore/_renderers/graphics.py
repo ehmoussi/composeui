@@ -218,7 +218,9 @@ class WebMapRenderer(WebRenderer[MapViewLike]):
         )
         return Html(
             '<figure {root} class="flex w-full flex-col gap-2">{caption}'
-            '<div data-map="{spec}" data-widget="{widget}" data-enlarge-body role="region"'
+            # the id: htmx gives the focus back to the element of the same one after a swap
+            '<div id="{widget}-map" data-map="{spec}" data-widget="{widget}" data-enlarge-body'
+            ' role="region"'
             ' aria-label="{title}" tabindex="0" style="height:{height}px;position:relative;'
             'width:100%;background:#e5e7eb"></div>{selected}{legend}<small>{attribution}</small></figure>'
         ).format(
