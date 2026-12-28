@@ -87,6 +87,10 @@ backends' modules included, can change in any release without an entry here.
   value out of the limits in the same way, and warns of it, as of the other values that no longer
   fit. This applies to `SliderView`, `FloatSliderView`, `RangeSliderView`, `FloatRangeSliderView`,
   and their form rows.
+- **Breaking:** `Mesh.from_pyvista` is removed: call `Mesh.from_vtk`, which takes a PyVista dataset
+  with the same `groups` and `fields`. A boolean array that `groups` doesn't name becomes a field of
+  0s and 1s, and an array of complex numbers a field of two components. To leave them out, give
+  `fields` the names of the fields to keep.
 - On the web, Ctrl+C on more than 100 rows of a `SourceTableView` sends their text to the browser in
   pieces. The server no longer holds the whole text. A million rows of two columns took 125 MB.
 - In a `SourceTableView` on Qt and Textual, Shift+click after a click that deselected its row
