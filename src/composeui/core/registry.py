@@ -120,9 +120,18 @@ def add_replaced_key(key: str, replaced_key: str, owner: str) -> None:
 
 
 def web_widget(key: str) -> WebWidget | None:
-    """Get the script that draws the views of `key` on the web; None if no view gave one."""
-    known = _web_widgets.get(key)
-    return None if known is None else known[1]
+    """Get the script that draws the views of `key` on the web; None if no view gave one.
+
+    A key without one shows as the key that it replaces (`_factory`), with the script of that one.
+    """
+    tried: set[str] = set()  # two views can replace each other
+    while key not in tried:
+        known = _web_widgets.get(key)
+        if known is not None:
+            return known[1]
+        tried.add(key)
+        key = _replaced_keys.get(key, ("", key))[1]
+    return None
 
 
 def _built_in(renderer_type: RendererType) -> Mapping[str, _Factory]:
