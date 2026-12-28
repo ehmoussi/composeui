@@ -437,6 +437,30 @@ def test_a_decimal_or_an_enum_cell_that_doesn_t_parse_refuses_the_edit(
     assert main_view.notification.message == f'{field}: "{text}" isn\'t a valid value'
 
 
+@attrs.frozen
+class _Rated:
+    name: str
+    score: int = attrs.field(validator=attrs.validators.le(5))
+
+
+@define_view
+class _RatedMainView(MainView):
+    rated: RecordTableView[_Rated] = child(
+        RecordTableView[_Rated],
+        columns=[Column("name", "Name"), Column("score", "Score", editable=True)],
+        records=[_Rated("Inlet", 3)],
+    )
+
+
+def test_a_value_that_the_record_s_validator_refuses_refuses_the_edit() -> None:
+    main_view = Application(build_main_view=_RatedMainView).main_view
+
+    assert not main_view.rated.edit_cell(0, 1, "9")
+
+    assert main_view.rated.records == [_Rated("Inlet", 3)]
+    assert main_view.notification.message == 'Score: "9" isn\'t a valid value'
+
+
 def test_a_study_saves_decimals_as_they_are_and_enums_of_numbers(tmp_path: Path) -> None:
     main_view = _SamplesMainView()
     main_view.samples.records = [_SAMPLE]

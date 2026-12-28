@@ -115,6 +115,9 @@ backends' modules included, can change in any release without an entry here.
 - On the web, a hidden `SourceTableView` refuses a click, a sort or a search that still arrives,
   such as one the user made as a job hid the table. Before, the click selected its row, and
   `selection_changed` was emitted.
+- A `RecordTableView` refuses a typed value that the validator of the record's field refuses, such
+  as a score of 9 out of 5, with the message of a value that doesn't fit. Before, the edit raised
+  an error.
 - On Qt, an `IntInputView` or a `FormIntInputView` emitted `text_changed` each time the user pressed
   Enter in it, also when the text didn't change. The field now emits the signal only when its
   `value` changes, also to `None` as the user empties it. After a step of the arrows, a callback of

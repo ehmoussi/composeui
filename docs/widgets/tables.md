@@ -121,7 +121,8 @@ class RunsMainView(cui.MainView):
   converter of the views. In an enum's cell, the user types a member's value as the cell
   shows it, such as `1` or `red`, not the member's name. `record_edited` emits the old and
   the new record.
-- **Refused edits.** When a cell does not parse, the table refuses the edit and says why in a
+- **Refused edits.** When a cell does not parse, or when the validator of the record's field refuses
+  its value, the table refuses the edit and says why in a
   [notification](../user-guide/main-view.md#notifications).
 - **After an edit.** `record_edited`, and `cell_edited` on any table, emit before the table
   holds the edit, so that a callback can refuse it or assign other rows. To read the new

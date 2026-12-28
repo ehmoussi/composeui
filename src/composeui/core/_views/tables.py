@@ -1994,7 +1994,8 @@ class RecordTableView(TableView, Generic[RecordT]):
     new `records`, not `rows`.
 
     The user's edit is parsed into the field's type with `CONVERTER`. A cell that doesn't
-    parse refuses the edit, and a notification says why. Else `record_edited` emits the
+    parse, or whose value the field's validator refuses, refuses the edit, and a notification says
+    why. Else `record_edited` emits the
     old and the new record while `records` still holds the old one. Then the new record
     replaces the old one, unless the callbacks assigned `records` themselves. Refusing the
     edit works as with `cell_edited` (`View.refusing`).
@@ -2473,11 +2474,12 @@ class RecordTableView(TableView, Generic[RecordT]):
         field_type: Any = attrs.fields_dict(attrs.resolve_types(type(old)))[name].type
         try:
             value = _parse_cell(text, field_type)
+            # with the record's own checks. `old` as `Any`: mypy's attrs plugin doesn't take a bound
+            # type variable
+            new: RecordT = attrs.evolve(cast("Any", old), **{name: value})
         except _BAD_STATE_ERRORS as error:
             self._refuse_edit(self.tr('{header}: "{text}" isn\'t a valid value'), column, text)
             raise EditRefusedError from error
-        # `old` as `Any`: mypy's attrs plugin doesn't take a bound type variable
-        new: RecordT = attrs.evolve(cast("Any", old), **{name: value})
         if self._has_details() and any(
             self.detail_key(record) == self.detail_key(new)
             for position, record in enumerate(self.records)
