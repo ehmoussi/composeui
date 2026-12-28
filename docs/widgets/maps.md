@@ -162,7 +162,8 @@ ComposeUI has no offline street map yet, and no other tile server.
   location plugins.
 - **The web** loads [deck.gl](https://deck.gl/), which ComposeUI serves itself, when the
   page first shows a map. A raster tile layer draws the streets, and a scatterplot layer
-  draws the points on the GPU, and finds the point under the pointer there too. The legend of
+  draws the points on the GPU, and finds the point under the pointer there too. A map wider than
+  the world shows the world again on each side, and its points too. The legend of
   the values is HTML under the map. The browser needs WebGL2. New points build the map again:
   it fits the points, or keeps the viewport of the user.
 - **Textual** does not show a `MapView`. The other views of the app still show.

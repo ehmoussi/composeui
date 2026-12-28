@@ -106,6 +106,7 @@ from composeui.core.view import (
     ListView,
     LogType,
     MainView,
+    MapMarker,
     MapView,
     Menu,
     Mesh,
@@ -1072,6 +1073,45 @@ def test_map_colors_and_sizes_its_points_and_shows_their_text(
         expect(page.get_by_text("<b>Paris</b>", exact=True)).to_be_visible()
         page.mouse.move(center_x + 100, center_y + 100)
         expect(page.get_by_text("<b>Paris</b>", exact=True)).to_be_hidden()
+
+
+def _is_red(canvas: Locator, x: int, y: int) -> bool:
+    """Tell whether a map shows a red point at `x` from its left, or from its right, and `y`."""
+    image = pytest.importorskip("PIL.Image")
+    pixels = image.open(io.BytesIO(canvas.screenshot())).convert("RGB")
+    red, green, blue = pixels.getpixel((x % pixels.width, y))
+    return bool(red > green + 50 and red > blue + 50)
+
+
+def test_map_shows_the_points_on_both_sides_of_the_date_line(browser: Browser) -> None:
+    def build_view() -> ColoredMapMainView:
+        view = ColoredMapMainView()
+        view.map.center = view.map.zoom = None
+        view.map.points = [
+            MapMarker(latitude=0, longitude=170, value=0, radius=8, text="West"),
+            MapMarker(latitude=0, longitude=-170, value=0, radius=8, text="East"),
+        ]
+        view.map.color_scale = ColorScale(("#ff0000", "#00ff00"), low=0, high=1)
+        return view
+
+    app = WebApplication(build_main_view=build_view).create_starlette_app()
+    with _serve(app) as url, browser.new_context(base_url=url) as context:
+        page = context.new_page()
+        page.goto("/")
+        region = page.get_by_role("region", name="Depths")
+        expect(region).to_have_attribute("aria-busy", "false")
+        canvas = region.locator("canvas")
+        # each point 32 pixels from its side, at half of the height of 400
+
+        def assert_both_shown() -> None:
+            assert _is_red(canvas, 32, 200)
+            assert _is_red(canvas, -32, 200)
+
+        _eventually(assert_both_shown)
+        bounds = region.bounding_box()
+        assert bounds is not None
+        page.mouse.move(bounds["x"] + bounds["width"] - 32, bounds["y"] + 200)
+        expect(page.get_by_text("East", exact=True)).to_be_visible()
 
 
 def test_map_fits_loaded_points_and_resizes_without_pinning_the_viewport(browser: Browser) -> None:

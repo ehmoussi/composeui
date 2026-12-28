@@ -84,6 +84,9 @@ backends' modules included, can change in any release without an entry here.
   change about 6 times per second instead of 3, on a computer without a graphics card. The middle of
   a dense cloud of dots shows its dots. It looked empty, because the rings around the dots hid them.
   Each dot is now drawn over those before it, as on Qt.
+- On the web, a map shows its points and its streets on both sides of the date line. Of two points
+  at the longitudes 170 and -170, it showed only one. A map wider than the world shows the world
+  again on each side, and its points too.
 - On the web, Open no longer keeps the whole study file in memory, also while it asks whether to
   discard the unsaved changes. A study of 300 MiB whose data is in the model's database took 300 MiB
   of memory, and now takes about 2 MiB. Before, a study of several GiB could stop the app, and the
