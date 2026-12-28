@@ -267,6 +267,7 @@ returns its result. Canceling the job stops the computation at once.
 | --- | --- |
 | A Python function | `job.call_in_process(solve, case)`, which returns its result. |
 | A program | [`job.run_program(command)`](#run-an-external-program), which returns its exit code. |
+| A program that must outlive the app, or run on a server | [ComposeUI HPC](remote-runs.md), a separate package. |
 
 Write the computation in a module of its own, here `heat.py`, which doesn't need ComposeUI:
 
