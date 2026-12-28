@@ -308,9 +308,10 @@ Not on Textual.
   events. So do the page's reports of the lost answers and of the failed posts, and the dialog that
   `htmx:oobErrorNoTarget` adds. The events and the settings change names, error answers swap, and a
   swap settles after 1 ms by default: it must still settle at once, else a click on a new fragment
-  can be lost. Remove the three patches of htmx 2 then. The one of a new element's look stays
+  can be lost. Remove the four patches of htmx 2 then. The one of a new element's look stays
   useless only while a swap settles at once. The one that sends each click at once needs its
-  equivalent: htmx 4 must not hold a click behind the one before it.
+  equivalent: htmx 4 must not hold a click behind the one before it. Check that a swap keeps a text
+  all selected in the focused field, as the fourth does.
 
 ## Deployment and users
 

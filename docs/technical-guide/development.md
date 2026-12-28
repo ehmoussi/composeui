@@ -298,8 +298,8 @@ The page's scripts are committed in `webcore/static/`: htmx, uPlot, Cally, deck.
 vtk.js. uPlot's stylesheet, `css/uPlot.min.css`, is committed too. The package then needs no
 download, and the page works offline. `make web-deps` downloads these files from npm at the
 versions in the `Makefile`, and checks their SHA-256. It adds Cally's license to `cally.js`
-as a comment. It patches htmx three times, with `HTMX_OOB_PATCH`, `HTMX_LOOK_PATCH` and
-`HTMX_POST_PATCH`
+as a comment. It patches htmx four times, with `HTMX_OOB_PATCH`, `HTMX_LOOK_PATCH`,
+`HTMX_POST_PATCH` and `HTMX_SELECT_PATCH`
 (see [Requests and updates](web-backend.md#requests-and-updates)), and checks the SHA-256 of the
 patched file. It removes the block at the start of vtk.js's file that adds a `<style>` element,
 which the page's policy refuses (see [The mesh view](web-mesh-view.md)), and checks

@@ -18979,6 +18979,40 @@ def test_a_field_outside_a_form_is_marked_while_it_refuses_its_value(browser: Br
         expect(days.locator(".input").first).not_to_have_css("border-color", error)
 
 
+def test_a_text_all_selected_stays_so_when_an_answer_draws_its_field_again(
+    browser: Browser,
+) -> None:
+    app = WebApplication(build_main_view=_AloneMainView).create_starlette_app()
+    with _serve(app) as url, browser.new_context(base_url=url) as context:
+        page = context.new_page()
+        page.goto("/")
+        fins = page.get_by_placeholder("Fins")
+        fins.press("Control+a")
+        fins.press_sequentially("3")
+        fins.press("Tab")
+        expect(fins).to_have_attribute("aria-invalid", "true")
+        fins.press("End")
+        with _posted(page):
+            fins.press_sequentially("4")
+
+        # the user is back in the field before the answer that draws it without its mark
+        held = _hold_next(
+            page,
+            "**/_composeui/widget/**",
+            lambda request: "event=change" in (request.post_data or ""),
+        )
+        drawn = fins.element_handle()
+        fins.press("Tab")
+        _wait_for(page, lambda: len(held) == 1)
+        fins.press("Control+a")
+        route, answer = held[0]
+        route.fulfill(response=answer)
+        page.wait_for_function("field => !field.isConnected", arg=drawn)
+
+        page.keyboard.type("6")
+        expect(fins).to_have_value("6")
+
+
 @define_view
 class _HoursMainView(MainView):
     """An app that shows two times on the user's clock, in winter and in summer."""
