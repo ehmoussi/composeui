@@ -37,6 +37,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, Callable, Optional, cast
 
 import attrs
+import numpy as np
 import uvicorn
 from playwright.sync_api import Page, sync_playwright
 from qtpy.QtCore import QEvent, QObject, QPoint
@@ -112,6 +113,8 @@ class Example:
     #: VTK draws a view of it in Qt's OpenGL widget, which Qt's offscreen platform lacks: Qt
     #: takes it in a window of the display, in a process of its own
     on_display: bool = False
+    #: it shows a map, whose streets take a while to come from the tile server
+    has_map: bool = False
     terminal: tuple[int, int] = TERMINAL
     web_window: tuple[int, int] | None = None
     web_target: str = ""
@@ -148,26 +151,40 @@ def _pipecatalogue(main_view: Any, _model: Optional[Model]) -> None:
 
 def _generated_pickups() -> Path:
     """Write generated pickups in a CSV file: no download of the full one."""
+    generator = np.random.default_rng(2014)
+    # a night, a morning and an evening, as in the real file
+    counts = [300, 180, 120, 160, 260, 420, 700, 900, 880, 720, 660, 700]
+    counts += [740, 860, 1060, 1300, 1450, 1520, 1480, 1340, 1200, 1100, 860, 560]
+    hours = np.repeat(np.arange(24), counts)
+    # along Manhattan, from its south, and across it, narrower there, in degrees of latitude
+    along = np.clip(generator.normal(0.055, 0.024, hours.size), 0.002, 0.105)
+    width = np.minimum(0.0095, 0.003 + 0.25 * along)
+    across = np.clip(generator.normal(-0.001, 0.0045, hours.size), -width, width)
+    latitudes = 40.704 + 0.890 * along - 0.456 * across
+    longitudes = -74.014 + (0.456 * along + 0.890 * across) / 0.757
+    # and one in eight in Brooklyn
+    brooklyn = generator.integers(0, 8, hours.size) == 0
+    places = np.array([(40.714, -73.955), (40.688, -73.982)])[generator.integers(0, 2, hours.size)]
+    spread = generator.normal(0, 0.005, (hours.size, 2))
+    latitudes = np.where(brooklyn, places[:, 0] + spread[:, 0], latitudes)
+    longitudes = np.where(brooklyn, places[:, 1] + spread[:, 1], longitudes)
     lines = ["Date/Time,Lat,Lon,Base"] + [
-        f"9/1/2014 {hour}:01:00,{40.70 + index * 0.002},"
-        f"{-74.02 + index * 0.002 + hour * 0.0005},B02512"
-        for hour in range(24)
-        for index in range(10 + hour)
+        f"9/1/2014 {hour}:01:00,{latitude:.4f},{longitude:.4f},B02512"
+        for hour, latitude, longitude in zip(hours, latitudes, longitudes)
     ]
     path = Path(tempfile.mkdtemp()) / "pickups.csv"
     path.write_text("\n".join(lines) + "\n", encoding="utf-8")
     return path
 
 
-def _uberpickups_setup(main_view: Any, model: Any) -> None:
-    # the shared database reads them as the loader starts; street tiles still need the network
+def setup_pickups(main_view: Any, model: Any) -> None:
+    # the shared database reads them as the loader starts
     uberpickups.DATA_URL = _generated_pickups().as_uri()
     model.pickups.forget()  # read the CSV just written, not one read before
     main_view.connect_model(model)
 
 
 def _earthquakes(main_view: earthquakes.EarthquakesDashboard, _model: Optional[Model]) -> None:
-    main_view.overview.locations.tiles = False
     main_view.jobs.wait()
 
 
@@ -208,7 +225,7 @@ def _earthquakes_analysis_web(page: Page) -> None:
     page.get_by_text("1.067 ±").first.wait_for()
 
 
-def _uberpickups(main_view: Any, _model: Optional[Model]) -> None:
+def prepare_pickups(main_view: Any, _model: Optional[Model]) -> None:
     main_view.jobs.wait()
 
 
@@ -275,7 +292,9 @@ def _quickstart(main_view: Any, _model: Optional[Model]) -> None:
 _VELIB_SAMPLE = Path(velib.__file__).with_name("velib-sample.json.gz")
 _VELIB_DISTRICTS = _VELIB_SAMPLE.with_name("velib-districts.json.gz")
 #: stations of the recording whose bikes change most, followed in the chart
-_VELIB_FOLLOWED = ("3011", "14035", "15026")
+_VELIB_FOLLOWED = ("12125", "12201", "12033")
+#: their district, which the user clicks on the map
+_VELIB_DISTRICT = 12
 
 
 def _gallery(main_view: gallery.Gallery, _model: Optional[Model]) -> None:
@@ -288,7 +307,7 @@ def _gallery_web(page: Page) -> None:
     page.wait_for_timeout(1000)  # the charts
 
 
-def _velib_setup() -> None:
+def setup_velib() -> None:
     """Replay the recording of the Vélib' feed fast, from its first reading: no network."""
     with gzip.open(_VELIB_DISTRICTS, "rt", encoding="utf-8") as outlines:
         districts = json.load(outlines)
@@ -309,8 +328,7 @@ def _velib_setup() -> None:
     velib.READ_EVERY = 0.05
 
 
-def _velib(main_view: velib.VelibView, _model: Optional[Model]) -> None:
-    main_view.overview.places.tiles = False
+def prepare_velib(main_view: velib.VelibView, _model: Optional[Model]) -> None:
     with gzip.open(_VELIB_SAMPLE, "rt", encoding="utf-8") as sample:
         statuses = json.load(sample)["station_status"]
     stamp = statuses[-1]["lastUpdatedOther"]
@@ -320,6 +338,8 @@ def _velib(main_view: velib.VelibView, _model: Optional[Model]) -> None:
         until=lambda: main_view.status.text == last and main_view.overview.places.areas != [],
         timeout=60,
     )
+    places = main_view.overview.places
+    places.area_clicked.emit(next(area for area in places.areas if area.key == _VELIB_DISTRICT))
     stations = main_view.tabs.stations.row
     stations.table.selected_ids = list(_VELIB_FOLLOWED)
     stations.table.selection_changed.emit(list(_VELIB_FOLLOWED))
@@ -353,6 +373,7 @@ def _examples() -> list[Example]:
             "earthquakes_dashboard",
             earthquakes.EarthquakesDashboard,
             _earthquakes,
+            has_map=True,
             window=(1280, 900),
             terminal=(120, 50),
             fits_height=("web",),
@@ -381,19 +402,22 @@ def _examples() -> list[Example]:
         Example(
             "velib",
             velib.VelibView,
-            _velib,
+            prepare_velib,
             services=(velib.velib,),
-            setup=_velib_setup,
-            window=(1200, 1300),
+            setup=setup_velib,
+            has_map=True,
+            window=(1200, 800),
+            web_window=(1200, 1300),
             full_page=False,
-            terminal=(120, 60),
+            terminal=(120, 51),
         ),
         Example(
             "uberpickups",
             uberpickups.UberPickupsMainView,
-            _uberpickups,
+            prepare_pickups,
             uberpickups.UberPickupsModel,
-            _uberpickups_setup,
+            setup_pickups,
+            has_map=True,
             window=(1200, 1200),
             fits_height=BACKENDS,
         ),
@@ -524,13 +548,13 @@ def qt_screenshot(example: Example, path: Path) -> None:
         window.resize(*example.window)
         window.show()
         # a few passes: layouts settle, and pyqtgraph draws its charts once shown
-        for _ in range(100 if example.name == "uberpickups" else 10):
+        for _ in range(100 if example.has_map else 10):
             qt_app.processEvents()
             time.sleep(0.05)
         if "qt" in example.fits_height:
             window.setMinimumSize(0, 0)  # the app's own floor, under which its views still fit
             window.resize(example.window[0], window.sizeHint().height())
-            for _ in range(10):
+            for _ in range(60 if example.has_map else 10):
                 qt_app.processEvents()
                 time.sleep(0.05)
         try:
@@ -679,7 +703,7 @@ def web_screenshot(browser: Browser, example: Example, path: Path) -> None:
         page = context.new_page()
         page.goto(url)
         page.wait_for_load_state("networkidle")
-        if example.name == "uberpickups":
+        if example.has_map:
             page.locator('[data-map][aria-busy="false"]').wait_for()
         if example.web_ready:
             page.locator(example.web_ready).wait_for()
@@ -687,20 +711,21 @@ def web_screenshot(browser: Browser, example: Example, path: Path) -> None:
             page.get_by_role("button", name=example.menu_label, exact=True).click()
         if example.web_action is not None:
             example.web_action(page)
-        page.wait_for_timeout(500)
+        settled = 3000 if example.has_map else 500  # in ms
+        page.wait_for_timeout(settled)
         if "web" in example.fits_height:
             # the page's own height, under a smaller window than its views: `min-h-screen` is out
             page.set_viewport_size({"width": width, "height": 100})
             height = page.evaluate("document.documentElement.scrollHeight")
             page.set_viewport_size({"width": width, "height": height})
-            page.wait_for_timeout(500)
+            page.wait_for_timeout(settled)
         elif example.full_page and not example.web_target:
             # a page taller than the window: the status bar, stuck to the window's bottom, would
             # cover the middle of the image
             height = page.evaluate("document.documentElement.scrollHeight")
             if height > page.evaluate("window.innerHeight"):
                 page.set_viewport_size({"width": width, "height": height})
-                page.wait_for_timeout(500)
+                page.wait_for_timeout(settled)
         if example.web_target:
             page.locator(example.web_target).screenshot(path=str(path))
         else:
@@ -725,6 +750,7 @@ def _widget_examples() -> list[Example]:
             terminal=(52, 10 if key in _COMPACT_KEYS | _RIBBON_KEYS else 23),
             fits_height=_preview_fit(key),
             on_display=key == "mesh",
+            has_map=key == "map",
             web_window=_web_preview_window(key),
             web_target=_web_preview_target(key),
             web_ready=_WEB_READY.get(key, ""),

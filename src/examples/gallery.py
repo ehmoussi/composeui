@@ -336,13 +336,22 @@ class Graphics(Family):
     page_title = "Maps, drawings and 3D"
 
     def map_view(self) -> cui.MapView:
-        sites = [(48.86, 2.34, 12), (48.88, 2.38, 4), (48.84, 2.31, 7)]
-        points: list[cui.MapPoint] = [
-            cui.MapMarker(latitude=y, longitude=x, value=v, radius=8) for y, x, v in sites
+        stations = [
+            ("Gare du Nord", 48.881, 2.355, 12),
+            ("Gare de Lyon", 48.844, 2.374, 4),
+            ("Gare Montparnasse", 48.841, 2.320, 7),
+            ("Gare Saint-Lazare", 48.876, 2.325, 9),
         ]
-        center = cui.MapPoint(latitude=48.86, longitude=2.34)
+        points: list[cui.MapPoint] = [
+            cui.MapMarker(latitude=y, longitude=x, value=bikes, radius=9, text=name)
+            for name, y, x, bikes in stations
+        ]
         return cui.MapView(
-            title="Sites in Paris", center=center, zoom=11, points=points, tiles=False, height=230
+            title="Bikes at the stations",
+            points=points,
+            point_opacity=1,
+            legend_title="Bikes",
+            height=230,
         )
 
     def drawing_view(self) -> cui.DrawingView:

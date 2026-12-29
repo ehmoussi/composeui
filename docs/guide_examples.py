@@ -129,6 +129,13 @@ class Run:
     radius: float
 
 
+def select_station(view: views.View) -> None:
+    """Select a station on the map, which selects its row in the table."""
+    places = next(child for child in view.children_views if isinstance(child, views.MapView))
+    places.selected_keys = ["B07"]
+    places.selection_changed.emit(places.selected_keys)
+
+
 def results_page(view: views.View) -> None:
     """Fill the table on the Results page and open the page."""
     router = cast("views.Router", view)
