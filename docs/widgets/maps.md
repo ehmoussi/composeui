@@ -471,6 +471,44 @@ if __name__ == "__main__":
 - **Tiles kept on the disk.** Qt keeps the tiles of each address apart, in the cache folder of the
   user.
 
+### The countries, without a network
+
+For an app that runs without internet access, or for a map of the world that needs no streets, set
+`background` to `CountryOutlines()`. The map draws the land and the borders of the countries, from a
+file that ComposeUI ships. It asks nothing of another site.
+
+```python
+import composeui as cui
+
+
+@cui.define_view
+class EarthquakesMainView(cui.MainView):
+    app_title = "Earthquakes"
+    extension = ".quakes"
+
+    earthquakes: cui.MapView = cui.child(
+        cui.MapView,
+        background=cui.CountryOutlines(),
+        world_longitude=160,
+        point_opacity=1,
+        legend_title="Depth (km)",
+        points=[
+            cui.MapMarker(latitude=38.3, longitude=142.4, value=29, radius=8),
+            cui.MapMarker(latitude=-35.8, longitude=-72.7, value=35, radius=8),
+            cui.MapMarker(latitude=3.3, longitude=95.9, value=30, radius=8),
+            cui.MapMarker(latitude=-17.8, longitude=-178.2, value=600, radius=8),
+        ],
+    )
+```
+
+![Four earthquakes around the Pacific, on a map of the countries in gray](../images/guide/map-countries-web.png)
+
+- **The detail.** The borders suit a map of the world or of a continent. On a map of one country,
+  they show as straight lines. The smallest countries, such as Malta or Singapore, are missing, and
+  a map of a town shows only the color of the land.
+- **The data.** The countries come from [Natural Earth](https://www.naturalearthdata.com/), at
+  1:110,000,000, in the public domain. The browser downloads 50 kB, once.
+
 ### The policy of OpenStreetMap
 
 Follow the
@@ -487,7 +525,7 @@ Follow the
 
 The tile server receives the IP address of the user and the area of the map that it shows. The
 points and the areas are drawn on the user's machine, and are never sent to the tile server.
-ComposeUI has no offline street map yet.
+ComposeUI has no offline street map.
 
 ## What each backend draws
 
@@ -500,6 +538,7 @@ ComposeUI has no offline street map yet.
   `QColorLegend` under the map shows the colors of the points' values, and another one above it
   those of the areas'. When you package the app as an executable, include `map.qml`, the Qt Location
   and Qt Positioning QML modules, and the location plugins.
+  For `CountryOutlines`, include `composeui/webcore/static/countries.json` too.
 - **The web** loads [deck.gl](https://deck.gl/), which ComposeUI serves itself, when the page first
   shows a map. A raster tile layer draws the streets, and a scatterplot layer draws the points on
   the GPU, and finds the point under the pointer there too, to show its text. A polygon layer

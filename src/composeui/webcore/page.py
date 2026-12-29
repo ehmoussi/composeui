@@ -56,6 +56,7 @@ _PAGE = Template(
 <link href="$css_url" rel="stylesheet" type="text/css" />
 $style_links<script src="$page_url" data-uplot="$uplot_url" data-cally="$cally_url"
   data-deckgl="$deckgl_url" data-charts="$charts_url" data-maps="$maps_url"
+  data-countries="$countries_url"
   data-vtk="$vtk_url" data-meshes="$meshes_url" data-widgets="$widgets_url"></script>
 <script src="$tables_url"></script>
 </head>
@@ -95,6 +96,9 @@ _STATIC_URLS = {
     "tables_url": _static_url("tables.js"),
     "charts_url": _static_url("charts.js"),
     "maps_url": _static_url("maps.js"),
+    # Natural Earth 5.1.2 (https://www.naturalearthdata.com/), in the public domain, made by
+    # scripts/countries.py
+    "countries_url": _static_url("countries.json"),
     "meshes_url": _static_url("meshes.js"),
     # the one that calls the scripts of the app's own widgets, once the page shows one
     "widgets_url": _static_url("widgets.js"),

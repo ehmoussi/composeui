@@ -29,7 +29,7 @@ from composeui.core._views.graphics import (
     selected_indexes,
 )
 from composeui.core._views.mapareas import MapHexagon, outlines_differ
-from composeui.core._views.mapbackground import OPEN_STREET_MAP
+from composeui.core._views.mapbackground import OPEN_STREET_MAP, CountryOutlines, TileServer
 from composeui.core._views.meshes import (
     MESH_AMBIENT,
     MESH_AXIS_COLORS,
@@ -100,7 +100,7 @@ if TYPE_CHECKING:
     from numpy.typing import NDArray
 
     from composeui.core._views.mapareas import MapArea, MapKey
-    from composeui.core._views.mapbackground import TileServer
+    from composeui.core._views.mapbackground import MapBackground
     from composeui.core._views.tables import SelectionMode
     from composeui.core.colorscale import ColorScale
     from composeui.core.signal import Signal, SignalNoArgs
@@ -125,7 +125,7 @@ class MapViewLike(ViewLike, Protocol):
     selected_keys: Sequence[MapKey]
     point_opacity: float
     height: int
-    background: TileServer | None
+    background: MapBackground | None
     user_agent: str
     clicked: Signal[float, float]
     viewport_changed: SignalNoArgs
@@ -373,6 +373,7 @@ class WebMapRenderer(WebRenderer[MapViewLike]):
                 "area_texts": areas.texts if any(areas.texts) else None,
                 "area_opacity": view.area_opacity,
                 "tiles": None if server is None else server.address,
+                "countries": isinstance(view.background, CountryOutlines),
                 "enabled": self.is_enabled,
             }
         )
@@ -405,7 +406,9 @@ class WebMapRenderer(WebRenderer[MapViewLike]):
     def _shown_server(self) -> TileServer | None:
         """Get the server of the tiles, None too when the app didn't agree that the page asks it."""
         server = self._view.background
-        if server is None or server.site == OPEN_STREET_MAP.site:
+        if not isinstance(server, TileServer):
+            return None
+        if server.site == OPEN_STREET_MAP.site:
             return server
         needs = PageNeeds(data_from=(server.site,))
         if is_agreed(needs, self._agreed_needs):

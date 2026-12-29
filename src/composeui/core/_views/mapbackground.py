@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import json
 import re
-from typing import Any, Final, Optional
+from pathlib import Path
+from typing import Any, Final, Optional, Union
 
 import attrs
 
@@ -58,6 +60,30 @@ class TileServer:
         match = _ADDRESS.match(self.address)
         assert match is not None
         return match["site"].lower()
+
+
+@attrs.frozen
+class CountryOutlines:
+    """The land and the borders of the countries, which a map draws without any network request.
+
+    ComposeUI ships them, simplified for a map of the world or of a continent: closer, the borders
+    show as straight lines, and small countries such as Malta or Singapore are missing.
+    """
+
+
+#: what a map draws under its areas and its points
+MapBackground = Union[TileServer, CountryOutlines]
+
+#: beside the page's scripts, as the web serves it. Made by scripts/countries.py
+_COUNTRIES = Path(__file__).parents[2] / "webcore" / "static" / "countries.json"
+
+
+def country_polygons() -> list[list[list[tuple[float, float]]]]:
+    """Read the land that `CountryOutlines` draws, as the coordinates of a ``MultiPolygon``."""
+    polygons: list[list[list[tuple[float, float]]]] = json.loads(
+        _COUNTRIES.read_text(encoding="utf-8")
+    )["coordinates"]
+    return polygons
 
 
 #: the public server of OpenStreetMap, whose tile usage policy the app follows

@@ -402,6 +402,16 @@ def _map_examples(card: str) -> list[Example]:
             web_target=card,
         ),
         Example(
+            "map-countries",
+            partial(
+                guide.sample, "maps", "The countries, without a network", "EarthquakesMainView"
+            ),
+            backends=("web",),
+            window=(750, 800),
+            has_map=True,
+            web_target=card,
+        ),
+        Example(
             "map-areas",
             velib.VelibView,
             prepare_velib,

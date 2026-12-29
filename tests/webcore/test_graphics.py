@@ -30,10 +30,12 @@ from composeui.core.view import (
     CameraPreset,
     CameraSide,
     CellType,
+    CountryOutlines,
     FieldLocation,
     LabelView,
     MainView,
     MapArea,
+    MapBackground,
     MapMarker,
     MapPoint,
     MapView,
@@ -132,13 +134,29 @@ def test_a_map_shows_the_tiles_and_the_attribution_of_the_app_s_server() -> None
     app = WebApplication(build_main_view=lambda: view, settings=settings)
     with _Browser(app.create_starlette_app()) as client:
         text = client.get("/").text
-        assert _map_spec(text, _widget_id(view.map.renderer))["tiles"] == _EXAMPLE_TILES
+        spec = _map_spec(text, _widget_id(view.map.renderer))
+        assert (spec["tiles"], spec["countries"]) == (_EXAMPLE_TILES, False)
         assert "© &lt;b&gt;Example&lt;/b&gt;" in text
 
 
-def test_a_map_asks_no_tile_of_a_server_that_the_app_did_not_agree_to(
-    caplog: pytest.LogCaptureFixture,
+@pytest.mark.parametrize(
+    ("background", "has_countries"), [(CountryOutlines(), True), (None, False)]
+)
+def test_a_map_without_a_tile_server_asks_no_tile(
+    background: MapBackground | None, has_countries: bool
 ) -> None:
+    view = MapMainView()
+    view.map.background = background
+    app = WebApplication(build_main_view=lambda: view)
+    with _Browser(app.create_starlette_app()) as client:
+        spec = _map_spec(client.get("/").text, _widget_id(view.map.renderer))
+        assert (spec["tiles"], spec["countries"]) == (None, has_countries)
+
+
+def test_a_map_asks_no_tile_of_a_server_that_the_app_did_not_agree_to(
+    caplog: pytest.LogCaptureFixture, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr("composeui.webcore.pagefiles._REFUSED", set())
     view = MapMainView()
     view.map.background = TileServer(
         "https://refused.example.org/{z}/{x}/{y}.png", attribution="© Example"

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+from contextlib import contextmanager
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Optional
 
@@ -13,18 +14,19 @@ from qtpy.QtWidgets import QLabel, QVBoxLayout, QWidget
 from typing_extensions import override
 
 from composeui.core._views.mapareas import area_at
+from composeui.core._views.mapbackground import CountryOutlines, TileServer
 from composeui.qtcore.widgets.qcolorlegend import QColorLegend
-from composeui.qtcore.widgets.qmapareas import QMapAreas
+from composeui.qtcore.widgets.qmapareas import QMapAreas, QMapCountries
 from composeui.qtcore.widgets.qplaintext import plain_label
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
+    from collections.abc import Generator, Sequence
 
     from qtpy.QtGui import QResizeEvent
     from qtpy.QtQuick import QQuickItem
 
     from composeui.core._views.mapareas import MapArea
-    from composeui.core._views.mapbackground import TileServer
+    from composeui.core._views.mapbackground import MapBackground
 
 
 def _tiles_folder(address: str) -> str:
@@ -69,8 +71,11 @@ class QMap(QWidget):
     viewport_moved = QtSignal(float, float, float)
     #: the latitude and the longitude of a click, and the index of the point under it, -1 for none
     clicked = QtSignal(float, float, int)
+    #: `configure` came while the component reported one of the two: call it again now
+    left_component = QtSignal()
+    _leaving = QtSignal()
 
-    def __init__(self, user_agent: str, background: TileServer | None) -> None:
+    def __init__(self, user_agent: str, background: MapBackground | None) -> None:
         super().__init__()
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
@@ -88,22 +93,29 @@ class QMap(QWidget):
         layout.addWidget(self.legend)
         self._finder = _AreaFinder(self)
         self.map.rootContext().setContextProperty("areaFinder", self._finder)
-        self._settings: tuple[str, TileServer | None] | None = None
+        #: the reports of the component that callbacks are handling: one can open a dialog
+        self._reports = 0
+        self._is_late = False
+        self._leaving.connect(self.left_component, Qt.ConnectionType.QueuedConnection)
+        self._settings: tuple[str, MapBackground | None] | None = None
         self.configure(user_agent, background)
 
-    def configure(self, user_agent: str, background: TileServer | None) -> bool:
+    def configure(self, user_agent: str, background: MapBackground | None) -> bool:
         """Load the component with its tile settings, which Qt's plugin reads only once.
 
-        Return whether it loaded the component again, which then shows no point and no area.
+        Return whether it loaded the component again, which then shows no point and no area. While
+        the component reports a move or a click, it waits: see `left_component`.
         """
         if self._settings == (user_agent, background):
+            return False
+        if self._reports > 0:
+            # Qt aborts when a component goes while its QML runs
+            self._is_late = True
             return False
         self._settings = (user_agent, background)
         self.map.setSource(QUrl())
         self.map.rootContext().setContextProperty("mapUserAgent", user_agent)
-        if background is None:
-            self.map.setInitialProperties({})
-        else:
+        if isinstance(background, TileServer):
             address = background.address
             for name in "zxy":
                 address = address.replace(f"{{{name}}}", f"%{name}")
@@ -114,11 +126,35 @@ class QMap(QWidget):
                     "attribution": background.attribution,
                 }
             )
+        else:
+            self.map.setInitialProperties({})
         self.map.setSource(QUrl.fromLocalFile(str(Path(__file__).with_name("map.qml"))))
-        self.root.viewportMoved.connect(self.viewport_moved)
-        self.root.clicked.connect(self.clicked)
+        self.root.viewportMoved.connect(self._report_viewport)
+        self.root.clicked.connect(self._report_click)
+        self._countries = (
+            QMapCountries(self.root) if isinstance(background, CountryOutlines) else None
+        )
         self.areas = QMapAreas(self.root)
         return True
+
+    def _report_viewport(self, latitude: float, longitude: float, zoom: float) -> None:
+        with self._reporting():
+            self.viewport_moved.emit(latitude, longitude, zoom)
+
+    def _report_click(self, latitude: float, longitude: float, index: int) -> None:
+        with self._reporting():
+            self.clicked.emit(latitude, longitude, index)
+
+    @contextmanager
+    def _reporting(self) -> Generator[None, None, None]:
+        self._reports += 1
+        try:
+            yield
+        finally:
+            self._reports -= 1
+            if self._reports == 0 and self._is_late:
+                self._is_late = False
+                self._leaving.emit()
 
     def show_areas(self, areas: Sequence[MapArea], colors: Sequence[str]) -> None:
         """Paint the areas in their colors, and show their texts under the pointer."""

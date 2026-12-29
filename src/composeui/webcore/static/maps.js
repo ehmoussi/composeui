@@ -139,6 +139,50 @@
       return [x * 360 - 180, latitude * 180 / Math.PI];
     })];
   }
+  /** @type {Promise<MapCountries> | null} the countries, loaded once for all the maps */
+  var countriesLoad = null;
+  function loadCountries() {
+    if (countriesLoad === null) {
+      var script = /** @type {HTMLElement} */ (document.querySelector("script[data-countries]"));
+      countriesLoad = window.ComposeUI.fetch(
+        /** @type {string} */ (script.dataset.countries))
+        .then(function (response) {
+          if (!response.ok) throw new Error("Countries unavailable");
+          return response.json();
+        }).then(function (land) {
+          return {polygons: land.coordinates, borders: bordersOf(land.coordinates)};
+        });
+      /* the next map asks again */
+      countriesLoad.catch(function () { countriesLoad = null; });
+    }
+    return countriesLoad;
+  }
+  /**
+   * The coasts and borders, but not where the file cuts a country at the date line, or at the
+   * southern end of the map.
+   * @param {[number, number][][][]} polygons
+   */
+  function bordersOf(polygons) {
+    /** @type {[number, number][][]} */
+    var lines = [];
+    polygons.forEach(function (polygon) {
+      polygon.forEach(function (ring) {
+        /** @type {[number, number][]} */
+        var line = [];
+        ring.forEach(function (point, index) {
+          var last = ring[index - 1];
+          if (last !== undefined && ((Math.abs(last[0]) === 180 && Math.abs(point[0]) === 180) ||
+              (last[1] < -85 && point[1] < -85))) {
+            lines.push(line);
+            line = [];
+          }
+          line.push(point);
+        });
+        lines.push(line);
+      });
+    });
+    return lines.filter(function (line) { return line.length > 1; });
+  }
   /** @param {HTMLElement} element @returns {MapSpec} */
   function mapSpec(element) {
     return JSON.parse(/** @type {string} */ (element.dataset.map));
@@ -302,6 +346,8 @@
     }
     /* the same layers as long as they show the same: the first holds the tiles loaded */
     var tiles = spec.tiles === null ? null : tilesLayer(spec.tiles);
+    /** @type {any[]} */
+    var countries = [];
     readParts();
     var points = pointsLayer();
     var areas = areasLayers();
@@ -310,9 +356,8 @@
     box.style.cssText = "position:absolute;inset:0";
     element.appendChild(box);
     function layers() {
-      /** @type {any[]} */
-      var shown = tiles === null ? [] : [tiles];
-      return shown.concat(
+      return countries.concat(
+        tiles === null ? [] : [tiles],
         areas, selected.areas.length === 0 ? [] : selectedAreas(),
         points, selected.points.length === 0 ? [] : selectedLayers()
       );
@@ -356,7 +401,7 @@
       /* deck.gl makes its parent a stop of Tab: the region around it is one, which takes the keys */
       onLoad: function () { box.removeAttribute("tabindex"); },
       onAfterRender: function () {
-        if (spec.tiles === null) element.setAttribute("aria-busy", "false");
+        if (spec.tiles === null && !spec.countries) element.setAttribute("aria-busy", "false");
       },
       /** @param {{viewState: MapState, interactionState?: Record<string, boolean>}} event */
       onViewStateChange: function (event) {
@@ -392,6 +437,34 @@
         }));
       }
     });
+    /* the countries, once their file came */
+    function showCountries() {
+      var isShown = spec.countries;
+      element.style.backgroundColor = isShown ? "#eef2f6" : "#e5e7eb";
+      if (!isShown) {
+        countries = [];
+        return;
+      }
+      if (countries.length !== 0) return;
+      loadCountries().then(function (land) {
+        if (!element.isConnected || !spec.countries || countries.length !== 0) return;
+        countries = [
+          new deck.SolidPolygonLayer({
+            id: "countries", data: land.polygons, getFillColor: [211, 217, 224],
+            getPolygon: function (/** @type {[number, number][][]} */ polygon) { return polygon; }
+          }),
+          new deck.PathLayer({
+            id: "borders", data: land.borders, getColor: [255, 255, 255],
+            getPath: function (/** @type {[number, number][]} */ line) { return line; },
+            getWidth: 1, widthUnits: "pixels"
+          })
+        ];
+        map.setProps({layers: layers()});
+      }).catch(function () {}).then(function () {
+        if (spec.tiles === null) element.setAttribute("aria-busy", "false");
+      });
+    }
+    showCountries();
     var observer = new ResizeObserver(function () {
       if (hasMoved || spec.zoom !== null) return;
       if (element.clientWidth === 0 || element.clientHeight === 0) return;
@@ -456,6 +529,7 @@
       box.querySelectorAll(".deck-tooltip").forEach(function (tooltip) {
         /** @type {HTMLElement} */ (tooltip).style.display = "none";
       });
+      showCountries();
       readParts();
       points = pointsLayer();
       areas = areasLayers();

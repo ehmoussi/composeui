@@ -19,6 +19,7 @@ from typing_extensions import override
 from composeui.core.colorscale import ColorScale
 from composeui.core.registry import RendererType
 from composeui.core.view import (
+    CountryOutlines,
     MapArea,
     MapMarker,
     MapPoint,
@@ -656,3 +657,59 @@ def test_a_map_shows_the_tiles_of_its_server_not_those_kept_of_another(
         qtbot.waitUntil(lambda: shows("#ff0000"), timeout=20_000)
         view.background = blue
         qtbot.waitUntil(lambda: shows("#0000ff"), timeout=20_000)
+
+
+def test_a_map_shows_the_countries_on_the_sea_without_a_line_at_the_date_line(
+    qtbot: QtBot,
+) -> None:
+    view = MapView(zoom=4, center=MapPoint(latitude=47, longitude=2), background=CountryOutlines())
+    view.render(RendererType.QT)
+    assert isinstance(view.renderer, QtWidgetRenderer)
+    widget = view.renderer.qt_object
+    assert isinstance(widget, QMap)
+    qtbot.addWidget(widget)
+    widget.resize(640, 440)
+    widget.show()
+
+    def middle() -> QColor:
+        return widget.map.grabFramebuffer().pixelColor(widget.map.rect().center())
+
+    def shows(color: str) -> None:
+        assert middle().name() == color
+
+    qtbot.waitUntil(lambda: shows("#d3d9e0"))
+    view.center = MapPoint(latitude=40, longitude=-40)
+    qtbot.waitUntil(lambda: shows("#eef2f6"))
+    view.center = MapPoint(latitude=67.5, longitude=180)
+
+    def shows_the_land_without_a_border() -> None:
+        assert middle().red() < 230
+
+    qtbot.waitUntil(shows_the_land_without_a_border)
+    view.background = None
+    view.center = MapPoint(latitude=47, longitude=2)
+    qtbot.waitUntil(lambda: shows("#ffffff"))
+
+
+def test_a_map_changes_its_background_from_the_user_s_move(qtbot: QtBot) -> None:
+    view = MapView(zoom=4, center=MapPoint(latitude=47, longitude=2), background=None)
+    view.viewport_changed.connect(lambda: setattr(view, "background", CountryOutlines()))
+    view.render(RendererType.QT)
+    assert isinstance(view.renderer, QtWidgetRenderer)
+    widget = view.renderer.qt_object
+    assert isinstance(widget, QMap)
+    qtbot.addWidget(widget)
+    widget.resize(640, 440)
+    widget.show()
+    widget.map.setFocus()
+    widget.activateWindow()
+    qtbot.waitUntil(widget.map.hasFocus)
+    qtbot.keyClick(widget.map, Qt.Key.Key_Plus)
+
+    def shows_the_land_at_the_new_zoom() -> None:
+        image = widget.map.grabFramebuffer()
+        assert image.pixelColor(widget.map.rect().center()).name() == "#d3d9e0"
+        assert widget.root.property("zoom") == 5
+
+    qtbot.waitUntil(shows_the_land_at_the_new_zoom)
+    assert view.zoom == 5

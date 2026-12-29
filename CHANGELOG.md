@@ -74,6 +74,9 @@ backends' modules included, can change in any release without an entry here.
 - `MapView.background` takes a `TileServer`: another server of map tiles than OpenStreetMap, such as
   a company's own, with its attribution, on Qt and the web. See
   [Another tile server](https://ehmoussi.github.io/composeui/widgets/maps.html#another-tile-server).
+- `MapView.background` also takes `CountryOutlines()`: the land and the borders of the countries,
+  for a map of the world without any network request, on Qt and the web. See
+  [The countries](https://ehmoussi.github.io/composeui/widgets/maps.html#the-countries-without-a-network).
 - `HexagonGrid` counts points in hexagons of a fixed width, for more points than a map can show one
   by one. `count` gives the count of each hexagon, and `areas` the areas that `MapView.areas` draws,
   on Qt and the web. The Uber example shows all the pickups of an hour with it, not a sample. See

@@ -259,7 +259,14 @@ declare global {
     area_opacity: number;
     /* the address of the tiles, with {z}, {x} and {y} for a tile; null: the map has none */
     tiles: string | null;
+    /* whether the map draws the countries, from the file of the page's `data-countries` */
+    countries: boolean;
     enabled: boolean;
+  }
+  /* the countries that a map draws: their land, and the lines of their coasts and borders */
+  interface MapCountries {
+    polygons: [number, number][][][];
+    borders: [number, number][][];
   }
   type MapPart = "outlines" | "places" | "marks";
   /* the outline of each area of a map: its polygons, or the number of a hexagon, in a grid of

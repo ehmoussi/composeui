@@ -73,6 +73,7 @@ from composeui.core.view import (
     ComboBoxView,
     ConsoleView,
     ContentDialogView,
+    CountryOutlines,
     DateInputView,
     DateRangeInputView,
     DialogKind,
@@ -1892,6 +1893,48 @@ def test_map_fits_loaded_points_and_resizes_without_pinning_the_viewport(browser
         region.press("+")
         expect(page.get_by_text(f"Zoom {chosen_zoom + 1};")).to_be_visible()
         assert errors == []
+
+
+def _middle_color(region: Locator) -> tuple[int, int, int]:
+    image = pytest.importorskip("PIL.Image")
+    pixels = image.open(io.BytesIO(region.locator("canvas").screenshot())).convert("RGB")
+    color: tuple[int, int, int] = pixels.getpixel((pixels.width // 2, pixels.height // 2))
+    return color
+
+
+@pytest.mark.parametrize(
+    ("latitude", "longitude", "color"),
+    [
+        pytest.param(47, 2, (211, 217, 224), id="land"),
+        pytest.param(40, -40, (238, 242, 246), id="sea"),
+        pytest.param(67.5, 180, (211, 217, 224), id="no-border-at-the-date-line"),
+    ],
+)
+def test_a_map_shows_the_countries_without_asking_another_site(
+    browser: Browser, latitude: float, longitude: float, color: tuple[int, int, int]
+) -> None:
+    def build_view() -> MapMainView:
+        view = MapMainView()
+        view.map.background = CountryOutlines()
+        view.map.points = []
+        view.map.center = MapPoint(latitude=latitude, longitude=longitude)
+        view.map.zoom = 4
+        return view
+
+    app = WebApplication(build_main_view=build_view)
+    with _serve(app.create_starlette_app()) as url, browser.new_context(base_url=url) as context:
+        page = context.new_page()
+        asked: list[str] = []
+        page.on("request", lambda request: asked.append(request.url))
+        page.goto("/")
+        region = page.get_by_role("region", name="Pickup locations")
+        expect(region).to_have_attribute("aria-busy", "false")
+
+        def shows_the_color() -> None:
+            assert _middle_color(region) == color
+
+        _eventually(shows_the_color)
+        assert [address for address in asked if not address.startswith(url)] == []
 
 
 def test_a_map_shows_the_tiles_of_a_server_that_the_app_agreed_to(browser: Browser) -> None:
