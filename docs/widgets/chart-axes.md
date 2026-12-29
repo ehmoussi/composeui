@@ -55,6 +55,12 @@ The backends differ in these points:
 
 On every backend, an axis of times or of categories keeps its own ticks.
 
+Where the names of the categories along the bottom would touch, Qt, the web, and a saved image write
+one name in 2 or more, such as 00:00, 02:00, 04:00. Textual leaves out the names that have no room.
+All the bars stay. On Qt and the web, the names left out come back when there is room for them,
+after a zoom or in a wider window, and the mouse over a bar shows its category. When the names are
+long, [horizontal bars](charts.md#horizontal-bars) show them all.
+
 ### Axis bounds
 
 The range of an axis fits the data. `minimum` and `maximum` set its ends instead, for

@@ -153,6 +153,45 @@ def test_a_bar_chart_draws_a_group_of_bars_per_category() -> None:
     ]
 
 
+@pytest.mark.parametrize("kind", ["chart", "heatmap"])
+def test_the_names_along_the_bottom_are_spaced_where_they_would_touch(kind: str) -> None:
+    hours = [f"{hour:02}:00" for hour in range(24)]
+    view: ChartView | HeatmapView = (
+        ChartView(categories=hours, series=[Series.bars("Pickups", list(range(24)))])
+        if kind == "chart"
+        else HeatmapView(grid=HeatmapGrid([list(range(24))], columns=hours, rows=["Mon"]))
+    )
+
+    figure = chart_figure(view)
+
+    figure.draw_without_rendering()
+    labels = [label for label in figure.axes[0].get_xticklabels() if label.get_text()]
+    assert [label.get_text() for label in labels] in (hours[::2], hours[::3], hours[::4])
+    boxes = [label.get_window_extent() for label in labels]
+    assert all(before.x1 < after.x0 for before, after in zip(boxes, boxes[1:]))
+
+    # the part that the user zoomed into, and it alone
+    zoomed = chart_figure(view, ImageOptions(x_range=(5.5, 9.5))).axes[0]
+    assert zoomed.get_xlim() == (5.5, 9.5)
+    assert [label.get_text() for label in zoomed.get_xticklabels()][6:10] == hours[6:10]
+
+
+@pytest.mark.parametrize(
+    ("width", "step"), [(20, 1), (30, 1), (31, 2), (61, 3), (1000, 5)], ids=str
+)
+def test_an_axis_writes_one_name_in_as_many_as_its_widest_covers(width: int, step: int) -> None:
+    # 5 names, 30 apart: one is written, however wide
+    assert ChartView.name_step(width, 30, 5) == step
+
+
+def test_a_heatmap_without_rows_writes_no_name_at_another_place() -> None:
+    grid = HeatmapGrid([], columns=["Mon", "Tue"], rows=[])
+
+    (axes, _bar) = chart_figure(HeatmapView(grid=grid)).axes
+
+    assert "Tue" not in [label.get_text() for label in axes.get_xticklabels()]
+
+
 def test_a_line_is_drawn_over_the_bars_of_the_same_categories() -> None:
     orders = ChartPagesMainView().router.chart.orders
 
@@ -329,6 +368,7 @@ def test_horizontal_bars_lie_along_the_x_axis_the_first_category_at_the_top() ->
     assert bottom > top  # the first station at the top
     assert [label.get_text() for label in axes.get_yticklabels()] == ["North", "Centre", "South"]
     assert (axes.get_xlabel(), axes.get_ylabel()) == ("Pickups (k)", "Station")
+    assert all(label.get_text().isdecimal() for label in axes.get_xticklabels())
     # the goal, a number of pickups, upright; the split, at an x, across
     goal, split = axes.lines
     assert list(np.asarray(goal.get_xdata())) == [55, 55]

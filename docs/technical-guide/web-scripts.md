@@ -93,7 +93,8 @@ swaps that the scripts handle.
   from 1e12, gets a power of 10, such as `1e-8`: each one on a log axis, all or none on a linear
   axis, so that its numbers compare at a glance. Where long numbers would touch along the bottom, a
   linear axis labels one tick in 2 or more, and leaves out a label that the canvas' edge would cut
-  (`textsWithRoom`). `numberAxisSize` gives a chart's vertical axis the room of its longest number,
+  (`textsWithRoom`). The names of the categories and of a heatmap's columns follow the same rule
+  (`namesWithRoom`). `numberAxisSize` gives a chart's vertical axis the room of its longest number,
   up to a quarter of the chart. Past it, on a phone, the numbers get powers of 10 when these are
   shorter. The axis narrows only with the chart: the plot would else shift under a drag each time a
   long number comes and goes.

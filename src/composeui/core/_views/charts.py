@@ -998,6 +998,15 @@ class ChartView(EnlargeMixin, View):
         return _log_ticks(low, high, count) if is_log else _even_ticks(low, high, count)
 
     @staticmethod
+    def name_step(width: float, apart: float, count: int) -> int:
+        """Get which names an axis writes so that none touch: each one, or one in this many.
+
+        `width` is the widest name's, with its gap, `apart` the distance between two names, and
+        `count` how many the axis shows, of which it always writes one.
+        """
+        return min(math.ceil(width / apart), count)
+
+    @staticmethod
     def number_texts(ticks: Sequence[float], *, is_log: bool) -> list[str]:
         """Get the texts of a number axis' ticks, as the web writes them.
 

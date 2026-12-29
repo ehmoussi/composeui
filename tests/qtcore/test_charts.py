@@ -590,8 +590,7 @@ def test_a_bar_chart_groups_a_bar_per_series_in_each_category(qtbot: QtBot) -> N
     assert list(np.asarray(cooling.opts["x0"])) == pytest.approx([0.0, 2.0])
     assert pg.mkBrush(heating.opts["brush"]).color().name() == SERIES_COLORS[False][0]
     assert chart.legend_names() == ["Heating", "Cooling"]
-    ticks = plot.getAxis("bottom")._tickLevels  # noqa: SLF001 (pyqtgraph has no public call for the ticks)
-    assert ticks == [[(0, "Kitchen"), (1, "Bedroom"), (2, "Office")]]
+    assert _axis_texts(plot.getAxis("bottom")) == ["Kitchen", "Bedroom", "Office"]
 
     energy = view.router.chart.energy
     # its series as curves again, over the same categories
@@ -600,7 +599,8 @@ def test_a_bar_chart_groups_a_bar_per_series_in_each_category(qtbot: QtBot) -> N
     ]
     assert sum(isinstance(item, pg.PlotDataItem) for item in plot.items) == 2
     assert not any(isinstance(item, pg.BarGraphItem) for item in plot.items)
-    assert plot.getAxis("bottom")._tickLevels == ticks  # noqa: SLF001 (pyqtgraph has no public call for the ticks)
+    # the lines reach the axis' ends, where a font can leave the first and last names no room
+    assert "Bedroom" in _axis_texts(plot.getAxis("bottom"))
 
 
 def test_a_line_is_drawn_over_the_bars_of_the_same_categories(qtbot: QtBot) -> None:
@@ -1032,7 +1032,7 @@ def test_bars_without_categories_stand_at_their_x_on_a_linear_axis(qtbot: QtBot)
     # as wide as its share of the smallest step between two x, 10
     assert list(np.asarray(people.opts["x0"])) == pytest.approx([6, 16, 36])
     assert people.opts["width"] == pytest.approx(8)
-    assert plot.getAxis("bottom")._tickLevels is None  # noqa: SLF001 (numbers, not categories)
+    qtbot.waitUntil(lambda: _are_numbers(_axis_texts(plot.getAxis("bottom"))))
     assert not plot.getAxis("bottom").logMode  # bars: never a log axis, even when asked
     view_box = _view_box(chart)
     qtbot.waitUntil(lambda: view_box.viewRange()[0][1] >= 40)
@@ -1062,9 +1062,10 @@ def test_horizontal_bars_lie_along_the_bottom_axis_the_first_category_at_the_top
     assert list(np.asarray(weekdays.opts["y0"])) == pytest.approx([-0.4, 0.6, 1.6])
     assert weekdays.opts["height"] == pytest.approx(0.4)
     assert list(np.asarray(weekends.opts["y0"])) == pytest.approx([0, 1, 2])
-    stations = [[(0, "North"), (1, "Centre"), (2, "South")]]
-    assert left._tickLevels == stations  # noqa: SLF001 (pyqtgraph has no public call for the ticks)
-    assert bottom._tickLevels is None  # noqa: SLF001 (numbers, not categories)
+    stations = ["North", "Centre", "South"]
+    chart.window().resize(900, 2800)  # its charts share it: room for the names down the side
+    qtbot.waitUntil(lambda: _axis_texts(left) == stations)
+    assert _are_numbers(_axis_texts(bottom))
     assert (left.labelText, bottom.labelText, bottom.labelUnits) == ("Station", "Pickups", "k")
     qtbot.waitUntil(lambda: view_box.viewRange()[0][1] >= 65)
     north, south = (view_box.mapViewToScene(QPointF(0, x)).y() for x in (0, 2))
@@ -1109,7 +1110,8 @@ def test_horizontal_bars_lie_along_the_bottom_axis_the_first_category_at_the_top
     assert chart.hover_text() == ""  # shown at a place that no longer means the same
     assert list(np.asarray(weekdays.opts["x0"])) == pytest.approx([-0.4, 0.6, 1.6])
     assert list(np.asarray(weekdays.opts["height"])) == [40, 65, 30]
-    assert bottom._tickLevels == stations  # noqa: SLF001 (pyqtgraph has no public call for the ticks)
+    # once the x axis shows the stations' range, not the pickups'
+    qtbot.waitUntil(lambda: _axis_texts(bottom) == stations and _are_numbers(_axis_texts(left)))
     assert (left.labelText, bottom.labelText) == ("Pickups", "Station")
     assert view_box.mapViewToScene(QPointF(0, 0)).y() > view_box.mapViewToScene(QPointF(0, 50)).y()
 
@@ -1188,13 +1190,72 @@ def test_a_log_axis_leaves_out_what_it_cannot_show(qtbot: QtBot) -> None:
 
 def _axis_texts(axis: pg.AxisItem) -> list[str]:
     """Get the texts that an axis draws at its ticks, the largest steps' first."""
+    return [text for _rect, text in _axis_labels(axis)]
+
+
+def _axis_labels(axis: pg.AxisItem) -> list[tuple[QRectF, str]]:
+    """Get where an axis draws the text of each tick that has one."""
     image = QImage(1, 1, QImage.Format.Format_ARGB32)
     painter = QPainter(image)
     try:
         specs = axis.generateDrawSpecs(painter)
     finally:
         painter.end()
-    return [] if specs is None else [text for _rect, _flags, text in specs[2]]
+    return [] if specs is None else [(rect, text) for rect, _flags, text in specs[2]]
+
+
+def _are_numbers(texts: list[str]) -> bool:
+    return len(texts) > 0 and all(text.replace(".", "").isdecimal() for text in texts)
+
+
+def _is_spaced(axis: pg.AxisItem, names: list[str]) -> bool:
+    """Tell whether an axis writes one of `names` in 2 or more, evenly, none over the next."""
+    labels = _axis_labels(axis)
+    indexes = [names.index(text) for _rect, text in labels]
+    steps = {after - before for before, after in zip(indexes, indexes[1:])}
+    return (
+        len(steps) == 1
+        and min(steps) > 1
+        and indexes[0] % min(steps) == 0  # the same names wherever the range starts
+        and all(
+            before.right() < after.left() for (before, _), (after, _) in zip(labels, labels[1:])
+        )
+    )
+
+
+def test_the_names_along_the_bottom_are_spaced_until_they_have_room(qtbot: QtBot) -> None:
+    hours = [f"{hour:02}:00" for hour in range(24)]
+    view, chart = _rendered_chart(qtbot)
+    bottom = _plot_item(chart).getAxis("bottom")
+    chart.window().resize(700, 500)
+    view.chart.series = []
+    view.chart.categories = hours
+    view.chart.series = [Series.bars("Pickups", list(range(24)))]
+
+    qtbot.waitUntil(lambda: _is_spaced(bottom, hours))
+    # a zoom gives room to the names between
+    view.chart.region = ChartRegion(x=(5.5, 11.5))
+    qtbot.waitUntil(lambda: _axis_texts(bottom) == hours[6:12])
+    # a move keeps the same names
+    view.chart.region = ChartRegion(x=(4.5, 23.5))
+    qtbot.waitUntil(lambda: "04:00" not in _axis_texts(bottom) and _is_spaced(bottom, hours))
+    # and a wider window gives room to all
+    view.chart.region = None
+    qtbot.waitUntil(lambda: _is_spaced(bottom, hours))
+    chart.window().resize(2400, 500)
+    qtbot.waitUntil(lambda: _axis_texts(bottom) == hours)
+
+
+def test_the_columns_names_of_a_heatmap_are_spaced_but_not_its_rows(qtbot: QtBot) -> None:
+    view, pickups, _sweep = _rendered_heatmaps(qtbot)
+    hours = [f"{hour:02}:00" for hour in range(24)]
+    pickups.window().resize(700, 900)
+    # each name of a row longer than its row is high
+    stations = [f"The station number {index}" for index in range(12)]
+    view.heatmaps.pickups.grid = HeatmapGrid([list(range(24))] * 12, columns=hours, rows=stations)
+    left, bottom = pickups.plot.getAxis("left"), pickups.plot.getAxis("bottom")
+    qtbot.waitUntil(lambda: _is_spaced(bottom, hours))
+    qtbot.waitUntil(lambda: _axis_texts(left) == stations)
 
 
 def test_a_number_axis_has_round_ticks_written_as_on_the_web(qtbot: QtBot) -> None:
