@@ -13,6 +13,7 @@ from typing import (
     Any,
     Optional,
     Union,
+    cast,
     get_args,
     get_origin,
 )
@@ -50,7 +51,7 @@ if TYPE_CHECKING:
 
 def _to_floats(values: Iterable[float]) -> list[float]:
     """Get `values` as a new list of floats, e.g. from a tuple or a numpy array."""
-    return ItemList((float(value) for value in values), "Series.y")
+    return ItemList(map(float, values), "Series.y")
 
 
 #: a value of a chart's axis: a number, or on a time axis (`Scale.TIME`) a date or a time too
@@ -76,7 +77,16 @@ def _chart_value(value: ChartValue) -> float:
 
 
 def _to_chart_values(values: Iterable[ChartValue]) -> list[float]:
-    return ItemList((_chart_value(value) for value in values), "Series.x")
+    items = list(values)
+    if any(issubclass(kind, datetime.date) for kind in set(map(type, items))):
+        return ItemList(map(_chart_value, items), "Series.x")
+    # many numbers at once, without a call of ours for each: a live chart gets them all again
+    return ItemList(map(float, cast("list[float]", items)), "Series.x")
+
+
+def _is_positive(values: list[float]) -> bool:
+    """Tell whether a log axis can show all the `values`: none is 0 or less, nor a gap."""
+    return all(map((0.0).__lt__, values))
 
 
 class ChartKind(enum.Enum):
@@ -1052,7 +1062,7 @@ class ChartView(EnlargeMixin, View):
         A point whose x a log x axis can't show is left out; a y a log y axis can't show
         is NaN, a gap. As they are without a log axis.
         """
-        if not x_log and not y_log:
+        if (not x_log or _is_positive(series.x)) and (not y_log or _is_positive(series.y)):
             return series.x, series.y
         xs: list[float] = []
         ys: list[float] = []

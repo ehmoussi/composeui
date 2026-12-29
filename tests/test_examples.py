@@ -193,8 +193,10 @@ def test_the_web_renderers_of_each_view_of_the_widget_catalog_lead_to_its_page(
 
 
 def _comparable(session: WebSession, page: str) -> str:
-    """Get `page` without what differs between two sessions: its tag and its counter's numbers."""
+    """Get `page` without what differs between two sessions: its tag and its counters' numbers."""
     numbers: dict[str, str] = {}
+    # a chart built again takes another number for its points: another tab can have the last one
+    page = re.sub(r'(data-chart-points="[^"]*") data-number="\d+"', r"\1", page)
     return re.sub(
         r"\b(cui|item)-0\d+",
         lambda found: numbers.setdefault(found[0], f"{found[1]}-{len(numbers)}"),

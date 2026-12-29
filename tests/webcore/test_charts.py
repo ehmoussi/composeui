@@ -37,12 +37,13 @@ from composeui.core.view import (
     Slice,
 )
 from composeui.webcore._renderers.charts import (
-    CHART_MAX_POINTS,
     WebChartRenderer,
     WebHeatmapRenderer,
     WebPieChartRenderer,
 )
 from composeui.webcore.changes import collect_dirty
+from composeui.webcore.chartpoints import CHART_MAX_POINTS
+from composeui.webcore.order import LOST_HEADER, PAGE_HEADER, SHOWN_HEADER
 from composeui.webcore.session import WebSession
 from composeui.webcore.webapplication import WebApplication
 from composeui.webcore.webrenderer import (
@@ -96,9 +97,26 @@ def chart_client(chart_views: list[PipeChartMainView]) -> Iterator[TestClient]:
 
 
 def _chart_spec(markup: str, chart: ChartView) -> dict[str, Any]:
+    """Get what a figure gives the page to draw, with its points if it brings all of them."""
     plot = _element(markup, f"{_widget_id(chart.renderer)}-plot")
     spec: dict[str, Any] = json.loads(plot.attributes["data-chart"] or "")
-    return spec
+    points = _sent_change(markup, chart)
+    for series, is_whole in zip(spec["series"], points.pop("whole", [])):
+        series["whole"] = is_whole
+    return {**spec, **points}
+
+
+def _sent_change(markup: str, chart: ChartView) -> dict[str, Any]:
+    """Get what an answer brings of a chart's points: all of them, or what changed."""
+    part = _element(markup, f"{_widget_id(chart.renderer)}-points")
+    content: dict[str, Any] = json.loads(part.attributes["data-chart-points"] or "{}")
+    return content
+
+
+def _sent(chart: ChartView) -> dict[str, Any]:
+    """Get what a page that loads gets of a chart to draw."""
+    assert isinstance(chart.renderer, WebChartRenderer)
+    return _chart_spec(chart.renderer.to_html(), chart)
 
 
 def _chart_version(chart: ChartView) -> str | None:
@@ -120,6 +138,195 @@ def test_a_chart_keeps_its_version_while_only_its_points_change() -> None:
     chart.series = [*chart.series, Series.line("Error", [0, 1, 2], [1, 1, 1])]
     # the page draws it again
     assert _chart_version(chart) not in {first, None}
+
+
+def _answer_to(change: Callable[[], None]) -> str:
+    """Get what an answer brings after a `change`."""
+    with collect_dirty() as dirty:
+        change()
+        return render_dirty(dirty)
+
+
+def _live_chart() -> ChartView:
+    """Get a chart whose points changed once: the next answers bring only what changes."""
+    chart = ChartView(series=[Series.line("Residual", range(6), [9, 8, 7, 6, 5.5, 4])])
+    chart.render(RendererType.WEB)
+    assert isinstance(chart.renderer, WebChartRenderer)
+    chart.renderer.to_html()  # the page
+    _answer_to(lambda: _add_point(chart))
+    return chart
+
+
+def _add_point(chart: ChartView) -> None:
+    (line,) = chart.series
+    count = len(line.x)
+    chart.series = [Series.line(line.name, [*line.x, count], [*line.y, 1 / count])]
+
+
+def _points_numbers(markup: str, chart: ChartView) -> tuple[int, int | None]:
+    """Get the number of the points that an answer gives, and the one that they start from."""
+    attributes = _element(markup, f"{_widget_id(chart.renderer)}-points").attributes
+    start = attributes.get("data-from")
+    return int(attributes["data-number"] or ""), None if start is None else int(start)
+
+
+def test_a_point_added_to_a_chart_is_sent_alone() -> None:
+    chart = _live_chart()
+
+    added = _answer_to(lambda: _add_point(chart))
+
+    assert _sent_change(added, chart) == {
+        "changes": [{"drop": 0, "keep": 7, "add": [[7], [1 / 7]]}],
+        "whole": [False],
+    }
+    number, start = _points_numbers(added, chart)
+    assert start == number - 1
+    # not the figure
+    assert "<figure" not in added
+
+
+def test_a_line_that_starts_to_turn_back_is_sent_again_in_the_order_of_its_points() -> None:
+    chart = _live_chart()
+    (line,) = chart.series
+
+    def turn_back() -> None:
+        chart.series = [Series.line(line.name, [*line.x, 2], [*line.y, 1])]
+
+    turned = _sent_change(_answer_to(turn_back), chart)
+
+    assert turned["pairs"] == [[[*line.x, 2], [*line.y, 1]]]
+
+
+def test_a_log_axis_set_on_a_live_chart_takes_out_the_points_it_cannot_show() -> None:
+    chart = _live_chart()
+    (line,) = chart.series
+    zero = [0, *line.y[1:]]
+    _answer_to(lambda: setattr(chart, "series", [Series.line(line.name, line.x, zero)]))
+
+    figure = _answer_to(lambda: setattr(chart, "y", Axis(scale=Scale.LOG)))
+
+    sent = _sent_change(figure, chart)
+    assert sent["changes"][0]["set"] == [[1, 0, None]]
+
+
+def test_a_page_that_loads_gets_all_the_points_of_a_live_chart() -> None:
+    chart = _live_chart()
+    added = _answer_to(lambda: _add_point(chart))
+    assert isinstance(chart.renderer, WebChartRenderer)
+
+    page = chart.renderer.to_html()
+
+    assert len(_sent_change(page, chart)["data"][0]) == 8
+    # under the same number: the next change goes on from either
+    assert _points_numbers(page, chart) == (_points_numbers(added, chart)[0], None)
+
+
+def test_a_figure_that_keeps_its_points_comes_without_them() -> None:
+    chart = _live_chart()
+    number, _start = _points_numbers(_answer_to(lambda: _add_point(chart)), chart)
+
+    titled = _answer_to(lambda: setattr(chart, "title", "Convergence"))
+
+    assert "Convergence" in titled
+    assert _sent_change(titled, chart) == {}
+    assert _points_numbers(titled, chart) == (number, number)
+
+
+def test_a_title_changed_before_another_tab_loads_still_comes_with_the_next_answer() -> None:
+    chart = _live_chart()
+    assert isinstance(chart.renderer, WebChartRenderer)
+
+    chart.title = "Convergence"
+    chart.renderer.to_html()  # the other tab's page
+    added = _answer_to(lambda: _add_point(chart))
+
+    assert "Convergence" in added
+    assert "<figure" not in _answer_to(lambda: _add_point(chart))
+
+
+def test_points_that_change_the_figure_come_in_it() -> None:
+    """A time to the minute writes the times of the axis in another way."""
+    day = datetime.datetime(2026, 11, 1, tzinfo=datetime.timezone.utc)
+    chart = ChartView(x=Axis(scale=Scale.TIME), series=[Series.line("Load", [day], [1])])
+    chart.render(RendererType.WEB)
+    assert isinstance(chart.renderer, WebChartRenderer)
+    chart.renderer.to_html()
+
+    def add() -> None:
+        later = day + datetime.timedelta(minutes=5)
+        chart.series = [Series.line("Load", [day, later], [1, 2])]
+
+    figure = _answer_to(add)
+
+    assert _chart_spec(figure, chart)["x"]["time"] == "minute"
+    assert _chart_spec(figure, chart)["data"][1] == [1, 2]
+
+
+def test_the_first_value_of_an_empty_series_keeps_the_chart() -> None:
+    """A study whose points all have their x from the start: only gaps, then a value."""
+    chart = ChartView(series=[Series.line("Max", [1, 2, 3], [math.nan] * 3)])
+    chart.render(RendererType.WEB)
+    first = _chart_version(chart)
+    assert _sent(chart)["series"][0]["whole"] is True
+
+    chart.series = [Series.line("Max", [1, 2, 3], [math.nan, 4.7, math.nan])]
+
+    assert _chart_version(chart) == first
+    assert _sent(chart)["series"][0]["whole"] is False
+
+
+def test_a_chart_sends_all_its_points_to_a_page_that_lacks_some_also_when_disabled(
+    chart_views: list[PipeChartMainView], chart_client: TestClient
+) -> None:
+    chart_client.get("/")
+    (main_view,) = chart_views
+    chart = main_view.chart
+    chart.is_enabled = False
+    url = f"/_composeui/widget/{_widget_id(chart.renderer)}"
+
+    asked = chart_client.post(url, data={"event": "points"})
+
+    assert _sent_change(asked.text, chart).keys() == {"pairs", "whole"}
+    assert chart_client.post(url, data={"event": "click", "x": "1", "y": "1"}).status_code == 400
+    chart.is_visible = False
+    assert chart_client.post(url, data={"event": "points"}).status_code == 400
+
+
+def test_the_answer_after_a_lost_one_brings_all_the_points(
+    chart_views: list[PipeChartMainView], chart_client: TestClient
+) -> None:
+    chart_client.get("/")
+    (main_view,) = chart_views
+    chart = main_view.chart
+    url = f"/_composeui/widget/{_widget_id(main_view.buttons.add.renderer)}"
+
+    def add(shown: str, lost: str) -> dict[str, Any]:
+        headers = {PAGE_HEADER: "a" * 32, SHOWN_HEADER: shown, LOST_HEADER: lost}
+        answer = chart_client.post(url, data={"event": "click"}, headers=headers)
+        return _sent_change(answer.text, chart)
+
+    add("0", "")
+    assert "changes" in add("1", "")
+    assert "data" in add("2", "2")
+    assert "changes" in add("3", "")
+
+
+def test_a_chart_built_again_with_its_page_takes_a_new_number_for_its_points() -> None:
+    """Another tab can still show the page as it was, with other points under the last number."""
+    main_view = LeftPagesMainView()
+    chart = main_view.router.pipe.flow
+    chart.series = [Series.line("Flow", [1, 10], [1, 2])]
+    session = WebSession(main_view, kept_pages=2)
+    assert isinstance(chart.renderer, WebChartRenderer)
+    number, _start = _points_numbers(chart.renderer.to_html(), chart)
+
+    _show_pages(session, "pump", "help")
+    chart.series = [Series.line("Flow", [1, 10], [3, 4])]
+    _show_pages(session, "pipe")
+
+    assert isinstance(chart.renderer, WebChartRenderer)
+    assert _points_numbers(chart.renderer.to_html(), chart)[0] > number
+    session.close()
 
 
 def test_a_histogram_keeps_its_version_until_its_bins_change() -> None:
@@ -278,7 +485,7 @@ def test_a_long_series_is_thinned_keeping_its_peaks_and_gaps() -> None:
     chart.render(RendererType.WEB)
     assert isinstance(chart.renderer, WebChartRenderer)
 
-    spec = json.loads(chart.renderer.chart_json())
+    spec = _sent(chart)
 
     xs, ys = spec["data"]
     assert len(xs) <= CHART_MAX_POINTS
@@ -295,7 +502,7 @@ def test_a_long_series_with_many_small_gaps_keeps_each_gap_to_its_own_room() -> 
     chart.render(RendererType.WEB)
     assert isinstance(chart.renderer, WebChartRenderer)
 
-    xs, ys = json.loads(chart.renderer.chart_json())["data"]
+    xs, ys = _sent(chart)["data"]
 
     assert len(xs) <= CHART_MAX_POINTS
     gaps = [index for index, value in enumerate(ys) if value is None]
@@ -308,7 +515,7 @@ def _sent_points(chart: ChartView) -> tuple[list[float], list[float | None]]:
     """Get the points that the page gets of a chart's only series."""
     chart.render(RendererType.WEB)
     assert isinstance(chart.renderer, WebChartRenderer)
-    sent = json.loads(chart.renderer.chart_json())
+    sent = _sent(chart)
     # the page orders the points of a line whose x are not ascending
     xs, ys = sent["data"] if "data" in sent else sent["pairs"][0]
     return xs, ys
@@ -418,7 +625,7 @@ def test_a_histogram_is_sent_with_where_its_bins_end_and_how_opaque_over_another
     assert "bar_step" not in spec
 
     durations.bar_mode = BarMode.STACKED
-    stacked = json.loads(durations.renderer.chart_json())
+    stacked = _sent(durations)
     assert stacked["series"][1]["bases"] == [6, 9, 5, 1.5]
     assert "opacity" not in stacked["series"][1]  # none shows through
 
@@ -429,7 +636,7 @@ def test_a_histogram_s_bins_are_never_thinned() -> None:
     chart.render(RendererType.WEB)
     assert isinstance(chart.renderer, WebChartRenderer)
 
-    spec = json.loads(chart.renderer.chart_json())
+    spec = _sent(chart)
 
     # a bin left out would be a hole
     assert len(spec["data"][0]) == len(spec["series"][0]["ends"]) == count
@@ -444,7 +651,7 @@ def test_a_long_stack_keeps_each_bar_on_its_own_base() -> None:
     chart.render(RendererType.WEB)
     assert isinstance(chart.renderer, WebChartRenderer)
 
-    spec = json.loads(chart.renderer.chart_json())
+    spec = _sent(chart)
 
     # by ascending x, each bar at 7 on those before it
     assert spec["data"] == [[7] * len(heights) + [8], [*heights, 3]]
@@ -545,7 +752,7 @@ def test_a_line_over_bars_is_sent_with_the_slots_of_the_bars_alone() -> None:
     orders = main_view.router.chart.orders
     assert isinstance(orders.renderer, WebChartRenderer)
 
-    spec = json.loads(orders.renderer.chart_json())
+    spec = _sent(orders)
 
     shop, target, online = spec["series"]
     assert [series["kind"] for series in spec["series"]] == ["bar", "line", "bar"]
@@ -568,7 +775,7 @@ def test_a_series_on_the_second_y_axis_is_sent_with_that_axis() -> None:
     sales = main_view.router.chart.sales
     assert isinstance(sales.renderer, WebChartRenderer)
 
-    spec = json.loads(sales.renderer.chart_json())
+    spec = _sent(sales)
 
     assert spec["y2"] == {"label": "Revenue (k€)", "unit": "k€", "log": True}
     assert [series.get("on_y2") for series in spec["series"]] == [None, True]
@@ -583,7 +790,7 @@ def test_a_series_on_the_second_y_axis_is_sent_with_that_axis() -> None:
     # nothing left at the right: no axis there, and month 3's revenue on the left's
     sales.series = [attrs.evolve(series, on_y2=False) for series in sales.series]
     sales.reference_lines = sales.reference_lines[:1]
-    spec = json.loads(sales.renderer.chart_json())
+    spec = _sent(sales)
     assert "y2" not in spec
     assert not any("on_y2" in series for series in spec["series"])
     assert spec["data"][2] == [3.2, 41, 0]
@@ -598,8 +805,8 @@ def test_an_axis_is_sent_with_its_bounds_but_one_of_categories() -> None:
     assert isinstance(page.orders.renderer, WebChartRenderer)
     page.orders.x = attrs.evolve(page.orders.x, minimum=1, maximum=2)
 
-    load = json.loads(page.load.renderer.chart_json())
-    orders = json.loads(page.orders.renderer.chart_json())
+    load = _sent(page.load)
+    orders = _sent(page.orders)
 
     assert (load["x"]["minimum"], load["x"]["maximum"]) == (0, 10)
     assert load["y"]["minimum"] == 0
@@ -614,16 +821,16 @@ def test_a_time_axis_is_sent_with_how_precise_its_times_are() -> None:
     visits = main_view.router.chart.visits
     assert isinstance(visits.renderer, WebChartRenderer)
 
-    spec = json.loads(visits.renderer.chart_json())
+    spec = _sent(visits)
     first = (datetime.date(2026, 11, 1) - datetime.date(1970, 1, 1)).days * 86400
 
     assert spec["x"]["time"] == "day"  # dates alone
     assert spec["pairs"][0][0][:2] == [first, first + 86400]  # seconds since 1970, in UTC
     # a time of day: shown with its hours and minutes
     visits.series = [*visits.series, Series.scatter("Visit", [first + 9 * 3600], [1])]
-    assert json.loads(visits.renderer.chart_json())["x"]["time"] == "minute"
+    assert _sent(visits)["x"]["time"] == "minute"
     visits.x = attrs.evolve(visits.x, scale=Scale.LINEAR)
-    assert "time" not in json.loads(visits.renderer.chart_json())["x"]
+    assert "time" not in _sent(visits)["x"]
 
 
 def test_stacked_bars_are_sent_with_their_bases_and_each_axis_its_stacks_reach() -> None:
@@ -633,7 +840,7 @@ def test_stacked_bars_are_sent_with_their_bases_and_each_axis_its_stacks_reach()
     balance = main_view.router.chart.balance
     assert isinstance(balance.renderer, WebChartRenderer)
 
-    spec = json.loads(balance.renderer.chart_json())
+    spec = _sent(balance)
 
     heating, cooling, solar, target, visits = spec["series"]
     # by the points sent: the cooling's at the kitchen and the office alone
@@ -645,7 +852,7 @@ def test_stacked_bars_are_sent_with_their_bases_and_each_axis_its_stacks_reach()
     assert (heating["offset"], visits["offset"]) == (pytest.approx(-0.2), pytest.approx(0.2))
     assert (spec["y"]["stack"], spec["y2"]["stack"]) == ([-60, 150], [0, 5])
     balance.bar_mode = BarMode.GROUPED
-    assert "stack" not in json.loads(balance.renderer.chart_json())["y"]
+    assert "stack" not in _sent(balance)["y"]
 
 
 def test_bars_without_categories_are_sent_at_their_x_on_a_linear_axis() -> None:
@@ -655,7 +862,7 @@ def test_bars_without_categories_are_sent_at_their_x_on_a_linear_axis() -> None:
     ages = main_view.router.chart.ages
     assert isinstance(ages.renderer, WebChartRenderer)
 
-    spec = json.loads(ages.renderer.chart_json())
+    spec = _sent(ages)
 
     assert "categories" not in spec
     assert spec["x"]["log"] is False  # bars: never a log axis, even when asked
@@ -672,7 +879,7 @@ def test_a_horizontal_chart_is_sent_as_one_and_swapped_when_it_stands() -> None:
     pickups = main_view.router.chart.pickups
     assert isinstance(pickups.renderer, WebChartRenderer)
 
-    spec = json.loads(pickups.renderer.chart_json())
+    spec = _sent(pickups)
 
     # the axes as they are, which the page lays out: the x down the side
     assert spec["horizontal"] is True
@@ -690,7 +897,7 @@ def test_a_chart_without_bars_sends_no_bar_step() -> None:
     chart = main_view.router.chart.chart
     assert isinstance(chart.renderer, WebChartRenderer)
 
-    assert "bar_step" not in json.loads(chart.renderer.chart_json())
+    assert "bar_step" not in _sent(chart)
 
 
 def test_a_log_axis_sends_only_what_it_can_show() -> None:
@@ -708,11 +915,11 @@ def test_a_log_axis_sends_only_what_it_can_show() -> None:
     energy.x = attrs.evolve(energy.x, scale=Scale.LOG)
     energy.y = attrs.evolve(energy.y, scale=Scale.LOG)
 
-    spec = json.loads(chart.renderer.chart_json())
+    spec = _sent(chart)
     assert (spec["x"]["log"], spec["y"]["log"]) == (True, True)
     # no x of 0 on a log axis: left out; a y of -1: a gap
     assert spec["data"] == [[1, 10, 100], [None, 10, 100]]
-    bars = json.loads(energy.renderer.chart_json())
+    bars = _sent(energy)
     assert (bars["x"]["log"], bars["y"]["log"]) == (False, True)  # x: its categories
     assert bars["data"] == [[0, 2], [1000, 50]]  # no bar of 0 on a log axis
 
@@ -1081,7 +1288,7 @@ def test_a_series_sends_its_own_color_and_fill() -> None:
     main_view.render(RendererType.WEB)
     assert isinstance(main_view.chart.renderer, WebChartRenderer)
 
-    spec = json.loads(main_view.chart.renderer.chart_json())
+    spec = _sent(main_view.chart)
 
     assert [(series["color"], series["fill"]) for series in spec["series"]] == [
         ("#ffd700", True),
@@ -1114,7 +1321,7 @@ def test_a_long_series_s_bucket_of_gaps_only_stays_a_gap() -> None:
     chart.render(RendererType.WEB)
     assert isinstance(chart.renderer, WebChartRenderer)
 
-    xs, ys = json.loads(chart.renderer.chart_json())["data"]
+    xs, ys = _sent(chart)["data"]
 
     gap = [y for x, y in zip(xs, ys) if 40_000 <= x < 41_000]
     assert gap != []

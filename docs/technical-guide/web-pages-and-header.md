@@ -170,18 +170,18 @@ left a state.
   the action was lost. A Save action says that nothing was saved. A link, such as a table's CSV,
   gets 404, as htmx doesn't read its answer.
 - **What a renderer keeps.** A renderer's state that its view doesn't hold goes with it, but for
-  what `WebRenderer.kept_state` returns: the next renderer of the view takes it in
-  `restore_state`, if the page still holds the view. [Add a widget](extending.md#add-a-widget) says
-  when to write the two. They hold what the user would lose: the filter being written in a table's
-  bar with its error, the cell being edited, the server's files being browsed, the window of a
-  large table. They also hold the numbers that the browser compares with those it kept: a chart's
-  region and the opening of a row's menu. Two results long to make again stay too: the colored
-  text of a `TextEditorView`, and what the server made of a mesh (`_MeshResults`), if the view
-  still shows the same mesh. A page with a read-only text of 216 KiB then shows again in about 25 ms
-  rather than 460, for 0.7 MiB kept, and one with a mesh of 216,000 cells and a field in 5 ms rather
-  than 110, for 3.5 MiB. They stay in their session: results shared between the sessions would
-  outlive the one whose data they show. The text last posted from a field isn't kept: a text that
-  the field can't read, typed again after the page came back, emits `text_changed` again.
+  what `WebRenderer.kept_state` returns: the next renderer of the view takes it in `restore_state`,
+  if the page still holds the view. [Add a widget](extending.md#add-a-widget) says when to write the
+  two. They hold what the user would lose: the filter being written in a table's bar with its error,
+  the cell being edited, the server's files being browsed, the window of a large table. They also
+  hold the numbers that the browser compares with those it kept: a chart's region, the number of a
+  chart's points and the opening of a row's menu. Two results long to make again stay too: the
+  colored text of a `TextEditorView`, and what the server made of a mesh (`_MeshResults`), if the
+  view still shows the same mesh. A page with a read-only text of 216 KiB then shows again in about
+  25 ms rather than 460, for 0.7 MiB kept, and one with a mesh of 216,000 cells and a field in 5 ms
+  rather than 110, for 3.5 MiB. They stay in their session: results shared between the sessions
+  would outlive the one whose data they show. The text last posted from a field isn't kept: a text
+  that the field can't read, typed again after the page came back, emits `text_changed` again.
 - **A `kept_state` that raises doesn't stop the free,** which would fail the answer and leave half
   of the page's widgets. The error of one, such as another package's, is logged, and its state is
   lost.

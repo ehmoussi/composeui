@@ -36,6 +36,10 @@ declare global {
   interface HTMLElement {
     chartObserver?: ResizeObserver;
     chartLegend?: HTMLElement;
+    /* of the element of a chart's points: those read (null: it lacks what they start from), and
+       until then the element that it replaced */
+    chartPoints?: ChartPoints | null;
+    chartPointsBefore?: HTMLElement;
     windowTimer?: number;
     widestValue?: number;
   }
@@ -73,7 +77,32 @@ declare global {
     "htmx:load": CustomEvent<{ elt: HTMLElement }>;
   }
 
-  /* a chart's JSON (`WebChartRenderer._spec`) */
+  /* what turns the points of a chart that the page has into the next ones: the first rows
+     dropped, the next ones kept, some of their values changed (a column, a row and its value),
+     then rows added */
+  interface ChartPointsChange {
+    drop: number;
+    keep: number;
+    set?: [number, number, number | null][];
+    add?: (number | null)[][];
+  }
+  /* the JSON of a chart's points: uPlot's columns, or each series' own x and y, joined in the
+     browser; or a change for each of these. Empty when the page has them */
+  interface ChartPointsSpec {
+    data?: uPlot.AlignedData;
+    pairs?: uPlot.AlignedData[];
+    changes?: ChartPointsChange[];
+    /* whether each series' hovered values show as integers */
+    whole?: boolean[];
+  }
+  /* the points that the page has of a chart, with the number of their last change */
+  interface ChartPoints {
+    number: number;
+    whole: boolean[];
+    data: uPlot.AlignedData | undefined;
+    pairs: uPlot.AlignedData[] | undefined;
+  }
+  /* a chart's JSON (`WebChartRenderer._chart_parts`), which `charts.js` gives its points */
   interface ChartAxisSpec {
     label: string;
     unit: string;
@@ -101,7 +130,8 @@ declare global {
     step: boolean;
     /* a line's own style; null: solid, dashed past the series' colors */
     style: LineStyleName | null;
-    whole: boolean;
+    /* the page's alone, from the points: its hovered values show as integers */
+    whole?: boolean;
     /* on the second y axis, `y2`: sent only when it is */
     on_y2?: boolean;
     /* a stacked bar series': where each of its bars starts, by its points sent */
@@ -131,7 +161,7 @@ declare global {
     y2?: ChartAxisSpec;
     series: ChartSeriesSpec[];
     lines: ChartLineSpec[];
-    /* uPlot's columns, or each series' own x and y, joined in the browser */
+    /* the page's alone, from the points: uPlot's columns, or each series' own x and y */
     data?: uPlot.AlignedData;
     pairs?: uPlot.AlignedData[];
     /* the page's alone, from the points: the rows of each series that `joinPoints` had to order,
@@ -176,6 +206,8 @@ declare global {
      drawn from, whose points such a swap replaces, and the part it shows */
   interface ChartPlace {
     element: HTMLElement;
+    /* the element of the points drawn; null for a heatmap */
+    points: HTMLElement | null;
     spec: ChartSpec | HeatmapSpec;
     region: ChartRegion;
     /* the region before the drag moving it, else the same: the one that the server knows */

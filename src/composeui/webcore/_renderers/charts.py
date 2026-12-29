@@ -7,6 +7,7 @@ as an SVG. Also a color scale's legend, a gradient in HTML.
 from __future__ import annotations
 
 import hashlib
+import itertools
 import json
 import math
 from typing import TYPE_CHECKING, Any, Final, TypeVar
@@ -30,9 +31,17 @@ from composeui.core.view import (
     LineSeries,
     PieChartView,
 )
+from composeui.webcore.chartpoints import (
+    Columns,
+    LinePoints,
+    chart_points,
+    is_ascending,
+    json_numbers,
+    points_change,
+)
 from composeui.webcore.markup import Html
 from composeui.webcore.rendertarget import SESSION_QUERY, TAB_QUERY
-from composeui.webcore.webrenderer import UnsupportedEventError, WebRenderer, _icon
+from composeui.webcore.webrenderer import _WHOLE, UnsupportedEventError, WebRenderer, _icon
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -40,7 +49,7 @@ if TYPE_CHECKING:
     from composeui.core._views.charts import GridLabel
     from composeui.core.colorscale import ColorScale
     from composeui.core.signal import Signal, SignalNoArgs
-    from composeui.core.view import AnySeries, Axis, DrawnSlice, ReferenceLine, Series, Slice
+    from composeui.core.view import AnySeries, Axis, DrawnSlice, ReferenceLine, Slice
     from composeui.webcore.rendertarget import RenderTarget
 
 
@@ -69,139 +78,8 @@ class ChartViewLike(ViewLike, Protocol):
     height: int | None
 
 
-#: the points a line sends at most, about twice a wide chart's pixels: a longer one is
-#: thinned to the extremes of each bucket of its points, so its peaks stay. Dots, bars and
-#: the points of a line whose x turn back are all sent
-CHART_MAX_POINTS: Final = 4000
-#: the widest a bucket of points is before it is split, in even shares of the x range, as many as
-#: the buckets: over 1, so that a bucket of evenly spaced points, about 1 wide, stays whole
-_WIDEST_BUCKET = 1.5
-
-
-def _json_number(value: float) -> float | None:
-    """Get `value` for JSON, which has no NaN or infinity: None, uPlot's gap."""
-    return value if math.isfinite(value) else None
-
-
-def _thin(
-    x: list[float], y: list[float], max_points: int, *, x_log: bool = False
-) -> tuple[list[float], list[float]]:
-    """Keep each bucket's lowest and highest point, and its widest gap, of a long series.
-
-    Its x only increase, or only decrease.
-    """
-    if len(x) <= max_points:
-        return x, y
-    # as far along the axis as each is drawn
-    places = [math.log10(value) for value in x] if x_log else x
-    # a bucket without a gap keeps two points: with few gaps, buckets of three fit. One with gaps
-    # keeps five, at most ten, and the wide buckets split into at most as many again
-    kept = _kept_points(places, y, _bucket_starts(places, max(1, max_points // 3)))
-    for share in (5, 10, 20):
-        if len(kept) > max_points:
-            kept = _kept_points(places, y, _bucket_starts(places, max(1, max_points // share)))
-    return [x[index] for index in kept], [y[index] for index in kept]
-
-
-def _bucket_starts(places: list[float], count: int) -> list[int]:
-    """Get where each bucket of the points starts: `count` equal parts, the wide ones split by x.
-
-    With uneven x, such as a solver's adaptive step, a few points apart can cross most of the
-    chart: in one bucket, they would keep only two.
-    """
-    starts: list[int] = []
-    width = (places[-1] - places[0]) / count
-    for bucket in range(count):
-        start = bucket * len(places) // count
-        end = (bucket + 1) * len(places) // count
-        starts.append(start)
-        if abs(places[end - 1] - places[start]) > _WIDEST_BUCKET * abs(width):
-            columns = [(place - places[0]) // width for place in places[start:end]]
-            starts += [
-                start + index
-                for index in range(1, len(columns))
-                if columns[index] != columns[index - 1]
-            ]
-    return starts
-
-
-def _kept_points(places: list[float], y: list[float], starts: list[int]) -> list[int]:
-    """Get the indexes of the points that `_thin` keeps, in order: at most ten a bucket.
-
-    A gap is kept with the points on each side of it, so that it takes its own room. With its
-    bucket's extremes alone, it would reach from one to the other: a series with a small gap in
-    each bucket would be all gaps. Of the gaps within a bucket, the widest is kept. So are those at
-    its two ends: they can go on far past it.
-    """
-    kept: set[int] = set()
-    for start, end in zip(starts, [*starts[1:], len(y)]):
-        drawn = [index for index in range(start, end) if math.isfinite(y[index])]
-        if len(drawn) == 0:
-            kept.update((max(start - 1, 0), start))
-            continue
-        if drawn[0] == start > 0 and not math.isfinite(y[start - 1]):
-            kept.add(start)  # where the gap of the bucket before ends
-        kept.add(min(drawn, key=y.__getitem__))
-        kept.add(max(drawn, key=y.__getitem__))
-        if len(drawn) == end - start:
-            continue
-        if drawn[0] > start:
-            kept.update((max(start - 1, 0), start, drawn[0]))
-        if drawn[-1] < end - 1:
-            kept.update((drawn[-1], drawn[-1] + 1))
-        within = [(before, after) for before, after in zip(drawn, drawn[1:]) if after > before + 1]
-        if len(within) > 0:
-            before, after = max(within, key=lambda gap: abs(places[gap[1]] - places[gap[0]]))
-            kept.update((before, before + 1, after))
-    return sorted(kept)
-
-
-def _chart_points(
-    series: Series, categories: list[str], *, x_log: bool, y_log: bool
-) -> tuple[list[float], list[float]]:
-    """Get the points that the page draws of a series: bars and dots by ascending x.
-
-    A log axis' values it can't show are left out (`ChartView.drawn_points`), and a bar
-    series or a histogram gives the bars it draws (`ChartView.bars_of`). Only a line is thinned:
-    each dot is a measurement that no other one stands for, and a bar left out would be a hole, or
-    leave a stack's other bars without their base.
-    """
-    if series.is_bars:
-        xs, ys = ChartView.bars_of(series, categories, y_log=y_log)
-    else:
-        xs, ys = ChartView.drawn_points(series, x_log=x_log, y_log=y_log)
-    if isinstance(series, LineSeries):
-        return _line_points(xs, ys, x_log=x_log)
-    points = [(x, y) for x, y in zip(xs, ys) if math.isfinite(x)]
-    if not _is_ascending([x for x, _y in points]):
-        points.sort(key=lambda point: point[0])
-    return [point[0] for point in points], [point[1] for point in points]
-
-
-def _line_points(
-    xs: list[float], ys: list[float], *, x_log: bool
-) -> tuple[list[float], list[float]]:
-    """Get a line's points in the order that joins them, the data's; a long one is thinned.
-
-    Not one whose x turn back, such as a closed curve: a bucket of its points can hold any part
-    of its shape, which its lowest and highest points alone don't give.
-    """
-    x: list[float] = []
-    y: list[float] = []
-    for point_x, point_y in zip(xs, ys):
-        if math.isfinite(point_x):
-            x.append(point_x)
-            y.append(point_y)
-        elif len(x) > 0:  # no place to draw it at: a gap after the point before it
-            x.append(x[-1])
-            y.append(math.nan)
-    if _is_ascending(x) or _is_ascending(x[::-1]):
-        return _thin(x, y, CHART_MAX_POINTS, x_log=x_log)
-    return x, y
-
-
-def _is_ascending(x: list[float]) -> bool:
-    return all(before <= after for before, after in zip(x, x[1:]))
+def _compact_json(content: object) -> str:
+    return json.dumps(content, allow_nan=False, separators=(",", ":"))
 
 
 #: how precise a time axis' times are, by the format they show in (`ChartView.time_format`)
@@ -268,7 +146,7 @@ def _add_stacks(spec: dict[str, Any], view: ChartViewLike) -> None:
     for index, bases in ChartView.stack_bases(view.series, view.categories).items():
         series = view.series[index]
         bar_xs, heights = ChartView.bars_of(series, view.categories)
-        # by ascending x, as `_chart_points` sends the bars: those at the same x keep their order
+        # by ascending x, as `chart_points` sends the bars: those at the same x keep their order
         order = sorted(range(len(bar_xs)), key=bar_xs.__getitem__)
         spec["series"][index]["bases"] = [bases[bar] for bar in order]
         reach.setdefault(series.on_y2, []).extend(
@@ -460,12 +338,18 @@ class _WebRegionRenderer(WebRenderer[_RegionViewT]):
 class WebChartRenderer(_WebRegionRenderer[ChartViewLike]):
     """A chart the page's script draws with uPlot, from the JSON in its `data-chart`.
 
+    Its points are in an element of their own, with a number that counts their changes. When only
+    they change, this element is swapped alone, with what changed since the number before
+    (`points_change`): the page has the other points. A page without the number that a change
+    starts from keeps its drawing, then asks for the chart with all its points (the "points"
+    event).
+
     The user zooms by dragging across it, flat along one axis or a rectangle, back out with a
     double click, and reads the values at the cursor in its legend. A series' legend entry
     hides or shows it, and posts it: `hidden_series` is what the page shows, after a new
-    drawing too. A new `series` list swaps the figure, the page keeping the part shown (see
-    `_WebRegionRenderer`). A figure of the same version, only its points or its hidden series
-    changed, keeps the uPlot chart, which takes them in place (`data-chart-version`).
+    drawing too. A figure swapped keeps the part shown (see `_WebRegionRenderer`). One of the
+    same version, only its points or its hidden series changed, keeps the uPlot chart, which
+    takes them in place (`data-chart-version`).
 
     A click on the plot, rather than the end of a drag, posts its point: `clicked` emits
     it. A drag with Shift posts the x range to `range_selected` and keeps the zoom.
@@ -477,20 +361,38 @@ class WebChartRenderer(_WebRegionRenderer[ChartViewLike]):
     _role = "chart"
     is_labelable = False
 
+    @property
+    @override
+    def takes_events(self) -> bool:
+        # a disabled chart still asks for its points: `dispatch` refuses the user's events
+        return (
+            self._is_view_shown
+            and self._is_held
+            and (self.parent is None or self.parent.passes_events(self))
+        )
+
     def __init__(self, view: ChartViewLike) -> None:
         super().__init__(view)
+        #: whether the figure is to go to the page, not only its points, and what it was drawn
+        #: from: points can change it too, such as how precise its times are
+        self._is_whole = False
+        self._spec = ""
+        #: whether the points changed since they went out, their number, and whether all of them
+        #: are to go out, for a page that lost some
+        self._has_new_points = True
+        self._points_number = 0
+        self._sends_all_points = False
+        #: the points drawn last, which the next ones can start from, then those that the page
+        #: has, by the key of `_points`. From the first change on: a chart that never changes
+        #: keeps none
+        self._lines: list[LinePoints] = []
+        self._sent_points: tuple[str, list[Columns]] | None = None
         self._refresh_dispatcher.update(
             dict.fromkeys(
                 (
                     "title",
-                    "x",
-                    "y",
-                    "y2",
-                    "series",
                     "hidden_series",
                     "reference_lines",
-                    "categories",
-                    "bar_mode",
                     "horizontal",
                     "save_image_text",
                     "height",
@@ -498,16 +400,51 @@ class WebChartRenderer(_WebRegionRenderer[ChartViewLike]):
                 self._mark_dirty,
             )
         )
+        # what the points sent are read from too
+        self._refresh_dispatcher.update(
+            dict.fromkeys(("x", "y", "y2", "categories", "bar_mode"), self._refresh_axes)
+        )
+        self._refresh_dispatcher["series"] = self._refresh_series
 
-    def chart_json(self) -> str:
-        """Get what the page's script draws, as JSON."""
-        return self._chart_parts()[0]
+    @override
+    def _mark_dirty(self, view: ChartViewLike, rendered_object: str, value: Any) -> None:
+        self._is_whole = True
+        super()._mark_dirty(view, rendered_object, value)
+
+    def _refresh_axes(self, view: ChartViewLike, rendered_object: str, value: Any) -> None:
+        self._has_new_points = True
+        self._mark_dirty(view, rendered_object, value)
+
+    def _refresh_series(
+        self, view: ChartViewLike, rendered_object: str, series: list[AnySeries]
+    ) -> None:
+        self._has_new_points = True
+        # not the figure, unless the points change it (`to_html`)
+        super()._mark_dirty(view, rendered_object, series)
+
+    @override
+    def show_again(self, parts: Mapping[str, Any] = _WHOLE) -> None:
+        # the answer lost may have brought points that the next change starts from
+        self._sends_all_points = True
+        super().show_again(parts)
+
+    @override
+    def kept_state(self) -> object | None:
+        return super().kept_state(), self._points_number
+
+    @override
+    def restore_state(self, state: Any) -> None:
+        kept, number = state
+        super().restore_state(kept)
+        # never the number of other points, which another tab can still have: the first render
+        # takes the next one
+        self._points_number = number
 
     def _chart_parts(self) -> tuple[str, str]:
-        """Get what the page's script draws, as JSON, and the version of most of it.
+        """Get what the page's script draws but the points, as JSON, and the version of most of it.
 
-        Of all but its points and which series are hidden: a chart of the same version takes
-        these in place (see `charts.js`).
+        Of all but which series are hidden: a chart of the same version takes these and its
+        points in place (see `charts.js`).
         """
         view = self._view
         x_log = ChartView.is_x_log(view.x, view.categories, view.series)
@@ -527,8 +464,6 @@ class WebChartRenderer(_WebRegionRenderer[ChartViewLike]):
                     # None: the theme's
                     "color": series.color,
                     **_line_spec(series),
-                    # its hovered values shown as integers, e.g. counts
-                    "whole": ChartView.is_whole(series.y),
                 }
                 for series in view.series
             ],
@@ -557,43 +492,88 @@ class WebChartRenderer(_WebRegionRenderer[ChartViewLike]):
         if view.horizontal:
             # the x down the left side, the y along the bottom
             spec["horizontal"] = True
+        if view.bar_mode is BarMode.STACKED:
+            _add_stacks(spec, view)
+        _add_histograms(spec, view)
+        if any("bases" in sent for sent in spec["series"]):
+            # stacked bars are drawn again when their points change: nearly each change moves
+            # their bases or how far they reach, which the page reads once
+            spec["stacked"] = self._points_number
+        shape = _compact_json(spec)
+        version = hashlib.sha256(shape.encode()).hexdigest()[:16]
+        return _compact_json(spec) if _flag_hidden(spec, view) else shape, version
+
+    def _points(self, *, keeps: bool) -> tuple[str, list[Columns]]:
+        """Get the points that the page draws, in groups of columns of the same x.
+
+        It `keeps` what the next ones can start from, for a chart that changes.
+        """
+        view = self._view
+        x_log = ChartView.is_x_log(view.x, view.categories, view.series)
+        lasts = [*self._lines, *itertools.repeat(None, len(view.series))]
         points = [
-            _chart_points(
+            chart_points(
                 series,
                 view.categories,
                 x_log=x_log,
                 y_log=(view.y2 if series.on_y2 else view.y).is_log,
+                last=last,
             )
-            for series in view.series
+            for series, last in zip(view.series, lasts)
         ]
-        if view.bar_mode is BarMode.STACKED:
-            _add_stacks(spec, view)
-        _add_histograms(spec, view)
-        shared_x = points[0][0] if len(points) > 0 else []
+        self._lines = points if keeps else []
+        shared_x = points[0].x if len(points) > 0 else []
         # the page orders the x of a line that aren't ascending
-        if len(points) > 0 and _is_ascending(shared_x) and all(x == shared_x for x, _y in points):
+        if (
+            len(points) > 0
+            and is_ascending(shared_x)
+            and all(line.x == shared_x for line in points)
+        ):
             # uPlot's own columns: the x shared, then each series' y
-            data_key = "data"
-            data: list[Any] = [
-                shared_x,
-                *([_json_number(v) for v in y] for _x, y in points),
-            ]
-        else:
-            # each series by its own x, joined in the browser
-            data_key = "pairs"
-            data = [[x, [_json_number(v) for v in y]] for x, y in points]
-        # stacked bars are drawn again when their points change: nearly each change moves their
-        # bases or how far they reach, which the page reads once
-        is_stacked = any("bases" in sent for sent in spec["series"])
-        if is_stacked:
-            spec[data_key] = data
-        shape = json.dumps(spec, allow_nan=False, separators=(",", ":"))
-        version = hashlib.sha256(shape.encode()).hexdigest()[:16]
-        has_hidden = _flag_hidden(spec, view)
-        if is_stacked and not has_hidden:
-            return shape, version
-        spec[data_key] = data
-        return json.dumps(spec, allow_nan=False, separators=(",", ":")), version
+            return "data", [[shared_x, *(json_numbers(line.y) for line in points)]]
+        # each series by its own x, joined in the browser
+        return "pairs", [[line.x, json_numbers(line.y)] for line in points]
+
+    def _points_html(self, *, oob: bool, is_alone: bool) -> Markup:
+        """Get the element of the points: all of them, what changed, or only their number.
+
+        What changed since the number before, for a swap; only the number when the page has it.
+        """
+        content: dict[str, Any] = {}
+        start = self._points_number
+        sends_all = self._sends_all_points or not oob
+        if self._has_new_points:
+            start = self._points_number - 1
+        if self._has_new_points or sends_all:
+            key, groups = self._points(keeps=oob)
+            sent = self._sent_points
+            change = (
+                None
+                if sends_all or sent is None or sent[0] != key
+                else points_change(sent[1], groups)
+            )
+            if change is not None:
+                content["changes"] = change
+            else:
+                content[key] = groups[0] if key == "data" else groups
+            # whether its hovered values show as integers, e.g. counts: not in the version, as the
+            # first value of a series with gaps alone can have decimals
+            content["whole"] = [ChartView.is_whole(series.y) for series in self._view.series]
+            if self._has_new_points:
+                self._sent_points = (key, groups) if oob else None
+        self._has_new_points = self._sends_all_points = False
+        return Html(
+            '<span id="{}-points" hidden{} data-chart-points="{}" data-number="{}"{}></span>'
+        ).format(
+            self.widget_id,
+            Markup(' hx-swap-oob="true"') if is_alone else Markup(),
+            _compact_json(content) if len(content) > 0 else "",
+            self._points_number,
+            # all the points start from none
+            Markup()
+            if "data" in content or "pairs" in content
+            else Html(' data-from="{}"').format(start),
+        )
 
     def _description(self) -> str:
         """Describe the chart to a screen reader, which can't read its canvas."""
@@ -614,6 +594,9 @@ class WebChartRenderer(_WebRegionRenderer[ChartViewLike]):
 
     @override
     def dispatch(self, event: str, form: Mapping[str, str]) -> None:
+        if event == "points":
+            self.show_again()
+            return
         if event == "range" and self.is_enabled:
             try:
                 low, high = float(form["low"]), float(form["high"])
@@ -687,7 +670,17 @@ class WebChartRenderer(_WebRegionRenderer[ChartViewLike]):
     @override
     def to_html(self, *, oob: bool = False) -> Markup:
         view = self._view
+        if self._has_new_points:
+            self._points_number += 1
         spec, version = self._chart_parts()
+        is_changed = self._is_whole or spec != self._spec
+        is_whole = is_changed or not oob
+        # a page that loads is one tab: another one still lacks what changed since the last answer
+        self._is_whole = is_changed and not oob and self._spec != ""
+        self._spec = spec
+        points = self._points_html(oob=oob, is_alone=not is_whole)
+        if not is_whole:
+            return points
         return _figure_html(
             self._root_attributes(oob=oob),
             view.title,
@@ -702,6 +695,7 @@ class WebChartRenderer(_WebRegionRenderer[ChartViewLike]):
                 y_log=view.y.is_log,
             ),
             _drag_name(self._drag_mode),
+            points,
             version=version,
             is_enabled=self.is_enabled,
         )

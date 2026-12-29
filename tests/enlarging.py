@@ -56,8 +56,8 @@ PIXEL = (
 )
 
 
-def _series(points: int) -> list[AnySeries]:
-    return [Series.line("Pressure", list(range(points)), [1.0] * points)]
+def _series(points: int, name: str = "Pressure") -> list[AnySeries]:
+    return [Series.line(name, list(range(points)), [1.0] * points)]
 
 
 @define_view
@@ -155,7 +155,8 @@ class EnlargeMainView(MainView):
         self.chart_menu.hide_row.triggered.connect(self._hide_row)
 
     def _redraw(self) -> None:
-        self.router.results.row.chart.series = _series(5)
+        # its name too: with new points alone, the web keeps the figure
+        self.router.results.row.chart.series = _series(5, "Pressure again")
 
     def _lock(self) -> None:
         self.router.results.row.chart.can_enlarge = False

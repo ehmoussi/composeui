@@ -46,13 +46,42 @@ swaps that the scripts handle.
   `charts.js` moves the uPlot chart into it, hides and shows its series, and gives it the new points
   with `setData`. The chart keeps the user's zoom and cursor, and the page skips the cost of a new
   uPlot chart. The chart follows its element's size, so it takes a new `height`. Another version
-  destroys the chart and draws a new one, at the region shown. The points of stacked bars and
-  stacked histograms are in the version: `charts.js` reads their bases, which change with the
-  heights, once, when it draws them. For a histogram that is not stacked, the version holds where
-  its bins end, not their heights: the chart takes other heights in place, and bins that end
-  elsewhere draw it again. So does a bin that appears or disappears, such as an empty one on a log
-  axis, which is not sent. Each series' `whole` flag is in the version too: a series whose values
-  stop being whole numbers is drawn again.
+  destroys the chart and draws a new one, at the region shown. For stacked bars and stacked
+  histograms, the version holds their bases and the number of their points, so that each change of
+  their points draws the chart again: `charts.js` reads the bases once, when it draws them. For a
+  histogram that is not stacked, the version holds where its bins end, not their heights: the chart
+  takes other heights in place, and bins that end elsewhere draw it again. So does a bin that
+  appears or disappears, such as an empty one on a log axis, which is not sent. Each series' `whole`
+  flag, which shows its hovered values without decimals, comes with the points, outside the version.
+  A series with only gaps counts as whole: its first value with decimals changes the flag, and
+  doesn't draw the chart again.
+- **Only the points that change.** The points are in an element of their own, beside the plot
+  (`data-chart-points`). When nothing else of the chart changes, the answer swaps this element
+  alone. `points_change` (`chartpoints.py`) compares the points drawn with the last ones, and gives
+  how many to drop at the start and to keep, the values that change, and the points to add.
+  `charts.js` changes its columns in place. The server compares the points itself, so an app has no
+  method to call to add a point, and can't send a wrong change. A chart that never changes keeps no
+  copy of its points on the server: its first change sends them all.
+- **The number of the points.** Each change of the points has a number, and names the one that it
+  starts from (`data-from`). The page can hold other points: another tab of the session got the last
+  change, or an answer was lost. The chart then keeps its last drawing. The answer that follows a
+  lost one brings the figure again with all its points (`show_again`). If they don't come within a
+  second, the page asks for them (`askPoints`, the `points` event), also for a disabled chart. An
+  answer can also swap the element several times before `charts.js` reads it, such as while uPlot
+  loads: `page.js` gives each new element the one before it, and `pointsOf` reads them in order.
+- **A long line that grows.** The buckets of a thinned line hold a fixed number of points, and those
+  that hold a wide part of the x are cut at multiples of a width that grows by steps. A point added
+  at the end changes only the last bucket, so the server reads only this bucket, and sends a few
+  points. When the size or the width of the buckets grows, the server thins the whole line again,
+  and most of its points go out again: with 20,000 points in the line, about once every 1,300
+  points.
+- **Compared with FastAPI and React.** The same chart was written by hand with FastAPI, React and
+  uPlot, and measured on the same machine. This app is not in the repository. Each click on a button
+  asks for one point more on each line. With 4 lines of 3,000 points, and with 4 of 20,000 points,
+  both apps show the new drawing about 23 ms after the click, at the median. Before, ComposeUI took
+  about 39 ms and 60 ms. ComposeUI's answer takes 1 kB, not 120 kB to 140 kB, and that of the other
+  app 0.2 kB. The server's CPU time stays higher: about 3 ms and 10 ms, against less than 2 ms. A
+  ComposeUI app gives its whole series at each change, and the server compares it with the last one.
 - **A chart's hidden series.** uPlot hides or shows series at a click in its legend, several with
   Ctrl held. `charts.js` then posts what changed, by the series' keys, as the state wanted rather
   than a toggle. The answer always holds the figure, with the hidden series of the view: a figure
@@ -177,10 +206,10 @@ swaps that the scripts handle.
   gives uPlot only the gaps wider than a pixel. A step line holds its value up to a gap, but uPlot
   starts each gap at the last point: `drawnGaps` starts it at the gap's own x. uPlot's path ends at
   the last point of the line, so `sortedLine` extends it to a gap that ends the line. The server's
-  thinning of a long line (`_thin`) keeps the widest gap within each bucket, with the point on each
-  side of it. With the bucket's extremes alone, the gap would reach from one to the other. It also
-  keeps the gaps at the two ends of a bucket, which can go on far past it: a step line holds its
-  value up to one.
+  thinning of a long line (`_thin` in `chartpoints.py`) keeps the widest gap within each bucket,
+  with the point on each side of it. With the bucket's extremes alone, the gap would reach from one
+  to the other. It also keeps the gaps at the two ends of a bucket, which can go on far past it: a
+  step line holds its value up to one.
 - **A line zoomed far.** The canvas makes each dash of a line, those out of the plot too. Between
   two points zoomed a thousand times, a line has tens of thousands: each drawing took up to 0.2 s.
   With more, the canvas drew a solid line. Zoomed ten million times, a line's points are so far away
