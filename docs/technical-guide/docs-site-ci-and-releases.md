@@ -73,6 +73,8 @@ uv sync --group dev --group docs --all-extras
   `docs/images/guide/`. Pass names such as `searchable-choice` to capture specific examples.
   The script reads the Python snippets from the guide, with the JavaScript files that they name, and
   supplies any sample data they need.
+  It records `web-board` as an animated GIF, with Pillow, because a still image doesn't show a card
+  that moves.
   Use the catalog images for comparisons that do not accompany a code example.
 
 ## Continuous integration

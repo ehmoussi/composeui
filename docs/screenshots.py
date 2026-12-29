@@ -676,7 +676,7 @@ def _web_starlette_app(example: Example) -> Starlette:
 
 
 @contextlib.contextmanager
-def _serve(app: Starlette) -> Iterator[str]:
+def serve(app: Starlette) -> Iterator[str]:
     """Serve `app` on a free local port while the block runs; yield its base url."""
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))
@@ -694,7 +694,7 @@ def _serve(app: Starlette) -> Iterator[str]:
 
 
 def web_screenshot(browser: Browser, example: Example, path: Path) -> None:
-    with _serve(_web_starlette_app(example)) as url:
+    with serve(_web_starlette_app(example)) as url:
         width, height = example.web_window or example.window
         context = browser.new_context(
             viewport={"width": width, "height": height},

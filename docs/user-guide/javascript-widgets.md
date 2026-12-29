@@ -660,7 +660,8 @@ a package, ship the JavaScript file, so that the app that installs it compiles n
   size. Use a `ResizeObserver` when the drawing depends on it.
 - **Saved values.** The view's fields go in a study, as for every view (see
   [Saving and loading state](saving-and-loading-state.md)).
-- **No views inside.** A view with a script can't hold other views.
+- **No views inside.** A view with a script can't hold other views. A web renderer class can: see
+  [Put views in a widget of your own](../technical-guide/extending.md#put-views-in-a-widget-of-your-own).
 
 ## Share the widget in a package
 

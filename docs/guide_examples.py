@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import atexit
 import functools
+import importlib
 import re
 import sys
 import tempfile
@@ -22,6 +23,15 @@ if TYPE_CHECKING:
 _DOCS = Path(__file__).parent
 #: a script of an example, which names its file in its first line
 _SCRIPT = re.compile(r"^```javascript\n(/\* ([\w./]+) \*/\n.*?)^```$", re.MULTILINE | re.DOTALL)
+
+#: a module of an app that a section shows, which the text before it names
+_APP_MODULE = re.compile(
+    r"^`(my_app/[\w/]+\.py)`:\n\n```python\n(.*?)^```$", re.MULTILINE | re.DOTALL
+)
+#: a script or a stylesheet of that app, which names its file in its first line
+_APP_FILE = re.compile(
+    r"^```(?:javascript|css)\n(/\* (my_app/[\w./]+) \*/\n.*?)^```$", re.MULTILINE | re.DOTALL
+)
 
 
 @functools.cache
@@ -84,6 +94,32 @@ def sample(
     if setup is not None:
         setup(view)
     return view if isinstance(view, views.MainView) else Preview(sample=view)
+
+
+@functools.cache
+def _app_folder(page: str, heading: str) -> Path:
+    """Write the files of the `my_app` that a section shows, once, for an import of its modules."""
+    text = (_DOCS / page).read_text(encoding="utf-8").partition(f"### {heading}\n")[2]
+    section = re.split(r"^#{2,3} ", text, maxsplit=1, flags=re.MULTILINE)[0]
+    files = _APP_MODULE.findall(section)
+    files += [(name, code) for code, name in _APP_FILE.findall(section)]
+    folder = tempfile.TemporaryDirectory(prefix="composeui-guide-")
+    atexit.register(folder.cleanup)
+    for name, code in files:
+        path = Path(folder.name, name)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(code, encoding="utf-8")
+    return Path(folder.name)
+
+
+def board() -> views.MainView:
+    """Get the board of cards of the technical guide."""
+    folder = _app_folder("technical-guide/extending.md", "Put views in a widget of your own")
+    if str(folder) not in sys.path:
+        sys.path.insert(0, str(folder))
+    main_view: type[views.MainView] = importlib.import_module("my_app.board").BoardMainView
+    main_view.has_file_menu = False
+    return main_view()
 
 
 def status() -> views.MainView:

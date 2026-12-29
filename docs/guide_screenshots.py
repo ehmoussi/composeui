@@ -3,18 +3,24 @@
 from __future__ import annotations
 
 import argparse
+import io
+import random
 from functools import partial
 from typing import TYPE_CHECKING
 
 import guide_examples as guide
+from PIL import Image, ImageDraw
+from playwright.sync_api import sync_playwright
 from screenshots import (
     BACKENDS,
     IMAGES,
+    ROOT,
     Example,
     capture,
     configure_offscreen,
     prepare_pickups,
     prepare_velib,
+    serve,
     setup_pickups,
     setup_velib,
 )
@@ -27,12 +33,14 @@ from widget_previews import (
 )
 
 from composeui.core import view as views
+from composeui.webcore.webapplication import WebApplication
 from examples import uberpickups, velib
 
 if TYPE_CHECKING:
     from collections.abc import Callable
+    from pathlib import Path
 
-    from playwright.sync_api import Page
+    from playwright.sync_api import FloatRect, Locator, Page
 
 
 @views.define_view
@@ -183,6 +191,80 @@ def _turn_dial(page: Page) -> None:
     dial.fill("7")
     dial.blur()
     page.get_by_text("You picked 7", exact=True).wait_for()
+
+
+#: an arrow whose tip is at (0, 0), drawn on each frame: a screenshot has no mouse pointer
+_POINTER = ((0, 0), (0, 21), (5, 16), (9, 24), (12, 23), (9, 15), (15, 15))
+
+
+class _Animation:
+    """Screenshots of an area of a page while the mouse moves and clicks on it."""
+
+    def __init__(self, page: Page, area: Locator) -> None:
+        self._page = page
+        box = area.bounding_box()
+        assert box is not None
+        margin = 8
+        self._clip: FloatRect = {
+            "x": box["x"] - margin,
+            "y": box["y"] - margin,
+            "width": box["width"] + 2 * margin,
+            "height": box["height"] + 2 * margin,
+        }
+        self._mouse = (box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
+        self._frames: list[Image.Image] = []
+        self._durations: list[int] = []
+
+    def show(self, milliseconds: int) -> None:
+        """Add what the page shows now, for a time."""
+        frame = Image.open(io.BytesIO(self._page.screenshot(clip=self._clip))).convert("RGB")
+        left, top = self._mouse[0] - self._clip["x"], self._mouse[1] - self._clip["y"]
+        arrow = [(left + x, top + y) for x, y in _POINTER]
+        ImageDraw.Draw(frame).polygon(arrow, fill="black", outline="white", width=2)
+        self._frames.append(frame.quantize(128, dither=Image.Dither.NONE))
+        self._durations.append(milliseconds)
+
+    def click(self, target: Locator) -> None:
+        """Move the mouse to `target`, click it, and show what it changed."""
+        box = target.bounding_box()
+        assert box is not None
+        start = self._mouse
+        end = (box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
+        steps = 12 if start != end else 0
+        for step in range(1, steps + 1):
+            part = step / steps
+            part = part * part * (3 - 2 * part)  # slow at both ends, as a hand moves
+            self._mouse = tuple(a + (b - a) * part for a, b in zip(start, end))  # type: ignore[assignment]
+            self._page.mouse.move(*self._mouse)
+            self.show(40)
+        self.show(300)
+        target.click()
+        self._page.wait_for_timeout(500)
+        self.show(900)
+
+    def save(self, path: Path) -> None:
+        first, *others = self._frames
+        first.save(path, save_all=True, append_images=others, duration=self._durations, loop=0)
+
+
+def _board_animation(path: Path) -> None:
+    """Record the technical guide's board: a still image doesn't show that a card moves."""
+    random.seed(4)  # the example's measurements
+    app = WebApplication(build_main_view=guide.board).create_starlette_app()
+    with serve(app) as url, sync_playwright() as playwright:
+        browser = playwright.chromium.launch()
+        page = browser.new_page(viewport={"width": 600, "height": 900}, color_scheme="light")
+        page.goto(url)
+        page.locator("my-board:defined [data-chart] canvas").first.wait_for()
+        measure = page.get_by_role("button", name="Measure")
+        lower_card = page.get_by_role("button", name="Move to top").nth(1)
+        animation = _Animation(page, page.locator("my-board"))
+        animation.show(1200)
+        for target in (measure, measure, lower_card, measure, measure, lower_card):
+            animation.click(target)
+        animation.show(1200)
+        animation.save(path)
+        browser.close()
 
 
 def _turn_needle_too_far(page: Page) -> None:
@@ -762,13 +844,17 @@ def main() -> None:
     parser.add_argument("--backend", choices=BACKENDS)
     arguments = parser.parse_args()
     names = set(arguments.names)
-    if unknown := names.difference(example.name for example in examples):
+    if unknown := names.difference(["web-board"], (example.name for example in examples)):
         parser.error(f"unknown previews: {', '.join(sorted(unknown))}")
     images = IMAGES / "guide"
     images.mkdir(parents=True, exist_ok=True)
     configure_offscreen()
     selected = [example for example in examples if not names or example.name in names]
     capture(selected, images, widgets=False, backend=arguments.backend)
+    if (not names or "web-board" in names) and arguments.backend in (None, "web"):
+        path = images / "web-board-web.gif"
+        _board_animation(path)
+        print(path.relative_to(ROOT))  # noqa: T201 (the command's output)
 
 
 if __name__ == "__main__":

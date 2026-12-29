@@ -11,6 +11,7 @@ from __future__ import annotations
 import contextlib
 import datetime
 import functools
+import importlib
 import io
 import itertools
 import json
@@ -19,6 +20,7 @@ import re
 import secrets
 import socket
 import struct
+import sys
 import threading
 import time
 import urllib.request
@@ -21457,6 +21459,38 @@ def test_the_app_follows_a_long_drag_over_a_slow_network(browser: Browser, tmp_p
         page.evaluate("clearInterval(window.drag)")
         page.unroute_all(behavior="wait")
         assert len(clicks) >= 3
+
+
+def test_the_guide_s_board_keeps_its_views_working_in_the_cards_that_the_user_moves(
+    browser: Browser, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The board of the technical guide: its order survives a reload of the page."""
+    monkeypatch.setattr(sys, "path", [str(Path(__file__).parent.parent / "docs"), *sys.path])
+    guide = importlib.import_module("guide_examples")
+    app = WebApplication(build_main_view=guide.board).create_starlette_app()
+    with _serve(app) as url, browser.new_context(base_url=url) as context:
+        page = context.new_page()
+        page.goto("/")
+        expect(page.locator("my-board:defined")).to_be_visible()  # its script comes after the page
+        cards = page.locator("[data-card]")
+        chart = page.locator("[data-chart]")
+        measure = page.get_by_role("button", name="Measure")
+        before = chart.get_attribute("data-chart") or ""
+        measure.click()
+        expect(chart).not_to_have_attribute("data-chart", before)
+        expect(cards.nth(1)).to_contain_text("Measure")  # the button of the view moves no card
+
+        with _posted(page):
+            cards.nth(1).get_by_role("button", name="Move to top").press("Enter")
+        expect(cards.nth(0)).to_contain_text("Measure")
+        expect(cards.nth(0).get_by_role("button", name="Move to top")).to_be_focused()
+        before = chart.get_attribute("data-chart") or ""
+        measure.click()
+        expect(chart).not_to_have_attribute("data-chart", before)
+
+        page.reload()
+        expect(cards.nth(0)).to_contain_text("Measure")
+        expect(cards.nth(1).locator("canvas").first).to_be_visible()
 
 
 def test_a_hidden_widget_s_script_sets_nothing(browser: Browser, tmp_path: Path) -> None:
