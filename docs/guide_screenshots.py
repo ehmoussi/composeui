@@ -359,7 +359,7 @@ def _map_examples(card: str) -> list[Example]:
     figure = "figure:has([data-map])"  # the map alone, in its app
     return [
         Example(
-            "map-pickups",
+            "map-hexagons",
             uberpickups.UberPickupsMainView,
             prepare_pickups,
             uberpickups.UberPickupsModel,

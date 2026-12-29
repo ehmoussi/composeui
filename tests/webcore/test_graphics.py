@@ -21,6 +21,7 @@ pytest.importorskip("httpx2" if sys.version_info >= (3, 11) else "httpx")
 from composeui.core._views import meshes
 from composeui.core.chartcolors import SERIES_COLORS
 from composeui.core.colorscale import ColorScale, SymlogSpacing
+from composeui.core.hexagons import HexagonGrid
 from composeui.core.view import (
     ButtonView,
     CameraPreset,
@@ -51,7 +52,15 @@ from composeui.webcore.order import LOST_HEADER, PAGE_HEADER, SHOWN_HEADER
 from composeui.webcore.session import WebSession
 from composeui.webcore.webapplication import WebApplication
 from tests.leftpages import LeftPagesMainView
-from tests.maps import AreasMapMainView, MapMainView, SelectingMapMainView
+from tests.maps import (
+    HEXAGON,
+    HEXAGONS,
+    AreasMapMainView,
+    HexagonsMapMainView,
+    MapMainView,
+    SelectingMapMainView,
+    square,
+)
 from tests.skinnedmesh import skinned_cubes
 from tests.webcore.support import _Browser, _element, _find, _session_of, _show_pages, _widget_id
 
@@ -413,6 +422,30 @@ def _outlines(text: str, widget: str) -> tuple[list[Any], int]:
     return json.loads(attributes["data-map-outlines"] or ""), int(attributes["data-number"] or "")
 
 
+def test_a_map_sends_its_hexagons_by_their_numbers_and_the_others_by_their_corners() -> None:
+    view = HexagonsMapMainView()
+    # one that the date line cuts, and one of another grid
+    cut = HEXAGON // HEXAGONS.columns // 2 * 2 * HEXAGONS.columns
+    other = HexagonGrid(width=5000, latitude=0)
+    view.map.areas = [
+        *view.map.areas,
+        *HEXAGONS.areas({cut: 3}),
+        *other.areas({other.cell(48.86, 2.35): 4}),
+        MapArea(polygons=[[square(-160, -100)]]),
+    ]
+    app = WebApplication(build_main_view=lambda: view)
+    with _Browser(app.create_starlette_app()) as client:
+        text = client.get("/").text
+        widget = _widget_id(view.map.renderer)
+        outlines, _number = _outlines(text, widget)
+        assert _element(text, f"{widget}-outlines").attributes["data-columns"] == str(
+            HEXAGONS.columns
+        )
+        assert outlines[:2] == [HEXAGON, HEXAGON + 1]
+        # each polygon by its corners
+        assert [[len(ring) for (ring,) in area] for area in outlines[2:]] == [[4, 4], [6], [4]]
+
+
 def test_new_values_of_the_areas_leave_out_their_outlines_and_new_areas_bring_them() -> None:
     view = AreasMapMainView()
     app = WebApplication(build_main_view=lambda: view)
@@ -439,6 +472,34 @@ def test_new_values_of_the_areas_leave_out_their_outlines_and_new_areas_bring_th
         assert _find(click(view.swap), f"{widget}-outlines") is None
         view.map.areas = view.map.areas[:1]
         assert len(_outlines(client.get("/").text, widget)[0]) == 1
+
+
+def test_a_new_count_of_the_same_hexagons_leaves_out_their_outlines() -> None:
+    view = HexagonsMapMainView()
+    # the same cells, then their numbers in a finer grid, where they are elsewhere
+    grids = [HEXAGONS, HexagonGrid(width=2000, latitude=48.86)]
+
+    def count_again() -> None:
+        view.map.areas = grids.pop(0).areas({HEXAGON: 1, HEXAGON + 1: 2000})
+
+    view.map.clicked.connect(count_again)
+    app = WebApplication(build_main_view=lambda: view)
+    with _Browser(app.create_starlette_app()) as client:
+        text = client.get("/").text
+        widget = _widget_id(view.map.renderer)
+        _hexagons, number = _outlines(text, widget)
+
+        def click() -> str:
+            url = f"/_composeui/widget/{widget}"
+            data = {"event": "click", "latitude": "0", "longitude": "0"}
+            response: httpx.Response = client.post(url, data=data)
+            return response.text
+
+        text = click()
+        assert _map_spec(text, widget)["area_colors"] == ["#ff0000", "#00ff00"]
+        assert _map_spec(text, widget)["outlines"] == number
+        assert _find(text, f"{widget}-outlines") is None
+        assert _outlines(click(), widget)[1] != number
 
 
 def test_the_answer_after_a_lost_one_brings_the_outlines_it_brought_but_not_the_others() -> None:

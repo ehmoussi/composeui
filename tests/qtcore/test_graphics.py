@@ -21,7 +21,13 @@ from composeui.core.view import (
 )
 from composeui.qtcore.qtrenderer import QtWidgetRenderer
 from composeui.qtcore.widgets.qmap import QMap
-from tests.maps import AreasMapMainView, MapMainView, SelectingMapMainView
+from tests.maps import (
+    HEXAGON,
+    AreasMapMainView,
+    HexagonsMapMainView,
+    MapMainView,
+    SelectingMapMainView,
+)
 
 if TYPE_CHECKING:
     from pytestqt.qtbot import QtBot
@@ -297,6 +303,21 @@ def test_a_map_paints_its_areas_under_its_points(qtbot: QtBot) -> None:
     view.user_agent = "Other app"  # a new component keeps the opacity
     qtbot.waitUntil(lambda: _map_color(widget, 20) == "#2563eb")
     assert _map_color(widget, 80) == background
+
+
+def test_a_map_paints_hexagons_and_a_click_selects_one(qtbot: QtBot) -> None:
+    view = HexagonsMapMainView().map
+    widget = _shown_map(qtbot, view)
+    qtbot.waitUntil(lambda: _map_color(widget, 0) == "#00ff00")
+    background = _map_color(widget, 200)
+    # 100 pixels across, side by side
+    assert [_map_color(widget, right) for right in (-54, -46, 46, 54, 146, 154)] == [
+        background,
+        *("#00ff00", "#00ff00", "#ff0000", "#ff0000"),
+        background,
+    ]
+    qtbot.mouseClick(widget.map, Qt.MouseButton.LeftButton, pos=widget.map.rect().center())
+    qtbot.waitUntil(lambda: view.selected_keys == [HEXAGON])
 
 
 def test_a_map_outlines_the_areas_selected(qtbot: QtBot) -> None:

@@ -5,7 +5,8 @@ example the places of pickups or of measurements, or towns colored by their popu
 on numeric axes, use a [`ChartView`](charts.md).
 
 These sections cover the coordinates and the viewport, the points that carry data, the points that
-the user selects, the areas, the tiles, and what each backend draws.
+the user selects, the areas, the points counted in hexagons, the tiles, and what each backend
+draws.
 
 ```python
 import composeui as cui
@@ -25,10 +26,6 @@ class PickupsMainView(cui.MainView):
         ],
     )
 ```
-
-The [Uber pickups example](../../src/examples/uberpickups.py) shows more points in the same way:
-
-![Hundreds of blue points cover Manhattan and Brooklyn, over the streets](../images/guide/map-pickups-web.png)
 
 ## Coordinates, points, and viewport
 
@@ -365,6 +362,63 @@ Here, the user selected one:
   simplify its outlines with a tool such as [mapshaper](https://mapshaper.org/).
 - **State.** The study does not save the areas, nor how they are drawn. It saves `selected_keys`.
 
+## Points counted in hexagons
+
+On a map of tens of thousands of points, the points hide each other. Count them in the hexagons of a
+grid instead. A `HexagonGrid` finds the hexagon of each point, and gives the areas that
+the map draws, colored by their counts:
+
+```python
+import composeui as cui
+
+GRID = cui.HexagonGrid(width=500, latitude=40.7)  # 500 m, in New York
+
+
+@cui.define_view
+class DensityMainView(cui.MainView):
+    app_title = "Pickups by hexagon"
+    extension = ".density"
+
+    pickups: cui.MapView = cui.child(
+        cui.MapView, title="Pickups by hexagon", area_legend_title="Pickups"
+    )
+
+    def show(self, latitudes: list[float], longitudes: list[float]) -> None:
+        self.pickups.areas = GRID.areas(GRID.count(latitudes, longitudes), text="Pickups: {:,}")
+
+
+view = DensityMainView()
+view.show([40.7411, 40.7412, 40.7211], [-73.9897, -73.9896, -73.9701])
+print([area.text for area in view.pickups.areas])  # ['Pickups: 2', 'Pickups: 1']
+```
+
+The [Uber pickups example](../../src/examples/uberpickups.py) shows the 73,373 pickups of an hour in
+this way, in about 2,250 hexagons. This screenshot uses made-up rows:
+
+![Hexagons cover Manhattan and parts of Brooklyn, purple at the edges and yellow in the middle](../images/guide/map-hexagons-web.png)
+
+- **Width.** `width` is the distance between two opposite sides of a hexagon, in meters. The
+  hexagons keep this size on the ground when the user zooms. A map stretches the world away from the
+  equator, so the width is exact at `latitude` only. Give the latitude of the place that the map
+  shows. All the hexagons have the same size on the map.
+- **Counts.** `count(latitudes, longitudes)` gives the count of each hexagon that holds a point, by
+  its number (its cell). It takes two columns of a dataframe, or two lists. It keeps each point: the
+  sum of the counts is the number of points. Python counts about 500,000 points a second. For more
+  than about 50,000 points, count in a [job](../user-guide/threads.md).
+- **Other values.** `areas` takes the value of each cell, not only its count. For a mean, group your
+  data by `cells(latitudes, longitudes)`, which gives the cell of each point. A cell whose value is
+  `None` or NaN has no color of the scale, and no text.
+- **Counts kept in a database.** The same `width` and `latitude` always give the same cells. When
+  the data does not change, count it once and keep the counts by cell. The example counts a million
+  pickups by hour as it imports them. A move of its slider then reads only the counts of the hour.
+- **Colors.** Often, a few hexagons hold most of the points. With
+  `area_color_scale=cui.ColorScale.sequential(spacing=cui.LogSpacing())`, the others keep different
+  colors.
+- **Refused points.** NaN, a longitude beyond 180 degrees, or a latitude beyond about 85 degrees,
+  where the map ends, raises `ValueError`.
+- **Clicks and selection.** The hexagons are areas, with their cell as `key`:
+  [the user selects them](#areas-colored-by-value) as any other area.
+
 ## Tiles and network access
 
 The map draws the streets from the standard raster tiles of OpenStreetMap,
@@ -408,15 +462,16 @@ ComposeUI has no offline street map yet, and no other tile server.
   map shown, which keeps its tiles: it fits them, or keeps the viewport of the user. They also let
   the user finish a move of the map. The server sends all the points, and the colors and texts of
   the areas, at each change, but not for a new selection. It sends the outlines of the areas only
-  when they change.
+  when they change. For a hexagon, it sends the number of its cell, from which the page computes the
+  corners.
 - **Textual** does not show a `MapView`. The other views of the app still show.
 
 | Qt | Web |
 | --- | --- |
 | ![Four stations of Paris on a Qt map, colored by their bikes](../images/widgets/MapView-qt.png) | ![The same four stations on a map in the browser](../images/widgets/MapView-web.png) |
 
-The [Uber pickups example](../../src/examples/uberpickups.py) shows up to 10,000 pickups
-for the hour that a slider picks
+The [Uber pickups example](../../src/examples/uberpickups.py) counts
+the pickups of the hour that a slider picks in hexagons
 (`uv run --extra pyside6 python -m examples.uberpickups --backend qt`, or `web`). The
 [world earthquakes example](../../src/examples/earthquakes/dashboard.py) shows the 5,000 strongest
 of the events that its filters select, colored by their depth and sized by their magnitude. The

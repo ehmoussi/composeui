@@ -835,7 +835,7 @@ uv run --extra tui python -m examples.uberpickups --backend textual
 ```
 
 From a directory with a copy of the script, run one of these commands. uv installs the
-dependencies declared in the script, ComposeUI included. The script has 217 lines.
+dependencies declared in the script, ComposeUI included. The script has 246 lines.
 
 ```bash
 uv run uberpickups.py
@@ -874,7 +874,7 @@ It shows:
 - [reactive methods](user-guide/reactive-methods.md) that give the table, the chart, and the
   map their data, with no callback. One shows the task's result in the chart. One follows the
   slider: it gives the table the rows of the hour, marks the hour on the chart, and starts the
-  query of the map's points. One shows the points in the map. If the query fails, the map is
+  query of the map's hexagons. One shows the hexagons in the map. If the query fails, the map is
   empty, and a line above it shows the error.
 - a [bar chart](widgets/charts.md#kinds-of-chart) of the pickups per hour, which counts
   all the rows. `cui.bar_chart` sets its hours. A
@@ -884,12 +884,12 @@ It shows:
   [slider](widgets/text-number-and-date-fields.md#slider) of the hour, 11 at the start. The
   slider is a [form row](user-guide/forms.md#forms-and-their-fields) with its label, straight in the
   sidebar, without a form around it.
-- a [map](widgets/maps.md) of the pickups of the slider's hour, on Qt and the web. The
-  map shows at most 10,000 of them, sampled in the order of the rows. A move of the slider
-  queries the saved rows again for the map only, in a task that
+- a [map](widgets/maps.md) of the pickups of the slider's hour, on Qt and the web. Each
+  [hexagon of 500 m](widgets/maps.md#points-counted-in-hexagons) takes its color from the count of
+  its pickups, on a logarithmic scale. The example counts them once, by hour, after it reads the
+  file. A move of the slider then reads the counts of the hour, in a task that
   [`start_latest`](user-guide/tasks.md#run-the-latest-call-only) starts: the map shows the
-  pickups of the latest hour. The map fits the pickups, and keeps the viewport once the user
-  pans or zooms.
+  pickups of the latest hour. The map opens on Manhattan.
 - an [index](user-guide/csv-import.md#a-csv-table) on the hour of each row, so that a move of
   the slider reads only the rows of that hour.
 - a `DashboardView`: a [wide main view](widgets/organizing-the-window.md#page-width)

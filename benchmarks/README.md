@@ -29,7 +29,7 @@ report the differences between the workloads rather than credit every gap to the
 model.
 
 The hour move's budget is measured as `uber.py` measures it, with the 200 ms debounce of the
-map's job. A browser gets the map's points later, at its next poll of `/_composeui/jobs`: 50 ms
+map's job. A browser gets the map's hexagons later, at its next poll of `/_composeui/jobs`: 50 ms
 after the debounce at the soonest.
 
 ## The Uber pickups benchmark
@@ -52,9 +52,11 @@ Each case is one example on one backend:
 Each case does these steps, in order:
 
 1. **Import** the example's module.
-2. **Load** the rows, until the jobs are over. On the web, a first page comes before.
-3. **Move the hour** to 17 (the busiest), 2 (the quietest), 11, 8 and 23. Each move samples
-   up to 10,000 points for the map. Since 0.3.0, it also filters the table to the hour.
+2. **Load** the rows, and count them in hexagons, until the jobs are over. On the web, a first page
+   comes before.
+3. **Move the hour** to 17 (the busiest), 2 (the quietest), 11, 8 and 23. Each move reads the counts
+   of the map's hexagons. The older results sampled up to 10,000 points. Since 0.3.0, it also
+   filters the table to the hour.
 4. **Show the table**, then **sort** it by latitude. On the core, **filter** it
    (`>40.75`), then **clear the filter**. On the web, **scroll** to row 5,000.
 
@@ -503,7 +505,8 @@ row. As the measures below suggest, each row that SQLite reads or writes gives t
 thread. On several CPUs, the system must wake that thread on another CPU, which is slow.
 
 These checks ran apart, with one `UberPickupsModel` per worker and no web code. A load reads the
-first 300,000 rows. A query run calls `pickup_points` 10 times. The times are of the slowest
+first 300,000 rows. A query run reads the map's points of an hour
+10 times, as the example did then. The times are of the slowest
 worker, in one run.
 
 | 4 workers | Load | Query run |

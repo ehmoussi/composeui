@@ -238,14 +238,21 @@ swaps that the scripts handle.
   gamma to that one, and the points would differ from Qt's. deck.gl writes the hovered point's text
   as its tooltip's `text`, never as HTML. The legend is HTML under the canvas, as a
   `ColorLegendView` is.
-- **A map's areas.** The server sends each area as its polygons, already cut at the date line
-  (`MapPolygons`), with all their digits. `maps.js` gives deck.gl's polygon layer a piece per
-  polygon, with the index of its area, for its color and its text. For a click, the page posts only
-  the place: the server finds the area itself (`area_at`), as Qt does.
+- **A map's areas.** The server sends each area that is not a hexagon as its polygons, already cut
+  at the date line (`MapPolygons`), with all their digits. `maps.js` gives deck.gl's polygon layer a
+  piece per polygon, with the index of its area, for its color and its text. For a click, the page
+  posts only the place: the server finds the area itself (`area_at`), as Qt does.
+- **Hexagons by their number.** An area of a `HexagonGrid` holds a `MapHexagon`: the number of its
+  cell, and the hexagons round the world (`data-columns`). The page gets the number, not the six
+  corners, and `hexagonOf` in `maps.js` computes the corners as `MapHexagon.pieces` does. For the
+  2,250 hexagons of the Uber example, a new hour sends 17 kB compressed, colors and texts included.
+  A hexagon that the date line cuts, or one of a second grid on the same map, is sent as polygons.
+  `area_at` compares cells too, so a click selects the hexagon that counted the place.
 - **The outlines of a map's areas.** They are the heaviest part of a map, and new values keep them.
   So they are in an element of their own (`data-map-outlines`), which an answer leaves out when each
-  area keeps its `MapPolygons`, as after `attrs.evolve(area, value=...)`. The renderer compares the
-  objects, not their coordinates. When a map comes without its outlines, `page.js` moves the
+  area keeps its outline object, as after `attrs.evolve(area, value=...)`. The renderer compares the
+  objects, not their coordinates, and hexagons by their numbers: a new count of the same cells keeps
+  the outlines too. When a map comes without its outlines, `page.js` moves the
   outlines' element of the map shown into the new map before the swap. `maps.js` then keeps the same
   pieces, so deck.gl computes the colors again, but not the triangles. For 1,000 areas of 200
   points, the script takes about 20 ms, against 220 ms with the outlines.

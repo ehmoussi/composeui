@@ -115,6 +115,24 @@
         parseInt(color.slice(5, 7), 16), alpha];
     });
   }
+  /**
+   * The outline of a cell of a grid of hexagons, as `MapHexagon.pieces` in Python.
+   * @param {number} columns how many hexagons go round the world
+   * @param {number} cell @returns {[number, number][][]}
+   */
+  function hexagonOf(columns, cell) {
+    var row = Math.floor(cell / columns);
+    var middle = cell % columns + row % 2 / 2;
+    var radius = 1 / Math.sqrt(3);
+    var corners = [[0, -radius], [0.5, -radius / 2], [0.5, radius / 2], [0, radius],
+      [-0.5, radius / 2], [-0.5, -radius / 2]];
+    return [corners.map(function (corner) {
+      var x = (middle + /** @type {number} */ (corner[0])) / columns;
+      var y = (row * Math.sqrt(3) / 2 + /** @type {number} */ (corner[1])) / columns;
+      var latitude = Math.atan(Math.sinh(Math.PI * (1 - 2 * y)));
+      return [x * 360 - 180, latitude * 180 / Math.PI];
+    })];
+  }
   /** @param {HTMLElement} element @returns {MapSpec} */
   function mapSpec(element) {
     return JSON.parse(/** @type {string} */ (element.dataset.map));
@@ -199,9 +217,12 @@
       if (next === outlines) return;
       outlines = next;
       pieces = [];
-      /** @type {[number, number][][][][]} */
-      var areas = next === null ? [] : JSON.parse(/** @type {string} */ (next.dataset.mapOutlines));
-      areas.forEach(function (polygons, index) {
+      if (next === null) return;
+      var columns = Number(next.dataset.columns);
+      /** @type {(number | [number, number][][][])[]} */
+      var areas = JSON.parse(/** @type {string} */ (next.dataset.mapOutlines));
+      areas.forEach(function (area, index) {
+        var polygons = typeof area === "number" ? [hexagonOf(columns, area)] : area;
         polygons.forEach(function (polygon) { pieces.push({index: index, polygon: polygon}); });
       });
     }

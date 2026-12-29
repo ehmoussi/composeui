@@ -236,9 +236,6 @@ sees. `composeui.core` depends on no LLM library: the app connects the model tha
 Not on Textual. On the web, the deck.gl file that the page already loads has the layers that
 these items need.
 
-- **Points grouped in cells** (Next). Hexagons or a density map, for more points than a map can
-  show one by one. The core computes the cells. The Uber example then shows all its pickups, not
-  a sample of 10,000.
 - **Lines** (Next). Paths such as GPS tracks, networks or delivery rounds, colored by value.
 - **Other tile servers** (Next). The app gives the address of its tiles and their attribution,
   for a company's own server or a network without internet access.
@@ -389,6 +386,8 @@ reproducible.
 
 ## Known problems
 
+- **The load of the Uber example misses its budget.** It takes about 11.6 s, of which 2.8 s count
+  the pickups in hexagons, once for all the sessions (one run on WSL).
 - **SQLite moves miss the budget with 4 sessions at once.** In the SQLite Uber example on the
   web, a move takes 0.40 s with one session and 0.53 s with 4 at once, at the median. Loads no
   longer slow down: the sessions share one database, and 4 load in 9.6 s, as one does

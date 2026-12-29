@@ -17,8 +17,9 @@ and store them. The data and the app come from Streamlit's tutorial
 from __future__ import annotations
 
 import contextlib
-import json
+from collections import Counter
 from datetime import datetime
+from typing import Optional
 
 import attrs
 from typing_extensions import override
@@ -70,32 +71,50 @@ class UberPickupsTable(cui.CSVSqliteTable, row_type=UberPickup, name="uber_data"
         query = f"SELECT rowid AS rowid, * FROM uber_data WHERE {hour}"  # noqa: S608 (an int)
         return cui.SqliteSource(self, query, id_column="rowid", columns=self.source().columns)
 
-    def pickup_points(self, at_hour: int) -> list[cui.MapPoint]:
+
+#: hexagons of 500 m over New York City
+GRID = cui.HexagonGrid(width=500, latitude=40.7)
+
+
+class PickupCellsTable(cui.SqliteTable):
+    """The pickups of each hour in each hexagon, counted once: an hour picked reads only these."""
+
+    create = """--sql
+    CREATE TABLE pickup_cells(
+        hour INTEGER,
+        cell INTEGER,
+        pickups INTEGER NOT NULL,
+        PRIMARY KEY(hour, cell)
+    ) WITHOUT ROWID;
+    """
+
+    def count_pickups(self) -> None:
         with self.connection() as db:
-            count = db.execute(
+            rows = db.execute(
                 """--sql
-                SELECT COUNT(*) FROM uber_data
-                WHERE CAST(strftime('%H', date_time) AS INTEGER) = :at_hour
-                """,
-                {"at_hour": at_hour},
-            ).fetchone()[0]
-            stride = max(1, (count + 9999) // 10000)
-            # the points in one JSON text: each row read hands Python's lock to another
-            # thread, and sessions reading at once wait on each other at each row
-            (points,) = db.execute(
-                """--sql
-                SELECT json_group_array(json_array(lat, lon)) FROM (
-                    SELECT lat, lon
-                    FROM uber_data
-                    WHERE (rowid - 1) % :stride = 0
-                        AND CAST(strftime('%H', date_time) AS INTEGER) = :at_hour
-                        AND lat BETWEEN -85.05112878 AND 85.05112878
-                        AND lon BETWEEN -180 AND 180 ORDER BY rowid LIMIT 10000
-                )
-                """,
-                {"stride": stride, "at_hour": at_hour},
-            ).fetchone()
-            return [cui.MapPoint(latitude=lat, longitude=lon) for lat, lon in json.loads(points)]
+                SELECT CAST(strftime('%H', date_time) AS INTEGER), lat, lon FROM uber_data
+                WHERE lat BETWEEN -85.05112878 AND 85.05112878
+                """
+            )
+            pickups: Counter[tuple[Optional[int], int]] = Counter()
+            while batch := rows.fetchmany(50_000):
+                hours, latitudes, longitudes = zip(*batch)
+                pickups.update(zip(hours, GRID.cells(latitudes, longitudes)))
+            db.executemany(
+                "INSERT INTO pickup_cells VALUES (?, ?, ?)",
+                (
+                    (hour, cell, count)
+                    for (hour, cell), count in pickups.items()
+                    if hour is not None  # a row without a valid date
+                ),
+            )
+
+    def pickups_at(self, at_hour: int) -> dict[int, int]:
+        """Get the pickups of the hour `at_hour` in each hexagon that has some."""
+        with self.connection() as db:
+            return dict(
+                db.execute("SELECT cell, pickups FROM pickup_cells WHERE hour = ?", (at_hour,))
+            )
 
 
 DATA_URL: str = "https://s3-us-west-2.amazonaws.com/streamlit-demo-data/uber-raw-data-sep14.csv.gz"
@@ -103,15 +122,17 @@ DATA_URL: str = "https://s3-us-west-2.amazonaws.com/streamlit-demo-data/uber-raw
 
 class Pickups(cui.SqliteDatabase):
     uber_data = cui.table(UberPickupsTable)
+    pickup_cells = cui.table(PickupCellsTable)
 
     @override
     def fill(self, job: cui.Job[None, int]) -> None:
-        """Read the rows from the CSV file, once for every session."""
+        """Read the rows from the CSV file, and count them, once for every session."""
         with contextlib.closing(self.uber_data.fill_from_url(DATA_URL)) as batches:
             for nb_read in batches:
                 if job.is_canceled:  # no session waits any longer: nothing is kept
                     return
                 job.report_progress(nb_read)
+        self.pickup_cells.count_pickups()
 
 
 class UberPickupsModel(cui.DatabaseModel):
@@ -122,8 +143,8 @@ class UberPickupsModel(cui.DatabaseModel):
         self.pickups.ready(job)
         return self.pickups.uber_data.pickups_by_hour()
 
-    def load_points(self, _job: cui.Job[list[cui.MapPoint]], at_hour: int) -> list[cui.MapPoint]:
-        return self.pickups.uber_data.pickup_points(at_hour)
+    def load_hexagons(self, _job: cui.Job[list[cui.MapArea]], at_hour: int) -> list[cui.MapArea]:
+        return GRID.areas(self.pickups.pickup_cells.pickups_at(at_hour), text="Pickups: {:,}")
 
 
 HOURS = [f"{hour:02d}:00" for hour in range(24)]
@@ -160,13 +181,21 @@ class UberPickupsMainView(cui.DashboardView):
         default=cui.child(cui.LabelView), metadata={cui.OMIT: True}
     )
     pickups_map: cui.MapView = cui.child(
-        cui.MapView, title="Pickup locations (up to 10,000 sampled pickups)"
+        cui.MapView,
+        title="Pickup locations, by hexagons of 500 m",
+        # Manhattan: a few pickups are very far from it
+        center=cui.MapPoint(latitude=40.75, longitude=-73.95),
+        zoom=11,
+        # most hexagons have a few pickups, and some a thousand
+        area_color_scale=cui.ColorScale.sequential(spacing=cui.LogSpacing()),
+        area_legend_title="Pickups",
+        area_opacity=0.7,
     )
 
     def connect_model(self, model: UberPickupsModel) -> None:
         self.model = model
         self.loader = self.jobs.task(model.load_pickups)
-        self.points = self.jobs.task(model.load_points)
+        self.hexagons = self.jobs.task(model.load_hexagons)
         self.loader.show_state(
             self.status,
             views=[self.pickups_chart, self.pickups_map],
@@ -195,14 +224,14 @@ class UberPickupsMainView(cui.DashboardView):
         if self.loader.has_result:  # the rows are read: the session may query them
             self.table.source = self.model.pickups.uber_data.source_at(hour)
             # a query per hour picked: the latest one shows, however long the previous ones take
-            self.points.start_latest(hour)
+            self.hexagons.start_latest(hour)
 
     @cui.reactive
-    def show_points(self) -> None:
-        self.pickups_map.points = self.points.result or []
-        error = self.points.error
+    def show_hexagons(self) -> None:
+        self.pickups_map.areas = self.hexagons.result or []
+        error = self.hexagons.error
         self.map_status.is_visible = error is not None
-        self.map_status.text = "" if error is None else f"Failed to read the points: {error}"
+        self.map_status.text = "" if error is None else f"Failed to read the hexagons: {error}"
 
 
 def main() -> None:

@@ -245,7 +245,8 @@ class MapView(EnlargeMixin, View):
     `point_opacity` is 1.
 
     `areas` are regions, such as towns, drawn under the points. `area_color_scale` colors each
-    `MapArea` by its value, and a legend of their own shows the scale.
+    `MapArea` by its value, and a legend of their own shows the scale. For more points than a map
+    can show one by one, `composeui.core.hexagons.HexagonGrid` counts them in hexagons, as areas.
 
     `point_clicked` emits the point that the user clicks, and `area_clicked` the area. With a
     `selection_mode`, the click also selects it by its `key`. The map draws the selected points

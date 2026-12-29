@@ -179,7 +179,7 @@ def _move_hours(main_view: Any, clock: Clock) -> dict[str, Any]:
         clock.step(f"hour {hour:02d}", move)
         rows[hour] = {
             "rows": main_view.table.row_count,
-            "points": len(main_view.pickups_map.points),
+            "hexagons": len(main_view.pickups_map.areas),
         }
     return {"hours": rows}
 
@@ -282,13 +282,13 @@ def _web_case(module: Any, clock: Clock) -> dict[str, Any]:
                     f"/_composeui/widget/{slider_id}", data={"value": str(hour), "event": "change"}
                 )
                 sizes[f"hour {hour:02d}"] = len(response.content)
-                # the map's points, when a job samples them, come with the polls
+                # the map's hexagons, which a job reads, come with the polls
                 sizes[f"hour {hour:02d} poll"] = poll()
 
             clock.step(f"hour {hour:02d}", move)
             hours[hour] = {
                 "rows": main_view.table.row_count,
-                "points": len(main_view.pickups_map.points),
+                "hexagons": len(main_view.pickups_map.areas),
             }
         checkbox_id = main_view.filters.show_raw_data.renderer.widget_id
         table_id = main_view.table.renderer.widget_id

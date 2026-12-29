@@ -19,7 +19,6 @@ from composeui.core.registry import RendererType
 from composeui.core.reload import load_reloaded_state, save_reloaded_state
 from composeui.core.renderer import RendererContainer
 from composeui.core.sqlitemodel import DatabaseModel, SqliteDatabase, per_session, table
-from composeui.core.view import MapPoint
 from examples import uberpickups
 
 if TYPE_CHECKING:
@@ -34,6 +33,9 @@ if TYPE_CHECKING:
 
 
 App = ModelApplication[uberpickups.UberPickupsMainView, uberpickups.UberPickupsModel]
+#: the hexagons of the CSV's pickups
+_FIRST = uberpickups.GRID.cell(40.7, -73.9)
+_SECOND = uberpickups.GRID.cell(40.8, -73.8)
 _CSV = (
     "Date/Time,Lat,Lon,Base\n"
     "9/1/2014 11:01:00,40.7,-73.9,B02512\n"
@@ -94,9 +96,8 @@ def test_pickups_load_progress_table_and_hourly_chart(app: App) -> None:
     assert page.table.source is not None
     assert page.table.source.count() == 1
     assert [line.value for line in page.pickups_chart.reference_lines] == [11]
-    assert page.pickups_map.points == [
-        MapPoint(latitude=40.7, longitude=-73.9),
-    ]
+    assert _counts(page) == {_FIRST: 1}
+    assert page.pickups_map.areas[0].text == "Pickups: 1"
     assert page.pickups_chart.is_visible
     assert page.pickups_map.is_visible
 
@@ -116,36 +117,41 @@ def test_an_opened_study_shows_the_pickups_of_its_hour(app: App, tmp_path: Path)
         assert page.filters.hour.value == 13
         assert page.filters.show_raw_data.is_checked
         # the study holds no row: the session reads those of 13:00 from the shared database
-        assert page.pickups_map.points == [MapPoint(latitude=40.8, longitude=-73.8)]
+        assert _counts(page) == {_SECOND: 1}
         assert [line.value for line in page.pickups_chart.reference_lines] == [13]
     finally:
         reopened.model.close()
 
 
-def test_an_hour_whose_points_can_t_be_read_says_why_over_an_empty_map(
+def test_an_hour_whose_hexagons_can_t_be_read_says_why_over_an_empty_map(
     app: App, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     page = app.main_view
     page.jobs.wait()
-    read_points = uberpickups.UberPickupsTable.pickup_points
+    read_pickups = uberpickups.PickupCellsTable.pickups_at
 
-    def pickup_points(table: uberpickups.UberPickupsTable, at_hour: int) -> list[MapPoint]:
+    def pickups_at(table: uberpickups.PickupCellsTable, at_hour: int) -> dict[int, int]:
         if at_hour == 12:
             msg = "the database is locked"
             raise RefusedError(msg)
-        return read_points(table, at_hour)
+        return read_pickups(table, at_hour)
 
-    monkeypatch.setattr(uberpickups.UberPickupsTable, "pickup_points", pickup_points)
+    monkeypatch.setattr(uberpickups.PickupCellsTable, "pickups_at", pickups_at)
     page.filters.hour.value = 12
     page.jobs.wait()
     assert page.map_status.is_visible
-    assert page.map_status.text == "Failed to read the points: the database is locked"
-    assert page.pickups_map.points == []  # not the points of 11:00
+    assert page.map_status.text == "Failed to read the hexagons: the database is locked"
+    assert page.pickups_map.areas == []  # not the hexagons of 11:00
 
     page.filters.hour.value = 13
     page.jobs.wait()
     assert not page.map_status.is_visible
-    assert page.pickups_map.points == [MapPoint(latitude=40.8, longitude=-73.8)]
+    assert _counts(page) == {_SECOND: 1}
+
+
+def _counts(page: uberpickups.UberPickupsMainView) -> dict[object, float | None]:
+    """Get the pickups in each hexagon of the map."""
+    return {area.key: area.value for area in page.pickups_map.areas}
 
 
 WidgetT = TypeVar("WidgetT")
@@ -172,21 +178,21 @@ def _select_hour(
     qtbot: QtBot,
     view: uberpickups.UberPickupsMainView,
     hour: int,
-    expected_points: list[MapPoint],
+    expected: dict[object, float | None],
 ) -> None:
     qt_widgets = pytest.importorskip("qtpy.QtWidgets")
     slider = _qt_field(view.filters.hour, qt_widgets.QSlider)
     slider.setValue(hour)
-    # the hour's points come from a job
-    assert view.points.is_running
-    qtbot.waitUntil(lambda: not view.points.is_running)
-    assert view.pickups_map.points == expected_points
+    # the hour's hexagons come from a job
+    assert view.hexagons.is_running
+    qtbot.waitUntil(lambda: not view.hexagons.is_running)
+    assert _counts(view) == expected
     # the chart keeps every hour's pickups, and marks the hour picked
     assert view.pickups_chart.series[0].y == [*([0] * 11), 1, 0, 1, *([0] * 10)]
     assert [line.value for line in view.pickups_chart.reference_lines] == [hour]
-    # each pickup of the test's CSV has its point
+    # each pickup of the test's CSV has its hexagon
     assert view.table.source is not None
-    assert view.table.source.count() == len(expected_points)
+    assert view.table.source.count() == len(expected)
 
 
 def test_visibility_follows_loading_and_real_checkbox_clicks(
@@ -223,16 +229,16 @@ def test_visibility_follows_loading_and_real_checkbox_clicks(
         qtbot.waitUntil(lambda: not view.loader.is_running)
         assert_visibility(loaded=True, raw=False)
         # once the rows are read, the map shows the slider's hour
-        qtbot.waitUntil(lambda: not view.points.is_running)
-        assert view.pickups_map.points == [MapPoint(latitude=40.7, longitude=-73.9)]
+        qtbot.waitUntil(lambda: not view.hexagons.is_running)
+        assert _counts(view) == {_FIRST: 1}
 
         checkbox.click()
         assert_visibility(loaded=True, raw=True)
-        _select_hour(qtbot, view, 13, [MapPoint(latitude=40.8, longitude=-73.8)])
+        _select_hour(qtbot, view, 13, {_SECOND: 1})
         checkbox.click()
         assert_visibility(loaded=True, raw=False)
-        assert view.pickups_map.points == [MapPoint(latitude=40.8, longitude=-73.8)]
-        _select_hour(qtbot, view, 12, [])
+        assert _counts(view) == {_SECOND: 1}
+        _select_hour(qtbot, view, 12, {})
         view.jobs.drop()
         checkbox.click()
         assert_visibility(loaded=False, raw=True)
@@ -382,6 +388,7 @@ def test_a_canceled_load_keeps_no_row_and_the_next_one_reads_them_again(
 
 class _Rows(SqliteDatabase):
     uber_data = table(uberpickups.UberPickupsTable)
+    pickup_cells = table(uberpickups.PickupCellsTable)
 
 
 class _RowsModel(DatabaseModel):
@@ -397,24 +404,25 @@ def test_hourly_counts_ignore_rows_without_a_valid_hour() -> None:
         assert model.study.uber_data.pickups_by_hour() == [0] * 24
 
 
-def test_map_sampling_bounds_large_datasets_and_skips_polar_coordinates() -> None:
+def test_the_hexagons_of_an_hour_hold_each_of_its_pickups_on_the_map() -> None:
     with closing(_RowsModel()) as model:
         with model.study.uber_data.connection() as db:
             db.executemany(
                 "INSERT INTO uber_data VALUES (?, ?, ?, ?)",
                 [
-                    ("2014-09-01T00:01:00", 90, 0, "B"),
-                    *(
-                        ("2014-09-01T00:01:00", 40.7 + i / 1_000_000, -73.9, "B")
-                        for i in range(10000)
-                    ),
+                    ("2014-09-01 00:01:00", 90, 0, "B"),
+                    ("not a date", 40.7, -73.9, "B"),
+                    # several batches of rows
+                    *(("2014-09-01 00:01:00", 40.7, -73.9, "B") for _ in range(60_000)),
+                    *(("2014-09-02 00:59:00", 40.8, -73.8, "B") for _ in range(60_000)),
+                    ("2014-09-01 23:01:00", 40.7, -73.9, "B"),
                 ],
             )
-        points = model.study.uber_data.pickup_points(0)
-        assert 0 < len(points) <= 10000
-        assert len(set(points)) == len(points)
-        assert all(40.7 <= point.latitude <= 40.71 for point in points)
-        assert sum(model.study.uber_data.pickups_by_hour()) == 10001
+        cells = model.study.pickup_cells
+        cells.count_pickups()
+        assert cells.pickups_at(0) == {_FIRST: 60_000, _SECOND: 60_000}
+        assert cells.pickups_at(23) == {_FIRST: 1}
+        assert cells.pickups_at(1) == {}
 
 
 def test_the_queries_of_an_hour_read_only_its_rows() -> None:
@@ -444,5 +452,4 @@ def test_the_queries_of_an_hour_read_only_its_rows() -> None:
         source = model.study.uber_data.source_at(11)
         assert source.count() == 1
         assert list(source.ordered_ids(None, "", {})) == [other_hour + 1]
-        assert model.study.uber_data.pickup_points(11) == [MapPoint(latitude=40.8, longitude=-73.8)]
         assert calls * steps_per_call < other_hour
