@@ -6,7 +6,8 @@
    the app changed, and whose `remove()` ends what it started. Both can be left out. `view` holds
    the view's fields, and `view.set(name, value)` changes one, a JS_TWO_WAY one only.
    `view.emit(name, value)` emits a signal of the view, a JS_EVENT one only, at each call.
-   `view.is_dark` tells whether the page shows its dark theme.
+   `view.is_dark` tells whether the page shows its dark theme. `view.views` holds an element for
+   each view of ComposeUI that the view holds, by field: the script puts it where it wants.
 
    The element that the script draws in stays as long as the view's own does. The hidden ones
    beside it hold the fields' values: an answer swaps those that changed.
@@ -27,13 +28,15 @@
    * @typedef {{update?: (view: WidgetView, changed: Set<string>) => unknown,
    *   remove?: () => void}} Drawn what `mount` returns
    * @typedef {Record<string, unknown> & {is_enabled: boolean, is_dark: boolean,
-   *   is_invalid?: boolean, set: (name: string, value: unknown) => void,
+   *   views: Record<string, HTMLElement>, is_invalid?: boolean, set: (name: string, value: unknown) => void,
    *   emit: (name: string, value?: unknown) => void}} WidgetView
    * @typedef {{root: HTMLElement, element: HTMLElement, view: WidgetView, drawn: Drawn,
    *   state: "loading" | "shown" | "failed" | "removed",
-   *   parts: Map<string, Element>, changed: Set<string>}} Widget
+   *   parts: Map<string, Element>, changed: Set<string>, store: HTMLElement | null,
+   *   marks: Map<HTMLElement, Comment>}} Widget
    *   `loading`: until `mount` is over; `parts`: the hidden elements read, by field;
-   *   `changed`: the fields that `update` has yet to show
+   *   `changed`: the fields that `update` has yet to show; `store`: holds the views that the
+   *   script shows nowhere; `marks`: where to put back each of those that it took out of the page
    * @typedef {{value: unknown, text: string, is_dark: boolean, is_editable: boolean,
    *   set: (value: unknown) => void}} CellView
    * @typedef {{update?: (cell: CellView, changed: Set<string>) => unknown,
@@ -262,9 +265,14 @@
   /** @param {Widget} widget @param {unknown} error */
   function fail(widget, error) {
     console.error("The widget " + widget.element.dataset.script + " failed:", error);
+    if (widget.state === "removed") storeViews(widget);  // as after a late `mount`
     if (widget.state === "removed" || widget.state === "failed") return;
     widget.state = "failed";
     end(widget);
+    storeViews(widget);
+    /* also those that the script hid, such as in its other tabs */
+    Object.values(widget.view.views).forEach(function (place) { place.hidden = false; });
+    if (widget.store !== null) widget.store.hidden = false;  // the user goes on with them
     /* rather than a widget that no longer shows the app's values */
     widget.element.replaceChildren();
     widget.element.setAttribute("aria-busy", "false");
@@ -277,6 +285,64 @@
     } catch (error) {
       console.error("The widget " + widget.element.dataset.script + " failed to end:", error);
     }
+  }
+  /* the views of the widget, in the order of the fields. Also one that the script put elsewhere in
+     the page: the next answer can bring another of the same id */
+  /** @param {Widget} widget */
+  function storeViews(widget) {
+    widget.marks.clear();
+    if (widget.store !== null) widget.store.append(...Object.values(widget.view.views));
+  }
+  /* an answer changes a view by its id, so each view stays in the page: one in an element that the
+     script took out, such as the card of a closed tab, waits in the store. A mark keeps its
+     place, and it goes back once the element does */
+  function keepViews() {
+    widgets.forEach(function (widget) {
+      if (widget.store === null || widget.state === "failed" || !widget.root.isConnected) return;
+      var store = widget.store;
+      Object.values(widget.view.views).forEach(function (place) {
+        var mark = widget.marks.get(place);
+        if (!document.contains(place)) {  // an answer finds nothing in a shadow root either
+          mark = document.createComment(" a view ");
+          widget.marks.set(place, mark);
+          place.replaceWith(mark);
+          store.append(place);
+        } else if (mark !== undefined && document.contains(mark) && place.parentNode === store) {
+          /* not one that the script put elsewhere meanwhile */
+          mark.replaceWith(place);
+          widget.marks.delete(place);
+        }
+      });
+    });
+  }
+  /* once, after `mount`: not for a view in a card that the script keeps out of the page, which has
+     a mark or no place in the store yet. A shadow root is connected, but isn't in the document */
+  /** @param {Widget} widget */
+  function warnOfViewsLeft(widget) {
+    Object.entries(widget.view.views).forEach(function (entry) {
+      /* a mark can remain where the script put the view first */
+      if (document.contains(entry[1]) && entry[1].parentNode !== widget.store) return;
+      var at = widget.marks.get(entry[1]) || entry[1];
+      var isInShadow = at.isConnected && !document.contains(at);
+      if (at.parentNode !== widget.store && !isInShadow) return;
+      console.warn("The widget " + widget.element.dataset.script + " doesn't show view.views."
+        + entry[0] + ": it stays hidden until the script puts it in the page, outside a shadow root");
+    });
+  }
+  /* the place of a view that the app hides is hidden too: a stylesheet can hide what the script
+     drew around it. Not with `hidden`, which the script can use, such as for its tabs. The place
+     can be outside the widget's root, hidden with it */
+  /** @param {Element} drawn @returns {boolean} */
+  function isShown(drawn) {
+    if (drawn.hasAttribute("hidden")) return false;
+    return drawn.getAttribute("data-cui") !== "row" || Array.from(drawn.children).some(isShown);
+  }
+  /** @param {Widget} widget */
+  function hidePlaces(widget) {
+    Object.values(widget.view.views).forEach(function (place) {
+      var isHidden = widget.root.hidden === true || !Array.from(place.children).some(isShown);
+      place.toggleAttribute("data-cui-view-hidden", isHidden);
+    });
   }
   /** @param {Widget} widget */
   function update(widget) {
@@ -332,12 +398,21 @@
   }
   /** @param {HTMLElement} element @returns {Widget} */
   function start(element) {
+    var root = /** @type {HTMLElement} */ (element.parentElement);
+    /** @type {HTMLElement | null} */
+    var store = root.querySelector(":scope > [data-cui-views]");
+    /** @type {Record<string, HTMLElement>} */
+    var views = {};
+    Array.from(store === null ? [] : store.children).forEach(function (child) {
+      var place = /** @type {HTMLElement} */ (child);
+      views[/** @type {string} */ (place.dataset.cuiView)] = place;
+    });
     /** @type {Widget} */
     var widget = {
-      root: /** @type {HTMLElement} */ (element.parentElement), element: element, drawn: {},
+      root: root, element: element, drawn: {}, store: store, marks: new Map(),
       state: "loading", parts: new Map(), changed: new Set(),
       view: {
-        is_enabled: true, is_dark: isDark,
+        is_enabled: true, is_dark: isDark, views: Object.freeze(views),
         set: function (name, value) { set(widget, name, value); },
         emit: function (name, value) { emit(widget, name, value); }
       }
@@ -363,10 +438,12 @@
       widget.drawn = drawn || {};
       if (widget.state === "removed") {
         end(widget);
+        storeViews(widget);  // those that `mount` put elsewhere in the page since
         return;
       }
       widget.state = "shown";
       element.setAttribute("aria-busy", "false");
+      warnOfViewsLeft(widget);
       update(widget);
     }).catch(function (error) { fail(widget, error); });
     return widget;
@@ -601,6 +678,7 @@
       var wasShown = widget.state === "shown";
       widget.state = "removed";
       if (wasShown) end(widget);
+      storeViews(widget);
     });
     document.querySelectorAll("[data-web-widget]").forEach(function (found) {
       var element = /** @type {HTMLElement} */ (found);
@@ -610,6 +688,7 @@
       read(widget);
       update(widget);
     });
+    widgets.forEach(hidePlaces);  // once each widget, also one in another, has read its state
   }
   /* why the server refused a value: only its script's author can act on it */
   document.addEventListener("htmx:responseError", function (event) {
@@ -624,5 +703,5 @@
       console.error(detail.xhr.responseText);
     }
   });
-  window.ComposeUI.widgets = {sync: sync, followTheme: followTheme};
+  window.ComposeUI.widgets = {sync: sync, followTheme: followTheme, keepViews: keepViews};
 })();

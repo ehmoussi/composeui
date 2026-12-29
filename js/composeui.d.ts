@@ -26,7 +26,7 @@ declare global {
     /* added by `meshes.js` */
     meshes?: { sync(): void; repaint(): void };
     /* added by `widgets.js` */
-    widgets?: { sync(): void; followTheme(): void };
+    widgets?: { sync(): void; followTheme(): void; keepViews(): void };
   }
   interface Window {
     ComposeUI: ComposeUI;

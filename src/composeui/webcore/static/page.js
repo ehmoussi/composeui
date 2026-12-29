@@ -3154,10 +3154,14 @@
     keepConsoles();
     keepEditors();
     new MutationObserver(function (changes) {
-      /* what a script draws in its own widget, maybe at each move of the mouse */
+      /* first: what follows forgets the charts and the widgets that left the page */
+      if (window.ComposeUI.widgets !== undefined) window.ComposeUI.widgets.keepViews();
+      /* what a script draws in its own widget, maybe at each move of the mouse. Not what an
+         answer changed in a view that the widget holds */
       if (changes.every(function (change) {
         var target = /** @type {Element} */ (change.target);
-        return target.closest("[data-web-widget], [data-web-cell]") !== null;
+        var closest = target.closest("[data-web-widget], [data-web-cell], [data-cui-view]");
+        return closest !== null && !closest.matches("[data-cui-view]");
       })) return;
       syncInvalidFields();
       syncSidebarToggles();

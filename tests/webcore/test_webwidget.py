@@ -11,12 +11,11 @@ pytest.importorskip("starlette")
 pytest.importorskip("httpx2" if sys.version_info >= (3, 11) else "httpx")
 
 import contextlib
-import importlib
 import json
 import re
 from html import unescape
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Literal, Optional
+from typing import TYPE_CHECKING, Annotated, Any, Generic, Literal, Optional, TypeVar
 
 import attrs
 from typing_extensions import override
@@ -24,7 +23,7 @@ from typing_extensions import override
 import composeui as cui
 from composeui.core._views.base import view_fields
 from composeui.core.registry import RendererType
-from composeui.core.renderer import RendererContainer
+from composeui.core.renderer import MissingRefreshAttributeFunctionError, RendererContainer
 from composeui.core.signal import SignalNoArgs
 from composeui.webcore._renderers.forms import WebFormLabelRenderer
 from composeui.webcore._renderers.webwidget import (
@@ -36,7 +35,6 @@ from composeui.webcore.changes import collect_dirty
 from composeui.webcore.headers import page_policy
 from composeui.webcore.webapplication import WebApplication
 from composeui.webcore.webrenderer import (
-    UnsupportedEventError,
     WebRenderer,
     handle_event,
     render_dirty,
@@ -60,6 +58,11 @@ _FILES = "/_composeui/widget-files/tests_knob.knob/"
 def _renderer(view: cui.View) -> WebWidgetRenderer:
     assert isinstance(view.renderer, WebWidgetRenderer)
     return view.renderer
+
+
+def _takes_events(view: cui.View) -> bool:
+    assert isinstance(view.renderer, WebRenderer)
+    return view.renderer.takes_events
 
 
 def _sent(markup: str, view: cui.View) -> dict[str, Any]:
@@ -385,8 +388,6 @@ def test_a_field_that_json_can_t_hold_and_a_view_that_holds_views_say_so(tmp_pat
         _LampView().render(RendererType.WEB)
     with pytest.raises(TypeError, match=r"_TagsView\.set: the page gives the script its own"):
         _TagsView().render(RendererType.WEB)
-    with pytest.raises(TypeError, match="_BoxView holds views"):
-        _BoxView().render(RendererType.WEB)
 
 
 def _row_field(row: cui.FormRowView) -> WebWidgetRenderer:
@@ -1346,44 +1347,181 @@ def test_a_disabled_cell_s_field_takes_no_value(notes: tuple[_NotesMainView, _Br
     assert html.count("data-own-events") == 2
 
 
-@cui.define_view(renderer_key="tests_board.board", web="my_app.web_widgets:WebBoard")
+_BOARD = cui.WebWidget(folder=Path(__file__).parent.parent / "knob_files", script="knob.js")
+
+
+@cui.define_view(renderer_key="tests_board.shelf", web=_BOARD)
+class _Shelf(cui.VerticalView):
+    note: cui.InputView = cui.child(cui.InputView)
+    knob: KnobView = cui.child(KnobView)
+
+
+@cui.define_view
+class _Drafts(cui.VerticalView):
+    approve: cui.ButtonView = cui.child(cui.ButtonView, text="kept on the server")
+
+
+@cui.define_view(renderer_key="tests_board.board", web=_BOARD)
 class _Board(cui.VerticalView):
-    """Views in the cards of the technical guide's board: the dialog and the row have none."""
-
-    titles: tuple[str, ...] = ("First",)
-    order: list[int] = attrs.field(factory=list)
-    first: cui.LabelView = cui.child(cui.LabelView)
+    title: str = "Board"
+    first: cui.ButtonView = cui.child(cui.ButtonView)
     dialog: cui.OkCancelDialogView = cui.child(cui.OkCancelDialogView)
-    name: cui.FormInputView = cui.child(cui.FormInputView)
-    second: cui.ButtonView = cui.child(cui.ButtonView)
-    third: cui.LabelView = cui.child(cui.LabelView)
+    name: cui.FormInputView = cui.child(cui.FormInputView, label="Name")
+    shelf: _Shelf = cui.child(_Shelf)
+    _drafts: _Drafts = cui.child(_Drafts)
 
 
-@pytest.fixture
-def _guide_app(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
-    """Let the test import the guide's `my_app`, forgotten after it: other examples name one."""
-    monkeypatch.setattr(sys, "path", [str(Path(__file__).parents[2] / "docs"), *sys.path])
-    importlib.import_module("guide_examples").board()
-    yield
-    for name in [name for name in sys.modules if name.partition(".")[0] == "my_app"]:
-        del sys.modules[name]
+@cui.define_view
+class _LongBoard(_Board):
+    """A board to which an app adds a view and data."""
+
+    last: cui.LabelView = cui.child(cui.LabelView, text="added")
+    path: str = "/srv/data"
 
 
-@pytest.mark.usefixtures("_guide_app")
-def test_the_guide_s_board_moves_only_its_cards() -> None:
-    board = _Board(order=[9, 3])  # as in a study of a board that had more views
+def _places(markup: str) -> list[str]:
+    return re.findall(r'data-cui-view="(\w+)"', markup)
+
+
+def test_the_script_gets_each_view_drawn_in_a_place_of_its_own() -> None:
+    board = _LongBoard()
     board.render(RendererType.WEB)
-    renderer = board.renderer
-    assert isinstance(renderer, WebRenderer)
-    assert re.findall(r'data-card="(\d+)"', renderer.to_html()) == ["3", "0", "4"]
+    html = _renderer(board).to_html()
+    # not the dialog, which the page draws at its end; the view that a subclass adds, not its data
+    assert _places(html) == ["first", "name", "shelf", "note", "knob", "last"]
+    assert ">Name<" in html
+    assert "kept on the server" not in html
+    assert "/srv/data" not in html
+    assert set(_sent(html, board)) == {"", "title"}
 
-    renderer.dispatch("board-moved", {"order": "4,3,0"})
-    assert board.order == [4, 3, 0]
-    for order in ("", "4,3", "4,3,3", "4,3,0,2", "x,3,0"):
-        with pytest.raises(UnsupportedEventError):
-            renderer.dispatch("board-moved", {"order": order})
-    assert board.order == [4, 3, 0]
+    with collect_dirty() as dirty:
+        board.last.text = "changed"
+        board._drafts.approve.text = "changed"  # noqa: SLF001 (a private field of the test's view)
+    answer = render_dirty(dirty)
+    assert re.findall(r'data-cui="(\w+)"', answer) == ["label"]  # not the private one
 
-    board.is_enabled = False  # with the views that it holds
-    assert isinstance(board.second.renderer, WebRenderer)
-    assert not board.second.renderer.is_enabled
+    # a crafted post can name it, but nobody can click what the page doesn't show
+    assert not _takes_events(board._drafts.approve)  # noqa: SLF001 (as above)
+    assert _takes_events(board.first)
+    board.dialog.is_visible = True  # the page draws it, but not in a place of the widget
+    assert _takes_events(board.dialog)
+
+
+def test_the_views_of_a_disabled_widget_are_swapped_in_their_places() -> None:
+    """The widget itself stays in the page, with what its script drew around them."""
+    board = _Board()
+    board.render(RendererType.WEB)
+    with collect_dirty() as dirty:
+        board.is_enabled = False
+    answer = render_dirty(dirty)
+    assert "data-web-widget" not in answer
+    for view in (board.first, board.shelf.note):
+        assert "disabled" in _element(answer, _widget_id(view.renderer)).attributes
+    knob = _renderer(board.shelf.knob)
+    assert "disabled" in _element(answer, f"{knob.widget_id}-field-value").attributes
+    assert not knob.takes_events
+
+    board.is_enabled = True
+    with collect_dirty() as dirty:
+        board.is_visible = False
+    field = _element(render_dirty(dirty), f"{knob.widget_id}-field-value")
+    assert "disabled" in field.attributes
+
+
+def test_a_widget_that_the_app_didn_t_agree_to_shows_none_of_its_views(tmp_path: Path) -> None:
+    (tmp_path / "board.js").write_text("", encoding="utf-8")
+    needs = cui.PageNeeds(eval=True)
+
+    @cui.define_view(
+        renderer_key="tests_board.needy",
+        web=cui.WebWidget(folder=tmp_path, script="board.js", needs=needs),
+    )
+    class _Needy(cui.VerticalView):
+        note: cui.LabelView = cui.child(cui.LabelView)
+
+    board = _Needy()
+    board.render(RendererType.WEB)
+    assert _places(_renderer(board).to_html()) == []
+    with collect_dirty() as dirty:
+        board.note.text = "changed"
+    assert render_dirty(dirty) == ""
+
+
+@cui.define_view(renderer_key="tests_board.row", web=_BOARD)
+class _HoldingRow(cui.FormRowView):
+    note: cui.LabelView = cui.child(cui.LabelView)
+
+
+@cui.define_view(renderer_key="tests_board.list", web=_BOARD)
+class _HoldingList(cui.View):
+    notes: tuple[cui.LabelView, ...] = attrs.field(factory=lambda: (cui.LabelView(),))
+
+    @property
+    @override
+    def children_views(self) -> list[cui.View]:
+        return [*super().children_views, *self.notes]
+
+
+@cui.define_view(renderer_key="tests_board.views", web=_BOARD)
+class _ViewsField(cui.View):
+    views: int = 0
+
+
+@cui.define_view(renderer_key="tests_board.tabs", web=_BOARD)
+class _HoldingTabs(cui.TabView):
+    first: cui.TabPage = cui.child(cui.TabPage, title="First")
+
+
+@cui.define_view(renderer_key="tests_board.untyped", web=_BOARD)
+class _HoldingUntyped(cui.View):
+    note: Any = cui.child(cui.LabelView)
+
+
+@cui.define_view(renderer_key="tests_board.later", web=_BOARD)
+class _Later(cui.View):
+    note: Optional[cui.LabelView] = None
+
+
+_NoteT = TypeVar("_NoteT", bound=cui.View)
+_ConstrainedT = TypeVar("_ConstrainedT", cui.LabelView, cui.ButtonView)
+
+
+@cui.define_view(renderer_key="tests_board.tab", web=_BOARD)
+class _DrawnTab(cui.TabPage):
+    text: str = "drawn by a script"
+
+
+@cui.define_view(renderer_key="tests_board.generic", web=_BOARD)
+class _Generic(cui.VerticalView, Generic[_NoteT, _ConstrainedT]):
+    note: _NoteT = attrs.field()
+    other: Optional[_ConstrainedT] = None
+    marked: Annotated[cui.LabelView, "a mark"] = cui.child(cui.LabelView)
+    tab: _DrawnTab = cui.child(_DrawnTab)
+
+
+def test_the_script_gets_a_view_of_a_type_variable_and_a_tab_with_a_script_of_its_own() -> None:
+    board = _Generic(note=cui.LabelView(), other=cui.ButtonView())
+    board.render(RendererType.WEB)
+    assert _places(_renderer(board).to_html()) == ["note", "other", "marked", "tab"]
+    board.is_enabled = False  # such as while a job runs
+
+
+def test_a_view_given_after_the_first_drawing_is_refused_not_sent_as_data() -> None:
+    later = _Later()
+    later.render(RendererType.WEB)
+    assert 'data-field="note"' not in _renderer(later).to_html()
+    with pytest.raises(MissingRefreshAttributeFunctionError, match="note can't change"):
+        later.note = cui.LabelView()
+
+
+def test_views_that_the_script_can_t_get_say_so() -> None:
+    with pytest.raises(TypeError, match="_HoldingRow holds views: the script of a form row"):
+        _HoldingRow().render(RendererType.WEB)
+    with pytest.raises(TypeError, match="_HoldingTabs holds a TabPage"):
+        _HoldingTabs().render(RendererType.WEB)
+    with pytest.raises(TypeError, match=r"_HoldingUntyped holds views .* isn't typed with a view"):
+        _HoldingUntyped().render(RendererType.WEB)
+    with pytest.raises(TypeError, match="_HoldingList holds views in a list"):
+        _HoldingList().render(RendererType.WEB)
+    with pytest.raises(TypeError, match=r"_ViewsField\.views: the page gives the script its own"):
+        _ViewsField().render(RendererType.WEB)

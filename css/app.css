@@ -258,6 +258,13 @@ html {
   display: none;
 }
 
+/* the place of a view of a widget that a script draws, once the app hides the view, whatever
+   `display` the widget's stylesheet gives it. `hidden` is the script's (`hidePlaces` in
+   `widgets.js`) */
+[data-cui-view-hidden] {
+  display: none !important;
+}
+
 /* a table's or a tree's search: its own clear button (`WebFilterBarRenderer`,
    `WebTreeRenderer`), the same in every browser, rather than the browser's, which Firefox
    doesn't draw */

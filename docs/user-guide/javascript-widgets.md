@@ -2,8 +2,8 @@
 
 A script of your own can draw a view on the web, for a widget that ComposeUI doesn't have. The view
 stays a Python class, and the script gets its fields. This page shows such a widget, then how the
-values go between the script and Python. It then shows how a script draws the field of a form row or
-the cells of a table, and how to share the widget in a package.
+values go between the script and Python. It then shows how a script places views of ComposeUI, and
+draws the field of a form row or the cells of a table, and how to share the widget in a package.
 
 ## Draw a view with your script
 
@@ -113,7 +113,9 @@ Only the web runs the script. On Qt and Textual, this view doesn't show and the 
   its signal. For a field that the script can't change, `set` raises an error in the script.
 - **`view.emit(name, value)`** emits a signal of the view, such as for a click: see
   [Tell the app what the user did](#tell-the-app-what-the-user-did).
-- **A field of the view can't have the name `emit`, `is_dark` or `set`:** ComposeUI raises
+- **`view.views`** holds the views of ComposeUI in the fields of the view: see
+  [Put views of ComposeUI in the widget](#put-views-of-composeui-in-the-widget).
+- **A field of the view can't have the name `emit`, `is_dark`, `set` or `views`:** ComposeUI raises
   `TypeError`.
 
 The page gets the values of all the fields once, then only the fields that change. A large field,
@@ -286,6 +288,152 @@ export function mount(element, view) {
 ```
 
 Here, a click on the title makes it larger. It keeps its size when the user comes back to the page.
+
+## Put views of ComposeUI in the widget
+
+A widget of your own can hold views of ComposeUI. For example, a dashboard shows a chart, a button
+and other views in cards, and each user moves to the top the card that they look at most. The views
+are ComposeUI's, and the cards are yours.
+
+![Clicks on Measure add bars to the chart. Move to top puts a card above the other, and Measure still adds bars](../images/guide/javascript-board-web.gif)
+
+This board has two cards: a chart of a pump's pressure, and a button that adds a measurement to it.
+"Move to top" puts a card above the other. The views are fields, as in a layout:
+
+```python
+import random
+from pathlib import Path
+from typing import Dict, List
+
+import attrs
+
+import composeui as cui
+
+
+@cui.define_view(
+    renderer_key="my_app.board",
+    web=cui.WebWidget(
+        folder=Path(__file__).parent / "static", script="board.js", stylesheets=("board.css",)
+    ),
+)
+class BoardView(cui.VerticalView):
+    """Views in cards that the user puts in order."""
+
+    titles: Dict[str, str] = attrs.field(
+        factory=lambda: {"chart": "Pump pressure", "measure": "New measurement"}
+    )
+    order: List[str] = attrs.field(factory=list, metadata={cui.JS_TWO_WAY: True})
+    order_changed: cui.Signal[List[str]] = attrs.field(factory=cui.Signal)
+    chart: cui.ChartView = cui.child(cui.ChartView, y=cui.Axis("Pressure", unit="kPa"))
+    measure: cui.ButtonView = cui.child(cui.ButtonView, text="Measure")
+
+
+@cui.define_view
+class BoardMainView(cui.MainView):
+    board: BoardView = cui.child(BoardView)
+    pressures: List[float] = attrs.field(factory=lambda: [3.0, 6.0])
+
+    def __attrs_post_init__(self) -> None:
+        super().__attrs_post_init__()
+        self.board.measure.clicked.connect(self.add_pressure)
+        self.show_pressures()
+
+    def add_pressure(self) -> None:
+        self.pressures = [*self.pressures, random.randint(2, 9)]  # an example of a measurement
+        self.show_pressures()
+
+    def show_pressures(self) -> None:
+        self.board.chart.categories = [str(i + 1) for i in range(len(self.pressures))]
+        self.board.chart.series = [cui.Series.bars("Pump", self.pressures)]
+
+
+if __name__ == "__main__":
+    cui.run(BoardMainView, default_backend=cui.RendererType.WEB)
+```
+
+In the script, `view.views` has an element for each view, by the name of its field: here,
+`view.views.chart` and `view.views.measure`. The view is already drawn in it. Its `data-cui-view`
+attribute holds the field's name. Put the element where you want the view:
+
+```javascript
+/* static/board.js */
+export function mount(element, view) {
+  element.className = "board";
+  const cards = {};
+  const moves = [];
+  for (const [name, place] of Object.entries(view.views)) {
+    const card = document.createElement("section");
+    card.dataset.name = name;
+    const title = document.createElement("h2");
+    title.textContent = view.titles[name];
+    const move = document.createElement("button");
+    move.type = "button";
+    move.className = "btn btn-sm";
+    move.textContent = "Move to top";
+    move.addEventListener("click", () => {
+      element.prepend(card);
+      move.focus(); // a button that moves loses the focus
+      view.set("order", [...element.children].map((child) => child.dataset.name));
+    });
+    card.append(title, move, place);
+    cards[name] = card;
+    moves.push(move);
+  }
+
+  function show() {
+    const names = new Set([...view.order, ...Object.keys(cards)]);
+    element.append(...[...names].filter((name) => name in cards).map((name) => cards[name]));
+  }
+  function disable() {
+    for (const move of moves) move.disabled = !view.is_enabled;
+  }
+  show();
+  disable();
+
+  return {
+    update(_view, changed) {
+      if (changed.has("order")) show(); // such as after New or Open
+      disable();
+    },
+  };
+}
+```
+
+```css
+/* static/board.css */
+.board { display: grid; gap: 1rem; }
+.board section { border: 1px solid #8888; border-radius: 0.5rem; padding: 1rem; }
+.board section { display: grid; gap: 1rem; justify-items: start; }
+.board section > [data-cui-view] { width: 100%; }
+.board section:has(> [data-cui-view-hidden]) { display: none; } /* a view that the app hides */
+.board h2 { font-weight: 600; }
+```
+
+- **The views work as elsewhere.** "Measure" still adds a bar to the chart after the user moves a
+  card. The page finds each view wherever the script put it.
+- **Move the elements, don't copy them.** Two copies of a view would have the same id. Don't change
+  what is in them either: ComposeUI draws it again when the view changes.
+- **A view that the script puts nowhere stays hidden.** Once `mount` is over, a warning in the
+  browser's console names it.
+- **A view in an element that the script takes out of the page,** such as the card of a closed tab,
+  goes on following the app. It comes back with its element. Meanwhile, the page keeps the view
+  elsewhere: to put it in another card, move `view.views.<field>`, not what the closed card holds.
+- **No shadow root.** The page can't find a view in a shadow root, so it doesn't show there.
+- **A view that the app hides** hides its element in `view.views` too, which gets the
+  `data-cui-view-hidden` attribute. The stylesheet above then hides the card. The script can hide
+  the element itself, with `hidden`.
+- **A disabled or hidden widget** disables or hides its views, as a layout does. The script keeps
+  its cards.
+- **Only views in fields typed with their view.** Views in a list, such as the items of a
+  `ListView`, don't show: those in the list from the start raise `TypeError`. So do a `TabPage`,
+  which only a `TabView` shows, and views in a form row with a script. A subclass of the board that
+  adds a field with a view gives it to the script. The web doesn't show a view in a field whose name
+  starts with `_`. A dialog opens as elsewhere, and isn't in `view.views`.
+- **When the script fails,** the views show one above the other, below the message. The user can go
+  on with them. While the app doesn't agree to
+  [what the script needs](#ask-for-what-the-page-refuses), only the message shows.
+- **Qt and Textual show the views one above the other,** as `BoardView` subclasses `VerticalView`.
+  They don't follow `order`.
 
 ## Draw the field of a form row
 
@@ -752,8 +900,6 @@ a package, ship the JavaScript file, so that the app that installs it compiles n
   size. Use a `ResizeObserver` when the drawing depends on it.
 - **Saved values.** The view's fields go in a study, as for every view (see
   [Saving and loading state](saving-and-loading-state.md)).
-- **No views inside.** A view with a script can't hold other views. A web renderer class can: see
-  [Put views in a widget of your own](../technical-guide/extending.md#put-views-in-a-widget-of-your-own).
 
 ## Share the widget in a package
 

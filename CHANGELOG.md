@@ -30,11 +30,13 @@ backends' modules included, can change in any release without an entry here.
 - On the web, a script of the app or of a package can draw a view:
   `define_view(renderer_key="my_app.dial", web=WebWidget(folder=..., script="dial.js"))`. The script
   gets the view's fields, and can change those marked with `JS_TWO_WAY`. It can emit a signal
-  marked with `JS_EVENT`, such as for a click, with `view.emit(name, value)`. It can also draw the
-  field of a form row. A subclass of a view of ComposeUI, such as `FormSliderView`, shows as that
-  view on Qt and Textual. A script that needs more than the page allows, such as images of another
-  site, says so with `PageNeeds`, and the app agrees in `WebSettings(page_needs=...)`. A script can
-  also draw the cells of a column of a `RecordTableView`, such as a small curve, with
+  marked with `JS_EVENT`, such as for a click, with `view.emit(name, value)`. The view can hold
+  views of ComposeUI, such as a chart in a card that the user moves: `view.views` gives the script
+  an element for each one. A script can also draw the field of a form row. A subclass of a view of
+  ComposeUI, such as `FormSliderView`, shows as that view on Qt and Textual. A script that needs
+  more than the page allows, such as images of another site, says so with `PageNeeds`, and
+  the app agrees in `WebSettings(page_needs=...)`. A script can also draw the cells
+  of a column of a `RecordTableView`, such as a small curve, with
   `Column(..., web=WebCell("my_app.line", folder=..., script="line.js"))`. Qt and Textual show the
   cell's text. In an `editable` column, the script also changes the value, with
   `cell.set(value)`. Both scripts get `is_dark`, to follow the page's theme. See

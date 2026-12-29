@@ -366,6 +366,15 @@ swaps that the scripts handle.
   widget names those that the script can emit in `data-events`. Each `view.emit` is a post, as a
   click is. It takes its number after the values set before it, which `page.js` sends first. It
   doesn't go again after a post that failed: the app could count a click twice.
+- **The views in a widget.** The renderer draws each in a place of its own (`data-cui-view`), in a
+  hidden store beside the script's element, and the script moves the places. An answer swaps a view
+  by its id, so each place must stay in the page. Before the page's `MutationObserver` does anything
+  else, `keepViews` puts in the store each place that the script took out, and leaves a comment in
+  its stead. The place goes back once the comment is in the page again. The place of a view that the
+  app hides gets `data-cui-view-hidden`: `hidden` is the script's. The observer ignores what a
+  script draws, but not what changes in a place. A layout that is disabled or hidden is swapped with
+  its views. Here, the script's drawing would go: each view is swapped in its place
+  (`refresh_attribute` of `WebWidgetRenderer`).
 - **The server checks each value.** `cattrs` converts it to the type of the field. It converts too
   much: `"3"` and `3.5` give an `int`. So the renderer writes the value as JSON again, and refuses
   the post when the two differ. The answer is 400, whose text `widgets.js` writes in the console.
@@ -397,10 +406,11 @@ swaps that the scripts handle.
   (`heldCell`), names their answers as lost, and asks for them at the release. The focus goes back
   to the drawing after the swap. `data-own-events` on the cell keeps its clicks and its keys from
   the row, until the script fails.
-- **The theme.** Only the page knows it, so `widgets.js` gives `is_dark` itself, and the server
-  refuses a field named `is_dark` or `set`. `page.js` calls `followTheme` when the user picks a
-  theme, and `widgets.js` listens to the browser's preference. A view and an editable cell get
-  an `update`. Another cell has none, so it gets its text back, then a new drawing.
+- **The theme.** Only the page knows it, so `widgets.js` gives `is_dark` itself. The server refuses
+  a field with the name of something that the page gives (`_GIVEN_BY_PAGE`). `page.js` calls
+  `followTheme` when the user picks a theme, and `widgets.js` listens to the browser's preference. A
+  view and an editable cell get an `update`. Another cell has none, so it gets its text back, then a
+  new drawing.
 - **What a script needs beyond the policy.** `page_policy` (`headers.py`) opens the page's policy to
   the app's `WebSettings.page_needs`, once for all its sessions: a browser takes the policy with the
   page, and can't have one per widget. The renderer compares the needs of each `WebWidget` with it.

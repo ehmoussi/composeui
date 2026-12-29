@@ -166,6 +166,7 @@ not in the package: run them from a clone of the repository (see
     - [Fields that the script changes](user-guide/javascript-widgets.md#fields-that-the-script-changes)
     - [Tell the app what the user did](user-guide/javascript-widgets.md#tell-the-app-what-the-user-did)
     - [Keep what the user did in the widget](user-guide/javascript-widgets.md#keep-what-the-user-did-in-the-widget)
+  - [Put views of ComposeUI in the widget](user-guide/javascript-widgets.md#put-views-of-composeui-in-the-widget)
   - [Draw the field of a form row](user-guide/javascript-widgets.md#draw-the-field-of-a-form-row)
     - [Show a widget of ComposeUI on Qt and Textual](user-guide/javascript-widgets.md#show-a-widget-of-composeui-on-qt-and-textual)
   - [Draw the cells of a table](user-guide/javascript-widgets.md#draw-the-cells-of-a-table)

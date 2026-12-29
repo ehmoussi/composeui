@@ -9,6 +9,9 @@ sees: `page.js` posts its value as it does a typed text, one post at a time, bef
 and again when an answer is lost.
 
 A signal that the script emits (`JS_EVENT`) has no element: each `view.emit` is a post of its own.
+
+The views that it holds are drawn as in a layout, each in a place of its own (`data-cui-view`) that
+the script puts where it wants. An answer swaps them by their ids, wherever they are.
 """
 
 from __future__ import annotations
@@ -16,7 +19,18 @@ from __future__ import annotations
 import json
 import logging
 import math
-from typing import TYPE_CHECKING, Any, Final, cast
+import types
+from typing import (
+    TYPE_CHECKING,
+    Annotated,
+    Any,
+    Final,
+    TypeVar,
+    Union,
+    cast,
+    get_args,
+    get_origin,
+)
 from urllib.parse import quote
 
 import attrs
@@ -28,9 +42,16 @@ from composeui.core._views.base import OMIT, view_fields
 from composeui.core.registry import web_widget, web_widget_key
 from composeui.core.view import CONVERTER, FormRowView, View
 from composeui.core.webwidget import JS_EVENT, JS_TWO_WAY
+from composeui.webcore._renderers.containers import WebTabPageRenderer
 from composeui.webcore.markup import Html
 from composeui.webcore.pagefiles import failed_text, is_agreed, log_refused, refused_text
-from composeui.webcore.webrenderer import _WHOLE, UnsupportedEventError, WebRenderer
+from composeui.webcore.webrenderer import (
+    _WHOLE,
+    UnsupportedEventError,
+    WebRenderer,
+    _is_shown,
+    _view_html,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -44,6 +65,8 @@ _LOGGER = logging.getLogger("COMPOSEUI")
 _STATE: Final = ""
 #: the fields of a form row that its script's element follows: its label, and its error
 _ROW_FIELDS: Final = ("label", "log_message", "log_type", "has_form_error")
+#: the fields that the views in the widget follow
+_PASSED_ON: Final = ("is_enabled", "is_visible")
 
 
 class RefusedValueError(UnsupportedEventError):
@@ -66,10 +89,12 @@ class _Fields:
     kept: frozenset[str]
     #: the signals that the script emits, by name: the type of the value of each, or None
     events: dict[str, Any]
+    #: those typed with a view, also an optional one that holds none yet
+    views: frozenset[str]
 
 
 #: what `widgets.js` adds to the `view` of a script: a field of the same name would hide it
-_GIVEN_BY_PAGE: Final = ("emit", "is_dark", "set")
+_GIVEN_BY_PAGE: Final = ("emit", "is_dark", "set", "views")
 
 #: read once per class: a session has a renderer for each view
 _FIELDS: dict[type[View], _Fields] = {}
@@ -114,6 +139,23 @@ def _fields_between(keyed: type[View], key: str | None) -> set[str]:
     return between - declared
 
 
+def _is_view_type(field_type: Any) -> bool:
+    """Tell whether a field of `field_type` holds a view, or can hold one.
+
+    Unlike the function of this name that the study uses, also for a type variable: a generic view
+    can hold a view of any class.
+    """
+    if isinstance(field_type, TypeVar):
+        return any(map(_is_view_type, field_type.__constraints__ or (field_type.__bound__,)))
+    origin, args = get_origin(field_type), get_args(field_type)
+    if origin is Annotated:
+        return _is_view_type(args[0])
+    if origin in {Union, getattr(types, "UnionType", Union)}:  # from Python 3.10
+        return any(map(_is_view_type, args))
+    cls = field_type if origin is None else origin
+    return isinstance(cls, type) and issubclass(cls, View)
+
+
 def _event_type(cls: type[View], signal: attrs.Attribute[Any]) -> Any:
     """Get the type of the value that `signal` emits, or None for a signal without arguments."""
     # a bare `Signal` has none either, as `SignalNoArgs` is before Python 3.11
@@ -137,16 +179,17 @@ def _fields_of(cls: type[View]) -> _Fields:
         given = {field.name for field in view_fields(keyed)}
         base = FormRowView if issubclass(cls, FormRowView) else View
         between = _fields_between(keyed, key)
+        views = frozenset(field.name for field in view_fields(cls) if _is_view_type(field.type))
         kept = frozenset(
             _kept_fields(keyed)
             | between
             | {field.name for field in view_fields(cls) if field.name not in given}
-        )
+        ).difference(views)
         left_out = kept.union(field.name for field in view_fields(base))
         shown = [
             field
             for field in view_fields(cls)
-            if field.name in given - left_out and not field.name.startswith("_")
+            if field.name in given - left_out - views and not field.name.startswith("_")
         ]
         for field in shown:
             if field.name in _GIVEN_BY_PAGE:
@@ -165,6 +208,7 @@ def _fields_of(cls: type[View]) -> _Fields:
                 for field in attrs.fields(cast("type[AttrsInstance]", cls))
                 if field.metadata.get(JS_EVENT) and field.name in known
             },
+            views,
         )
         _FIELDS[cls] = fields
     return fields
@@ -258,6 +302,32 @@ def _plain(data: Any) -> Any:
     return None if isinstance(data, float) and not math.isfinite(data) else data
 
 
+def _views_of(view: View, names: frozenset[str]) -> dict[str, View]:
+    """Get the views in the fields `names` of `view`, which its script puts in its widget.
+
+    Also those that a subclass adds, unlike its data (`_Fields.kept`): they are there to be shown.
+    """
+    views = {
+        field.name: held
+        for field in view_fields(type(view))
+        if field.name in names and isinstance(held := getattr(view, field.name), View)
+    }
+    if len(views) > 0 and isinstance(view, FormRowView):
+        msg = f"{type(view).__name__} holds views: the script of a form row can't show them"
+        raise TypeError(msg)
+    if any(all(held is not found for found in views.values()) for held in view.children_views):
+        msg = (
+            f"{type(view).__name__} holds views in a list, or in a field that isn't typed with a"
+            " view: its script shows only those in fields of their own"
+        )
+        raise TypeError(msg)
+    # one with a renderer of its own, such as a script's, needs no tabs around it
+    if any(isinstance(held.renderer, WebTabPageRenderer) for held in views.values()):
+        msg = f"{type(view).__name__} holds a TabPage, which only the tabs of a TabView can show"
+        raise TypeError(msg)
+    return {name: held for name, held in views.items() if not name.startswith("_")}
+
+
 class WebWidgetRenderer(WebRenderer[View]):
     _role = "web_widget"
     is_labelable = False
@@ -265,10 +335,8 @@ class WebWidgetRenderer(WebRenderer[View]):
 
     def __init__(self, view: View) -> None:
         super().__init__(view)
-        if len(view.children_views) > 0:
-            msg = f"{type(view).__name__} holds views: its script can't show them"
-            raise TypeError(msg)
         fields = _fields_of(type(view))
+        self._views = _views_of(view, fields.views)
         self._fields = fields.shown
         self._kept = fields.kept
         self._events = fields.events
@@ -286,6 +354,23 @@ class WebWidgetRenderer(WebRenderer[View]):
             self._refresh_dispatcher.update(dict.fromkeys(_ROW_FIELDS, self._mark_dirty))
 
     @override
+    def render(self) -> None:
+        super().render()
+        self._adopt(self._view.children_views)
+
+    @override
+    def shows(self, child: WebRenderer[Any]) -> bool:
+        return self._is_agreed and any(
+            child._view is view  # noqa: SLF001 (a renderer of this backend)
+            for view in self._views.values()
+        )
+
+    @override
+    def passes_events(self, child: WebRenderer[Any]) -> bool:
+        # the page never shows a view of a private field, but a crafted post can name it
+        return child.is_drawn_apart or self.shows(child)
+
+    @override
     def refresh_attribute(self, attr_name: str, value: Any) -> None:
         if attr_name in self._kept:  # the script draws nothing of it
             return
@@ -296,6 +381,11 @@ class WebWidgetRenderer(WebRenderer[View]):
         else:
             self._mark_state()
         super().refresh_attribute(attr_name, value)
+        if attr_name in _PASSED_ON:
+            # the views in it are disabled or hidden too. No answer swaps the widget with them, as
+            # it does a layout: what the script drew around them would go
+            for child in self.children:
+                child.refresh_attribute(attr_name, getattr(child._view, attr_name))  # noqa: SLF001 (a renderer of this backend)
 
     @override
     def show_again(self, parts: Mapping[str, Any] = _WHOLE) -> None:
@@ -328,7 +418,7 @@ class WebWidgetRenderer(WebRenderer[View]):
         return Html(
             '<div {root}{row}><div data-web-widget="{widget_id}"{files}></div>'
             '<div role="alert" class="alert alert-error alert-soft"{hidden}>{failed}</div>'
-            "{parts}</div>"
+            "{parts}{views}</div>"
         ).format(
             root=self._root_attributes(oob=False),
             # a group, as a script can draw several controls: the row's label names it
@@ -340,6 +430,21 @@ class WebWidgetRenderer(WebRenderer[View]):
             parts=Markup("").join(
                 self._part_html(name, oob=False) for name in (_STATE, *self._fields)
             ),
+            views=self._views_html() if has_agreement else "",
+        )
+
+    def _views_html(self) -> Markup:
+        """Get the views that it holds, hidden until the script puts each in its widget."""
+        places = [
+            Html('<div data-cui-view="{}">{}</div>').format(name, _view_html(view))
+            for name, view in self._views.items()
+            # the page draws a dialog at its end, whatever holds it
+            if _is_shown(view) and not getattr(view.renderer, "is_drawn_apart", False)
+        ]
+        if len(places) == 0:
+            return Markup()
+        return Html('<div data-cui-views class="mt-6 flex flex-col gap-6" hidden>{}</div>').format(
+            Markup("").join(places)
         )
 
     @property
