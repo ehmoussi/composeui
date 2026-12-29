@@ -1213,6 +1213,20 @@ def test_a_map_draws_its_areas_under_its_points_and_a_click_selects_one(browser:
         assert drawn.evaluate("canvas => canvas.isConnected")
 
 
+def test_a_click_held_on_a_map_still_acts(browser: Browser) -> None:
+    app = WebApplication(build_main_view=AreasMapMainView).create_starlette_app()
+    with _serve(app) as url, browser.new_context(base_url=url) as context:
+        page = context.new_page()
+        page.goto("/")
+        region = page.get_by_role("region", name="Districts")
+        expect(region).to_have_attribute("aria-busy", "false")
+        bounds = region.bounding_box()
+        assert bounds is not None
+        x, y = bounds["x"] + bounds["width"] / 2, bounds["y"] + bounds["height"] / 2
+        page.mouse.click(x + 80, y, delay=600)
+        expect(page.get_by_text("Selected: east", exact=True)).to_be_visible()
+
+
 def test_a_map_asks_for_the_outlines_that_another_tab_of_its_session_got(browser: Browser) -> None:
     app = WebApplication(build_main_view=AreasMapMainView).create_starlette_app()
     with _serve(app) as url, browser.new_context(base_url=url) as context:

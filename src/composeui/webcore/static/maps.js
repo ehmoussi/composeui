@@ -287,6 +287,9 @@
     var timer;
     var map = new deck.Deck({
       parent: box, width: "100%", height: "100%",
+      /* deck.gl drops a click held for more than 250 ms: it looks for what is under the pointer
+         as the press starts, and prepares the graphics card the first time, which can take longer */
+      eventRecognizerOptions: {click: {time: 2000}},
       views: view(),
       initialViewState: shownState(state),
       layers: layers(),
