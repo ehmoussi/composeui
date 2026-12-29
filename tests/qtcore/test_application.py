@@ -55,19 +55,19 @@ _APP = textwrap.dedent(
 
     @cui.define_view
     class TextTab(cui.TabPage):
-        title = "Text"
+        title: str = "Text"
         text: cui.LabelView = cui.child(cui.LabelView, text="Speed")
 
 
     @cui.define_view
     class DialTab(cui.TabPage):
-        title = "Dial"
+        title: str = "Dial"
         dial: DialView = cui.child(DialView)
 
 
     @cui.define_view
     class BrokenTab(cui.TabPage):
-        title = "Broken"
+        title: str = "Broken"
         dial: BrokenView = cui.child(BrokenView)
 
 

@@ -206,9 +206,9 @@ table = cui.TableView(
 dialog = cui.ContentDialogView(title="Remove files", content=table, width=cui.PageWidth.WIDE)
 ```
 
-A subclass gives its default with the type: `width: cui.PageWidth = cui.PageWidth.WIDE`. Without
-the type, the dialog stays narrow. Only a [page or a main view](organizing-the-window.md#page-width)
-sets its `width` without the type.
+A subclass gives its default with the type: `width: cui.PageWidth = cui.PageWidth.WIDE` (see
+[Change a default in a subclass](../user-guide/building-views.md#change-a-default-in-a-subclass)).
+Only a [page or a main view](organizing-the-window.md#page-width) sets its `width` without the type.
 
 The dialog never gets wider than the window: on a phone, a wide table still scrolls sideways. A
 `DialogView`, a message or a question, has no `width`. On Qt and Textual, `width` changes nothing.

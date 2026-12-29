@@ -98,6 +98,32 @@ and the status bar.
   app has catalogs, the text shows as written. See
   [Translating the app](translation.md).
 
+### Change a default in a subclass
+
+To give a field of a view another default, declare the field again in a subclass, with its type:
+
+```python
+from typing import Optional
+
+import composeui as cui
+
+
+@cui.define_view
+class AgeInput(cui.IntInputView):
+    maximum: Optional[int] = 120
+
+
+print(AgeInput().maximum)  # 120
+```
+
+- **Without the type,** `maximum = 120` raises a `TypeError` as Python reads the class. The message
+  gives the type to write. A method or a property with the name of a field raises it too.
+- **Without `@cui.define_view`,** a class that gives its fields a default raises a `TypeError` when
+  the app builds the view.
+- **A class variable needs no type.** It is not a field: each view of the class has the same value.
+  Examples are the `app_title` of a main view, the `route` and `width` of a page, and the
+  `align` of a row.
+
 ## Data of a view
 
 A view can keep data that no widget shows, such as a count or the id of the record being edited.
