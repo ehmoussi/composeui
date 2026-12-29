@@ -409,7 +409,9 @@ class WebWidgetRenderer(WebRenderer[View]):
         key, widget = self._key, self._widget
         has_agreement = self._is_agreed
         if not has_agreement:
-            log_refused(type(self._view).__name__, key, widget.needs, self._agreed_needs)
+            log_refused(
+                f"{type(self._view).__name__} doesn't show", key, widget.needs, self._agreed_needs
+            )
         # without its files, the page's script leaves the message in the widget's place
         files = files_html(key, widget) + Markup(' aria-busy="true"')
         if len(self._events) > 0:

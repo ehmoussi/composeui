@@ -1258,7 +1258,7 @@ class WebTableRenderer(WebFilterBarRenderer[TableViewLike]):
             if is_agreed(cell.needs, agreed):
                 scripts[column] = files_html(cell.key, cell)
             else:  # the cells show their text
-                log_refused(f"The WebCell {cell.key!r}", cell.key, cell.needs, agreed)
+                log_refused(f"The WebCell {cell.key!r} doesn't show", cell.key, cell.needs, agreed)
         return scripts
 
     def _check_all_html(self, column: int) -> Markup:

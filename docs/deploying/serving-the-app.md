@@ -181,9 +181,10 @@ tell the browser what the page may do. When users open the app at a name, set `a
 - **The page runs only the app's own script files.** The same `Content-Security-Policy`
   refuses inline scripts and code that htmx would evaluate. If a text ever got past the
   escaping, the browser would not run it. The page loads scripts, styles, and images only
-  from the app. It allows inline `style` attributes, which run no code. A widget with a script of
-  its own can need more, such as images of another site. The page allows only what the app agrees to
-  in `WebSettings(page_needs=...)` (see
+  from the app. A map also asks OpenStreetMap for its tiles. The page allows inline `style`
+  attributes, which run no code. A widget with a script of its own, or a map with another
+  `TileServer`, can need more, such as images of another site. The page allows only what the app
+  agrees to in `WebSettings(page_needs=...)` (see
   [Ask for what the page refuses](../user-guide/javascript-widgets.md#ask-for-what-the-page-refuses)).
 - **Other headers.** Every response also sends `X-Content-Type-Options: nosniff`, so the
   browser keeps to the content type of each file, and `Referrer-Policy: same-origin`, so the

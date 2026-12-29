@@ -197,7 +197,7 @@ def _earthquakes_application_setup() -> None:
 def _earthquakes_application(
     main_view: earthquakes_application.EarthquakesApplication, _model: Optional[Model]
 ) -> None:
-    main_view.pages.overview.overview.locations.tiles = False
+    main_view.pages.overview.overview.locations.background = None
     main_view.loaded.emit()  # as the app's start does
     main_view.jobs.wait()
     main_view.pages.navigate("sequences")

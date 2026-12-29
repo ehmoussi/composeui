@@ -2,14 +2,19 @@
 
 from __future__ import annotations
 
+import http.server
+import re
+import threading
+from contextlib import contextmanager
 from typing import TYPE_CHECKING
 
 import attrs
 import pytest
-from qtpy.QtCore import QEvent, QObject, QPoint, QPointF, Qt, QUrl
-from qtpy.QtGui import QMouseEvent
+from qtpy.QtCore import QBuffer, QByteArray, QEvent, QIODevice, QObject, QPoint, QPointF, Qt, QUrl
+from qtpy.QtGui import QColor, QImage, QMouseEvent
 from qtpy.QtQml import QQmlExpression
 from qtpy.QtWidgets import QApplication
+from typing_extensions import override
 
 from composeui.core.colorscale import ColorScale
 from composeui.core.registry import RendererType
@@ -18,8 +23,10 @@ from composeui.core.view import (
     MapMarker,
     MapPoint,
     MapView,
+    TileServer,
 )
 from composeui.qtcore.qtrenderer import QtWidgetRenderer
+from composeui.qtcore.widgets import qmap
 from composeui.qtcore.widgets.qmap import QMap
 from tests.maps import (
     HEXAGON,
@@ -30,6 +37,9 @@ from tests.maps import (
 )
 
 if TYPE_CHECKING:
+    from collections.abc import Generator
+    from pathlib import Path
+
     from pytestqt.qtbot import QtBot
 
 
@@ -117,7 +127,7 @@ def test_map_draws_its_points_in_order_by_value_and_radius_under_their_text(
     qtbot: QtBot,
 ) -> None:
     view = MapView(
-        tiles=False,
+        background=None,
         zoom=12,
         center=MapPoint(latitude=48.86, longitude=2.35),
         points=[
@@ -172,7 +182,7 @@ def test_map_draws_its_points_in_order_by_value_and_radius_under_their_text(
 
 def test_map_draws_opaque_points_in_the_colors_of_the_legend(qtbot: QtBot) -> None:
     view = MapView(
-        tiles=False,
+        background=None,
         zoom=12,
         center=MapPoint(latitude=48.86, longitude=2.35),
         points=[MapMarker(latitude=48.86, longitude=2.35, value=0, radius=16)],
@@ -393,7 +403,7 @@ def _box_area(west: float, east: float, text: str = "") -> MapArea:
 
 
 def test_a_map_fits_the_areas_that_come_and_then_a_point_beside_them(qtbot: QtBot) -> None:
-    view = MapView(tiles=False)
+    view = MapView(background=None)
     widget = _shown_map(qtbot, view)
     view.areas = [_box_area(10, 20)]
     assert widget.root.property("longitude") == pytest.approx(15)
@@ -404,7 +414,9 @@ def test_a_map_fits_the_areas_that_come_and_then_a_point_beside_them(qtbot: QtBo
 def test_a_map_without_points_paints_and_names_the_areas_that_replace_others(
     qtbot: QtBot,
 ) -> None:
-    view = MapView(tiles=False, center=MapPoint(latitude=0, longitude=0), zoom=4, area_opacity=1)
+    view = MapView(
+        background=None, center=MapPoint(latitude=0, longitude=0), zoom=4, area_opacity=1
+    )
     view.areas = [_box_area(1, 20, "Before")]
     widget = _shown_map(qtbot, view)
     qtbot.waitUntil(lambda: _map_color(widget, 100) == "#2563eb")
@@ -420,7 +432,9 @@ def test_a_map_without_points_paints_and_names_the_areas_that_replace_others(
 
 
 def test_the_areas_follow_a_center_moved_on_one_axis(qtbot: QtBot) -> None:
-    view = MapView(tiles=False, center=MapPoint(latitude=0, longitude=0), zoom=4, area_opacity=1)
+    view = MapView(
+        background=None, center=MapPoint(latitude=0, longitude=0), zoom=4, area_opacity=1
+    )
     view.areas = [_box_area(-5, 5)]
     widget = _shown_map(qtbot, view)
     qtbot.waitUntil(lambda: _map_color(widget, 0) == "#2563eb")
@@ -434,7 +448,7 @@ def test_the_areas_follow_a_center_moved_on_one_axis(qtbot: QtBot) -> None:
 
 def test_a_map_paints_an_area_on_both_sides_of_the_date_line(qtbot: QtBot) -> None:
     ring = [(178, -1), (182, -1), (182, 1), (178, 1)]
-    view = MapView(tiles=False, areas=[MapArea(polygons=[[ring]])], area_opacity=1)
+    view = MapView(background=None, areas=[MapArea(polygons=[[ring]])], area_opacity=1)
     widget = _shown_map(qtbot, view)
     qtbot.waitUntil(lambda: _map_color(widget, 100) == "#2563eb")
     assert _map_color(widget, -100) == "#2563eb"
@@ -442,7 +456,7 @@ def test_a_map_paints_an_area_on_both_sides_of_the_date_line(qtbot: QtBot) -> No
 
 def test_map_draws_its_points_in_the_order_of_the_list(qtbot: QtBot) -> None:
     view = MapView(
-        tiles=False,
+        background=None,
         zoom=12,
         center=MapPoint(latitude=48.86, longitude=2.35),
         points=[
@@ -461,7 +475,7 @@ def test_map_draws_its_points_in_the_order_of_the_list(qtbot: QtBot) -> None:
 def test_map_shows_the_text_of_points_that_change_under_the_pointer(qtbot: QtBot) -> None:
     point = MapMarker(latitude=48.86, longitude=2.35, radius=16)
     view = MapView(
-        tiles=False, zoom=12, center=MapPoint(latitude=48.86, longitude=2.35), points=[point]
+        background=None, zoom=12, center=MapPoint(latitude=48.86, longitude=2.35), points=[point]
     )
     widget = _shown_map(qtbot, view)
     middle = widget.map.width() // 2
@@ -493,7 +507,7 @@ def test_map_shows_the_text_of_points_that_change_under_the_pointer(qtbot: QtBot
 
 
 def test_map_fits_late_points_and_resizes_until_the_user_chooses_a_viewport(qtbot: QtBot) -> None:
-    view = MapView(tiles=False)
+    view = MapView(background=None)
     events: list[tuple[MapPoint | None, float | None]] = []
     view.viewport_changed.connect(lambda: events.append((view.center, view.zoom)))
     view.render(RendererType.QT)
@@ -551,7 +565,7 @@ def test_map_fits_late_points_and_resizes_until_the_user_chooses_a_viewport(qtbo
 
 def test_map_of_the_world_keeps_the_longitude_chosen_in_the_middle(qtbot: QtBot) -> None:
     view = MapView(
-        tiles=False,
+        background=None,
         points=[MapPoint(latitude=0, longitude=lon) for lon in (-80, 0, 100, 140)],
     )
     widget = _shown_map(qtbot, view)
@@ -576,8 +590,69 @@ def test_map_of_the_world_keeps_the_longitude_chosen_in_the_middle(qtbot: QtBot)
 
 
 def test_an_unloaded_qml_map_reports_a_deployment_error(qtbot: QtBot) -> None:
-    widget = QMap("ComposeUI test", tiles=False)
+    widget = QMap("ComposeUI test", None)
     qtbot.addWidget(widget)
     widget.map.setSource(QUrl())
     with pytest.raises(RuntimeError, match="Cannot load the Qt Location map"):
         _ = widget.root
+
+
+@contextmanager
+def _tile_server(color: str) -> Generator[TileServer, None, None]:
+    """Serve tiles of one color on this machine."""
+    image = QImage(256, 256, QImage.Format.Format_RGB32)
+    image.fill(QColor(color))
+    content = QByteArray()
+    buffer = QBuffer(content)
+    buffer.open(QIODevice.OpenModeFlag.WriteOnly)
+    # PySide takes a text, not the bytes of its stubs
+    image.save(buffer, "PNG")  # type: ignore[call-overload]  # ty: ignore[no-matching-overload]
+    tile = bytes(content.data())
+
+    class Handler(http.server.BaseHTTPRequestHandler):
+        def do_GET(self) -> None:
+            is_tile = re.fullmatch(r"/maps/\d+/\d+/\d+\.png\?key=a1", self.path) is not None
+            self.send_response(200 if is_tile else 404)
+            self.end_headers()
+            if is_tile:
+                self.wfile.write(tile)
+
+        @override
+        def log_message(self, format: str, *args: object) -> None:
+            pass
+
+    with http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler) as server:
+        thread = threading.Thread(target=server.serve_forever)
+        thread.start()
+        try:
+            address = f"http://127.0.0.1:{server.server_port}/maps/{{z}}/{{x}}/{{y}}.png?key=a1"
+            yield TileServer(address, attribution=f"© <b>{color}</b>")
+        finally:
+            server.shutdown()
+            thread.join()
+
+
+def test_a_map_shows_the_tiles_of_its_server_not_those_kept_of_another(
+    qtbot: QtBot, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(qmap, "_tiles_cache", lambda: tmp_path)
+    with _tile_server("#ff0000") as red, _tile_server("#0000ff") as blue:
+        view = MapView(center=MapPoint(latitude=0, longitude=0), zoom=3, background=red)
+        view.render(RendererType.QT)
+        assert isinstance(view.renderer, QtWidgetRenderer)
+        widget = view.renderer.qt_object
+        assert isinstance(widget, QMap)
+        qtbot.addWidget(widget)
+        widget.resize(640, 440)
+        widget.show()
+
+        def shows(color: str) -> None:
+            image = widget.map.grabFramebuffer()
+            assert image.pixelColor(widget.map.rect().center()).name() == color
+            label = widget.root.findChild(QObject, "attributionLabel")
+            assert label is not None
+            assert label.property("text") == f"© <b>{color}</b>"
+
+        qtbot.waitUntil(lambda: shows("#ff0000"), timeout=20_000)
+        view.background = blue
+        qtbot.waitUntil(lambda: shows("#0000ff"), timeout=20_000)

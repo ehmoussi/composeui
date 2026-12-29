@@ -20,10 +20,12 @@ pytest.importorskip("httpx2" if sys.version_info >= (3, 11) else "httpx")
 
 from composeui.core._views import meshes
 from composeui.core._views.graphics import MapMarks, map_marks
+from composeui.core.application import WebSettings
 from composeui.core.chartcolors import SERIES_COLORS
 from composeui.core.colorscale import ColorScale, SymlogSpacing
 from composeui.core.hexagons import HexagonGrid
 from composeui.core.view import (
+    OPEN_STREET_MAP,
     ButtonView,
     CameraPreset,
     CameraSide,
@@ -43,11 +45,13 @@ from composeui.core.view import (
     OtherCells,
     PageView,
     Router,
+    TileServer,
     UndeformedEdges,
     UndeformedSurface,
     child,
     define_view,
 )
+from composeui.core.webwidget import PageNeeds
 from composeui.webcore._renderers import graphics
 from composeui.webcore.order import LOST_HEADER, PAGE_HEADER, SHOWN_HEADER
 from composeui.webcore.rendertarget import call_in_session
@@ -92,7 +96,7 @@ def test_map_http_updates_events_and_tile_attribution() -> None:
         assert data_map is not None
         spec = json.loads(data_map)
         assert _map_part(response.text, widget, "places")[0] == [[-73.98, 40.73]]
-        assert spec["tiles"] is False
+        assert spec["tiles"] is None
         move = {"event": "viewport", "number": str(spec["number"]), "zoom": "12"}
         assert "OpenStreetMap contributors" not in figure.text
         response = client.post(
@@ -112,10 +116,39 @@ def test_map_http_updates_events_and_tile_attribution() -> None:
             data={"event": "click", "latitude": "48.86", "longitude": "2.35"},
         )
         assert "Clicked 48.86, 2.35" in response.text
-        view.map.tiles = True
+        view.map.background = OPEN_STREET_MAP
         response = client.get("/")
         assert "© OpenStreetMap contributors" in response.text
         assert 'href="https://www.openstreetmap.org/copyright"' in response.text
+
+
+_EXAMPLE_TILES = "https://tiles.example.org/{z}/{x}/{y}.png?key=a1"
+
+
+def test_a_map_shows_the_tiles_and_the_attribution_of_the_app_s_server() -> None:
+    view = MapMainView()
+    view.map.background = TileServer(_EXAMPLE_TILES, attribution="© <b>Example</b>")
+    settings = WebSettings(page_needs=PageNeeds(data_from=["https://tiles.example.org"]))
+    app = WebApplication(build_main_view=lambda: view, settings=settings)
+    with _Browser(app.create_starlette_app()) as client:
+        text = client.get("/").text
+        assert _map_spec(text, _widget_id(view.map.renderer))["tiles"] == _EXAMPLE_TILES
+        assert "© &lt;b&gt;Example&lt;/b&gt;" in text
+
+
+def test_a_map_asks_no_tile_of_a_server_that_the_app_did_not_agree_to(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    view = MapMainView()
+    view.map.background = TileServer(
+        "https://refused.example.org/{z}/{x}/{y}.png", attribution="© Example"
+    )
+    app = WebApplication(build_main_view=lambda: view)
+    with _Browser(app.create_starlette_app()) as client:
+        text = client.get("/").text
+        assert _map_spec(text, _widget_id(view.map.renderer))["tiles"] is None
+        assert "© Example" not in text
+    assert "page_needs=cui.PageNeeds(data_from=['https://refused.example.org'])" in caplog.text
 
 
 def _map_part(text: str, widget: str, name: str) -> tuple[Any, int]:
@@ -185,7 +218,7 @@ class _PlacesPage(PageView):
     route = "places"
     page_title = "Places"
 
-    map: MapView = child(MapView, title="Places", tiles=False)
+    map: MapView = child(MapView, title="Places", background=None)
 
 
 @define_view

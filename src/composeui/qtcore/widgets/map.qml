@@ -85,7 +85,12 @@ Item {
         tip.x = Math.min(position.x + 12, Math.max(0, width - tip.width))
         tip.y = Math.min(position.y + 12, Math.max(0, height - tip.height))
     }
-    property bool tiles: true
+    // the address of the tiles, where %z, %x and %y stand for a tile; "": the map has none
+    property string tilesAddress: ""
+    // where the tiles are kept on the disk
+    property string tilesFolder: ""
+    // whose tiles they are
+    property string attribution: ""
     property real latitude: 0
     property real longitude: 0
     property alias zoom: map.zoomLevel
@@ -119,13 +124,14 @@ Item {
         id: map
         center: QtPositioning.coordinate(root.latitude, root.longitude)
         anchors.fill: parent
-        visible: root.tiles
-        copyrightsVisible: root.tiles
+        visible: root.tilesAddress !== ""
+        // Qt's own reads the text as HTML, after a "Map ©"
+        copyrightsVisible: false
         color: "#e5e7eb"
         plugin: tilePlugin
         onSupportedMapTypesChanged: {
             // The custom host is the last map type; never select a provider repository URL.
-            if (root.tiles && supportedMapTypes.length)
+            if (root.tilesAddress !== "" && supportedMapTypes.length)
                 activeMapType = supportedMapTypes[supportedMapTypes.length - 1]
         }
         onCenterChanged: overlay.requestPaint()
@@ -134,17 +140,12 @@ Item {
     }
     Plugin {
         id: tilePlugin
-        name: root.tiles ? "osm" : "itemsoverlay"
+        name: root.tilesAddress !== "" ? "osm" : "itemsoverlay"
         PluginParameter { name: "osm.useragent"; value: mapUserAgent }
         PluginParameter { name: "osm.mapping.providersrepository.disabled"; value: true }
-        PluginParameter {
-            name: "osm.mapping.custom.host"
-            value: "https://tile.openstreetmap.org/"
-        }
-        PluginParameter {
-            name: "osm.mapping.custom.mapcopyright"
-            value: "© OpenStreetMap contributors"
-        }
+        PluginParameter { name: "osm.mapping.custom.host"; value: root.tilesAddress }
+        // its name for a tile doesn't tell the server: one folder would mix the tiles of several
+        PluginParameter { name: "osm.mapping.cache.directory"; value: root.tilesFolder }
         PluginParameter { name: "osm.mapping.prefetching_style"; value: "NoPrefetching" }
     }
     Item {
@@ -240,6 +241,22 @@ Item {
         }
         onWidthChanged: requestPaint()
         onHeightChanged: requestPaint()
+    }
+    Rectangle {
+        visible: root.attribution !== ""
+        anchors.left: parent.left
+        anchors.bottom: parent.bottom
+        width: owner.implicitWidth + 8
+        height: owner.implicitHeight + 4
+        color: "#ccffffff"
+        Text {
+            id: owner
+            objectName: "attributionLabel"
+            anchors.centerIn: parent
+            textFormat: Text.PlainText
+            text: root.attribution
+            color: "#1f2937"
+        }
     }
     Rectangle {
         id: tip

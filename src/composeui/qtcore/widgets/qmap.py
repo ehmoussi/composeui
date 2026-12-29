@@ -2,10 +2,11 @@
 
 from __future__ import annotations
 
+import hashlib
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Optional
 
-from qtpy.QtCore import QObject, Qt, QUrl, Slot
+from qtpy.QtCore import QObject, QStandardPaths, Qt, QUrl, Slot
 from qtpy.QtCore import Signal as QtSignal
 from qtpy.QtQuickWidgets import QQuickWidget
 from qtpy.QtWidgets import QLabel, QVBoxLayout, QWidget
@@ -23,6 +24,17 @@ if TYPE_CHECKING:
     from qtpy.QtQuick import QQuickItem
 
     from composeui.core._views.mapareas import MapArea
+    from composeui.core._views.mapbackground import TileServer
+
+
+def _tiles_folder(address: str) -> str:
+    """Get where Qt keeps the tiles of this address on the disk, apart from another server's."""
+    return str(_tiles_cache() / hashlib.blake2b(address.encode(), digest_size=8).hexdigest())
+
+
+def _tiles_cache() -> Path:
+    caches = QStandardPaths.writableLocation(QStandardPaths.StandardLocation.GenericCacheLocation)
+    return Path(caches) / "composeui" / "tiles"
 
 
 class _MapCanvas(QQuickWidget):
@@ -58,7 +70,7 @@ class QMap(QWidget):
     #: the latitude and the longitude of a click, and the index of the point under it, -1 for none
     clicked = QtSignal(float, float, int)
 
-    def __init__(self, user_agent: str, *, tiles: bool) -> None:
+    def __init__(self, user_agent: str, background: TileServer | None) -> None:
         super().__init__()
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
@@ -76,20 +88,32 @@ class QMap(QWidget):
         layout.addWidget(self.legend)
         self._finder = _AreaFinder(self)
         self.map.rootContext().setContextProperty("areaFinder", self._finder)
-        self._settings: tuple[str, bool] | None = None
-        self.configure(user_agent, tiles=tiles)
+        self._settings: tuple[str, TileServer | None] | None = None
+        self.configure(user_agent, background)
 
-    def configure(self, user_agent: str, *, tiles: bool) -> bool:
+    def configure(self, user_agent: str, background: TileServer | None) -> bool:
         """Load the component with its tile settings, which Qt's plugin reads only once.
 
         Return whether it loaded the component again, which then shows no point and no area.
         """
-        if self._settings == (user_agent, tiles):
+        if self._settings == (user_agent, background):
             return False
-        self._settings = (user_agent, tiles)
+        self._settings = (user_agent, background)
         self.map.setSource(QUrl())
         self.map.rootContext().setContextProperty("mapUserAgent", user_agent)
-        self.map.setInitialProperties({"tiles": tiles})
+        if background is None:
+            self.map.setInitialProperties({})
+        else:
+            address = background.address
+            for name in "zxy":
+                address = address.replace(f"{{{name}}}", f"%{name}")
+            self.map.setInitialProperties(
+                {
+                    "tilesAddress": address,
+                    "tilesFolder": _tiles_folder(background.address),
+                    "attribution": background.attribution,
+                }
+            )
         self.map.setSource(QUrl.fromLocalFile(str(Path(__file__).with_name("map.qml"))))
         self.root.viewportMoved.connect(self.viewport_moved)
         self.root.clicked.connect(self.clicked)

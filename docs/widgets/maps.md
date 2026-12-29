@@ -72,8 +72,8 @@ class PickupsMainView(cui.MainView):
 - **State.** The [study](../user-guide/core-concepts.md#studies) saves `center` and `zoom`, and a
   saved `None` fits the points and the areas again. It also saves `selected_keys` (see
   [Select points](#select-points)). The study does not save `points`, `areas`, `selection_mode`,
-  `world_longitude`, `height`, `tiles`, `user_agent`, or the title. After a study opens, build the
-  points and the areas again from the model: the automatic fit follows them.
+  `world_longitude`, `height`, `background`, `user_agent`, or the title. After a study opens, build
+  the points and the areas again from the model: the automatic fit follows them.
 
 ## Points that carry data
 
@@ -423,8 +423,55 @@ this way, in about 2,250 hexagons. This screenshot uses made-up rows:
 
 The map draws the streets from the standard raster tiles of OpenStreetMap,
 `https://tile.openstreetmap.org/{z}/{x}/{y}.png`. They need no API key, but they need
-internet access. Set `tiles=False` to draw only the points and the areas, with no tile
+internet access. Set `background=None` to draw only the points and the areas, with no tile
 requests.
+
+### Another tile server
+
+For a company's own server, a network without internet access, or another style of map, set
+`background` to a `TileServer`:
+
+```python
+import composeui as cui
+
+
+@cui.define_view
+class PumpsMainView(cui.MainView):
+    app_title = "Pumps"
+    extension = ".pumps"
+
+    pumps: cui.MapView = cui.child(
+        cui.MapView,
+        points=[cui.MapPoint(latitude=48.86, longitude=2.35)],
+        background=cui.TileServer(
+            "https://tiles.example.org/{z}/{x}/{y}.png", attribution="© Example"
+        ),
+    )
+
+
+if __name__ == "__main__":
+    needs = cui.PageNeeds(data_from=["https://tiles.example.org"])
+    cui.run(PumpsMainView, web_settings=cui.WebSettings(page_needs=needs))
+```
+
+- **The address.** It holds `{z}`, `{x}` and `{y}` once each: the zoom, the column and the row of a
+  tile. Another address raises `ValueError`. The server gives images of 256 x 256 pixels, in the
+  tiles of OpenStreetMap, for the zooms from 0 to 19. Vector tiles do not show.
+- **The attribution.** The map shows it as plain text. On the web, `attribution_url` makes it a
+  link.
+- **The page's agreement.** On the web, the browser asks the server itself. The page refuses other
+  sites, so the app agrees to the server in
+  [`WebSettings.page_needs`](../user-guide/javascript-widgets.md#ask-for-what-the-page-refuses).
+  Without this, the map shows no tiles, and the log gives the line to write.
+- **What the server allows.** On the web, the server must let other sites read its tiles, with the
+  header `Access-Control-Allow-Origin` (CORS). A page served over HTTPS needs a tile server over
+  HTTPS too.
+- **A key in the address.** The browser shows it to the user. Use a key that the server limits to
+  the address of your app.
+- **Tiles kept on the disk.** Qt keeps the tiles of each address apart, in the cache folder of the
+  user.
+
+### The policy of OpenStreetMap
 
 Follow the
 [tile usage policy of OpenStreetMap](https://operations.osmfoundation.org/policies/tiles/):
@@ -440,7 +487,7 @@ Follow the
 
 The tile server receives the IP address of the user and the area of the map that it shows. The
 points and the areas are drawn on the user's machine, and are never sent to the tile server.
-ComposeUI has no offline street map yet, and no other tile server.
+ComposeUI has no offline street map yet.
 
 ## What each backend draws
 

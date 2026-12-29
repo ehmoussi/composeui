@@ -90,7 +90,8 @@ class PageNeeds:
     with the same in `WebSettings.page_needs`. A site is an address without a path, such as
     ``"https://tiles.example.org"``. ``"https://*.example.org"`` names every site under
     ``example.org``. The app agrees to each site as the widget writes it. What the app agrees to
-    holds for the whole page, not for one widget.
+    holds for the whole page, not for one widget. A `MapView` with a `TileServer` needs its
+    `site` in `data_from`.
     """
 
     #: the sites whose images the page can show

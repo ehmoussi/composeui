@@ -158,9 +158,11 @@
         zoom: (spec.zoom === null ? fittedMapZoom(element, spec.span) : spec.zoom) - 1
       };
     }
-    function tilesLayer() {
+    /** @param {string} address */
+    function tilesLayer(address) {
       return new deck.TileLayer({
-        id: "streets", data: "https://tile.openstreetmap.org/{z}/{x}/{y}.png",
+        /* the address: deck.gl keeps the tiles that a layer of the same id holds */
+        id: "streets-" + address, data: address,
         tileSize: 256, minZoom: 0, maxZoom: 19,
         maxCacheSize: 128,
         onViewportLoad: function () { element.setAttribute("aria-busy", "false"); },
@@ -299,7 +301,7 @@
       });
     }
     /* the same layers as long as they show the same: the first holds the tiles loaded */
-    var tiles = spec.tiles ? tilesLayer() : null;
+    var tiles = spec.tiles === null ? null : tilesLayer(spec.tiles);
     readParts();
     var points = pointsLayer();
     var areas = areasLayers();
@@ -354,7 +356,7 @@
       /* deck.gl makes its parent a stop of Tab: the region around it is one, which takes the keys */
       onLoad: function () { box.removeAttribute("tabindex"); },
       onAfterRender: function () {
-        if (!spec.tiles) element.setAttribute("aria-busy", "false");
+        if (spec.tiles === null) element.setAttribute("aria-busy", "false");
       },
       /** @param {{viewState: MapState, interactionState?: Record<string, boolean>}} event */
       onViewStateChange: function (event) {
@@ -446,7 +448,7 @@
       element.appendChild(box);
       spec = mapSpec(element);
       if (spec.tiles !== last.tiles) {
-        tiles = spec.tiles ? tilesLayer() : null;
+        tiles = spec.tiles === null ? null : tilesLayer(spec.tiles);
         element.setAttribute("aria-busy", "true");
       }
       /* the text of a point or an area that may be gone: the pointer's next move shows the one

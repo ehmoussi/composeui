@@ -57,6 +57,7 @@ from composeui.core.signal import Signal
 from composeui.core.sqlitemodel import DatabaseModel, SqliteDatabase, SqliteTable, shared, table
 from composeui.core.view import (
     FILL,
+    OPEN_STREET_MAP,
     STRETCH,
     ActionView,
     Axis,
@@ -141,6 +142,7 @@ from composeui.core.view import (
     TabPage,
     TabView,
     TextAreaView,
+    TileServer,
     ToolBar,
     TreeNode,
     TypedFormDialogView,
@@ -1892,6 +1894,38 @@ def test_map_fits_loaded_points_and_resizes_without_pinning_the_viewport(browser
         assert errors == []
 
 
+def test_a_map_shows_the_tiles_of_a_server_that_the_app_agreed_to(browser: Browser) -> None:
+    image = pytest.importorskip("PIL.Image")
+    tile = io.BytesIO()
+    image.new("RGB", (256, 256), (200, 80, 80)).save(tile, format="PNG")
+
+    def build_view() -> MapMainView:
+        view = MapMainView()
+        view.map.background = TileServer(
+            "https://tiles.example.org/maps/{z}/{x}/{y}.png", attribution="© Example"
+        )
+        return view
+
+    settings = WebSettings(page_needs=PageNeeds(data_from=["https://tiles.example.org"]))
+    app = WebApplication(build_main_view=build_view, settings=settings)
+    with _serve(app.create_starlette_app()) as url, browser.new_context(base_url=url) as context:
+        context.route(
+            "https://tiles.example.org/maps/**",
+            lambda route: route.fulfill(
+                content_type="image/png",
+                body=tile.getvalue(),
+                headers={"Access-Control-Allow-Origin": "*"},
+            ),
+        )
+        page = context.new_page()
+        page.goto("/")
+        region = page.get_by_role("region", name="Pickup locations")
+        expect(region).to_have_attribute("aria-busy", "false")
+        expect(page.get_by_text("© Example")).to_be_visible()
+        pixels = image.open(io.BytesIO(region.locator("canvas").screenshot())).convert("RGB")
+        assert pixels.getpixel((10, 10)) == (200, 80, 80)
+
+
 def test_map_renders_osm_tiles_with_attribution_and_an_origin_referrer(browser: Browser) -> None:
     image = pytest.importorskip("PIL.Image")
     tile = io.BytesIO()
@@ -1899,7 +1933,7 @@ def test_map_renders_osm_tiles_with_attribution_and_an_origin_referrer(browser: 
 
     def build_view() -> MapMainView:
         view = MapMainView()
-        view.map.tiles = True
+        view.map.background = OPEN_STREET_MAP
         return view
 
     app = WebApplication(build_main_view=build_view)
@@ -12581,7 +12615,7 @@ class _SwappingChartMainView(_SwappingMainView):
 
 @define_view
 class _SwappingMapMainView(_SwappingMainView):
-    map: MapView = child(MapView, tiles=False)
+    map: MapView = child(MapView, background=None)
 
 
 @define_view
@@ -21125,7 +21159,7 @@ class _HeldKeysMainView(MainView):
         RadioGroupView, values={"Small": 1, "Medium": 2, "Large": 3, "Huge": 4}, value=1
     )
     pages: _FourTabs = child(_FourTabs)
-    map: MapView = child(MapView, title="Sites", tiles=False)
+    map: MapView = child(MapView, title="Sites", background=None)
 
 
 @pytest.mark.parametrize(
@@ -22236,7 +22270,7 @@ def test_a_table_a_map_and_a_mesh_work_in_the_cards_of_a_script(
         table: TableView = child(
             TableView, headers=["Pump"], rows=[["P1"]], selection_mode=SelectionMode.SINGLE
         )
-        map: MapView = child(MapView, title="Pumps", tiles=False)
+        map: MapView = child(MapView, title="Pumps", background=None)
         mesh: MeshView = child(MeshView, title="Beam", description="A beam")
 
     def build() -> _DrawingsMainView:

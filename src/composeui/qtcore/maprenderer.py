@@ -22,6 +22,7 @@ if TYPE_CHECKING:
     from collections.abc import Sequence
 
     from composeui.core._views.mapareas import MapArea, MapKey
+    from composeui.core._views.mapbackground import TileServer
     from composeui.core._views.tables import SelectionMode
     from composeui.core.colorscale import ColorScale
     from composeui.core.signal import Signal, SignalNoArgs
@@ -45,7 +46,7 @@ class MapViewLike(ViewLike, Protocol):
     selected_keys: Sequence[MapKey]
     point_opacity: float
     height: int
-    tiles: bool
+    background: TileServer | None
     user_agent: str
     clicked: Signal[float, float]
     viewport_changed: SignalNoArgs
@@ -84,7 +85,7 @@ class QtMapRenderer(QtWidgetRenderer[MapViewLike, QMap]):
                 "selected_keys": self._refresh_selected_keys,
                 "point_opacity": self._refresh_point_opacity,
                 "height": self._refresh_height,
-                "tiles": self._refresh_tiles,
+                "background": self._refresh_background,
                 "user_agent": self._refresh_user_agent,
             }
         )
@@ -92,7 +93,7 @@ class QtMapRenderer(QtWidgetRenderer[MapViewLike, QMap]):
     @override
     def render(self) -> None:
         if self._rendered_object is None:
-            widget = self._rendered_object = QMap(self._view.user_agent, tiles=self._view.tiles)
+            widget = self._rendered_object = QMap(self._view.user_agent, self._view.background)
             self._connect(widget.viewport_moved, self._viewport_moved)
             self._connect(widget.clicked, self._clicked)
             self._connect(widget.map.resized, self._resize)
@@ -251,8 +252,10 @@ class QtMapRenderer(QtWidgetRenderer[MapViewLike, QMap]):
         else:
             self._refresh_height(self._view, widget, self._view.height)
 
-    def _configure(self, view: MapViewLike, widget: QMap, user_agent: str, *, tiles: bool) -> None:
-        if not widget.configure(user_agent, tiles=tiles):
+    def _configure(
+        self, view: MapViewLike, widget: QMap, user_agent: str, background: TileServer | None
+    ) -> None:
+        if not widget.configure(user_agent, background):
             return
         # a new component, without the points and the areas
         self._drawn = None
@@ -264,11 +267,13 @@ class QtMapRenderer(QtWidgetRenderer[MapViewLike, QMap]):
         self._refresh_areas(view, widget, view.areas)
         self._refresh_area_opacity(view, widget, view.area_opacity)
 
-    def _refresh_tiles(self, view: MapViewLike, widget: QMap, value: bool) -> None:
-        self._configure(view, widget, view.user_agent, tiles=value)
+    def _refresh_background(
+        self, view: MapViewLike, widget: QMap, value: TileServer | None
+    ) -> None:
+        self._configure(view, widget, view.user_agent, value)
 
     def _refresh_user_agent(self, view: MapViewLike, widget: QMap, value: str) -> None:
-        self._configure(view, widget, value, tiles=view.tiles)
+        self._configure(view, widget, value, view.background)
 
     def _clicked(self, latitude: float, longitude: float, index: int) -> None:
         self._view.click_at(latitude, longitude, None if index < 0 else self._view.points[index])

@@ -29,6 +29,7 @@ from composeui.core._views.graphics import (
     selected_indexes,
 )
 from composeui.core._views.mapareas import MapHexagon, outlines_differ
+from composeui.core._views.mapbackground import OPEN_STREET_MAP
 from composeui.core._views.meshes import (
     MESH_AMBIENT,
     MESH_AXIS_COLORS,
@@ -81,9 +82,11 @@ from composeui.core.view import (
     UndeformedEdges,
     UndeformedSurface,
 )
+from composeui.core.webwidget import PageNeeds
 from composeui.webcore._renderers.charts import color_legend_html
 from composeui.webcore._renderers.content import _ROLE_MARKUP
 from composeui.webcore.markup import Html
+from composeui.webcore.pagefiles import is_agreed, log_refused
 from composeui.webcore.webrenderer import (
     _WHOLE,
     UnsupportedEventError,
@@ -97,6 +100,7 @@ if TYPE_CHECKING:
     from numpy.typing import NDArray
 
     from composeui.core._views.mapareas import MapArea, MapKey
+    from composeui.core._views.mapbackground import TileServer
     from composeui.core._views.tables import SelectionMode
     from composeui.core.colorscale import ColorScale
     from composeui.core.signal import Signal, SignalNoArgs
@@ -121,7 +125,7 @@ class MapViewLike(ViewLike, Protocol):
     selected_keys: Sequence[MapKey]
     point_opacity: float
     height: int
-    tiles: bool
+    background: TileServer | None
     user_agent: str
     clicked: Signal[float, float]
     viewport_changed: SignalNoArgs
@@ -138,6 +142,14 @@ _MAP_PARTS: Final[frozenset[_MapPart]] = frozenset(get_args(_MapPart))
 
 def _compact_json(content: object) -> str:
     return json.dumps(content, allow_nan=False, separators=(",", ":"))
+
+
+def _attribution_html(server: TileServer) -> Markup:
+    if server.attribution_url is None:
+        return Html("{}").format(server.attribution)
+    return Html('<a href="{}" rel="noreferrer">{}</a>').format(
+        server.attribution_url, server.attribution
+    )
 
 
 class WebMapRenderer(WebRenderer[MapViewLike]):
@@ -206,7 +218,7 @@ class WebMapRenderer(WebRenderer[MapViewLike]):
                     "area_value_format",
                     "area_opacity",
                     "height",
-                    "tiles",
+                    "background",
                     "user_agent",
                 ),
                 self._mark_dirty,
@@ -347,6 +359,7 @@ class WebMapRenderer(WebRenderer[MapViewLike]):
         self._marks_json = None
         center, span_x, span_y = self._fit()
         areas = area_marks(view.areas, view.area_color_scale)
+        server = self._shown_server()
         spec = _compact_json(
             {
                 "number": self._viewport_number,
@@ -359,17 +372,9 @@ class WebMapRenderer(WebRenderer[MapViewLike]):
                 "area_colors": None if areas.legend is None else areas.colors,
                 "area_texts": areas.texts if any(areas.texts) else None,
                 "area_opacity": view.area_opacity,
-                "tiles": view.tiles,
+                "tiles": None if server is None else server.address,
                 "enabled": self.is_enabled,
             }
-        )
-        attribution = (
-            Markup(
-                '<a href="https://www.openstreetmap.org/copyright" rel="noreferrer">'
-                "© OpenStreetMap contributors</a>"
-            )
-            if view.tiles
-            else Markup()
         )
         return Html(
             '<figure {root} class="flex w-full flex-col gap-2">{caption}'
@@ -394,8 +399,21 @@ class WebMapRenderer(WebRenderer[MapViewLike]):
             legend=self._legend(
                 view.color_scale, view.legend_title, view.value_format, self._legend_range
             ),
-            attribution=attribution,
+            attribution=Markup() if server is None else _attribution_html(server),
         )
+
+    def _shown_server(self) -> TileServer | None:
+        """Get the server of the tiles, None too when the app didn't agree that the page asks it."""
+        server = self._view.background
+        if server is None or server.site == OPEN_STREET_MAP.site:
+            return server
+        needs = PageNeeds(data_from=(server.site,))
+        if is_agreed(needs, self._agreed_needs):
+            return server
+        log_refused(
+            f"The tiles of {server.site} don't show", server.site, needs, self._agreed_needs
+        )
+        return None
 
     def _part_html(self, part: _MapPart) -> Markup:
         """Get the element that holds a part of the map, which the page keeps by its number."""

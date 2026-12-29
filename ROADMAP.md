@@ -231,12 +231,10 @@ Not on Textual. On the web, the deck.gl file that the page already loads has the
 these items need.
 
 - **Lines** (Next). Paths such as GPS tracks, networks or delivery rounds, colored by value.
-- **Other tile servers** (Next). The app gives the address of its tiles and their attribution,
-  for a company's own server or a network without internet access.
 - **A map without tiles** (Next). The coasts and borders of the countries, from a small GeoJSON file
   that ComposeUI ships, drawn under the points with no network request. For screenshots, tests, and
-  apps that run without internet access, where `tiles=False` shows only the points and the areas. It
-  draws GeoJSON as the areas of a map do.
+  apps that run without internet access, where `background=None` shows only the points and the
+  areas. It draws GeoJSON as the areas of a map do.
 - **Very large sets of points** (When needed). The web sends the coordinates as binary data, not
   JSON. First measure from how many points it helps, and what Qt can draw.
 

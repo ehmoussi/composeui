@@ -257,7 +257,8 @@ declare global {
     area_texts: string[] | null;
     /* every area's opacity, from 0 to 1 */
     area_opacity: number;
-    tiles: boolean;
+    /* the address of the tiles, with {z}, {x} and {y} for a tile; null: the map has none */
+    tiles: string | null;
     enabled: boolean;
   }
   type MapPart = "outlines" | "places" | "marks";

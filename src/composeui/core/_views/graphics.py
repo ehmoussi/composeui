@@ -47,6 +47,7 @@ from composeui.core._views.mapareas import (
     mercator_latitude,
     mercator_y,
 )
+from composeui.core._views.mapbackground import OPEN_STREET_MAP, TileServer
 from composeui.core._views.tables import SelectionMode
 from composeui.core.colorscale import ColorScale
 from composeui.core.signal import Signal, SignalNoArgs
@@ -234,7 +235,7 @@ class MapView(EnlargeMixin, View):
     With ``center=None`` and ``zoom=None``, the map fits its points and areas and follows new data
     and widget sizes. Each explicit value overrides its automatic value. A user pan or
     zoom sets both values; new points then keep that viewport. Reset both to None to fit
-    again. The study saves these settings, but not the points, areas or tile settings.
+    again. The study saves these settings, but not the points, the areas or the background.
     `world_longitude` is the longitude at the middle of a map that fits points spread over more
     than half of the world.
 
@@ -394,8 +395,9 @@ class MapView(EnlargeMixin, View):
         metadata={OMIT: True},
     )
     height: int = attrs.field(default=400, validator=attrs.validators.ge(1), metadata={OMIT: True})
-    #: False draws only the points and the areas, without any network requests for tiles
-    tiles: bool = attrs.field(default=True, metadata={OMIT: True})
+    #: what the map draws under its areas and points: the tiles of a server; None: nothing, without
+    #: any network request
+    background: Optional[TileServer] = attrs.field(default=OPEN_STREET_MAP, metadata={OMIT: True})
     #: identifies the native app to the tile server; the web uses the browser's identity
     user_agent: str = attrs.field(
         default="ComposeUI (+https://github.com/ehmoussi/composeui)", metadata={OMIT: True}
