@@ -146,6 +146,10 @@ backends' modules included, can change in any release without an entry here.
   longer cover each other. Where they would touch, the axis writes one name in 2 or more, and all
   the bars stay. On Qt and the web, the names left out come back when a zoom or a wider window gives
   them room. The names of a `HeatmapView`'s columns do the same.
+- On Qt, a `ChartView` of lines or dots with categories shows the names of the first and the last
+  category. Long ones were left out, because they passed the ends of the axis. The axis now has at
+  least half a category of room at each end, as on the web. With bars too, a long first name can
+  start under the left axis.
 - On Qt, a `MeshView` shows the whole mesh when its deformation grows after the user turned it.
   Before, the part that came nearer to the viewer was cut.
 - On the web, a map shows its points and its streets on both sides of the date line. Of two points

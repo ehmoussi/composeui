@@ -599,8 +599,7 @@ def test_a_bar_chart_groups_a_bar_per_series_in_each_category(qtbot: QtBot) -> N
     ]
     assert sum(isinstance(item, pg.PlotDataItem) for item in plot.items) == 2
     assert not any(isinstance(item, pg.BarGraphItem) for item in plot.items)
-    # the lines reach the axis' ends, where a font can leave the first and last names no room
-    assert "Bedroom" in _axis_texts(plot.getAxis("bottom"))
+    qtbot.waitUntil(lambda: _axis_texts(plot.getAxis("bottom")) == ["Kitchen", "Bedroom", "Office"])
 
 
 def test_a_line_is_drawn_over_the_bars_of_the_same_categories(qtbot: QtBot) -> None:
@@ -1244,6 +1243,42 @@ def test_the_names_along_the_bottom_are_spaced_until_they_have_room(qtbot: QtBot
     qtbot.waitUntil(lambda: _is_spaced(bottom, hours))
     chart.window().resize(2400, 500)
     qtbot.waitUntil(lambda: _axis_texts(bottom) == hours)
+
+
+def test_a_line_leaves_room_for_the_first_and_last_names(qtbot: QtBot) -> None:
+    view, chart = _rendered_chart(qtbot)
+    plot = _plot_item(chart)
+    bottom = plot.getAxis("bottom")
+    chart.window().resize(700, 500)
+    months = ["September 2026", "October 2026", "November 2026"]
+    view.chart.series = []
+    view.chart.categories = months
+    view.chart.series = [Series.line("Orders", [0, 1, 2], [1, 3, 2])]
+    qtbot.waitUntil(lambda: _axis_texts(bottom) == months)
+
+    # one in several, the first wider than the room before its bar
+    stations = [f"The station {index}" for index in range(40)]
+    view.chart.series = []
+    view.chart.categories = stations
+    view.chart.series = [Series.bars("Pickups", [1] * 40)]
+    qtbot.waitUntil(lambda: _is_spaced(bottom, stations))
+    assert _axis_texts(bottom)[0] == stations[0]
+    # the mouse over the left axis is still that axis'
+    left = plot.getAxis("left")
+    assert not bottom.contains(bottom.mapFromItem(left, left.rect().center()))
+
+    # numbers again: the range is the line's own
+    view.chart.series = []
+    view.chart.categories = []
+    view.chart.series = [Series.line("Load", [10, 20], [1, 2])]
+    qtbot.waitUntil(lambda: _view_box(chart).viewRange()[0][0] > 9)
+
+    # horizontal, the bottom axis fits the bars, not the number of stations
+    view.chart.series = []
+    view.chart.categories = stations
+    view.chart.series = [Series.bars("Pickups", [1] * 40)]
+    view.chart.horizontal = True
+    qtbot.waitUntil(lambda: 20 < _view_box(chart).viewRange()[0][1] < 30)  # to the pump's line
 
 
 def test_the_columns_names_of_a_heatmap_are_spaced_but_not_its_rows(qtbot: QtBot) -> None:
