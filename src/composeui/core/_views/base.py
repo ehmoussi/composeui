@@ -8,6 +8,7 @@ import copy
 import datetime
 import decimal
 import enum
+import inspect
 import logging
 import re
 import sys
@@ -31,7 +32,14 @@ from typing import (
 
 import attrs
 import cattrs
-from typing_extensions import ParamSpec, assert_never, dataclass_transform, override
+from typing_extensions import (
+    Format,
+    ParamSpec,
+    assert_never,
+    dataclass_transform,
+    get_annotations,
+    override,
+)
 
 from composeui.core.jobs import Jobs, Task, _check_main_thread
 from composeui.core.model import Model, RefusedError
@@ -752,6 +760,63 @@ def _fix_collections_on_set(_cls: type, fields: list[Any]) -> list[Any]:
     return fixed
 
 
+#: how `attrs` finds a `ClassVar`, which it leaves out of the fields
+_CLASS_VARS = ("typing.ClassVar", "t.ClassVar", "ClassVar", "typing_extensions.ClassVar")
+
+
+def _typed_names(cls: type) -> set[str]:
+    """Get the names that `cls` declares with a type, which `define_view` makes fields."""
+    types = get_annotations(cls, format=Format.FORWARDREF)
+    return {
+        name for name, kind in types.items() if not str(kind).strip("'\"").startswith(_CLASS_VARS)
+    }
+
+
+def _undefined_names(cls: type) -> set[str]:
+    """Get the fields that `cls` gives a value: without `define_view`, no view gets it.
+
+    A name with a type alone, such as ``_cache: dict[str, int]``, only tells type checkers of it.
+    """
+    return {name for name in _typed_names(cls) if name in cls.__dict__}
+
+
+def _refuse_ignored_defaults(cls: type) -> None:
+    """Refuse a value that `cls`, or a class before the field's own, gives it without its type.
+
+    `attrs` makes no field of it, so the base's default would hide it in each view, without a word.
+    """
+    fields = _base_fields(cls)
+    typed = _typed_names(cls)
+    made: set[str] = set()  # the fields of the classes already walked, whose values come first
+    for owner in cls.__mro__:
+        own = owner.__dict__.get("__attrs_attrs__", ())
+        made.update(field.name for field in own if not field.inherited)
+        # `define_view` keeps descriptors in a class that it made, also for the fields it inherits
+        given = (owner.__dict__.keys() & fields.keys()) - typed - made
+        for name in sorted(given.difference(field.name for field in own) if given else ()):
+            kind: object = fields[name].type  # its text, under postponed annotations
+            shown = kind if isinstance(kind, str) else inspect.formatannotation(kind)
+            msg = (
+                f"{owner.__name__}.{name} would be ignored: {name} is a field of the view."
+                f" Give its default in {cls.__name__} with a type, as its base does:"
+                f" '{name}: {shown}'"
+            )
+            raise TypeError(msg)
+
+
+def _refuse_undefined(view: View, *_args: Any, **_kwargs: Any) -> None:
+    """Stand for the `__init__` of a class that gives fields a value, until `define_view`'s."""
+    msg = _undefined_message(type(view))
+    raise TypeError(msg)
+
+
+def _undefined_message(cls: type) -> str:
+    names = ", ".join(sorted(_undefined_names(cls)))
+    return (
+        f"{cls.__name__} needs @define_view above its class: without it, {names} would be ignored"
+    )
+
+
 _ClassT = TypeVar("_ClassT", bound=type)
 
 
@@ -796,6 +861,19 @@ def _add_key(
     set_replaced_key(key, replaced_key if shows_replaced else None, owner)
 
 
+def _set_lazy_signals(defined: type[AttrsInstance]) -> None:
+    """Make each signal field of the class `defined` on its first read (`_LazySignal`)."""
+    for f in attrs.fields(defined):
+        factory = f.metadata.get(_LAZY_SIGNAL)
+        inherited = getattr(defined, f.name, None)
+        if factory is None and isinstance(inherited, _LazySignal):
+            # the signal's descriptor, inherited, would take the field's values
+            msg = f"{defined.__name__}.{f.name} replaces a signal with another kind of field"
+            raise TypeError(msg)
+        if factory is not None and not isinstance(defined.__dict__.get(f.name), _LazySignal):
+            type.__setattr__(defined, f.name, _LazySignal(f.name, factory))
+
+
 @overload
 def define_view(cls: _ClassT) -> _ClassT: ...
 @overload
@@ -828,7 +906,9 @@ def define_view(
     A field that a subclass declares again keeps the validator, converter, hooks and metadata
     of its base's field. Those that it gives replace them, except a validator, which runs
     after the base's, and the metadata, which adds to the base's. The field keeps its
-    base's place among the fields.
+    base's place among the fields. Without its type, the new default raises a `TypeError`:
+    `attrs` would ignore it. A subclass that gives its fields a default without `define_view`
+    raises a `TypeError` when the app builds it.
 
     A plain field that an app adds to a view of ComposeUI holds the app's data: no widget shows
     it, and the reactive methods that read it run again when it changes.
@@ -868,7 +948,13 @@ def define_view(
             if script is not None or paths:
                 type.__setattr__(cls, "_replaced_key", replaced_key)
                 type.__setattr__(cls, "_gives_script", script is not None)
-        options = {"kw_only": True, "slots": False, **kwargs}
+        if not hasattr(cls, "_renderer_key"):  # a mixin: `View.__init_subclass__` checks a view
+            _refuse_ignored_defaults(cls)
+        if cls.__dict__.get("__init__") is _refuse_undefined:
+            type.__delattr__(cls, "__init__")
+        # with `auto_attribs`, attrs refuses an `attrs.field` without a type, which would
+        # otherwise make it leave out the class's typed fields
+        options = {"kw_only": True, "slots": False, "auto_attribs": True, **kwargs}
         own = options.pop("on_setattr", [])
         hooks = list(own) if isinstance(own, Sequence) else [own]
         defined = attrs.define(
@@ -883,15 +969,7 @@ def define_view(
             field_transformer=_fix_collections_on_set,
             **options,
         )
-        for f in attrs.fields(defined):
-            factory = f.metadata.get(_LAZY_SIGNAL)
-            inherited = getattr(defined, f.name, None)
-            if factory is None and isinstance(inherited, _LazySignal):
-                # the signal's descriptor, inherited, would take the field's values
-                msg = f"{defined.__name__}.{f.name} replaces a signal with another kind of field"
-                raise TypeError(msg)
-            if factory is not None and not isinstance(defined.__dict__.get(f.name), _LazySignal):
-                type.__setattr__(defined, f.name, _LazySignal(f.name, factory))
+        _set_lazy_signals(defined)
         if renderer_key is not None:
             _add_key(defined, renderer_key, script, paths, replaced_key)
         register_view_class(defined)
@@ -992,6 +1070,16 @@ class View:
     _task_fields: Optional[dict[str, bool]] = attrs.field(
         default=None, init=False, repr=False, eq=False, metadata={OMIT: True}
     )
+
+    @override
+    def __init_subclass__(cls, **kwargs: Any) -> None:
+        super().__init_subclass__(**kwargs)
+        for base in cls.__mro__[1:]:
+            if base.__dict__.get("__init__") is _refuse_undefined:
+                raise TypeError(_undefined_message(base))
+        _refuse_ignored_defaults(cls)
+        if _undefined_names(cls) and "__init__" not in cls.__dict__:
+            type.__setattr__(cls, "__init__", _refuse_undefined)
 
     def __attrs_post_init__(self) -> None:
         for f in view_fields(type(self)):

@@ -139,6 +139,15 @@ backends' modules included, can change in any release without an entry here.
   with the same `groups` and `fields`. A boolean array that `groups` doesn't name becomes a field of
   0s and 1s, and an array of complex numbers a field of two components. To leave them out, give
   `fields` the names of the fields to keep.
+- **Breaking:** A subclass of a view that gives a field another default must write its type, such as
+  `maximum: Optional[int] = 120` in an `IntInputView`. Without the type, `maximum = 120` raises a
+  `TypeError` as Python reads the class. Before, the value was ignored. An `attrs.field(...)`
+  without a type raises an error too: before, the typed fields of the same class could be ignored.
+  The class variables, such as the `width` of a page, still need no type. See
+  [Change a default in a subclass](https://ehmoussi.github.io/composeui/user-guide/building-views.html#change-a-default-in-a-subclass).
+- **Breaking:** A view class that gives its fields a default without `@define_view` raises a
+  `TypeError` when the app builds the view. Before, its fields were ignored. Add
+  `@cui.define_view` above the class.
 - **Breaking:** `MapView.background` replaces `MapView.tiles`. Write `background=None` for
   `tiles=False`. Leave out `tiles=True`: a map shows OpenStreetMap by default.
 - **Breaking:** A map shows the countries where its tiles are missing, such as without a network, on

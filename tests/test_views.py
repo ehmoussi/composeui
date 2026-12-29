@@ -14,7 +14,7 @@ import sys
 import threading
 from collections import defaultdict
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, ClassVar
+from typing import TYPE_CHECKING, Any, ClassVar, cast
 
 import attrs
 import pytest
@@ -248,6 +248,115 @@ class _DatedNotesPage(_NotesPage):
 def test_a_redeclared_view_field_keeps_its_place_among_the_views() -> None:
     page = _DatedNotesPage()
     assert page.children_views == [page.title, page.body, page.footer, page.date]
+
+
+@pytest.mark.parametrize(
+    "given", ["Close", lambda _view: "Close", property(str), attrs.field(default="Close")], ids=type
+)
+def test_a_field_given_again_without_its_type_is_refused(given: Any) -> None:
+    message = (
+        r"_Close\.text would be ignored: .* in _Close with a type, as its base does: 'text: str'"
+    )
+    with pytest.raises(TypeError, match=message):
+
+        class _Close(LabelView):
+            text = given
+
+
+def test_a_field_given_again_as_a_class_variable_is_refused() -> None:
+    with pytest.raises(TypeError, match=r"_Close\.text would be ignored"):
+
+        class _Close(LabelView):
+            text: ClassVar[str] = "Close"  # type: ignore[misc]  # ty: ignore[invalid-attribute-override]
+
+
+class _PlainView(View):
+    pass
+
+
+class _CloseMixin:
+    text = "Close"
+
+
+class _CloseTrait(View):
+    text = "Close"  # no field yet
+
+
+@define_view
+class _TypedCloseView(_CloseMixin, LabelView):
+    text: str = "Typed"
+
+
+def test_a_mixin_that_gives_a_field_is_refused_unless_the_view_types_it() -> None:
+    with pytest.raises(TypeError, match=r"_CloseMixin\.text would be ignored: .* in _Close with"):
+
+        class _Close(_CloseMixin, LabelView):
+            pass
+
+    with pytest.raises(TypeError, match=r"_CloseMixin\.text would be ignored: .* in _Late with"):
+
+        class _Late(_PlainView, _CloseMixin, LabelView):  # behind a view that has no `text`
+            pass
+
+    with pytest.raises(TypeError, match=r"_CloseTrait\.text would be ignored: .* in _Mixed with"):
+
+        class _Mixed(_CloseTrait, LabelView):
+            pass
+
+    assert _TypedCloseView().text == "Typed"
+
+
+@define_view
+class _TitledMixin:
+    title: str = ""
+
+
+def test_a_mixin_that_gives_a_field_of_its_base_mixin_without_its_type_is_refused() -> None:
+    class _Closed(_TitledMixin):
+        title = "Closed"
+
+    with pytest.raises(TypeError, match=r"_Closed\.title would be ignored"):
+        define_view(_Closed)
+
+
+def test_a_new_attrs_field_without_a_type_is_refused() -> None:
+    untyped: Any = attrs.field(default=1)
+
+    class _Sized(LabelView):
+        size: int = 2
+        count = untyped
+
+    # attrs would leave out `size`, the typed field beside it
+    with pytest.raises(attrs.exceptions.UnannotatedAttributeError, match="count"):
+        define_view(_Sized)
+
+
+class _UndefinedView(LabelView):
+    size: int = 2
+
+
+def test_a_view_that_gives_fields_a_value_without_define_view_is_refused_as_it_is_built() -> None:
+    message = "_UndefinedView needs @define_view above its class: without it, size would be"
+    with pytest.raises(TypeError, match=message):
+        _UndefinedView()
+    with pytest.raises(TypeError, match=message):  # not that `size` is an unknown argument
+        cast("Any", _UndefinedView)(size=3)
+    with pytest.raises(TypeError, match=message):
+
+        class _Defined(_UndefinedView):
+            pass
+
+
+def test_a_view_that_declares_no_field_needs_no_define_view() -> None:
+    class _Shouted(LabelView):
+        kind: ClassVar[str] = "shout"
+        quoted: "ClassVar[str]" = "loud"  # noqa: UP037 (attrs reads it as without the quotes)
+        _heard: list[str]  # for the type checkers alone
+
+        def shout(self) -> str:
+            return self.text.upper()
+
+    assert _Shouted(text="ada").shout() == "ADA"
 
 
 def test_a_language_menu_has_no_action_for_a_language_it_doesn_t_offer() -> None:
