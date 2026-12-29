@@ -1,8 +1,9 @@
 """A widget, or a table's cells, that a script of the app or of a package draws on the web page.
 
 Give a `WebWidget` to `define_view` to show a view on the web with your own JavaScript. The
-script gets the view's fields, and changes the fields that the view lets it change
-(`JS_TWO_WAY`). Give a `WebCell` to `Column.web` to draw the cells of a table's column.
+script gets the view's fields, changes the fields that the view lets it change
+(`JS_TWO_WAY`), and emits the signals that the view lets it emit (`JS_EVENT`).
+Give a `WebCell` to `Column.web` to draw the cells of a table's column.
 See "Writing a JavaScript widget" in the user guide.
 """
 
@@ -21,12 +22,15 @@ from composeui.core.registry import add_web_widget
 if TYPE_CHECKING:
     from collections.abc import Iterable
 
-__all__ = ["JS_TWO_WAY", "PageNeeds", "WebCell", "WebWidget"]
+__all__ = ["JS_EVENT", "JS_TWO_WAY", "PageNeeds", "WebCell", "WebWidget"]
 
 #: Field metadata key for a field that the script of a `WebWidget` can change: True. The view
 #: needs a signal named after the field, such as ``value_changed`` for ``value``, which emits
 #: the new value
 JS_TWO_WAY: Final = "js_two_way"
+#: Field metadata key for a signal that the script of a `WebWidget` can emit, such as for a click:
+#: True. The signal has no argument, or one, whose type the server checks
+JS_EVENT: Final = "js_event"
 
 #: the files that the page may load of a widget's folder: scripts and what they use. Not a page
 #: (.html), which would run outside the app's own
@@ -214,15 +218,23 @@ class WebCell(WebWidget):
         add_web_widget(self.key, self, f"the WebCell of {self.folder}")
 
 
-def check_web_widget(cls: type[Any], two_way: list[str], signals: set[str]) -> None:
+def check_web_widget(
+    cls: type[Any], two_way: list[str], events: list[str], signals: set[str]
+) -> None:
     """Raise `TypeError` unless the script of the view `cls` can use its fields.
 
-    `two_way` names the fields that the script changes, and `signals` those that hold a signal.
+    `two_way` names the fields that the script changes, `events` those that it emits, and
+    `signals` those that hold a signal.
     """
-    for name in two_way:
+    for name in (*two_way, *events):
         if name.startswith("_"):
             msg = f"{cls.__name__}.{name} is private: the page never gets it, nor changes it"
             raise TypeError(msg)
+    for name in events:
+        if name not in signals:
+            msg = f"{cls.__name__}.{name} is JS_EVENT, but isn't a signal"
+            raise TypeError(msg)
+    for name in two_way:
         if f"{name}_changed" not in signals:
             msg = (
                 f"{cls.__name__}.{name} is JS_TWO_WAY: add the signal {name}_changed, which tells"

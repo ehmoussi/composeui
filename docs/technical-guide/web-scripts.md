@@ -352,6 +352,10 @@ swaps that the scripts handle.
   their edits, and again after a post that failed. The field is of the type `text`, not `hidden`:
   the default value of a `hidden` one changes with its value, so `page.js` would not see that it was
   edited.
+- **`emit` posts each event apart.** A signal marked `JS_EVENT` has no element in the page: the
+  widget names those that the script can emit in `data-events`. Each `view.emit` is a post, as a
+  click is. It takes its number after the values set before it, which `page.js` sends first. It
+  doesn't go again after a post that failed: the app could count a click twice.
 - **The server checks each value.** `cattrs` converts it to the type of the field. It converts too
   much: `"3"` and `3.5` give an `int`. So the renderer writes the value as JSON again, and refuses
   the post when the two differ. The answer is 400, whose text `widgets.js` writes in the console.

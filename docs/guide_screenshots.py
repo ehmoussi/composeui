@@ -193,6 +193,13 @@ def _turn_dial(page: Page) -> None:
     page.get_by_text("You picked 7", exact=True).wait_for()
 
 
+def _click_bar_twice(page: Page) -> None:
+    bar = page.get_by_role("button", name="2:00")
+    for _ in range(2):
+        bar.click()
+    page.get_by_text("2:00: 3.0 °C. 2:00: 3.0 °C.").wait_for()
+
+
 #: an arrow whose tip is at (0, 0), drawn on each frame: a screenshot has no mouse pointer
 _POINTER = ((0, 0), (0, 21), (5, 16), (9, 24), (12, 23), (9, 15), (15, 15))
 
@@ -718,6 +725,17 @@ def _documented_examples(card: str) -> list[Example]:
             web_target=card,
             web_ready='[data-web-widget][aria-busy="false"]',
             web_action=_turn_dial,
+        ),
+        Example(
+            "javascript-day",
+            partial(
+                guide.sample, "javascript-widgets", "Tell the app what the user did", "DayMainView"
+            ),
+            backends=("web",),
+            window=(400, 400),
+            web_target=card,
+            web_ready='[data-web-widget][aria-busy="false"]',
+            web_action=_click_bar_twice,
         ),
         Example(
             "javascript-form-row",

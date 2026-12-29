@@ -111,7 +111,10 @@ Only the web runs the script. On Qt and Textual, this view doesn't show and the 
   as `view.is_dark ? "dark" : "light"`. A drawing in `currentColor` follows the theme without it.
 - **`view.set(name, value)`** changes a field from the script. Python then sets the field, and emits
   its signal. For a field that the script can't change, `set` raises an error in the script.
-- **A field of the view can't have the name `is_dark` or `set`:** ComposeUI raises `TypeError`.
+- **`view.emit(name, value)`** emits a signal of the view, such as for a click: see
+  [Tell the app what the user did](#tell-the-app-what-the-user-did).
+- **A field of the view can't have the name `emit`, `is_dark` or `set`:** ComposeUI raises
+  `TypeError`.
 
 The page gets the values of all the fields once, then only the fields that change. A large field,
 such as the data of a figure, doesn't go again when a small one changes. As with every view, give a
@@ -146,6 +149,95 @@ view is disabled or hidden, `set` changes nothing, and `update` gives the view's
 
 Python gets the fields in the order in which the script last set them. Values that go together, such
 as the two ends of a range, belong in one field, such as a list: one signal then brings them both.
+
+### Tell the app what the user did
+
+`set` is for a value that the view keeps. A second `set` with the same value does nothing. For a
+click, the app must know each one, also the second one on the same bar of a chart. Mark a signal of
+the view with `cui.JS_EVENT`, and the script can emit it. Here, each click on a bar adds a sentence
+to the label below the chart:
+
+```python
+from pathlib import Path
+
+import attrs
+
+import composeui as cui
+
+
+@cui.define_view(
+    renderer_key="my_app.day",
+    web=cui.WebWidget(folder=Path(__file__).parent / "static", script="day.js"),
+)
+class DayView(cui.View):
+    """The temperatures of a day, a bar for each hour."""
+
+    temperatures: list[float] = attrs.field(factory=list)
+    hour_clicked: cui.Signal[int] = attrs.field(
+        factory=cui.Signal, metadata={cui.JS_EVENT: True}
+    )
+
+
+@cui.define_view
+class DayMainView(cui.MainView):
+    day: DayView = cui.child(DayView, temperatures=[2.0, 5.0, 3.0, 8.0])
+    details: cui.LabelView = cui.child(cui.LabelView, text="Click a bar.")
+
+    def __attrs_post_init__(self) -> None:
+        super().__attrs_post_init__()
+        self.day.hour_clicked.connect(self._show)
+
+    def _show(self, hour: int) -> None:
+        if 0 <= hour < len(self.day.temperatures):
+            self.details.text += f" {hour}:00: {self.day.temperatures[hour]} °C."
+
+
+if __name__ == "__main__":
+    cui.run(DayMainView, default_backend=cui.RendererType.WEB)
+```
+
+The script calls `emit` with the name of the signal, and its value:
+
+```javascript
+/* static/day.js */
+export function mount(element, view) {
+  element.style.cssText = "display: flex; align-items: end; gap: 4px";
+
+  function show() {
+    element.replaceChildren(
+      ...view.temperatures.map((temperature, hour) => {
+        const bar = document.createElement("button");
+        bar.type = "button";
+        bar.setAttribute("aria-label", `${hour}:00, ${temperature} °C`);
+        bar.style.cssText = `width: 2rem; height: ${temperature}rem; background: teal`;
+        bar.disabled = !view.is_enabled;
+        bar.addEventListener("click", () => view.emit("hour_clicked", hour));
+        return bar;
+      }),
+    );
+  }
+  show();
+
+  return { update: show };
+}
+```
+
+The page once the user clicked the third bar twice:
+
+![Four bars stand above the text Click a bar. 2:00: 3.0 °C. 2:00: 3.0 °C.](../images/guide/javascript-day-web.png)
+
+- **The signal has one value, or none.** For several values, use an `attrs` class or a list. For a
+  signal without a value, type the field `cui.Signal[()]`, or `cui.Signal` before Python 3.11, and
+  call `view.emit(name)`.
+- **ComposeUI checks the type of the value,** as it does for `set`. It refuses a value of another
+  type, and the browser's console says why. No validator checks the value: check its limits in your
+  callback, as `_show` does here, because the user can send any number.
+- **For a signal without `JS_EVENT`,** `emit` raises an error in the script.
+- **The order stays the same.** A value that the script set before an event reaches Python before
+  it.
+- **While the view is disabled or hidden,** `emit` does nothing.
+- **On Qt and Textual,** the script doesn't run, so nothing emits the signal.
+- **An event that the network loses doesn't go again,** as with a click on a button.
 
 ### Keep what the user did in the widget
 

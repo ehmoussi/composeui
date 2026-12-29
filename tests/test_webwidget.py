@@ -66,6 +66,24 @@ def test_an_editable_field_needs_its_signal_and_a_public_name(folder: Path) -> N
     assert web_widget("tests_dial.silent") is None
 
 
+def test_an_event_of_the_script_is_a_public_signal(folder: Path) -> None:
+    widget = cui.WebWidget(folder=folder, script="dial.js")
+
+    with pytest.raises(TypeError, match="turns is JS_EVENT, but isn't a signal"):
+
+        @cui.define_view(renderer_key="tests_dial.no_signal", web=widget)
+        class _NoSignal(cui.View):
+            turns: int = attrs.field(default=0, metadata={cui.JS_EVENT: True})
+
+    with pytest.raises(TypeError, match="_turned is private"):
+
+        @cui.define_view(renderer_key="tests_dial.private_signal", web=widget)
+        class _PrivateSignal(cui.View):
+            _turned: cui.Signal[int] = attrs.field(
+                factory=cui.Signal, metadata={cui.JS_EVENT: True}
+            )
+
+
 def test_the_same_view_defined_again_replaces_its_script_and_another_view_is_refused(
     folder: Path,
 ) -> None:

@@ -9,6 +9,7 @@ import attrs
 from typing_extensions import override
 
 import composeui as cui
+from composeui.core.signal import SignalNoArgs
 
 _KNOB = cui.WebWidget(
     folder=Path(__file__).parent / "knob_files", script="knob.js", stylesheets=("knob.css",)
@@ -25,6 +26,8 @@ class KnobView(cui.View):
     unit: str = "bar"
     _note: str = "kept on the server"
     value_changed: cui.Signal[int] = attrs.field(factory=cui.Signal)
+    marked: cui.Signal[int] = attrs.field(factory=cui.Signal, metadata={cui.JS_EVENT: True})
+    cleared: SignalNoArgs = attrs.field(factory=SignalNoArgs, metadata={cui.JS_EVENT: True})
 
 
 @cui.define_view
@@ -32,15 +35,24 @@ class KnobMainView(cui.MainView):
     knob: KnobView = cui.child(KnobView, value=3)
     status: cui.LabelView = cui.child(cui.LabelView, text="Not turned")
     double: cui.ButtonView = cui.child(cui.ButtonView, text="Double")
+    marks: cui.LabelView = cui.child(cui.LabelView, text="Marks:")
 
     @override
     def __attrs_post_init__(self) -> None:
         super().__attrs_post_init__()
         self.knob.value_changed.connect(self._show)
         self.double.clicked.connect(self._double)
+        self.knob.marked.connect(self._mark)
+        self.knob.cleared.connect(self._clear)
 
     def _show(self, value: int) -> None:
         self.status.text = f"Turned to {value}"
+
+    def _mark(self, value: int) -> None:
+        self.marks.text += f" {value} at {self.knob.value};"
+
+    def _clear(self) -> None:
+        self.marks.text = "Marks:"
 
     def _double(self) -> None:
         self.knob.value *= 2
