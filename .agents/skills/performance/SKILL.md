@@ -1,6 +1,6 @@
 ---
 name: performance
-description: "Use before writing, changing or reviewing ComposeUI code whose cost grows with the data or the events: work per row, cell, point, node, file or session; work per keystroke, mouse move, scroll, timer or poll; a renderer's refresh; a job; a query; an import at startup; data kept in memory. Also before proposing, reviewing or testing a speed-up or a memory saving."
+description: "Use before writing, changing or reviewing ComposeUI code whose cost grows with the data or the events: work per row, cell, point, node, file or session; work per keystroke, mouse move, scroll, timer or poll; a renderer's refresh; a job; a query; an import at startup; data kept in memory. Also before changing what a user's action on the web costs, even when that cost is fixed: a request, what the server sends, or what the page does without a request. Also before proposing, reviewing or testing a speed-up or a memory saving."
 ---
 
 # Performance
@@ -13,6 +13,26 @@ algorithm.
 A speed-up has a cost too: more code, more branches to cover, more cases to keep right. Find
 where the time goes before you change code, and keep a change only when a measurement shows a
 clear gain on a size that apps reach.
+
+## The goal on the web
+
+The reference for a web app made with ComposeUI is the same app written by hand with FastAPI and
+React. Choosing ComposeUI should cost as little speed and memory as possible.
+
+- **Compare with that app, not with "fast enough".** Ask what the hand-written app does for the
+  same action. What does it compute on the server? What does it send? What does the browser do
+  without a request?
+- **A gap is a loss to reduce.** Find its cause. If the change doesn't close the gap, propose an
+  issue, as "Report a slowness noticed in passing" says. Don't dismiss the gap because the page
+  feels responsive.
+- **Compare the same work.** Use the same data, the same features and the same machine. Measure
+  what the user waits for, the bytes sent, and the server's CPU time and memory per session.
+- **Give numbers only for what you measured.** `benchmarks/twins/` has no FastAPI and React app
+  yet. Without one to measure, compare the steps of each app, and say that you didn't time them.
+- **Close the gap in ComposeUI, not in the app.** The app needs no JavaScript of its own. Prefer
+  a behavior that the app declares in Python and that the page runs without a request.
+- **The goal doesn't replace the other rules.** A speed-up still needs a measured gain at a size
+  that apps reach, and keeps the values exact.
 
 ## Where the cost comes from
 
@@ -265,3 +285,5 @@ For each loop, event handler, query or cache in the change, ask:
 6. What does it hold in memory, for each session?
 7. Does one session's action loop over the other sessions, or start work for each?
 8. Is a speed-up measured, on the whole operation, with the same output?
+9. On the web, what would the same app in FastAPI and React do for this action, and what
+   explains the gap?

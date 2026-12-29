@@ -445,8 +445,10 @@ files, and delete `js/vendor/`.
   swaps, reload, dialogs and screens, or a file being replaced.
 - Before you change code whose cost grows with the data or the events, read the `performance`
   skill: work per row, point or session, per keystroke, mouse move or poll, a renderer's
-  refresh, a query, an import at startup, or data kept in memory. It says where the cost
-  comes from, how to measure a speed-up before you keep it, and how to test it.
+  refresh, a query, an import at startup, or data kept in memory. Read it too before you change
+  what a user's action on the web costs, even when that cost is fixed: a request, what the server
+  sends, or what the page does without a request. It says where the cost comes from, how to
+  measure a speed-up before you keep it, and how to test it.
 - When you change code that a TLA+ spec of `specs/` models, change the spec in the same
   commit and run `make specs` (see [TLA+ specs](#tla-specs)). For a design that is not settled yet,
   you can write the spec before the code: the model checker finds a bad order of events sooner. A

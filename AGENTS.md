@@ -259,7 +259,9 @@ docs/            # user guide, widget pages, deploying, examples guide, technica
   swaps, reload, dialogs and screens, or a file being replaced.
 - Load the `performance` skill before you change code whose cost grows with the data or the
   events: work per row, point or session, per keystroke, mouse move or poll, a renderer's
-  refresh, a query, an import at startup, data kept in memory. Load it before a speed-up too.
+  refresh, a query, an import at startup, data kept in memory. Load it before a speed-up too, and
+  before you change what a user's action on the web costs, even when that cost is fixed: a request,
+  what the server sends, or what the page does without a request.
 - When you change code that a TLA+ spec of `specs/` models, change the spec in the same
   commit and run `make specs`. `RepeatingTasks.tla` models `Task`'s repeats in `core/jobs.py`,
   and `LogOut.tla` the web's Log out in `webcore/routes.py` and `webcore/session.py`.
