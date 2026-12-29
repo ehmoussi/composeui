@@ -15,6 +15,7 @@ from hypothesis import strategies as st
 
 from composeui.core._views import meshes
 from composeui.core._views.meshes import (
+    MESH_BAND_ENTRIES,
     MeshHoverText,
     MeshMove,
     MeshSpot,
@@ -25,8 +26,9 @@ from composeui.core._views.meshes import (
     mesh_displacement,
     mesh_fit,
     mesh_surfaces,
+    mesh_table,
 )
-from composeui.core.colorscale import ColorScale
+from composeui.core.colorscale import ColorScale, LogSpacing
 from composeui.core.translation import T
 from composeui.core.view import (
     CameraPreset,
@@ -1023,6 +1025,29 @@ def test_a_scale_s_own_ends_win_over_the_field_s_values() -> None:
     assert coloring is not None
     assert (coloring.low, coloring.high) == (-5, 5)
     np.testing.assert_allclose(coloring.positions, [0.5, 0.8, math.nan, 1])
+
+
+@pytest.mark.parametrize("field_range", [None, (0, 1000)])
+def test_a_field_by_the_logarithm_starts_from_its_lowest_value_over_0(
+    field_range: Optional[tuple[float, float]],
+) -> None:
+    mesh = _with_field("Strain", [0, 10, 100, 1000])
+    scale = ColorScale.sequential(spacing=LogSpacing())
+    coloring = field_coloring(mesh, "Strain", None, field_range, scale)
+    assert coloring is not None
+    assert (coloring.low, coloring.high) == (10, 1000)
+    np.testing.assert_allclose(coloring.positions, [0, 0, 0.5, 1])
+
+
+def test_a_field_s_value_on_the_edge_of_a_band_takes_the_band_above() -> None:
+    scale = ColorScale.sequential(bands=3)
+    coloring = field_coloring(_with_field("T", [0, 1, 2, 3]), "T", None, None, scale)
+    assert coloring is not None
+    assert len(mesh_table(scale)) == 3
+    # further into the band than a GPU rounds a place, about 1/256 of an entry of the table
+    inside = coloring.positions[:3].astype(np.float32) - np.array([0, 1, 2]) / 3
+    assert (inside > 1 / (256 * MESH_BAND_ENTRIES)).all()
+    assert inside == pytest.approx(0, abs=1e-4)  # and no further than the eye sees
 
 
 @pytest.mark.parametrize(

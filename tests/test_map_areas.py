@@ -10,7 +10,7 @@ import pytest
 
 from composeui.core._views.graphics import area_marks
 from composeui.core._views.mapareas import MAP_LATITUDE_LIMIT, area_at
-from composeui.core.colorscale import ColorScale
+from composeui.core.colorscale import ColorScale, LogSpacing
 from composeui.core.geojson import areas_of
 from composeui.core.view import MapArea, MapPoint, MapView, SelectionMode
 from tests.maps import AreasMapMainView
@@ -203,6 +203,11 @@ def test_a_map_colors_the_areas_with_a_value_on_their_own_scale() -> None:
     assert marks.legend == (0, 1)
     plain = area_marks([attrs.evolve(main_view.map.areas[0], value=None)], ColorScale.sequential())
     assert (plain.colors, plain.legend) == (["#2563eb"], None)
+    # by the logarithm, from the lowest value over 0
+    areas = [attrs.evolve(main_view.map.areas[0], value=value) for value in (0, 1, 10, 100)]
+    log = area_marks(areas, ColorScale(("#000000", "#ffffff"), spacing=LogSpacing()))
+    assert log.colors == ["#000000", "#000000", "#808080", "#ffffff"]
+    assert log.legend == (1, 100)
 
 
 def test_a_click_where_no_point_is_selects_the_area() -> None:

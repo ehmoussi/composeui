@@ -130,7 +130,8 @@ class MapMarks:
 def map_marks(points: Sequence[MapPoint], scale: ColorScale) -> MapMarks:
     """Get the colors of a map's points, by their values on `scale`, their radii and texts.
 
-    A scale without its own `low` or `high` takes the lowest or the highest value.
+    A scale without its own `low` or `high` takes the lowest or the highest value. Without a
+    range, such as for a `LogSpacing` and no value over 0, no point takes a color of the scale.
     """
     values: list[Optional[float]] = []
     radii: list[float] = []
@@ -169,11 +170,14 @@ def area_marks(areas: Sequence[MapArea], scale: ColorScale) -> AreaMarks:
 def _value_colors(
     values: list[Optional[float]], scale: ColorScale
 ) -> tuple[list[str], Optional[tuple[float, float]]]:
-    """Get the color of each value on `scale`, and the range of the legend: None without values."""
+    """Get the color of each value on `scale`, and the range of the legend: None without a range."""
     known = [value for value in values if value is not None]
     if not known:
         return [MAP_POINT_COLOR] * len(values), None
-    low, high = scale.range(min(known), max(known))
+    try:
+        low, high = scale.range(scale.usable_low(min(known), known), max(known))
+    except ValueError:  # no value on the scale, e.g. none over 0 for a logarithm
+        return [MAP_POINT_COLOR] * len(values), None
     try:
         import numpy as np  # noqa: PLC0415 (optional: an array colors 10 times faster)
     except ImportError:  # pragma: no cover (NumPy is in every test environment)

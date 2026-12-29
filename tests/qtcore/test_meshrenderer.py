@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import gc
+import itertools
 import logging
 import math
 import sys
@@ -73,7 +74,7 @@ from tests.packages import install_package
 from tests.skinnedmesh import skinned_cubes
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Iterator
+    from collections.abc import Callable, Iterator, Sequence
     from pathlib import Path
 
     from pytestqt.qtbot import QtBot
@@ -197,7 +198,7 @@ def test_a_mesh_view_names_its_field_and_its_range_in_a_legend_where_vtk_cannot_
     assert widget.legend.title.text() == "Displacement (Magnitude)"
     marks = widget.legend.bar.marks
     assert (marks[0][1], marks[-1][1]) == ("0", "2")
-    assert widget.legend.bar.colors == list(view.mesh.color_scale.colors)
+    assert widget.legend.bar.stops == view.mesh.color_scale.stops()
     view.mesh.magnitude_text = "Norm"
     assert widget.legend.title.text() == "Displacement (Norm)"
     view.mesh.shown_component = 0
@@ -211,7 +212,7 @@ def test_a_mesh_view_names_its_field_and_its_range_in_a_legend_where_vtk_cannot_
     assert (marks[0][1], marks[-1][1]) == ("-10.0", "10.0")
     view.mesh.field_range = (-20, 20)  # a new range keeps the format
     assert widget.legend.bar.marks[-1][1] == "20.0"
-    assert widget.legend.bar.colors == list(ColorScale.diverging().colors)
+    assert widget.legend.bar.stops == ColorScale.diverging().stops()
     view.mesh.shown_component = 2  # past the last: the cells in grey, no legend
     assert widget.legend.isHidden()
     view.mesh.shown_component = None
@@ -1344,6 +1345,40 @@ def test_vtk_s_own_keys_leave_the_mesh_view_as_the_app_set_it(qtbot: QtBot) -> N
     assert widget.actors[0].GetProperty().GetRepresentationAsString() == "Surface"
     assert widget.camera().position == pytest.approx(camera.position)
     assert moves == []
+
+
+def _runs(names: Sequence[str]) -> list[tuple[str, float]]:
+    """Get each run of one name in a row, in order, with its share of the row, "" left out."""
+    kept = [name for name in names if name != ""]
+    return [(name, len(list(run)) / len(kept)) for name, run in itertools.groupby(kept)]
+
+
+@pytest.mark.usefixtures("vtk_shown")
+@pytest.mark.parametrize("on", [*FieldLocation])
+def test_a_field_s_bands_have_their_sharp_edges_where_the_legend_says(
+    qtbot: QtBot, on: FieldLocation
+) -> None:
+    from tests.beam import banded_square  # noqa: PLC0415 (NumPy's)
+
+    view, widget = _shown_mesh(qtbot)
+    view.mesh.edges = False
+    view.mesh.camera = CameraPreset.TOP
+    view.mesh.mesh = banded_square(on)
+    view.mesh.color_scale = ColorScale(["#ff0000", "#00ff00", "#0000ff"], bands=3)
+    view.mesh.shown_field = "Level"
+    image = widget.canvas.grabFramebuffer()
+
+    def name(x: int) -> str:
+        pixel = image.pixelColor(x, image.height() // 2)
+        parts = {"red": pixel.red(), "green": pixel.green(), "blue": pixel.blue()}
+        top = max(parts, key=parts.__getitem__)
+        rest = [value for key, value in parts.items() if key != top]
+        # a color of the scale alone, not a mix of two: the background is grey
+        return top if parts[top] > 100 and max(rest) < 20 else "mixed" if max(rest) < 40 else ""
+
+    runs = _runs([name(x) for x in range(image.width())])
+    assert [run for run, _ in runs] == ["red", "green", "blue"]
+    assert [share for _, share in runs] == pytest.approx([1 / 3] * 3, abs=0.01)
 
 
 def _colors_drawn(widget: Any) -> set[str]:

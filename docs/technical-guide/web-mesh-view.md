@@ -101,12 +101,13 @@ renderer (`WebMeshRenderer`) and `meshes.js` keep it out of the fragments, which
   when another tab of the session changed the view, it asks for the fragment, and again while the
   request fails. After five times, it draws the view without the values. A page that changes more
   often than that, such as one whose console follows a log, doesn't start this second again.
-- **A field apart from the geometry.** The core makes a field's positions on its scale, from 0
-  to 1 (`field_coloring`): the magnitude or the component, the range, and NaN for no value. The
-  JSON holds the scale's `table(256)` and the field's version: a hash of the geometry's version,
-  the digest of the field shown (`MeshField.digest`), the field's name, the component shown,
-  and the range. A field's digest is made the first time it shows, so a mesh's other fields
-  are never read. The mesh's `digest` leaves the fields out, so a change of field sends no
+- **A field apart from the geometry.** The core makes a field's positions on its scale, from 0 to 1
+  (`field_coloring`): the magnitude or the component, the range, and NaN for no value. The JSON
+  holds the scale's table (`mesh_table`): 256 colors, or a color per band. It also holds the field's
+  version: a hash of the geometry's version, the digest of the field shown (`MeshField.digest`), the
+  field's name, the component shown, the range, and what the scale places the values by, such as its
+  spacing (`position_inputs`). A field's digest is made the first time it shows, so a mesh's other
+  fields are never read. The mesh's `digest` leaves the fields out, so a change of field sends no
   surface. The meshes that `Mesh.with_fields` makes share one `_MeshShape`, which holds the points,
   the cells, the groups and their digest: the digest is made once for all the steps.
 - **The field's route.** `GET /_composeui/widget/{id}/mesh-field?version=...` gives the
@@ -119,14 +120,18 @@ renderer (`WebMeshRenderer`) and `meshes.js` keep it out of the fragments, which
   again at each request. A change of the scale's colors keeps the positions and their version.
 - **The field on the page.** `meshes.js` fetches the positions when the field's version changes, and
   draws them with the rest of the image. The parts of the groups, or the whole mesh, map them
-  through a lookup table, interpolated before the mapping, as on Qt. The part of the other cells
-  keeps its grey. For a field on the cells' corners, the script gives each colored part's faces and
-  lines points of their own, a copy of the geometry's at each corner, moved with them by a
-  deformation: two faces that share a point show their own values there. Qt does the same with its
-  surface (`_own_corners` in `qmesh.py`). The edges keep the shared points. The script sets the
-  positions on the actors again only when the geometry, the field, the scale's table or the theme
-  changes: vtk.js sends them to the GPU again, and a swap such as a camera's answer changes none of
-  them. The legend is HTML under the canvas, made by the same function as a `ColorLegendView`'s.
+  through a lookup table, interpolated before the mapping, as on Qt. vtk.js makes a texture of this
+  table, and centers its first and last texels on the ends of the range. So the script gives the
+  range from the middle of the first texel to the middle of the last one: else the edges of the
+  bands would move, to 25 % and 75 % for 3 bands. It repeats each color on many texels, because a
+  GPU rounds a place to about 1/256 of a texel. The part of the other cells keeps its grey. For a
+  field on the cells' corners, the script gives each colored part's faces and lines points of their
+  own, a copy of the geometry's at each corner, moved with them by a deformation: two faces that
+  share a point show their own values there. Qt does the same with its surface (`_own_corners` in
+  `qmesh.py`). The edges keep the shared points. The script sets the positions on the actors again
+  only when the geometry, the field, the scale's table or the theme changes: vtk.js sends them to
+  the GPU again, and a swap such as a camera's answer changes none of them. The legend is HTML under
+  the canvas, made by the same function as a `ColorLegendView`'s.
 - **A deformation apart from the geometry and the field.** The core gives how far the field named
   by `deformation` moves each point (`mesh_displacement`), and the renderer keeps it at its mesh
   and field (`MeshDisplacements`). The JSON holds the scale and the deformation's version: a hash

@@ -20,7 +20,7 @@ pytest.importorskip("httpx2" if sys.version_info >= (3, 11) else "httpx")
 
 from composeui.core._views import meshes
 from composeui.core.chartcolors import SERIES_COLORS
-from composeui.core.colorscale import ColorScale
+from composeui.core.colorscale import ColorScale, SymlogSpacing
 from composeui.core.view import (
     ButtonView,
     CameraPreset,
@@ -1166,6 +1166,20 @@ def test_a_mesh_view_s_field_gives_its_page_its_colors_and_a_legend_named_by_its
     # the image that the page saves too
     marks = _mesh_spec(beam_client, view)["image"]["legend"]["marks"]
     assert marks[-1] == [1.0, "4.0"]
+    # another spacing sends other positions, and bands a color each
+    first = _mesh_spec(beam_client, view)["field"]
+    view.color_scale = ColorScale(["#000000", "#ffffff"], spacing=SymlogSpacing())
+    spaced = _mesh_spec(beam_client, view)["field"]
+    view.color_scale = ColorScale(["#000000", "#ffffff"], spacing=SymlogSpacing(), bands=2)
+    spec = _mesh_spec(beam_client, view)
+    assert len({first["version"], spaced["version"], spec["field"]["version"]}) == 3
+    assert spec["field"]["table"] == ["#000000", "#ffffff"]
+    assert spec["image"]["legend"]["stops"] == [
+        [0, "#000000"],
+        [0.5, "#000000"],
+        [0.5, "#ffffff"],
+        [1, "#ffffff"],
+    ]
     # a component the field lacks: the cells in grey, without a legend
     view.shown_component = 2
     assert _mesh_spec(beam_client, view)["field"]["on"] == "cells"

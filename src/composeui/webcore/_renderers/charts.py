@@ -1233,7 +1233,7 @@ def color_legend_html(
         title=title_html,
         inset=f"{inset:.1f}",
         label=", ".join(part for part in (title, _range_text(marks)) if part != ""),
-        colors=", ".join(scale.colors),
+        colors=", ".join(f"{color} {place * 100:.6g}%" for place, color in scale.stops()),
         ticks=ticks,
     )
 

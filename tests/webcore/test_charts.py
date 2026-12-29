@@ -21,6 +21,7 @@ import attrs
 
 from composeui.core import chartimage
 from composeui.core.chartcolors import OVERLAID_OPACITY
+from composeui.core.colorscale import ColorScale
 from composeui.core.registry import RendererType
 from composeui.core.view import (
     Axis,
@@ -1140,8 +1141,8 @@ def test_a_color_legend_is_a_gradient_of_its_scale_with_round_ticks_under_it() -
         assert bar.get("role") == "img"
         assert bar.get("aria-label") == "Temperature (K), 0 to 10"
         gradient = bar.get("style") or ""
-        assert gradient.startswith("background: linear-gradient(to right, #440154, ")
-        assert gradient.endswith(", #fde725)")
+        assert gradient.startswith("background: linear-gradient(to right, #440154 0%, ")
+        assert gradient.endswith(", #fde725 100%)")
         assert _ticks(page) == [
             ("0.000", "0"),
             ("20.000", "2"),
@@ -1164,6 +1165,9 @@ def test_a_color_legend_is_a_gradient_of_its_scale_with_round_ticks_under_it() -
         assert "-2.0 <MPa>" in legend.text  # escaped, as text
         (bar,) = [attrs for _, attrs in legend.descendants if "data-color-bar" in attrs]
         assert bar.get("aria-label") == "<Stress>, -2.0 <MPa> to 2.0 <MPa>"
+        view.legends.stress.scale = ColorScale(["#000000", "#ffffff"], bands=2)
+        fragment = client.get(f"/_composeui/widget/{stress_id}").text
+        assert "(to right, #000000 0%, #000000 50%, #ffffff 50%, #ffffff 100%)" in fragment
 
 
 def _ticks(markup: str) -> list[tuple[str, str]]:

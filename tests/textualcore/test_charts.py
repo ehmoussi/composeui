@@ -1229,6 +1229,12 @@ async def test_a_color_legend_colors_a_row_of_cells_with_round_ticks_under_it() 
         assert stress.bar.render().split()[1].plain.split()[-1] == "0.0"
         view.legends.stress.high = 2
         view.legends.stress.value_format = ""
+        scale = view.legends.stress.scale
+        view.legends.stress.scale = attrs.evolve(scale, bands=2)
+        bar, ticks = stress.bar.render().split()
+        assert len({_background(span.style) for span in bar.spans}) == 2  # no gradient
+        assert ticks.plain.split() == ["-2", "0", "2"]
+        view.legends.stress.scale = scale
 
         await pilot.resize_terminal(12, 30)
         await _wait_until(pilot, lambda: stress.bar.size.width == 12)

@@ -25,19 +25,20 @@ _MIN_WIDTH_LINES = 12
 
 
 class QColorBar(QWidget):
-    """A bar of colors evenly spaced from left to right, its ticks' texts under it.
+    """A bar of a scale's colors from left to right, its ticks' texts under it.
 
-    `set_scale` gives the colors and the ticks: where each falls, from 0 to 1, and its text.
+    `set_scale` gives the scale's stops (`ColorScale.stops`) and the ticks: where each falls,
+    from 0 to 1, and its text.
     """
 
     def __init__(self, *args: Any, **kwargs: Any) -> None:
         super().__init__(*args, **kwargs)
-        self.colors: list[str] = []
+        self.stops: list[tuple[float, str]] = []
         self.marks: list[tuple[float, str]] = []
         self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
 
-    def set_scale(self, colors: list[str], marks: list[tuple[float, str]]) -> None:
-        self.colors, self.marks = colors, marks
+    def set_scale(self, stops: list[tuple[float, str]], marks: list[tuple[float, str]]) -> None:
+        self.stops, self.marks = stops, marks
         self.updateGeometry()
         self.update()
 
@@ -62,14 +63,18 @@ class QColorBar(QWidget):
 
     @override
     def paintEvent(self, event: QPaintEvent) -> None:
-        if len(self.colors) == 0:  # never: a scale has two colors at least
+        if len(self.stops) == 0:  # never: a scale has two colors at least
             return  # pragma: no cover
         painter = QPainter(self)
         bar = self.bar_rect()
-        gradient = QLinearGradient(bar.topLeft(), bar.topRight())
-        for index, color in enumerate(self.colors):
-            gradient.setColorAt(index / (len(self.colors) - 1), QColor(color))
-        painter.fillRect(bar, gradient)
+        # a rectangle per pair of stops: a gradient of Qt keeps one color per place, and two
+        # stops at one place make the sharp edge between two bands
+        for (start, first), (end, last) in zip(self.stops, self.stops[1:]):
+            left, right = (bar.left() + place * bar.width() for place in (start, end))
+            gradient = QLinearGradient(left, 0, right, 0)
+            gradient.setColorAt(0, QColor(first))
+            gradient.setColorAt(1, QColor(last))
+            painter.fillRect(QRectF(left, bar.top(), right - left, bar.height()), gradient)
         line = self.fontMetrics().height()
         painter.setPen(self.palette().windowText().color())
         tick = line * _TICK_LINES
@@ -108,4 +113,4 @@ class QColorLegend(QWidget):
         The ticks are written in `value_format`, or with the digits that tell them apart.
         """
         marks = ColorLegendView.marks(scale, low, high, value_format)
-        self.bar.set_scale(list(scale.colors), marks)
+        self.bar.set_scale(scale.stops(), marks)

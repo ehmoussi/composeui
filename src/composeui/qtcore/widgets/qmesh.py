@@ -61,6 +61,7 @@ from vtkmodules.vtkRenderingUI import vtkGenericRenderWindowInteractor
 from composeui.core._views.meshes import (
     MESH_AMBIENT,
     MESH_AXIS_COLORS,
+    MESH_BAND_ENTRIES,
     MESH_DRAG_DISTANCE,
     MESH_EDGE_COLOR,
     MESH_HOVER_GAP,
@@ -72,13 +73,13 @@ from composeui.core._views.meshes import (
     MESH_OTHER_OPACITY,
     MESH_REST_DELAY,
     MESH_SAME_DEPTH,
-    MESH_TABLE_COLORS,
     MeshSpot,
     cells_outside,
     corner_numbers,
     first_values,
     has_same_cells,
     mesh_faces,
+    mesh_table,
 )
 from composeui.core.chartcolors import series_color
 from composeui.core.view import (
@@ -483,7 +484,9 @@ def _nearest(surfaces: list[_PickSurface], ray: _Ray) -> _Found | None:
 
 def _fill_table(table: vtkLookupTable, scale: ColorScale) -> None:
     """Put the colors of `scale` from 0 to 1 in `table`, as VTK maps a field's positions."""
-    colors = scale.table(MESH_TABLE_COLORS)
+    colors = mesh_table(scale)
+    if scale.bands is not None:
+        colors = [color for color in colors for _ in range(MESH_BAND_ENTRIES // scale.bands)]
     table.SetNumberOfTableValues(len(colors))
     for index, color in enumerate(colors):
         table.SetTableValue(index, *_rgb(color), 1.0)

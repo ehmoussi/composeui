@@ -1548,6 +1548,8 @@ def test_a_column_s_range_is_the_range_a_list_source_finds(readings: list[Readin
     for library, source in FRAMES.items():
         found = source(readings)
         assert {name: found.column_range(name) for name in HEADERS} == expected, library
+        lowest = {name: found.lowest_positive(name) for name in HEADERS}
+        assert lowest == {name: reference.lowest_positive(name) for name in HEADERS}, library
 
 
 def test_a_frame_is_read_while_another_thread_imports_numpy() -> None:

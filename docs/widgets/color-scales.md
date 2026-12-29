@@ -27,6 +27,12 @@ scale.color(None)  # None: no color
 - **`ColorScale(colors, low=..., high=..., middle=...)`** is a scale of your own: two
   `#rrggbb` colors at least, evenly spaced from `low` to `high`. A value between two colors
   takes a color between theirs.
+- **`ColorScale(ColorPalette.CIVIDIS.colors)`** takes the colors of a `ColorPalette`: `VIRIDIS`,
+  `CIVIDIS`, `INFERNO`, `GRAY`, `TURBO` or `COOL_TO_WARM`. Cividis looks about the same with and
+  without color blindness.
+
+A scale can also space its values by their logarithm, show plain bands, or start with its last
+color. See [Logarithm, bands and inverted colors](#logarithm-bands-and-inverted-colors).
 
 A value below `low` takes the color of `low`, and a value above `high` the color of `high`.
 `None`, NaN, and text take no color. The colors are data: they are the same in every theme.
@@ -60,6 +66,53 @@ table.cell_styles = {
     (row, 0): cui.CellStyle(background=scale.color(value))
     for row, value in enumerate(temperatures)
 }
+```
+
+## Logarithm, bands and inverted colors
+
+`ColorScale.sequential()`, `rainbow()`, `diverging()` and `ColorScale(...)` take three more
+arguments:
+
+```python
+import composeui as cui
+
+permeability = cui.ColorScale.sequential(spacing=cui.LogSpacing(), low=1, high=10_000)
+permeability.position(100)  # 0.5: halfway between 1 and 10,000
+
+error = cui.ColorScale.diverging(spacing=cui.SymlogSpacing(threshold=0.1))
+safety = cui.ColorScale.rainbow(bands=8, is_inverted=True)
+```
+
+- **`spacing=LogSpacing()`** places the values by their logarithm: 1, 10 and 100 are evenly spaced.
+  Use it for values over 0 that cover several powers of ten. A value of 0 or less has no logarithm:
+  it takes the color of the low end, as any value below it. When a view takes the low end from its
+  values and the lowest is 0 or less, it starts from the lowest value over 0. The scale's own `low`
+  and `high` must be over 0, and it takes no `middle`: else it raises `ValueError`.
+- **`spacing=SymlogSpacing()`** places the values by their logarithm on both sides of 0, for values
+  of both signs or with zeros. From `-threshold` to `threshold`, the values are about evenly spaced.
+  By default, the threshold is a thousandth of the largest end of the range, without its sign. This
+  spacing takes a `middle`.
+- **`bands=8`** shows 8 plain colors in place of a gradient. `bands` goes from 2 to 20. Each covers
+  an equal part of the scale: with a `LogSpacing`, an equal part of the logarithms. A value on the
+  edge of two bands takes the color of the upper one.
+- **`is_inverted=True`** gives the last color to the low values, and the first one to the high
+  values.
+
+They apply everywhere that a scale does: tables, the points and the areas of
+[maps](maps.md#points-that-carry-data), [heatmaps](pie-charts-and-heatmaps.md#heatmaps),
+[meshes](meshes.md#fields), the legends, and the images that the user saves. A legend writes the
+powers of ten of a logarithm, or the values at the edges of the bands: every other edge from 11
+bands.
+
+When you compute a range yourself, such as one that several views share, `usable_low` gives the low
+to start from: `low` itself, or for a `LogSpacing`, the lowest value over 0. It gives `None` when no
+value is over 0. Without it, `color` and `position` raise `ValueError` for such a low.
+
+```python
+import composeui as cui
+
+scale = cui.ColorScale.sequential(spacing=cui.LogSpacing())
+scale.usable_low(0, [0, 3, 2])  # 2
 ```
 
 ## Colored columns
@@ -105,7 +158,8 @@ class SamplesView(cui.VerticalView):
 - **A scale without a range takes the column's.** The range goes from the lowest to the
   highest number of the column, in all the rows, also the rows that the search and the
   filters hide. So a cell keeps its color while the user filters. NaN and the infinities
-  are left out.
+  are left out. For a `LogSpacing`, see
+  [Logarithm, bands and inverted colors](#logarithm-bands-and-inverted-colors).
 - **The range follows the rows.** New records, or the source's `changed`, compute it again.
 - **A large table asks its source for the range** (`column_range`): with the order of its
   rows when the source changed, alone when `column_colors` changed. On Qt and Textual, a job
@@ -115,7 +169,9 @@ class SamplesView(cui.VerticalView):
   or SQLite does the work, not Python. SQLite reads each end from the column's index, or else
   reads the whole column: index a column that a large table colors. A source of your own
   without `column_range` needs scales with a `low` and a `high`, else the table raises a
-  `TypeError`.
+  `TypeError`. For a `LogSpacing` without a `low`, the table also asks for the lowest number over 0
+  (`lowest_positive`), when the column has a number of 0 or less. A source of your own needs this
+  method, or a scale with a `low`.
 - **A cell's own background wins.** On a `RecordTableView`, a `CellStyle` of `cell_styles`
   with a `background` keeps it. A `CellStyle` without one, for example with a mark only, takes
   the column's color.
@@ -130,7 +186,7 @@ selected row of a large table in the selection's colors.
 ## A color legend
 
 A `ColorLegendView` shows the colors of its `scale` in a bar, with round values under the
-bar. Its `title` goes over the bar:
+bar, or the edges of the bands. Its `title` goes over the bar:
 
 ```python
 import composeui as cui
@@ -169,7 +225,7 @@ The study does not save `scale`, `low`, `high`, or `value_format`: the app sets 
 
 What each backend shows:
 
-- **Qt** paints the bar with a gradient, and the values under ticks.
+- **Qt** paints the bar with a gradient or in bands, and the values under ticks.
 - **Textual** colors a row of cells, and writes the values under them. A value that would
   touch or overlap the one before it is left out.
 - **The web** shows the bar as a CSS gradient, and the values under it.

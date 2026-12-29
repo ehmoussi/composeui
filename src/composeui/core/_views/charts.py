@@ -1440,7 +1440,7 @@ class PieChartView(EnlargeMixin, View):
 
 @define_view
 class ColorLegendView(View):
-    """The legend of a `ColorScale`: its colors in a bar, with round values under it.
+    """The legend of a `ColorScale`: its colors in a bar, with values under it.
 
     The bar goes from `low`'s color to `high`'s, as the scale's own `low` and `high` say,
     or these fields for a scale without them. Without a range, it shows no values. A
@@ -1479,20 +1479,31 @@ class ColorLegendView(View):
             low, high = scale.range(low, high)
         except ValueError:  # no range yet, e.g. a table's column without values
             return []
-        ticks = ColorScale.ticks(low, high)
-        step = ticks[1] - ticks[0] if len(ticks) > 1 else 0.0
+        ticks = scale.legend_ticks(low, high)
+        # the edges of bands aren't round: 2 more digits than tell them apart
+        share = 1 if scale.bands is None else _EDGE_SHARE
         return [
             (
                 scale.position(tick, low=low, high=high),
-                value_format.format(tick) if value_format != "" else _tick_text(tick, step),
+                value_format.format(tick)
+                if value_format != ""
+                else _tick_text(tick, _nearest_step(ticks, index) * share),
             )
-            for tick in ticks
+            for index, tick in enumerate(ticks)
         ]
 
 
 #: the sizes between which a legend's only value is written as a whole number: under them,
 #: 6 digits hold it; over them, a float doesn't hold each unit
 _WHOLE_FROM, _WHOLE_UNDER = 10**6, 10**15
+#: how closely a legend writes the edge of a band, over the distance to the next one
+_EDGE_SHARE = 0.01
+
+
+def _nearest_step(ticks: Sequence[float], index: int) -> float:
+    """Get how far the tick at `index` is from the nearest other one; 0 for a tick alone."""
+    around = [ticks[place] for place in (index - 1, index + 1) if 0 <= place < len(ticks)]
+    return min((abs(tick - ticks[index]) for tick in around), default=0.0)
 
 
 def _tick_text(tick: float, step: float) -> str:
@@ -1760,9 +1771,11 @@ class HeatmapView(EnlargeMixin, View):
     @staticmethod
     def color_range(grid: HeatmapGrid, scale: ColorScale) -> Optional[tuple[float, float]]:
         """Get the range the scale colors by: its own, or the grid's values'; None: no range."""
-        found = grid.value_range()
+        low, high = grid.value_range() or (None, None)
+        if low is not None:
+            low = scale.usable_low(low, (value for row in grid.values for value in row))
         try:
-            return scale.range(*(found or (None, None)))
+            return scale.range(low, high)
         except ValueError:  # no values, and a scale without its own range
             return None
 

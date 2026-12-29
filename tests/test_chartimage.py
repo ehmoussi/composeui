@@ -16,7 +16,7 @@ pytest.importorskip("matplotlib")
 import matplotlib as mpl
 import numpy as np
 from matplotlib.backends.backend_agg import FigureCanvasAgg
-from matplotlib.colors import to_rgba
+from matplotlib.colors import to_hex, to_rgba
 from matplotlib.lines import Line2D
 from matplotlib.patches import Wedge
 
@@ -32,6 +32,7 @@ from composeui.core.chartimage import (
     image_style,
     save_chart_image,
 )
+from composeui.core.colorscale import ColorScale
 from composeui.core.view import (
     Axis,
     BarMode,
@@ -754,3 +755,12 @@ def test_an_empty_heatmap_s_figure_has_its_axes_alone() -> None:
     axes, bar = figure.axes
     assert list(axes.collections) == []
     assert bar.get_xticklabels() == []  # no range: no ticks
+
+
+def test_a_heatmap_s_figure_shows_the_bands_of_its_scale_in_its_legend() -> None:
+    view = HeatmapsMainView().heatmaps.pickups
+    view.color_scale = ColorScale.sequential(bands=4)
+    figure = chart_figure(view, ImageOptions(width_mm=160, height_mm=100))
+    figure.canvas.draw()
+    painted = np.asarray(figure.axes[1].collections[-1].get_facecolor())
+    assert [to_hex(color) for color in painted] == view.color_scale.table(4)

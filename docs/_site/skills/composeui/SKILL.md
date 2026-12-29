@@ -500,6 +500,10 @@ See https://ehmoussi.github.io/composeui/user-guide/building-views.html#structur
   a new `HeatmapGrid` to draw it again: a study does not save it. Its axes are linear, without
   bounds. `clicked` gives the indexes of the column and the row.
   See https://ehmoussi.github.io/composeui/widgets/pie-charts-and-heatmaps.html#heatmaps
+- **Set the spacing, the bands and the inversion on the `ColorScale`,** not on your data:
+  `ColorScale.sequential(spacing=cui.LogSpacing())` for values over 0 that cover several powers of
+  ten, `cui.SymlogSpacing(threshold=...)` for values of both signs, `bands=8`, `is_inverted=True`.
+  See https://ehmoussi.github.io/composeui/widgets/color-scales.html#logarithm-bands-and-inverted-colors
 - **Build a dashboard's filters with `column_filter(cls, column, ...)`**, from
   `composeui.core.dashboard`, on a choice, a range slider or a date range. Fill them from the
   whole frame with `fill_filters(view, frame)` in one reactive method, and read the rows that they

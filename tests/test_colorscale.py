@@ -16,7 +16,7 @@ from hypothesis import example, given
 from hypothesis import strategies as st
 
 from composeui.core._views.tables import ColumnKind, column_kind
-from composeui.core.colorscale import ColorScale
+from composeui.core.colorscale import ColorPalette, ColorScale, LogSpacing, SymlogSpacing
 from composeui.core.view import (
     CellStyle,
     ColorLegendView,
@@ -24,6 +24,7 @@ from composeui.core.view import (
     ListSource,
     MeshView,
     NodeMark,
+    RecordTableView,
     SourceTableView,
 )
 from tests.colorscales import SAMPLES, ColoredTablesMainView, Sample
@@ -389,6 +390,11 @@ def test_a_source_without_column_range_takes_only_scales_with_their_own_range() 
         SourceTableView(
             source=_NoRangeSource(), column_colors={"temperature": ColorScale.sequential()}
         )
+    with pytest.raises(TypeError, match="has no lowest_positive"):
+        SourceTableView(
+            source=_NoRangeSource(),
+            column_colors={"temperature": ColorScale.sequential(spacing=_LOG, high=20)},
+        )
     table = SourceTableView(
         source=_NoRangeSource(),
         column_colors={"temperature": ColorScale.sequential(low=0, high=20)},
@@ -409,3 +415,231 @@ def test_a_large_table_colors_only_columns_its_source_has() -> None:
     assert (legend.low, legend.high) == (0, 10)
     table.rows(0, 1)
     assert table.cell_colors(0) == []
+
+
+_LOG = LogSpacing()
+
+
+@pytest.mark.parametrize(
+    ("scale", "places"),
+    [
+        (
+            ColorScale.sequential(spacing=_LOG, low=1, high=10_000),
+            {1: 0, 10: 0.25, 1000: 0.75, 10_000: 1, 1e6: 1, 0: 0, -5: 0},
+        ),
+        # log10(1 + v / t) on each side of 0, over log10(1 + 99)
+        (
+            ColorScale.sequential(spacing=SymlogSpacing(1), low=-99, high=99),
+            {-99: 0, -9: 0.25, 0: 0.5, 9: 0.75, 99: 1},
+        ),
+        # a thousandth of the largest end: 0.1 here
+        (
+            ColorScale.sequential(spacing=SymlogSpacing(), low=0, high=100),
+            {0: 0, 0.1: math.log10(2) / math.log10(1001), 100: 1},
+        ),
+        # each half of a diverging scale has half of the colors
+        (
+            ColorScale.diverging(spacing=SymlogSpacing(1), low=-9, high=999),
+            {-9: 0, 0: 0.5, 9: 0.5 + 1 / 6, 999: 1},
+        ),
+        # a threshold so small that a value over it is past the largest float
+        (
+            ColorScale.sequential(spacing=SymlogSpacing(1e-300), low=-1e200, high=1e200),
+            {-1e200: 0, 0: 0.5, 1e200: 1},
+        ),
+    ],
+)
+def test_a_logarithm_places_the_values_by_their_powers_of_ten(
+    scale: ColorScale, places: dict[float, float]
+) -> None:
+    assert [scale.position(value) for value in places] == pytest.approx([*places.values()])
+    np.testing.assert_allclose(
+        scale.positions_of(np.array([*places, math.nan], dtype=float)),
+        [*places.values(), math.nan],
+        atol=1e-12,
+    )
+
+
+@given(
+    values=st.lists(_VALUES, max_size=8),
+    ends=st.tuples(_ENDS, _ENDS).map(sorted),
+    spacing=st.sampled_from([None, _LOG, SymlogSpacing(), SymlogSpacing(0.5)]),
+    bands=st.sampled_from([None, 2, 3, 20]),
+    is_inverted=st.booleans(),
+)
+@example(values=[1.0], ends=[0.5, 3.0], spacing=_LOG, bands=3, is_inverted=True)
+def test_an_array_takes_the_colors_of_its_values_with_a_spacing_and_bands(
+    values: list[float],
+    ends: list[float],
+    spacing: LogSpacing | SymlogSpacing | None,
+    bands: int | None,
+    is_inverted: bool,
+) -> None:
+    low, high = ends
+    if isinstance(spacing, LogSpacing):
+        low, high = low + 1.5, high + 1.5  # over 0
+    scale = ColorScale.rainbow(spacing=spacing, bands=bands, is_inverted=is_inverted)
+    one_by_one = [scale.color(value, low=low, high=high) for value in values]
+    assert scale.colors_of(np.array(values), low=low, high=high) == one_by_one
+
+
+@pytest.mark.parametrize("spacing", [None, _LOG, SymlogSpacing()])
+@pytest.mark.parametrize("bands", [2, 3, 7, 10])
+def test_a_legend_writes_the_value_where_each_band_starts(
+    spacing: LogSpacing | SymlogSpacing | None, bands: int
+) -> None:
+    scale = ColorScale.sequential(spacing=spacing, bands=bands)
+    low, high = 1.0, 3000.0
+    edges = scale.legend_ticks(low, high)
+    colors = scale.table(bands)
+
+    assert len(set(colors)) == bands
+    assert (edges[0], edges[-1], len(edges)) == (low, high, bands + 1)
+    # each edge has the color of the band above it, and just under it that of the band below
+    assert [scale.color(edge, low=low, high=high) for edge in edges] == [*colors, colors[-1]]
+    assert scale.colors_of(np.array(edges), low=low, high=high) == [*colors, colors[-1]]
+    under = [edge * (1 - 1e-6) for edge in edges[1:]]
+    assert scale.colors_of(np.array(under), low=low, high=high) == colors
+
+
+def test_bands_draw_sharp_edges_and_an_inverted_scale_starts_with_the_last_color() -> None:
+    scale = ColorScale(["#000000", "#808080", "#ffffff"], low=0, high=10)
+    bands = attrs.evolve(scale, bands=2)
+    assert scale.stops() == [(0, "#000000"), (0.5, "#808080"), (1, "#ffffff")]
+    assert bands.stops() == [(0, "#000000"), (0.5, "#000000"), (0.5, "#ffffff"), (1, "#ffffff")]
+    # more squares than bands, as a terminal's legend draws them
+    assert bands.table(4) == ["#000000", "#000000", "#ffffff", "#ffffff"]
+    assert (bands.color(4.9), bands.color(5)) == ("#000000", "#ffffff")
+
+    inverted = attrs.evolve(scale, is_inverted=True)
+    assert (inverted.color(0), inverted.color(10)) == ("#ffffff", "#000000")
+    assert inverted.stops()[0] == (0, "#ffffff")
+    assert inverted.table(2) == ["#ffffff", "#000000"]
+
+
+@pytest.mark.parametrize(
+    ("scale", "low", "high", "texts"),
+    [
+        (ColorScale.sequential(spacing=_LOG), 1, 10_000, ["1", "10", "100", "1000", "10000"]),
+        # no room for each power of ten: every other one, from the largest
+        (ColorScale.sequential(spacing=_LOG), 1, 1e7, ["10", "1000", "100000", "1e+07"]),
+        # fewer than 3 powers of ten: 2 and 5 times them too
+        (ColorScale.sequential(spacing=_LOG), 3, 40, ["5", "10", "20"]),
+        (ColorScale.sequential(spacing=_LOG), 50, 60, ["50", "52", "54", "56", "58", "60"]),
+        (
+            ColorScale.diverging(spacing=SymlogSpacing()),
+            -5000,
+            5000,
+            ["-1000", "-100", "0", "100", "1000"],
+        ),
+        (ColorScale.sequential(bands=4), 0, 10, ["0", "2.5", "5", "7.5", "10"]),
+        (ColorScale.sequential(bands=3), 0, 10, ["0", "3.33", "6.67", "10"]),
+        (ColorScale.diverging(bands=4), -2, 10, ["-2", "-1", "0", "5", "10"]),
+        # a middle at an end: half of the bands hold no value, and their edges are one
+        (ColorScale.diverging(bands=4), 0, 3, ["0", "1.5", "3"]),
+        (ColorScale.diverging(bands=4), -3, 0, ["-3", "-1.5", "0"]),
+        # and past an end: only the edges among the values
+        (ColorScale.diverging(bands=4), 5, 9, ["5", "9"]),
+        (ColorScale.diverging(bands=4), 1, 9, ["1", "4.5", "9"]),
+        (ColorScale.diverging(bands=4), -9, -1, ["-9", "-4.5", "-1"]),
+        (ColorScale.diverging(bands=6, spacing=SymlogSpacing(1)), 2, 999, ["2", "9", "99", "999"]),
+        (ColorScale.sequential(bands=3, spacing=_LOG), 1, 1000, ["1", "10", "100", "1000"]),
+        # from 11 bands, every other edge
+        (ColorScale.sequential(bands=12), 0, 12, ["0", "2", "4", "6", "8", "10", "12"]),
+        (ColorScale.sequential(bands=11), 0, 11, ["0", "2", "4", "6", "8", "11"]),
+        (ColorScale.sequential(bands=4), 5, 5, ["5"]),
+    ],
+)
+def test_a_legend_writes_powers_of_ten_or_the_edges_of_the_bands(
+    scale: ColorScale, low: float, high: float, texts: list[str]
+) -> None:
+    assert [text for _, text in ColorLegendView.marks(scale, low, high)] == texts
+
+
+@pytest.mark.parametrize(
+    ("options", "message"),
+    [
+        ({"spacing": _LOG, "low": 0}, "a LogSpacing to 0"),
+        ({"spacing": _LOG, "high": -1}, "a LogSpacing to -1"),
+        ({"spacing": _LOG, "middle": 1.0}, "a SymlogSpacing"),
+        ({"bands": 1}, "from 2 to 20"),
+        ({"bands": 21}, "from 2 to 20"),
+    ],
+)
+def test_a_scale_refuses_a_logarithm_it_can_t_compute_and_a_count_of_bands_out_of_range(
+    options: dict[str, Any], message: str
+) -> None:
+    with pytest.raises(ValueError, match=message):
+        ColorScale(["#000000", "#ffffff"], **options)
+
+
+@pytest.mark.parametrize("threshold", [0, -1, math.nan, math.inf])
+def test_a_symlog_refuses_a_threshold_that_is_not_a_number_over_0(threshold: float) -> None:
+    with pytest.raises(ValueError, match="a number over 0"):
+        SymlogSpacing(threshold)
+
+
+def test_a_logarithm_starts_from_the_lowest_value_over_0() -> None:
+    scale = ColorScale.sequential(spacing=_LOG)
+    values = [0, None, 0.5, "text", 20, -3, math.nan]
+    assert scale.usable_low(-3, values) == 0.5
+    assert scale.usable_low(-3, np.array([0, 0.5, 20, -3, math.nan])) == 0.5
+    assert scale.usable_low(0.1, values) == 0.1
+    assert scale.usable_low(None, values) is None
+    assert scale.usable_low(-3, [0, -3]) is None
+    assert scale.usable_low(-3, np.array([0, -3])) is None
+    assert ColorScale.sequential().usable_low(-3, values) == -3
+    with pytest.raises(ValueError, match="by its logarithm from 0"):
+        scale.color(1, low=0, high=10)
+
+
+@pytest.mark.parametrize(
+    ("palette", "name"),
+    [
+        (ColorPalette.VIRIDIS, "viridis"),
+        (ColorPalette.CIVIDIS, "cividis"),
+        (ColorPalette.INFERNO, "inferno"),
+        (ColorPalette.TURBO, "turbo"),
+        (ColorPalette.GRAY, "gray"),
+    ],
+)
+def test_a_palette_has_the_colors_of_its_name(palette: ColorPalette, name: str) -> None:
+    matplotlib = pytest.importorskip("matplotlib")
+    expected = matplotlib.colormaps[name](np.linspace(0, 1, 33))[:, :3] * 255
+    found = [
+        [int(color[start : start + 2], 16) for start in (1, 3, 5)]
+        for color in ColorScale(palette.colors).table(33)
+    ]
+    np.testing.assert_allclose(found, expected, atol=9)
+
+
+def test_a_colored_column_spaces_its_numbers_over_0_by_their_logarithm() -> None:
+    column = Column("temperature", "T", color_scale=ColorScale.sequential(spacing=_LOG))
+    table = RecordTableView[Sample](
+        columns=[column], records=[Sample(str(value), value) for value in (0, 1, 10, 100)]
+    )
+    legend = ColorLegendView()
+    table.fill_legend("temperature", legend)
+
+    ends = ColorScale.sequential().table(3)
+    assert [table.cell_style(row, 0).background for row in range(4)] == [ends[0], *ends]
+    assert (legend.low, legend.high) == (1, 100)
+    table.records = [Sample("a", 0), Sample("b", -1)]  # none over 0
+    assert table.cell_style(0, 0).background is None
+
+
+def test_a_large_table_starts_a_logarithm_from_its_lowest_number_over_0() -> None:
+    samples = [Sample("a", 0), Sample("b", -5), Sample("c", 2), Sample("d", 200)]
+    source = ListSource(Sample, {"temperature": "T"}, samples)
+    colors = {"temperature": ColorScale.sequential(spacing=_LOG)}
+    table = SourceTableView(source=source, column_colors=colors)
+    legend = ColorLegendView()
+    table.fill_legend("temperature", legend)
+    assert (legend.low, legend.high) == (2, 200)
+
+    source.records = samples[:2]  # none over 0: no colors
+    table.fill_legend("temperature", legend)
+    assert (legend.low, legend.high) == (None, None)
+    table.column_colors = {"temperature": ColorScale.sequential(spacing=_LOG, low=0.1, high=5)}
+    table.fill_legend("temperature", legend)
+    assert (legend.low, legend.high) == (0.1, 5)

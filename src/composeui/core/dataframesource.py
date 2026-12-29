@@ -299,6 +299,21 @@ class DataFrameSource:
             return None
         return float(low), float(high)
 
+    def lowest_positive(self, name: str) -> Optional[float]:
+        """Get the lowest finite number over 0 of a column of numbers, or None.
+
+        The frame's library computes it.
+        """
+        from composeui.core._narwhals import nw
+
+        if not has_range(self._column(name).type):
+            return None
+        frame, cell = self._frame, nw.col(name)
+        if frame.collect_schema()[name].is_float():
+            frame = frame.filter(cell.is_finite())
+        low = _python_value(_collected(frame.filter(cell > 0).select(cell.min())).row(0)[0])
+        return None if low is None else float(low)
+
     def _column(self, name: str) -> SourceColumn:
         column = self._columns.get(name)
         if column is None:

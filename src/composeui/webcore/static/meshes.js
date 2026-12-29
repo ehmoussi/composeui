@@ -64,6 +64,8 @@
   /* the pixels that such a canvas is enlarged to at most: each takes 8 bytes, and as many again
      in a saved image */
   var MAX_PIXELS = 16e6;
+  /* the most colors of a field's table: vtk.js makes a texture of up to 4094 */
+  var MAX_TEXELS = 4080;
   /** @type {Map<string, MeshEntry>} each widget's render window, by widget id */
   var meshes = new Map();
   /** @type {boolean | null} whether the browser draws WebGL, once asked */
@@ -752,10 +754,21 @@
     var table = vtk.Common.Core.vtkLookupTable.newInstance();
     // before the table, which sets the special colors from it
     table.setNanColor.apply(table, rgb(field.nan_colors[isDark ? 1 : 0]).concat([1]));
-    table.setTable(field.table.map(function (color) {
-      return rgb(color).map(function (value) { return Math.round(value * 255); }).concat([255]);
-    }));
-    table.setMappingRange(0, 1);
+    // many texels a color: a GPU rounds a place to about 1/256 of a texel, which would move a
+    // value from the edge of a band into the band below
+    var repeats = Math.floor(MAX_TEXELS / field.table.length);
+    /** @type {number[][]} */
+    var colors = [];
+    field.table.forEach(function (color) {
+      var bytes = rgb(color).map(function (value) { return Math.round(value * 255); }).concat([255]);
+      for (var copy = 0; copy < repeats; copy++) colors.push(bytes);
+    });
+    table.setTable(colors);
+    // vtk.js centers the first and the last texels on the ends of the range. From the middle of
+    // the first one to the middle of the last one, each color covers its own part of the scale:
+    // the edges of bands are where the legend says
+    var half = 0.5 / colors.length;
+    table.setMappingRange(half, 1 - half);
     return table;
   }
   /** @param {any} mapper @param {any} table @param {Float32Array} values @param {boolean} onPoints */
@@ -1771,12 +1784,9 @@
     context.font = "600 " + 14 * scale + "px system-ui, sans-serif";
     context.textAlign = "left";
     context.fillText(legend.title, legendLeft, top + 20 * scale);
-    // evenly spaced, as CSS's linear-gradient spaces them
+    // two stops at one place make a sharp edge, between two bands
     var gradient = context.createLinearGradient(barLeft, 0, barLeft + barWidth, 0);
-    var last = Math.max(1, legend.colors.length - 1);
-    legend.colors.forEach(function (color, index) {
-      gradient.addColorStop(index / last, color);
-    });
+    legend.stops.forEach(function (stop) { gradient.addColorStop(stop[0], stop[1]); });
     context.fillStyle = gradient;
     context.fillRect(barLeft, barTop, barWidth, barHeight);
     context.fillStyle = ink;

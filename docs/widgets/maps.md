@@ -122,6 +122,8 @@ class TurbinesMainView(cui.MainView):
   `None`. Infinity raises `ValueError`.
 - **Colors.** `color_scale` is a [`ColorScale`](color-scales.md), viridis by default. A
   scale without its own `low` or `high` takes the lowest or the highest value of the points.
+  With a [`LogSpacing`](color-scales.md#logarithm-bands-and-inverted-colors), it starts from the
+  lowest value over 0. When no value is over 0, the points are blue, and the map shows no legend.
   The points are translucent by default: their color is paler than in the legend.
   `point_opacity` changes it.
 - **Radius.** `radius` is in pixels, 3 by default, as a `MapPoint`'s. It stays the same at
@@ -138,7 +140,7 @@ class TurbinesMainView(cui.MainView):
   The text needs a pointer: the keyboard does not show it.
 - **Points without a value.** When no point has a value, the points are blue, and the map
   shows no legend. When other points have a value, a point without one is gray.
-- **Legend.** It shows the colors of the scale, with round values under them, in
+- **Legend.** It shows the colors of the scale, with values under them, in
   `value_format`, such as `"{:.0f}"`. By default, the values have the digits that tell them
   apart. `legend_title` names what the values tell, over the colors.
 - **Points of a dataframe.** `points_of(frame, latitude, longitude, value="Depth", radius="Radius",
@@ -338,7 +340,9 @@ Here, the user selected one:
   the `color_scale` of the points. A scale without its own `low` or `high` takes the lowest or the
   highest value of the areas. The areas also have a legend of their own, above the points' one, with
   `area_legend_title` and `area_value_format`. When no area has a value, the areas are blue, and
-  this legend does not show. When other areas have a value, an area without one is gray.
+  this legend does not show. When other areas have a value, an area without one is gray. As for the
+  points, a [`LogSpacing`](color-scales.md#logarithm-bands-and-inverted-colors) starts from the
+  lowest value over 0.
 - **Opacity.** `area_opacity` goes from 0 to 1, and is 0.55 by default: the streets show through the
   areas, whose colors are then paler than in the legend. A number out of range raises `ValueError`.
 - **Click and selection.** `area_clicked` emits the `MapArea` that the user clicks, after `clicked`

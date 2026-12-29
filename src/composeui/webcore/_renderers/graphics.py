@@ -25,7 +25,6 @@ from composeui.core._views.meshes import (
     MESH_LINE_WIDTH,
     MESH_OTHER_GREY,
     MESH_OTHER_OPACITY,
-    MESH_TABLE_COLORS,
     MESH_VIEW_ANGLE,
     FieldColoring,
     FieldColorings,
@@ -41,6 +40,8 @@ from composeui.core._views.meshes import (
     mesh_fit,
     mesh_pick,
     mesh_surfaces,
+    mesh_table,
+    position_inputs,
 )
 from composeui.core.chartcolors import series_color
 from composeui.core.renderer import ViewLike
@@ -595,7 +596,7 @@ def _field_version(
         view.shown_component,
         coloring.low,
         coloring.high,
-        view.color_scale.middle,
+        repr(position_inputs(view.color_scale)),
     ]
     return hashlib.sha256(json.dumps(parts).encode()).hexdigest()[:16]
 
@@ -946,7 +947,7 @@ class WebMeshRenderer(WebRenderer[MeshViewLike]):
         return {
             "version": version,
             "on": coloring.on.value,
-            "table": self._view.color_scale.table(MESH_TABLE_COLORS),
+            "table": mesh_table(self._view.color_scale),
             "nan_colors": [MESH_OTHER_GREY[False], MESH_OTHER_GREY[True]],
         }
 
@@ -1018,7 +1019,7 @@ class WebMeshRenderer(WebRenderer[MeshViewLike]):
             if coloring is None or coloring.title == ""
             else {
                 "title": coloring.title,
-                "colors": list(view.color_scale.colors),
+                "stops": view.color_scale.stops(),
                 "marks": ColorLegendView.marks(
                     view.color_scale, coloring.low, coloring.high, view.value_format
                 ),
