@@ -21,7 +21,7 @@ class PipeMenu(cui.Menu):
         super().__attrs_post_init__()
         self.title = "Pipe"
         self.reset_dimensions.text = "Reset Dimensions"
-        self.reset_dimensions.shortcut = "Ctrl+r"
+        self.reset_dimensions.shortcut = "Ctrl+l"
 
 
 @cui.define_view
@@ -45,7 +45,7 @@ class AppMainView(cui.MainView):
 
 Qt shows the menu in the menu bar of the window, as a `QMenu`. The web shows it as a
 drop-down list in the page header. Browsers keep the Ctrl shortcuts, so a shortcut of Ctrl
-and a letter or a digit becomes Alt+Shift: Ctrl+r becomes Alt+Shift+R. The web has no
+and a letter or a digit becomes Alt+Shift: Ctrl+l becomes Alt+Shift+L. The web has no
 equivalent for other shortcuts, such as Ctrl+Shift+s. Textual has no menu bar: an
 entry with a `shortcut` is a key binding, which the footer lists. On Textual, the user
 cannot reach an entry without a shortcut.
@@ -53,6 +53,10 @@ cannot reach an entry without a shortcut.
 On the web, a shortcut follows the letter that the user's keyboard types. On macOS, it follows the
 position of the key on a QWERTY keyboard, because Option changes the letter typed. On a French Mac,
 the user presses the key of Q for Alt+Shift+A.
+
+For an app that runs on the web, avoid Ctrl+r and Ctrl+z. Another program can take a shortcut
+before the browser gets it. On Windows, NVIDIA's overlay has the shortcuts Alt+R and Alt+Z. This
+overlay can open on Alt+Shift+R too, and possibly on Alt+Shift+Z.
 
 The File menu is built in (see
 [The File menu and picking a file](../user-guide/main-view.md#the-file-menu-and-picking-a-file)),
@@ -124,7 +128,7 @@ class RunToolBar(cui.ToolBar):
         super().__attrs_post_init__()
         self.title = "Run"  # names it, e.g. for a screen reader
         self.run.text = "Run"
-        self.run.shortcut = "Ctrl+r"
+        self.run.shortcut = "Ctrl+g"
 
 
 @cui.define_view
@@ -204,7 +208,7 @@ class RunGroup(cui.RibbonGroup):
         self.title = "Run"
         self.run.text = "Run"
         self.run.icon = "icons/run.svg"
-        self.run.shortcut = "Ctrl+r"
+        self.run.shortcut = "Ctrl+g"
 
 
 @cui.define_view
