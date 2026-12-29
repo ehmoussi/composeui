@@ -214,11 +214,11 @@ A test that compares a time with a fixed limit fails on a slow CI runner (Window
 - **Runs that the other tests disturb alike.** The other tests' workers interrupt a long run
   more often than a short one, and their load changes from one moment to the next. `growth`
   handles both: don't time the work in a loop of your own. Each timed run calls the work as
-  many times as makes it as long as the other size's run, and at least 50 ms, much longer than
-  a time slice of the scheduler. The ratio is the median of 7 pairs, a run of each size one
-  after the other. Before, it was the ratio of each size's shortest run: a run of 100 ms could
-  escape the other workers while none of 400 ms did, and work that grows with its rows gave
-  6.5, not 4.
+  many times as makes it as long as the other size's run, and about 0.2 s or more, much longer than
+  the time that another program holds the CPU. The ratio is the median of 7 pairs, a run of
+  each size one after the other. Before, it was the ratio of each size's shortest run: a run of
+  100 ms could escape the other workers while none of 400 ms did, and work that grows with its
+  rows gave 6.5, not 4.
 - **The same work in each run.** Prepare, before the first call, the state that each call
   leaves: a first call that finds less to do is shorter than the others, and `growth` sets
   the number of calls of each run from the first ones. A select-all test whose first run
