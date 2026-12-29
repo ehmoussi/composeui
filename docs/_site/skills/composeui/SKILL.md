@@ -540,7 +540,11 @@ See https://ehmoussi.github.io/composeui/user-guide/building-views.html#structur
   hexagons: with `grid = cui.HexagonGrid(width=500, latitude=40.7)` (meters, degrees), set `areas`
   to `grid.areas(grid.count(latitudes, longitudes))`. The study saves the viewport and
   `selected_keys`, not the points and the areas: build them again from the model after a load.
-  Textual shows no map. Follow OpenStreetMap's tile policy.
+  Textual shows no map. Follow OpenStreetMap's tile policy. For another server, set `background` to
+  `cui.TileServer("https://tiles.example.org/{z}/{x}/{y}.png", attribution="© Example")`, and agree
+  to it on the web with `cui.WebSettings(page_needs=needs)`, where `needs` is
+  `cui.PageNeeds(data_from=["https://tiles.example.org"])`.
+  `background=None` draws no streets.
   See https://ehmoussi.github.io/composeui/widgets/maps.html
 - **Use `MeshView` for a 3D mesh,** with the `mesh` extra (the `vtk` extra on Qt): assign a
   new `Mesh(points, cells, groups)` to change it; its arrays are read-only. To change its

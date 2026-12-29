@@ -232,6 +232,7 @@ from composeui.core._views.main import (
     MainView,
 )
 from composeui.core._views.mapareas import MapArea, MapKey
+from composeui.core._views.mapbackground import OPEN_STREET_MAP, TileServer
 from composeui.core._views.meshes import (
     CameraPreset,
     CameraSide,
@@ -291,6 +292,7 @@ __all__ = [
     "FILL",
     "GRID_POSITION",
     "OMIT",
+    "OPEN_STREET_MAP",
     "SEARCH_DELAY_MS",
     "SESSION",
     "SOURCE_TABLE_JOB_ROWS",
@@ -502,6 +504,7 @@ __all__ = [
     "TextShape",
     "TextStyle",
     "ThemeMenu",
+    "TileServer",
     "Tone",
     "ToolBar",
     "TreeFound",

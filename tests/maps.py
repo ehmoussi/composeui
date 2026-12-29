@@ -8,6 +8,7 @@ from typing_extensions import override
 from composeui.core.colorscale import ColorScale
 from composeui.core.hexagons import HexagonGrid
 from composeui.core.view import (
+    OPEN_STREET_MAP,
     ButtonView,
     LabelView,
     MainView,
@@ -32,7 +33,7 @@ class MapMainView(MainView):
     map: MapView = child(
         MapView,
         title="Pickup locations",
-        tiles=False,
+        background=None,
         center=MapPoint(latitude=40.73, longitude=-73.98),
         zoom=11,
         points=[MapPoint(latitude=40.73, longitude=-73.98)],
@@ -71,7 +72,7 @@ class MapMainView(MainView):
 
 @define_view
 class AutoMapMainView(MapMainView):
-    map: MapView = child(MapView, title="Pickup locations", tiles=False)
+    map: MapView = child(MapView, title="Pickup locations", background=None)
 
     @override
     def _move(self) -> None:
@@ -94,7 +95,7 @@ class ColoredMapMainView(MainView):
     map: MapView = child(
         MapView,
         title="Depths",
-        tiles=False,
+        background=None,
         center=MapPoint(latitude=48.86, longitude=2.35),
         zoom=12,
         points=[
@@ -121,7 +122,7 @@ class SelectingMapMainView(MainView):
     map: MapView = child(
         MapView,
         title="Stations",
-        tiles=False,
+        background=None,
         center=MapPoint(latitude=48.86, longitude=2.35),
         zoom=12,
         points=[
@@ -227,7 +228,7 @@ class ChangingMapMainView(ColoredMapMainView):
         ]
 
     def _toggle_streets(self) -> None:
-        self.map.tiles = not self.map.tiles
+        self.map.background = OPEN_STREET_MAP if self.map.background is None else None
 
     def _toggle_lock(self) -> None:
         self.map.is_enabled = not self.map.is_enabled
@@ -250,7 +251,7 @@ class HexagonsMapMainView(MainView):
     map: MapView = child(
         MapView,
         title="Pickups",
-        tiles=False,
+        background=None,
         center=MapPoint(latitude=(_BOX[1] + _BOX[3]) / 2, longitude=(_BOX[0] + _BOX[2]) / 2),
         zoom=12,
         areas=HEXAGONS.areas(
@@ -294,7 +295,7 @@ class AreasMapMainView(MainView):
     map: MapView = child(
         MapView,
         title="Districts",
-        tiles=False,
+        background=None,
         center=MapPoint(latitude=48.86, longitude=2.35),
         zoom=12,
         areas=[

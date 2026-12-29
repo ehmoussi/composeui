@@ -17,7 +17,15 @@ from composeui.core._views.graphics import (
 from composeui.core.colorscale import ColorScale, LogSpacing
 from composeui.core.model import InvalidStateError
 from composeui.core.registry import RendererType
-from composeui.core.view import MapMarker, MapPoint, MapView, SelectionMode
+from composeui.core.view import (
+    OPEN_STREET_MAP,
+    MapMarker,
+    MapPoint,
+    MapView,
+    SelectionMode,
+    TileServer,
+)
+from composeui.core.webwidget import PageNeeds
 from tests.maps import MapMainView
 
 if TYPE_CHECKING:
@@ -220,7 +228,7 @@ def test_map_state_restores_the_viewport_but_not_data_or_tile_settings(
     original.map.center = None if automatic else center
     original.map.zoom = None if automatic else 12
     original.map.points = [center]
-    original.map.tiles = True
+    original.map.background = OPEN_STREET_MAP
     original.map.user_agent = "Other app"
     original.map.height = 500
     original.map.point_opacity = 1
@@ -236,7 +244,7 @@ def test_map_state_restores_the_viewport_but_not_data_or_tile_settings(
     assert restored.map.center == (None if automatic else center)
     assert restored.map.zoom == (None if automatic else 12)
     assert restored.map.points == [MapPoint(latitude=40.73, longitude=-73.98)]
-    assert not restored.map.tiles
+    assert restored.map.background is None
     assert restored.map.user_agent != "Other app"
     assert restored.map.height == 400
 
@@ -334,3 +342,42 @@ def test_a_map_colors_by_the_logarithm_from_its_lowest_value_over_0() -> None:
     # none over 0: as a map without values
     marks = map_marks(points[:1], scale)
     assert (marks.colors, marks.legend) == ([MAP_POINT_COLOR], None)
+
+
+@pytest.mark.parametrize(
+    "address",
+    [
+        "https://tiles.example.org/tiles.png",
+        "https://tiles.example.org/{z}/{x}.png",
+        "https://tiles.example.org/{z}/{x}/{y}/{y}.png",
+        "https://{s}.example.org/{z}/{x}/{y}.png",
+        "https://{z}.example.org/{x}/{y}.png",
+        "https://tiles.example.org{z}/{x}/{y}.png",
+        "https://tiles.example.org./{z}/{x}/{y}.png",
+        "https://tile\u017f.example.org/{z}/{x}/{y}.png",
+        "https://tiles.example.org/{z}/{x}/{y}\u00a0.png",
+        "https://tiles.example.org/{z}/{x}/{-y}.png",
+        "tiles.example.org/{z}/{x}/{y}.png",
+        "file:///tiles/{z}/{x}/{y}.png",
+    ],
+)
+def test_an_address_that_gives_no_tile_is_refused(address: str) -> None:
+    with pytest.raises(ValueError, match="isn't the address of tiles"):
+        TileServer(address, attribution="© Example")
+
+
+def test_a_tile_server_names_the_site_that_the_app_agrees_to() -> None:
+    server = TileServer(
+        "http://Tiles.example.org:8080/maps/{z}/{y}/{x}.jpg?key=a1", attribution="© Example"
+    )
+    assert server.site == "http://tiles.example.org:8080"
+    assert PageNeeds(data_from=[server.site]).data_from == (server.site,)
+
+
+def test_an_attribution_opens_only_a_page_of_the_web() -> None:
+    with pytest.raises(ValueError, match="attribution_url"):
+        TileServer(
+            "https://tiles.example.org/{z}/{x}/{y}.png",
+            attribution="© Example",
+            attribution_url="javascript:alert(1)",
+        )

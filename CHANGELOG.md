@@ -71,6 +71,9 @@ backends' modules included, can change in any release without an entry here.
   the user clicks, and `selection_mode` lets the user select it, as a point.
   See
   [Areas colored by value](https://ehmoussi.github.io/composeui/widgets/maps.html#areas-colored-by-value).
+- `MapView.background` takes a `TileServer`: another server of map tiles than OpenStreetMap, such as
+  a company's own, with its attribution, on Qt and the web. See
+  [Another tile server](https://ehmoussi.github.io/composeui/widgets/maps.html#another-tile-server).
 - `HexagonGrid` counts points in hexagons of a fixed width, for more points than a map can show one
   by one. `count` gives the count of each hexagon, and `areas` the areas that `MapView.areas` draws,
   on Qt and the web. The Uber example shows all the pickups of an hour with it, not a sample. See
@@ -130,6 +133,8 @@ backends' modules included, can change in any release without an entry here.
   with the same `groups` and `fields`. A boolean array that `groups` doesn't name becomes a field of
   0s and 1s, and an array of complex numbers a field of two components. To leave them out, give
   `fields` the names of the fields to keep.
+- **Breaking:** `MapView.background` replaces `MapView.tiles`. Write `background=None` for
+  `tiles=False`. Leave out `tiles=True`: a map shows OpenStreetMap by default.
 - On the web, Ctrl+C on more than 100 rows of a `SourceTableView` sends their text to the browser in
   pieces. The server no longer holds the whole text. A million rows of two columns took 125 MB.
 - In a `SourceTableView` on Qt and Textual, Shift+click after a click that deselected its row

@@ -16,7 +16,7 @@ text or a view around it. The field then keeps the keys typed since its last pos
 The app itself serves the styles ([daisyUI](https://daisyui.com/) on Tailwind), htmx, and
 the scripts of charts, calendars, and maps. These assets work offline.
 [Street-map tiles](../widgets/maps.md#tiles-and-network-access) still need internet access unless
-`MapView.tiles` is `False`. An application's own data downloads also need their data source.
+`MapView.background` is `None`. An application's own data downloads also need their data source.
 
 For a fuller example, see [`src/examples/velib.py`](../../src/examples/velib.py)
 (`uv run python -m examples.velib`). Its `create_app` builds a `WebApplication` without `run`,

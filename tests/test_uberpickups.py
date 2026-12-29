@@ -204,7 +204,7 @@ def test_visibility_follows_loading_and_real_checkbox_clicks(
     monkeypatch.setattr(uberpickups, "DATA_URL", path.as_uri())
     app = _app()
     view = app.main_view
-    view.pickups_map.tiles = False
+    view.pickups_map.background = None
     try:
         # the loader started with the app, before it renders: its outcome still shows
         app.render(RendererType.QT)

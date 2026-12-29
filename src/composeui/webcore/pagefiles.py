@@ -82,7 +82,7 @@ class WebFiles:
         """
         is_shown = is_agreed(self.needs, agreed)
         if not is_shown:
-            log_refused(name, self._folder_name, self.needs, agreed)
+            log_refused(f"{name} doesn't show", self._folder_name, self.needs, agreed)
         folder = f"/_composeui/widget-files/{self._folder_name}/"
         files = {
             "stylesheets": [folder + quote(name) for name in self.stylesheets],
@@ -114,8 +114,8 @@ def is_agreed(needs: PageNeeds, agreed: PageNeeds) -> bool:
     return needs == NO_NEEDS or missing_needs(needs, agreed) == NO_NEEDS
 
 
-def log_refused(name: str, key: str, needs: PageNeeds, agreed: PageNeeds) -> None:
-    """Log once what to write for the app to agree to the `needs` of the script of `name`."""
+def log_refused(what: str, key: str, needs: PageNeeds, agreed: PageNeeds) -> None:
+    """Log once `what` doesn't show, and what to write for the app to agree to its `needs`."""
     # with what the app agreed to before: the line replaces its own
     code = needs_code(joined_needs(agreed, needs))
     with _REFUSED_LOCK:
@@ -123,8 +123,8 @@ def log_refused(name: str, key: str, needs: PageNeeds, agreed: PageNeeds) -> Non
             return
         _REFUSED.add((key, code))
     _LOGGER.error(
-        "%s doesn't show: its script needs more than the page allows. If you agree, write"
+        "%s: the page doesn't allow all that this needs. If you agree, write"
         " this in the app's WebSettings: page_needs=%s",
-        name,
+        what,
         code,
     )
