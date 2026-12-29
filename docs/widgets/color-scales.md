@@ -115,6 +115,81 @@ scale = cui.ColorScale.sequential(spacing=cui.LogSpacing())
 scale.usable_low(0, [0, 3, 2])  # 2
 ```
 
+## Let the user choose the colors
+
+A `ColorScaleForm` lets the user choose the palette, the spacing, the bands and the inversion. Its
+`scale` is the scale chosen. A [reactive method](../user-guide/reactive-methods.md) gives it to the
+views to color:
+
+```python
+import composeui as cui
+
+
+@cui.define_view
+class VisitorsView(cui.VerticalView):
+    colors: cui.ColorScaleForm = cui.child(
+        cui.ColorScaleForm, initial=cui.ColorScale.sequential(spacing=cui.LogSpacing(), bands=6)
+    )
+    heatmap: cui.HeatmapView = cui.child(
+        cui.HeatmapView,
+        title="Visitors",
+        x=cui.Axis(title="Day"),
+        y=cui.Axis(title="Time"),
+        legend_title="Visitors",
+        grid=cui.HeatmapGrid(
+            ((1, 9, 70), (4, 130, 1000), (2, 25, 400)), ("Mon", "Tue", "Wed"), ("AM", "Noon", "PM")
+        ),
+        height=200,
+    )
+
+    @cui.reactive
+    def color(self) -> None:
+        self.heatmap.color_scale = self.colors.scale
+```
+
+| Qt | Textual | Web |
+| --- | --- | --- |
+| ![The form over a heatmap in six bands](../images/guide/color-form-qt.png) | ![The same form in the terminal](../images/guide/color-form-textual.png) | ![The same form in the browser](../images/guide/color-form-web.png) |
+
+- **`initial`** is the scale that the form starts from. Its colors must be those of a
+  `ColorPalette`, else the form raises `ValueError`. Its `low`, `high` and `middle` are your app's:
+  the form doesn't show them, and each scale chosen keeps them.
+- **"Logarithmic"** is in the list of spacings only where the scale takes a logarithm: without a
+  `middle`, and with no `low` or `high` of 0 or less. For a legend that starts from 0 or less, give
+  `initial` a `low` over 0, or a `middle`, which takes "Logarithmic" out of the list.
+- **"Linear below"** shows with "Symlog" only: it is the threshold. Empty or 0, the threshold is a
+  thousandth of the largest end of the range.
+- **"Number of bands"** shows with "Color bands" on, and starts at 8.
+- **A study saves the user's choices,** not `initial`. New sets them back to `initial`.
+
+A `ColorScaleDialog` shows this form in a [dialog](dialogs.md), which a button of your app opens:
+
+```python
+import composeui as cui
+
+
+@cui.define_view
+class ColorsMainView(cui.MainView):
+    pick: cui.ButtonView = cui.child(cui.ButtonView, text="Colors")
+    colors: cui.ColorScaleDialog = cui.child(cui.ColorScaleDialog)
+    legend: cui.ColorLegendView = cui.child(cui.ColorLegendView, low=1, high=500)
+
+    def __attrs_post_init__(self) -> None:
+        super().__attrs_post_init__()
+        self.pick.clicked.connect(self.colors.open)
+
+    @cui.reactive
+    def color(self) -> None:
+        self.legend.scale = self.colors.scale
+```
+
+The dialog takes the same `initial` as the form. Each choice applies at once, while the dialog is
+open. The dialog has one button, "Close", and
+cancels nothing. Unlike the other dialogs, a study saves what it holds: the user's choices.
+
+The [heat sink results](../../src/examples/heatsink/results.py) example has the form in its sidebar.
+It colors two meshes by the scale chosen.
+
 ## Colored columns
 
 A `RecordTableView` colors a column by the `color_scale` of its `Column`. A
@@ -177,7 +252,8 @@ class SamplesView(cui.VerticalView):
   the column's color.
 - **The text is black or white,** whichever reads better on the color.
 
-The study does not save the scales: the app sets them.
+The study does not save the scales: the app sets them. It saves the choices of a
+[`ColorScaleForm`](#let-the-user-choose-the-colors).
 
 Qt and the web color the cell. Textual colors the text of a small table's cell, as for
 `cell_styles`, and the whole cell in a [large table](large-tables.md). Qt and Textual show a

@@ -18,7 +18,7 @@ These pages show how to use each widget:
 - [Details and menus of a row](widgets/table-rows.md): a detail under a row, and a menu of actions
 - [A large table](widgets/large-tables.md): rows read from a list, SQLite, or a dataframe
 - [Color scales](widgets/color-scales.md): cells colored by their value, with a legend, a
-  logarithm or bands
+  logarithm or bands, and a form where the user chooses the colors
 - [Charts](widgets/charts.md): lines, dots, bars, and histograms
 - [Chart axes and reference lines](widgets/chart-axes.md): bounds, dates, a second y axis, and
   reference lines

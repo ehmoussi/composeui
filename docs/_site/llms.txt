@@ -51,7 +51,7 @@
 - [Widgets in table cells](https://ehmoussi.github.io/composeui/widgets/table-cells.html): widgets in cells, paths by the row's kind, a widget per row, and a link's query from the record
 - [Details and menus of a row](https://ehmoussi.github.io/composeui/widgets/table-rows.html): a detail under a row, and a menu on each row
 - [A large table](https://ehmoussi.github.io/composeui/widgets/large-tables.html): a table read from a list, SQLite, or a dataframe, its sorting, filtering, selection, copy and export, and how to edit a SQLite record in a form dialog
-- [Color scales](https://ehmoussi.github.io/composeui/widgets/color-scales.html): color scales, their logarithm, symlog, bands and inversion, colored columns, and a color legend
+- [Color scales](https://ehmoussi.github.io/composeui/widgets/color-scales.html): color scales, their logarithm, symlog, bands and inversion, colored columns, a color legend, and a form or a dialog where the user chooses the colors
 - [Charts](https://ehmoussi.github.io/composeui/widgets/charts.html): lines, dots, and bars in one chart, stacked and horizontal bars, histograms, steps, line styles, categories, colors, what each backend draws, and report images
 - [Chart axes and reference lines](https://ehmoussi.github.io/composeui/widgets/chart-axes.html): axes, their bounds, log scales and dates, a second y axis, and reference lines
 - [Chart zoom, toolbar, and clicks](https://ehmoussi.github.io/composeui/widgets/chart-interactions.html): the part shown (zoom) read and set by code, the toolbar (zoom, pan, reset, save image), series hidden from the legend, clicks, and x range selection

@@ -270,6 +270,31 @@ def test_a_result_compared_shows_beside_with_the_same_colors(page: HeatSinkResul
     assert part.field_range is None  # its own range again
 
 
+def test_the_two_parts_take_the_colors_that_the_user_chooses(page: HeatSinkResults) -> None:
+    part, other, colors = page.parts.part, page.parts.other, page.controls.colors
+    _choose(page, "24 fins")
+    _compare(page, "12 fins")
+    page.controls.color.value = (DISPLACEMENT, None)  # 0 where the part is held
+    colors.palette.value = cui.ColorPalette.CIVIDIS
+    colors.spacing.value = cui.ColorSpacing.LOG
+    colors.has_bands.is_checked = True
+
+    assert part.color_scale == other.color_scale == colors.scale
+    assert colors.scale.colors == cui.ColorPalette.CIVIDIS.colors
+    assert part.mesh is not None
+    assert other.mesh is not None
+    lengths = np.concatenate(
+        [
+            np.linalg.norm(mesh.fields[DISPLACEMENT].values, axis=1)
+            for mesh in (part.mesh, other.mesh)
+        ]
+    )
+    # one low for both, over 0: each part's own lowest value would differ
+    assert lengths.min() == 0
+    assert part.field_range == other.field_range
+    assert part.field_range == pytest.approx((lengths[lengths > 0].min(), lengths.max()))
+
+
 def test_a_comparison_read_after_the_user_chose_nothing_stays_hidden(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

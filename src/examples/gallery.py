@@ -108,7 +108,7 @@ class Cards(cui.ListView[Sample]):
 
 @cui.define_view
 class Family(cui.PageView):
-    """A page of the views of a family: each method whose name ends in ``_view`` makes one."""
+    """A page of the views of a family: each method named after a view makes one."""
 
     cards: Cards = cui.child(Cards)
 
@@ -126,7 +126,7 @@ class Family(cui.PageView):
                 textwrap.dedent(inspect.getsource(method)),
             )
             for name, method in vars(type(self)).items()
-            if name.endswith("_view")
+            if name.endswith(("_view", "_form", "_dialog"))
         ]
 
 
@@ -329,6 +329,9 @@ class Charts(Family):
     def color_legend_view(self) -> cui.ColorLegendView:
         return cui.ColorLegendView(title="Temperature (°C)", low=16, high=28)
 
+    def color_scale_form(self) -> cui.ColorScaleForm:
+        return cui.ColorScaleForm(initial=cui.ColorScale.sequential(bands=6))
+
 
 @cui.define_view
 class Graphics(Family):
@@ -483,6 +486,9 @@ class Dialogs(Family):
 
     def typed_form_dialog_view(self) -> cui.TypedFormDialogView[RoomForm]:
         return cui.TypedFormDialogView(title="Edit room", form=RoomForm())
+
+    def color_scale_dialog(self) -> cui.ColorScaleDialog:
+        return cui.ColorScaleDialog()
 
 
 @cui.define_view

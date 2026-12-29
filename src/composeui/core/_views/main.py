@@ -140,9 +140,11 @@ def _is_omitted_type(tp: Any) -> bool:
     cls = origin if origin is not None else tp
     # a dialog is what the app asks the user, the language and the theme how it shows, the
     # status bar's zones what it does now: not study data
-    return isinstance(cls, type) and issubclass(
-        cls, (*_OMITTED_TYPES, DialogView, LanguageMenu, ThemeMenu, StatusZones)
-    )
+    if not isinstance(cls, type):
+        return False
+    if issubclass(cls, DialogView):
+        return not _saves_content(cls)
+    return issubclass(cls, (*_OMITTED_TYPES, LanguageMenu, ThemeMenu, StatusZones))
 
 
 def _is_view_type(tp: Any) -> bool:
@@ -154,14 +156,21 @@ def _is_view_type(tp: Any) -> bool:
     return isinstance(cls, type) and issubclass(cls, View)
 
 
-def _is_omitted_field(f: attrs.Attribute[Any]) -> bool:
-    """Check whether `f` should skip (de)serialization: by type, or by `OMIT` tag."""
+def _saves_content(cls: type[DialogView]) -> bool:
+    """Check whether a study saves what the dialog shows, as a `ColorScaleDialog`'s choices."""
+    return cls._saves_content
+
+
+def _is_omitted_field(cls: type, f: attrs.Attribute[Any]) -> bool:
+    """Check whether `f` of `cls` should skip (de)serialization: by type, or by `OMIT` tag."""
+    if issubclass(cls, DialogView) and f.name != "content":
+        return True  # whether it shows, its text: what the app asks
     return _is_omitted_type(f.type) or bool(f.metadata.get(OMIT, False))
 
 
-def _is_state_field(f: attrs.Attribute[Any]) -> bool:
-    """Check whether `f` is study data, which state files save and load."""
-    return not _is_omitted_field(f) and not f.metadata.get(UI_TEXT, False)
+def _is_state_field(cls: type, f: attrs.Attribute[Any]) -> bool:
+    """Check whether `f` of `cls` is study data, which state files save and load."""
+    return not _is_omitted_field(cls, f) and not f.metadata.get(UI_TEXT, False)
 
 
 #: the names of each view class's study fields (`_state_names`)
@@ -179,7 +188,7 @@ def _state_names(cls: type) -> frozenset[str]:
         view_cls = cast("type[AttrsInstance]", cls)
         with contextlib.suppress(Exception):
             attrs.resolve_types(view_cls)
-        names = frozenset(f.name for f in attrs.fields(view_cls) if _is_state_field(f))
+        names = frozenset(f.name for f in attrs.fields(view_cls) if _is_state_field(view_cls, f))
         _STATE_NAMES[cls] = names
     return names
 
@@ -238,9 +247,9 @@ def _unstructure_hook_of(cls: type[AttrsInstance]) -> Callable[[Any], dict[str, 
     attrs.resolve_types(view_cls)
     # cattrs leaves out a view that the class makes itself, unless told not to
     overrides = {
-        str(f.name): attribute_override(omit=not _is_state_field(f))
+        str(f.name): attribute_override(omit=not _is_state_field(view_cls, f))
         for f in attrs.fields(view_cls)
-        if not _is_state_field(f) or (not f.init and _is_view_type(f.type))
+        if not _is_state_field(view_cls, f) or (not f.init and _is_view_type(f.type))
     }
     unstructure_fields = make_dict_unstructure_fn(
         cls,
@@ -370,7 +379,7 @@ def _apply_state(view: View, data: dict[str, Any], initial: Optional[View] = Non
             current_field = getattr(current_view, f.name, None)
             new_value = new_data.get(f.name, _MISSING)
             if new_value is _MISSING:
-                # also a view that isn't an argument, such as one that the class makes itself
+                # also a view that isn't an argument, such as the content of a dialog
                 if new_view is not None and (f.init or isinstance(current_field, View)):
                     _apply_new(states, current_view, f.name, current_field, new_view)
             elif isinstance(current_field, View) and isinstance(new_value, dict):
@@ -595,7 +604,7 @@ def _reset_state(view: View, initial: View) -> None:
             current_view.records = initial_view.records
         for f in attrs.fields(current_cls):
             if (
-                _is_omitted_field(f)
+                _is_omitted_field(current_cls, f)
                 or f.on_setattr is attrs.setters.frozen
                 or (isinstance(current_view, ChoicesMixin) and f.name in ("values", choice))
                 or (f.name in ("rows", "records") and isinstance(current_view, RecordTableView))
@@ -1106,8 +1115,9 @@ class MainView(View):
         """Tell whether the study changed since it was last saved, opened or started.
 
         It compares what Save would write: the views' state and the model's data (see
-        `Model.data_version`). A change undone is no change; nor is UI text, a dialog, the
-        status bar's message and zones, a notification, or the study's file name.
+        `Model.data_version`). A change undone is no change; nor is UI text, a dialog but for
+        the choices of a `ColorScaleDialog`, the status bar's message and zones, a notification,
+        or the study's file name.
         """
         return self._saved_study is not None and self._saved_study != self._study_mark()
 

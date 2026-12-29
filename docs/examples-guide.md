@@ -53,7 +53,7 @@ options, such as `--language` and `-f FILE`.
 | [`velib.py`](../src/examples/velib.py) | web | Paris's bike-sharing stations live: a service that reads a feed for every session, a repeating task, metrics and their trend, a map and a chart updated at each reading, a map and a table that share one selection, districts colored by value, alarms in a table with cell states and a button, a history the app keeps |
 | [`heatsink/study.py`](../src/examples/heatsink/study.py) | web | A design study of a heat sink: a checked form and its drawing, a sweep, a grid, or a Monte-Carlo draw set in a table, a job stopped and continued, points in a SQLite study, curves with a limit, a heatmap, a histogram, a report with its figure |
 | [`heatsink/monitor.py`](../src/examples/heatsink/monitor.py) | textual | An external solver followed from a terminal: its input file written from a form, a table of the case's files, its output in a console, its residuals on a log scale as they come, a clean stop, an option of the app's own |
-| [`heatsink/results.py`](../src/examples/heatsink/results.py) | qt | The results of a computation in 3D: VTU files read with VTK, a mesh colored by its groups or by a field with its legend, a stress on the cells' corners, a group among the other cells, a deformation, preset views, two results compared under one camera, an image, and a curve along a fin's height |
+| [`heatsink/results.py`](../src/examples/heatsink/results.py) | qt | The results of a computation in 3D: VTU files read with VTK, a mesh colored by its groups or by a field with its legend, the colors that the user chooses, a stress on the cells' corners, a group among the other cells, a deformation, preset views, two results compared under one camera, an image, and a curve along a fin's height |
 | [`gallery.py`](../src/examples/gallery.py) | web | Every public view, a page per family, each above the code that makes it: series colors, fills, steps, dots and gaps; header groups, row headers, a cell over two rows and a link in a table; a reload button; a question before a file is replaced; the window's menus, toolbar, ribbon and status zones |
 | [`pipecatalogue.py`](../src/examples/pipecatalogue.py) | web | A SQLite model, a sidebar, a list of views, a tree, resizable panes, a form dialog, a date input |
 | [`uberpickups.py`](../src/examples/uberpickups.py) | web | A CSV URL loaded once into a SQLite database that the sessions share, reactive methods, a slider in a sidebar that filters a large table and a street map and marks a bar chart |
@@ -665,6 +665,8 @@ VTU is VTK's format for unstructured meshes, which ParaView reads and writes. Th
   deformation scale, and the same colors for the same values. A group that the compared part
   lacks, such as fin 20 of the 12 fins, shows that part whole. When a turn, a pan or a zoom of one
   part ends, the other takes its camera. The curve stays that of the first part.
+- **Palette**, **Spacing**, **Invert the colors** and **Color bands** change the colors of both
+  parts. With "Logarithmic", both start from the lowest value over 0 of the two.
 - **Front**, **Top** and **Iso** set the camera. **Save Image** saves what the view shows.
 
 [`scripts/heat_sink_results.py`](../scripts/heat_sink_results.py) wrote the two results. The
@@ -681,7 +683,8 @@ The app shows how to:
    groups of cells: the app takes each array of integers on the cells that holds 0s and 1s as a
    group.
 2. Color the mesh by a [field](widgets/meshes.md#fields), with its legend and its
-   [color scale](widgets/color-scales.md).
+   [color scale](widgets/color-scales.md), which the user chooses in a
+   [`ColorScaleForm`](widgets/color-scales.md#let-the-user-choose-the-colors).
 3. Show a [group](widgets/meshes.md#camera-groups-and-edges) in color, and the other cells
    transparent, in grey or hidden, with a [reactive method](user-guide/reactive-methods.md) that
    reads the sidebar.

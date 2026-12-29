@@ -9,6 +9,7 @@ from collections.abc import Callable
 from typing import (
     TYPE_CHECKING,
     Any,
+    ClassVar,
     Generic,
     Optional,
     TypeVar,
@@ -59,7 +60,7 @@ class DialogView(View):
 
     Nothing waits for the answer, since a web request can't: it comes through
     `accepted` or `rejected`, once the dialog is closed. A dialog is what the app asks,
-    not study data: never saved, loaded or reset.
+    not study data: never saved, loaded or reset, but for the choices of a `ColorScaleDialog`.
 
     `ask` opens it and calls a function of the app once it's answered, instead of a
     callback of `accepted` that would need to know what the question was about.
@@ -71,6 +72,8 @@ class DialogView(View):
 
     _renderer_key = "dialog"
     _is_laid_out = False
+    #: whether a study saves the view it shows (`ContentDialogView.content`), and that alone
+    _saves_content: ClassVar[bool] = False
 
     title: str = attrs.field(default="", metadata={UI_TEXT: True})
     text: str = attrs.field(default="", metadata={UI_TEXT: True})

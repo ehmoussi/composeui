@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import datetime
-from typing import TYPE_CHECKING, Any, NamedTuple, Optional
+from typing import TYPE_CHECKING, NamedTuple, Optional
 
 import pytest
 
@@ -25,6 +25,7 @@ from composeui.core.view import (
     child,
     define_view,
 )
+from tests.contracts.support import row_part
 from tests.memory import memory_mb, memory_text
 
 if TYPE_CHECKING:
@@ -79,15 +80,6 @@ class _MainView(MainView):
     alone: _Alone = child(_Alone)
 
 
-def _part(row: Any, name: str) -> Any:
-    """Get the part `name` of a form row, as a view that a driver works alone."""
-
-    class _Part(NamedTuple):
-        renderer: Any
-
-    return _Part(row.renderer.get_renderer(name))
-
-
 class _Refused(NamedTuple):
     name: str  # of the row
     typed: str
@@ -128,19 +120,19 @@ async def test_a_value_refused_stays_with_a_message_once_the_user_has_finished(
     row = getattr(view.form, case.name)
 
     async with driver.open(view):
-        field = _part(row, "field")
+        field = row_part(row, "field")
         await driver.type(field, case.typed, part=case.part)
         assert row.log_message == ""  # the user may not have finished
 
         await driver.leave(field)
         assert driver.shown_text(field, part=case.part) == case.typed
-        assert (row.value, driver.log_text(_part(row, "log"))) == (case.value, case.message)
+        assert (row.value, driver.log_text(row_part(row, "log"))) == (case.value, case.message)
         assert not view.form.is_valid
 
         await driver.type(field, case.good, part=case.part)
         assert (row.log_message, view.form.is_valid) == ("", True)  # at once
         await driver.leave(field)
-        assert driver.log_text(_part(row, "log")) == ""
+        assert driver.log_text(row_part(row, "log")) == ""
 
 
 @pytest.mark.asyncio
@@ -188,12 +180,12 @@ async def test_a_text_that_is_no_date_stays_as_the_format_changes(
     row = getattr(view.form, name)
 
     async with driver.open(view):
-        await driver.type(_part(row, "field"), "31/02/2026")
-        await driver.leave(_part(row, "field"))
+        await driver.type(row_part(row, "field"), "31/02/2026")
+        await driver.leave(row_part(row, "field"))
         async with driver.by_code():
             row.date_format = "yyyy-MM-dd"
-        assert driver.shown_text(_part(row, "field")) == "31/02/2026"
-        assert driver.log_text(_part(row, "log")) == "Not a date"
+        assert driver.shown_text(row_part(row, "field")) == "31/02/2026"
+        assert driver.log_text(row_part(row, "log")) == "Not a date"
 
 
 @pytest.mark.asyncio
@@ -206,12 +198,12 @@ async def test_a_limit_that_code_moves_past_the_value_shows_its_message_at_once(
     async with driver.open(view):
         async with driver.by_code():
             fins.minimum = 10
-        assert (driver.shown_text(_part(fins, "field")), fins.value) == ("7", 7)
-        assert driver.log_text(_part(fins, "log")) == "At least 10"
+        assert (driver.shown_text(row_part(fins, "field")), fins.value) == ("7", 7)
+        assert driver.log_text(row_part(fins, "log")) == "At least 10"
 
         async with driver.by_code():
             fins.minimum = 6
-        assert driver.log_text(_part(fins, "log")) == ""
+        assert driver.log_text(row_part(fins, "log")) == ""
 
 
 @pytest.mark.asyncio
@@ -220,12 +212,12 @@ async def test_a_form_checked_as_the_user_types_refuses_the_value(driver: Driver
     fins = view.form.fins
 
     async with driver.open(view):
-        await driver.type(_part(fins, "field"), "3")
+        await driver.type(row_part(fins, "field"), "3")
         assert view.form.is_valid
         async with driver.by_code():
             view.form.check()  # as the action of a shortcut does
         assert not view.form.is_valid
-        assert driver.log_text(_part(fins, "log")) == "At least 5"
+        assert driver.log_text(row_part(fins, "log")) == "At least 5"
 
 
 @pytest.mark.asyncio
@@ -237,19 +229,19 @@ async def test_the_app_s_own_message_replaces_composeui_s_and_follows_the_limits
     fins.invalid_text = "From {minimum} to {maximum} fins"
 
     async with driver.open(view):
-        await driver.type(_part(fins, "field"), "3")
-        await driver.leave(_part(fins, "field"))
-        assert driver.log_text(_part(fins, "log")) == "From 5 to 200 fins"
+        await driver.type(row_part(fins, "field"), "3")
+        await driver.leave(row_part(fins, "field"))
+        assert driver.log_text(row_part(fins, "log")) == "From 5 to 200 fins"
 
         async with driver.by_code():
             fins.minimum = 4
-        assert driver.log_text(_part(fins, "log")) == "From 4 to 200 fins"
+        assert driver.log_text(row_part(fins, "log")) == "From 4 to 200 fins"
         async with driver.by_code():
             fins.invalid_text = ""
-        assert driver.log_text(_part(fins, "log")) == "At least 4"
+        assert driver.log_text(row_part(fins, "log")) == "At least 4"
         async with driver.by_code():
             view.set_language("fr")
-        assert driver.log_text(_part(fins, "log")) == "Au moins 4"
+        assert driver.log_text(row_part(fins, "log")) == "Au moins 4"
 
 
 @pytest.mark.asyncio
@@ -268,15 +260,15 @@ async def test_the_app_s_check_comes_before_the_field_s_own(driver: Driver) -> N
             ("4", "At least 5"),
             ("6", ""),
         ]:
-            await driver.type(_part(fins, "field"), typed)
-            await driver.leave(_part(fins, "field"))
-            assert driver.log_text(_part(fins, "log")) == message
+            await driver.type(row_part(fins, "field"), typed)
+            await driver.leave(row_part(fins, "field"))
+            assert driver.log_text(row_part(fins, "log")) == message
 
-        await driver.type(_part(fins, "field"), "3")
-        await driver.leave(_part(fins, "field"))
+        await driver.type(row_part(fins, "field"), "3")
+        await driver.leave(row_part(fins, "field"))
         async with driver.by_code():
             fins.minimum = 4
-        assert driver.log_text(_part(fins, "log")) == "An odd number doesn't fit"
+        assert driver.log_text(row_part(fins, "log")) == "An odd number doesn't fit"
 
 
 @pytest.mark.asyncio
@@ -290,20 +282,20 @@ async def test_a_study_opened_shows_the_message_of_a_value_refused_and_new_none(
     fins, day, days = view.form.fins, view.form.day, view.form.days
 
     async with driver.open(view):
-        await driver.type(_part(day, "field"), "31/02/2026")
-        await driver.leave(_part(day, "field"))
-        await driver.type(_part(days, "field"), "31/02/2026")  # not left: the edit goes on
+        await driver.type(row_part(day, "field"), "31/02/2026")
+        await driver.leave(row_part(day, "field"))
+        await driver.type(row_part(days, "field"), "31/02/2026")  # not left: the edit goes on
         async with driver.by_code():
             view.load_state(tmp_path / "three.rows")
-        assert driver.log_text(_part(fins, "log")) == "At least 5"
+        assert driver.log_text(row_part(fins, "log")) == "At least 5"
         # the text that wasn't a date is gone, with its message
-        assert (driver.shown_text(_part(day, "field")), day.log_message) == ("01/06/2026", "")
+        assert (driver.shown_text(row_part(day, "field")), day.log_message) == ("01/06/2026", "")
         # so is the text half typed, where the study has the same value, none
-        assert (driver.shown_text(_part(days, "field")), days.log_message) == ("", "")
+        assert (driver.shown_text(row_part(days, "field")), days.log_message) == ("", "")
 
         async with driver.by_code():
             view.reset_state()
-        assert (driver.log_text(_part(fins, "log")), fins.value) == ("", 7)
+        assert (driver.log_text(row_part(fins, "log")), fins.value) == ("", 7)
 
 
 @pytest.mark.asyncio
@@ -314,10 +306,10 @@ async def test_a_dialog_s_ok_is_disabled_while_a_field_refuses_its_value(driver:
     async with driver.open(view):
         async with driver.by_code():
             dialog.open()
-        fins = _part(dialog.form.fins, "field")
+        fins = row_part(dialog.form.fins, "field")
         await driver.type(fins, "3")
         await driver.leave(fins)
-        assert (driver.log_text(_part(dialog.form.fins, "log")), dialog.is_accept_enabled) == (
+        assert (driver.log_text(row_part(dialog.form.fins, "log")), dialog.is_accept_enabled) == (
             "At least 5",
             False,
         )
@@ -325,7 +317,7 @@ async def test_a_dialog_s_ok_is_disabled_while_a_field_refuses_its_value(driver:
         assert dialog.is_accept_enabled
 
         # a field that the user can no longer reach doesn't hold OK
-        count = _part(dialog.form.advanced.count, "field")
+        count = row_part(dialog.form.advanced.count, "field")
         await driver.type(count, "3")
         await driver.leave(count)
         assert not dialog.is_accept_enabled

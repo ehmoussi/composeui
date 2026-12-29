@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Literal, Optional, Protocol
+from typing import TYPE_CHECKING, Any, Literal, NamedTuple, Optional, Protocol
 
 from composeui.core._views.navigation import entries_place
 from composeui.core.view import PageNavigation, Router
@@ -24,6 +24,15 @@ def main_router(main_view: Optional[MainView]) -> Router:
 def main_rows(main_view: Optional[MainView]) -> int:
     """Count the toolbar's rows of the main pages' entries: none with a side list."""
     return 1 if entries_place(main_router(main_view)) is PageNavigation.TOOLBAR else 0
+
+
+def row_part(row: Any, name: str) -> Any:
+    """Get the part `name` of a form row, as a view that a driver works alone."""
+
+    class _Part(NamedTuple):
+        renderer: Any
+
+    return _Part(row.renderer.get_renderer(name))
 
 
 class Driver(Protocol):

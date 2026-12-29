@@ -438,6 +438,7 @@ def _documented_examples(card: str) -> list[Example]:
         "console": ("text-editor-and-console", "Console", "main_view"),
         "image": ("showing-results", "Image", "ReportMainView"),
         "color-legend": ("color-scales", "A color legend", "ResultsView"),
+        "color-form": ("color-scales", "Let the user choose the colors", "VisitorsView"),
     }
     dialog_target = "dialog[open] .modal-box"
     sidebar = partial(
@@ -463,7 +464,9 @@ def _documented_examples(card: str) -> list[Example]:
                 name,
                 partial(guide.sample, *case, setup=guide.show_curve if name == "image" else None),
                 window=(680, 650),
-                terminal=(62, 27),
+                # a form over a heatmap, whole
+                terminal=(62, 36 if name == "color-form" else 27),
+                web_window=(680, 1000) if name == "color-form" else None,
                 web_target='[role="toolbar"]' if name == "toolbar" else card,
                 toolbar=name == "toolbar",
                 fits_height=("qt",) if name != "toolbar" else (),
