@@ -296,7 +296,8 @@ docs/            # user guide, widget pages, deploying, examples guide, technica
      and what you change there. Say why a simpler option, such as no change, is not enough.
   3. The rest, in a line each: the API, the backends, the risks, what can't be checked before the
      merge, the tests and the behavior each one protects, the documentation and the changelog.
-  4. One question, on the main change, with what each answer gives and costs. Settle the details
+  4. The limitations that you can't remove in this change, with what prevents it. Remove the others.
+  5. One question, on the main change, with what each answer gives and costs. Settle the details
      yourself, and say what you chose.
 - The user does not have this code in mind. Be concrete: say what a name does in this change, not
   what it means in general.
@@ -307,8 +308,6 @@ docs/            # user guide, widget pages, deploying, examples guide, technica
 - Once the user approves the plan, do all of it, tests and documentation included, without
   asking again. Ask again only when the work must leave the plan: another design, a test or a page
   to delete, or a finding that "Handle a finding" says to ask about.
-- Handle each finding in what the change touches as "Handle a finding" says. When another rule or a
-  skill says to propose a fix first, propose it.
 - Before you report the work done, start subagents to review the branch's whole diff
   (`git diff origin/main...`), not only the last step. Give each subagent the diff and its
   task, not your conclusions, so that it does not only confirm them:
@@ -321,71 +320,53 @@ docs/            # user guide, widget pages, deploying, examples guide, technica
     `.agents/skills/` for each name and behavior that the diff changes. It reports the text
     that no longer matches the code. It applies the `documentation-style` skill to the text
     that it reads.
-- Ask each subagent to rate its findings, as "Handle a finding" says. Then judge each finding
-  yourself, in the code: a subagent can be wrong.
-  - Check that the problem is real. Reject a finding only when it is false.
-  - Rate it yourself, with your own scenario, likelihood and severity. Do not take the subagent's
-    rating as it is: you know the change and what the user asked for, and it does not.
-  - When the two ratings differ, look for the fact that explains it, such as a caller that the
-    subagent did not read. Without one, keep the higher rating.
+- Check each finding yourself, in the code: a subagent can be wrong. Reject one only when it is
+  false. Then handle it as "Handle a finding" says.
 - Review at most twice. The first review reads the whole diff. Start the second one only when a fix
   changes behavior or adds code. It reads those fixes only, with the subagents whose skill they
   concern. After it, check your fixes yourself. Start a subagent again only for the fix of a finding
-  that is common or severe.
+  that is severe or not rare.
 - Report which subagents ran, what you fixed, which findings you rejected as false, with the reason,
-  which ones became an issue, and which ones you left, with a line for each. Give both ratings when
-  they differ.
+  and which ones you propose as an issue.
 
 ### Handle a finding
 
-A finding is a limitation or a defect that you or a subagent found. Two kinds need no rating:
+A finding is a defect, a limitation or a slowness that you or a subagent found, also when your work
+has nothing to do with it. On the web, a gap in speed with an app made with FastAPI and React is
+one too.
 
-- **A broken rule in what the change adds or changes**, such as a rule of this file or of a skill,
-  or a text that no longer matches the code: fix it.
-- **A limitation that the approved plan states:** the user decided it. Give it a line in the final
-  report.
-
-Rate each other finding, so that the work goes to what people meet:
-
-1. **The scenario.** Say what a user of an app, or a developer who uses ComposeUI, does to meet the
-   problem, in a plausible app. If you find no such scenario, say so.
-2. **The likelihood** that real use meets it:
-   - **Common:** normal use meets it, such as a wrong bar once the user filters a chart.
-   - **Occasional:** it needs a particular but credible situation, such as a network that fails.
-   - **Rare:** it needs several coincidences, such as two clicks 5 ms apart while the network fails,
-     or you found no real use that meets it.
-3. **The severity** if it happens. Lost data, a security hole, a wrong result that nothing signals,
-   and an app that stops or stays blocked are severe. An inconvenience is not.
-
-Rate from the code and the scenario, not from how hard the fix is. When you hesitate between two
-likelihoods, give the higher one. A test that fails by chance is common: CI runs it each time.
-
-Then act on the rating, and on where the problem comes from:
-
-| | The change made it, or made it worse | It was there before |
-| --- | --- | --- |
-| Common or occasional | Fix it | Fix it if the fix is small, else an issue |
-| Rare and severe | Fix it if the fix is small, else ask the user | Fix it if the fix is small, else an issue |
-| Rare and not severe | A line in the final report | A line in the final report |
-
-- A fix is small when it changes a few lines, in a file that the change already touches, without a
-  change of the API. The fix of a finding that was there before gets a commit of its own.
-- When the table says to fix a finding and you can't, say what prevents it, and ask the user.
+- **Fix it** when the fix is small. Fix it too when your change made the problem or made it worse,
+  unless the problem is both rare and not severe. A fix is small when it changes a few lines, in a
+  file that the change already touches, without a change of the API. The fix of a problem that was
+  there before gets a commit of its own. Ask the user first only when the fix has a tradeoff, such
+  as a change of the API, a behavior lost or something else made slower, when something prevents it,
+  or when another rule or a skill says to propose it first.
+- **Else propose an issue,** with your advice. The user decides.
+- **Rare** means that real use needs several coincidences to meet it, such as two clicks 5 ms apart
+  while the network fails, or that you found no real use that meets it. One credible situation, such
+  as a network that fails or a large table, is not rare. Nor is a broken rule of this file or of a
+  skill, a text that no longer matches the code, or a test that fails by chance: CI runs it each
+  time. When you hesitate, it is not rare.
+- **Severe** means lost data, a security hole, a wrong result that nothing signals, or an app that
+  stops or stays blocked.
+- **Only suspected:** check it. When the check is long and the problem isn't in your change, propose
+  an issue that says what to check. Don't change code before the check.
 - Ask at once when the answer can change the design. Keep the other questions, and the issues to
-  open, for one list. Give it after the last review and before the full test run, because a fix
-  after the run needs a new run. Give each one its scenario, its rating and your advice. Open the
-  issues once the user agrees.
+  open, for one list, after the last review and before the full test run. Open the issues once the
+  user agrees.
 - Never open an issue for a security hole: issues are public. Tell the user only.
 
 ### Label an issue
 
-An issue for a finding holds its scenario, its rating, its cause in the code and what a fix needs.
-Search the open issues and "Known problems" in `ROADMAP.md` first. When the problem is already
-there, propose what to add, and open nothing. Give an issue these labels:
+An issue for a finding holds what a user does to meet it, its likelihood and severity, its cause in
+the code and what a fix needs. Search the open issues and "Known problems" in `ROADMAP.md` first.
+When the problem is already there, propose what to add, and open nothing. Give an issue these
+labels:
 
 - **Its kind:** `bug`, `enhancement`, `performance`, `documentation` or `tests`.
 - **Its part:** one or more of `core`, `qt`, `textual` and `web`.
-- **Its likelihood:** `common`, `occasional` or `rare`.
+- **Its likelihood:** `common` when normal use meets it, `occasional` when it needs a particular but
+  credible situation, such as a network that fails, or `rare`.
 - **Its severity:** `severe`, or no label.
 - **Its origin:** `found in review`, for one that an agent found and no user reported.
 

@@ -208,12 +208,12 @@ Ask of each piece of code: how many times does it run, and on how much data?
 
 ## Report a slowness noticed in passing
 
-A slowness that you notice while you work on something else, and that your change doesn't cause, is
-a finding. Propose an issue to the user with the label `performance`, the action that is slow, its
-time, the size of the page or of the data, and the cause if you know it. Don't leave it as a
-remark in a report or a pull request: "any swap costs about 8 ms of style for the whole page" was
-noted on 2026-12-06, and nobody looked for its cause until a benchmark measured it three weeks
-later.
+A slowness is a finding, and so is a gap with an app made with FastAPI and React. Handle it as
+`AGENTS.md` says ("Handle a finding"). Its issue holds the action that is slow, its time, the size
+of the page or of the data, and the cause if you know it. When you didn't measure it, say what makes
+you suspect it and what to measure. Propose one issue per cause, not one per widget. Don't leave it
+as a remark in a report: "any swap costs about 8 ms of style for the whole page" was noted on
+2026-12-06, and nobody looked for its cause until a benchmark measured it three weeks later.
 
 ## Test
 
