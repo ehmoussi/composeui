@@ -29,7 +29,7 @@ from composeui.core._views.graphics import (
     selected_indexes,
 )
 from composeui.core._views.mapareas import MapHexagon, outlines_differ
-from composeui.core._views.mapbackground import OPEN_STREET_MAP, CountryOutlines, TileServer
+from composeui.core._views.mapbackground import OPEN_STREET_MAP, TileServer
 from composeui.core._views.meshes import (
     MESH_AMBIENT,
     MESH_AXIS_COLORS,
@@ -373,7 +373,8 @@ class WebMapRenderer(WebRenderer[MapViewLike]):
                 "area_texts": areas.texts if any(areas.texts) else None,
                 "area_opacity": view.area_opacity,
                 "tiles": None if server is None else server.address,
-                "countries": isinstance(view.background, CountryOutlines),
+                # also in the place of tiles that the page can't ask for
+                "countries": view.background is not None and server is None,
                 "enabled": self.is_enabled,
             }
         )

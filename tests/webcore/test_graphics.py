@@ -164,7 +164,9 @@ def test_a_map_asks_no_tile_of_a_server_that_the_app_did_not_agree_to(
     app = WebApplication(build_main_view=lambda: view)
     with _Browser(app.create_starlette_app()) as client:
         text = client.get("/").text
-        assert _map_spec(text, _widget_id(view.map.renderer))["tiles"] is None
+        spec = _map_spec(text, _widget_id(view.map.renderer))
+        assert spec["tiles"] is None
+        assert spec["countries"]
         assert "© Example" not in text
     assert "page_needs=cui.PageNeeds(data_from=['https://refused.example.org'])" in caplog.text
 

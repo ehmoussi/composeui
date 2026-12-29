@@ -318,6 +318,13 @@ swaps that the scripts handle.
   pointer on its parent, not on its canvas. So the parent is a `<div>` of the script's own, which
   moves with the canvas: a drag that new points interrupt goes on. The hovered text is hidden, as
   its point or its area can be gone.
+- **Tiles that fail.** `maps.js` shows the countries (`static/countries.json`, made by
+  `scripts/countries.py`) under the tiles once a tile fails, not before: a map whose tiles all
+  come does not download the countries. When their file does not load, the script asks for it
+  again after 0.5, 1 and 2 seconds. A failure of the network, or an answer 429 or 5xx, starts
+  a timer. At its end, or when the browser is back online, the script marks the failed tiles in
+  deck.gl's tile set (`setNeedsReload`), which loads them alone again. deck.gl's public way,
+  `updateTriggers`, would load all the tiles shown.
 - **The user's viewport or the app's.** The page posts a drag or a turn of the wheel 0.15 s after
   its last step, so new points can come before the server knows it. The page then keeps the user's
   viewport. The viewport's number in `data-map` (`number`) counts the times that the app changed
@@ -445,7 +452,9 @@ swaps that the scripts handle.
   page, and can't have one per widget. The renderer compares the needs of each `WebWidget` with it.
   When one is missing, the element has no `data-script`, so `widgets.js` draws nothing and the
   server's message shows. The check is at the drawing, not at the start: an app can import a
-  package for one of its widgets and never show the others.
+  package for one of its widgets and never show the others. `WebMapRenderer` compares the `site` of
+  a `TileServer` in the same way. When it is missing, the map gets no tile address and draws the
+  countries.
 - **A file that doesn't load.** `widgets.js` asks for the script or the stylesheet again after 0.5,
   1 and 2 seconds, each time at another address (`?retry=1`): a browser can keep a failed import at
   its address. A widget that shows later goes on from the last address. It doesn't ask again for a

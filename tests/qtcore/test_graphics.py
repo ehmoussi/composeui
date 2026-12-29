@@ -599,8 +599,9 @@ def test_an_unloaded_qml_map_reports_a_deployment_error(qtbot: QtBot) -> None:
 
 
 @contextmanager
-def _tile_server(color: str) -> Generator[TileServer, None, None]:
-    """Serve tiles of one color on this machine."""
+def _tile_server(color: str, asked: list[str] | None = None) -> Generator[TileServer, None, None]:
+    """Serve tiles of one color on this machine; add the paths asked for to `asked`."""
+    paths = [] if asked is None else asked
     image = QImage(256, 256, QImage.Format.Format_RGB32)
     image.fill(QColor(color))
     content = QByteArray()
@@ -612,6 +613,7 @@ def _tile_server(color: str) -> Generator[TileServer, None, None]:
 
     class Handler(http.server.BaseHTTPRequestHandler):
         def do_GET(self) -> None:
+            paths.append(self.path)
             is_tile = re.fullmatch(r"/maps/\d+/\d+/\d+\.png\?key=a1", self.path) is not None
             self.send_response(200 if is_tile else 404)
             self.end_headers()
@@ -657,6 +659,31 @@ def test_a_map_shows_the_tiles_of_its_server_not_those_kept_of_another(
         qtbot.waitUntil(lambda: shows("#ff0000"), timeout=20_000)
         view.background = blue
         qtbot.waitUntil(lambda: shows("#0000ff"), timeout=20_000)
+
+
+def test_a_map_shows_the_countries_when_its_tile_server_does_not_answer(
+    qtbot: QtBot, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(qmap, "_tiles_cache", lambda: tmp_path)
+    asked: list[str] = []
+    with _tile_server("#ff0000", asked) as red:
+        # without its key, the server refuses each tile
+        refused = TileServer(red.address.replace("?key=a1", ""), attribution="© Example")
+        view = MapView(zoom=4, center=MapPoint(latitude=47, longitude=2), background=refused)
+        view.render(RendererType.QT)
+        assert isinstance(view.renderer, QtWidgetRenderer)
+        widget = view.renderer.qt_object
+        assert isinstance(widget, QMap)
+        qtbot.addWidget(widget)
+        widget.resize(640, 440)
+        widget.show()
+
+        def shows_the_land() -> None:
+            assert len(asked) > 0
+            image = widget.map.grabFramebuffer()
+            assert image.pixelColor(widget.map.rect().center()).name() == "#d3d9e0"
+
+        qtbot.waitUntil(shows_the_land, timeout=20_000)
 
 
 def test_a_map_shows_the_countries_on_the_sea_without_a_line_at_the_date_line(

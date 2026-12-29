@@ -545,6 +545,7 @@ See https://ehmoussi.github.io/composeui/user-guide/building-views.html#structur
   to it on the web with `cui.WebSettings(page_needs=needs)`, where `needs` is
   `cui.PageNeeds(data_from=["https://tiles.example.org"])`.
   `background=cui.CountryOutlines()` draws the countries without a network, and `None` nothing.
+  A map whose tiles don't come shows the countries by itself.
   See https://ehmoussi.github.io/composeui/widgets/maps.html
 - **Use `MeshView` for a 3D mesh,** with the `mesh` extra (the `vtk` extra on Qt): assign a
   new `Mesh(points, cells, groups)` to change it; its arrays are read-only. To change its

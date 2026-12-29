@@ -14,7 +14,7 @@ from qtpy.QtWidgets import QLabel, QVBoxLayout, QWidget
 from typing_extensions import override
 
 from composeui.core._views.mapareas import area_at
-from composeui.core._views.mapbackground import CountryOutlines, TileServer
+from composeui.core._views.mapbackground import TileServer
 from composeui.qtcore.widgets.qcolorlegend import QColorLegend
 from composeui.qtcore.widgets.qmapareas import QMapAreas, QMapCountries
 from composeui.qtcore.widgets.qplaintext import plain_label
@@ -131,9 +131,8 @@ class QMap(QWidget):
         self.map.setSource(QUrl.fromLocalFile(str(Path(__file__).with_name("map.qml"))))
         self.root.viewportMoved.connect(self._report_viewport)
         self.root.clicked.connect(self._report_click)
-        self._countries = (
-            QMapCountries(self.root) if isinstance(background, CountryOutlines) else None
-        )
+        # also under the tiles: they show until the tiles come, or when the server doesn't answer
+        self._countries = None if background is None else QMapCountries(self.root)
         self.areas = QMapAreas(self.root)
         return True
 

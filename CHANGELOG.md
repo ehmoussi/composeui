@@ -138,6 +138,9 @@ backends' modules included, can change in any release without an entry here.
   `fields` the names of the fields to keep.
 - **Breaking:** `MapView.background` replaces `MapView.tiles`. Write `background=None` for
   `tiles=False`. Leave out `tiles=True`: a map shows OpenStreetMap by default.
+- **Breaking:** A map shows the countries where its tiles are missing, such as without a network, on
+  Qt and the web. Before, the points showed on a gray background. A Qt app packaged as an executable
+  must include `composeui/webcore/static/countries.json`, as it does `map.qml`.
 - On the web, Ctrl+C on more than 100 rows of a `SourceTableView` sends their text to the browser in
   pieces. The server no longer holds the whole text. A million rows of two columns took 125 MB.
 - In a `SourceTableView` on Qt and Textual, Shift+click after a click that deselected its row

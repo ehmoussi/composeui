@@ -38,7 +38,8 @@ class TileServer:
     images of 256 x 256 pixels, cut as the tiles of OpenStreetMap are, for the zooms 0 to 19.
 
     On the web, the browser asks the server itself: the app agrees to its `site` in
-    `WebSettings.page_needs`, and the server allows other sites to read its tiles (CORS).
+    `WebSettings.page_needs`, and the server allows other sites to read its tiles (CORS). Where a
+    tile is missing, the map shows the countries, as `CountryOutlines` does.
     """
 
     #: the address of a tile, with ``{z}`` for its zoom, ``{x}`` for its column and ``{y}`` for its

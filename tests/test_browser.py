@@ -1895,6 +1895,11 @@ def test_map_fits_loaded_points_and_resizes_without_pinning_the_viewport(browser
         assert errors == []
 
 
+_LAND = (211, 217, 224)
+_SEA = "rgb(238, 242, 246)"
+_RED_TILE = (200, 80, 80)
+
+
 def _middle_color(region: Locator) -> tuple[int, int, int]:
     image = pytest.importorskip("PIL.Image")
     pixels = image.open(io.BytesIO(region.locator("canvas").screenshot())).convert("RGB")
@@ -1940,13 +1945,14 @@ def test_a_map_shows_the_countries_without_asking_another_site(
 def test_a_map_shows_the_tiles_of_a_server_that_the_app_agreed_to(browser: Browser) -> None:
     image = pytest.importorskip("PIL.Image")
     tile = io.BytesIO()
-    image.new("RGB", (256, 256), (200, 80, 80)).save(tile, format="PNG")
+    image.new("RGB", (256, 256), _RED_TILE).save(tile, format="PNG")
 
     def build_view() -> MapMainView:
         view = MapMainView()
         view.map.background = TileServer(
             "https://tiles.example.org/maps/{z}/{x}/{y}.png", attribution="© Example"
         )
+        view.map.points = []  # one would hide the tile in the middle
         return view
 
     settings = WebSettings(page_needs=PageNeeds(data_from=["https://tiles.example.org"]))
@@ -1961,12 +1967,141 @@ def test_a_map_shows_the_tiles_of_a_server_that_the_app_agreed_to(browser: Brows
             ),
         )
         page = context.new_page()
+        asked: list[str] = []
+        page.on("request", lambda request: asked.append(request.url))
         page.goto("/")
         region = page.get_by_role("region", name="Pickup locations")
         expect(region).to_have_attribute("aria-busy", "false")
         expect(page.get_by_text("© Example")).to_be_visible()
-        pixels = image.open(io.BytesIO(region.locator("canvas").screenshot())).convert("RGB")
-        assert pixels.getpixel((10, 10)) == (200, 80, 80)
+        _eventually(lambda: _shows_color(region, _RED_TILE))
+        assert [address for address in asked if "countries.json" in address] == []
+
+
+def test_a_map_asks_again_for_the_countries_that_did_not_load(browser: Browser) -> None:
+    def build_view() -> MapMainView:
+        view = MapMainView()
+        view.map.background = CountryOutlines()
+        view.map.points = []
+        view.map.center = MapPoint(latitude=47, longitude=2)
+        view.map.zoom = 4
+        return view
+
+    app = WebApplication(build_main_view=build_view)
+    with _serve(app.create_starlette_app()) as url, browser.new_context(base_url=url) as context:
+        # the network fails once; the app answers the next request
+        context.route("**/countries.json*", lambda route: route.abort(), times=1)
+        page = context.new_page()
+        page.goto("/")
+        region = page.get_by_role("region", name="Pickup locations")
+        _eventually(lambda: _shows_color(region, _LAND))
+
+
+@contextlib.contextmanager
+def _map_of_failing_tiles(
+    browser: Browser, statuses: list[int], failing: str = ".png", absent: str = "none"
+) -> Generator[tuple[Page, list[str]], None, None]:
+    """Show France, whose `failing` tiles answer the last of `statuses`; give those asked for.
+
+    The server has no `absent` tile. A click on the map shows the countries in place of the tiles.
+    """
+    image = pytest.importorskip("PIL.Image")
+    tile = io.BytesIO()
+    image.new("RGB", (256, 256), _RED_TILE).save(tile, format="PNG")
+    asked: list[str] = []
+
+    def build_view() -> MapMainView:
+        view = MapMainView()
+        view.map.background = OPEN_STREET_MAP
+        view.map.points = []
+        view.map.center = MapPoint(latitude=47, longitude=2)
+        view.map.zoom = 4
+        view.map.clicked.connect(lambda: setattr(view.map, "background", CountryOutlines()))
+        return view
+
+    def serve_tile(route: Route) -> None:
+        asked.append(route.request.url)
+        status = statuses[-1] if route.request.url.endswith(failing) else 200
+        route.fulfill(
+            status=404 if route.request.url.endswith(absent) else status,
+            content_type="image/png",
+            body=tile.getvalue(),
+            headers={"Access-Control-Allow-Origin": "*"},
+        )
+
+    app = WebApplication(build_main_view=build_view)
+    with _serve(app.create_starlette_app()) as url, browser.new_context(base_url=url) as context:
+        context.route(_TILES, serve_tile)
+        page = context.new_page()
+        page.clock.install()
+        page.goto("/")
+        region = page.get_by_role("region", name="Pickup locations")
+        expect(region).to_have_attribute("aria-busy", "false")
+        _eventually(lambda: _shows_color(region, _LAND))
+        yield page, asked
+
+
+def _shows_color(region: Locator, color: tuple[int, int, int]) -> None:
+    assert _middle_color(region) == color
+
+
+@pytest.mark.parametrize("is_back_online", [True, False], ids=["back-online", "after-a-wait"])
+def test_a_map_shows_the_countries_until_its_tile_server_answers(
+    browser: Browser, is_back_online: bool
+) -> None:
+    statuses = [503]
+    with _map_of_failing_tiles(browser, statuses) as (page, _asked):
+        statuses.append(200)
+        if is_back_online:
+            page.context.set_offline(True)
+            page.context.set_offline(False)
+        else:
+            page.clock.fast_forward(30_000)
+        region = page.get_by_role("region", name="Pickup locations")
+        _eventually(lambda: _shows_color(region, _RED_TILE))
+        expect(region).not_to_have_css("background-color", _SEA)  # nor the countries over it
+
+
+def test_a_map_asks_again_only_for_the_tile_that_failed(browser: Browser) -> None:
+    statuses = [503]
+    middle, absent = "/4/8/5.png", "/4/7/5.png"
+    with _map_of_failing_tiles(browser, statuses, middle, absent) as (page, asked):
+        assert [address for address in asked if address.endswith(absent)] != []
+        statuses.append(200)
+        page.context.set_offline(True)
+        page.context.set_offline(False)
+        region = page.get_by_role("region", name="Pickup locations")
+        _eventually(lambda: _shows_color(region, _RED_TILE))
+        expect(region).to_have_css("background-color", _SEA)  # a tile is still missing
+        assert {address[-len(middle) :] for address in asked if asked.count(address) > 1} == {
+            middle
+        }
+
+
+def test_a_map_whose_tiles_failed_is_ready_once_the_app_chooses_the_countries(
+    browser: Browser,
+) -> None:
+    with _map_of_failing_tiles(browser, [404]) as (page, _asked):
+        region = page.get_by_role("region", name="Pickup locations")
+        with _posted(page):
+            page.mouse.click(*_middle_of(region))
+        expect(page.get_by_text("© OpenStreetMap contributors")).to_have_count(0)
+        expect(region).to_have_attribute("aria-busy", "false")
+        _eventually(lambda: _shows_color(region, _LAND))
+
+
+def test_a_map_does_not_ask_again_for_tiles_that_its_server_does_not_have(
+    browser: Browser,
+) -> None:
+    with _map_of_failing_tiles(browser, [404]) as (page, asked):
+        count = len(asked)
+        page.clock.fast_forward(300_000)
+        page.context.set_offline(True)
+        page.context.set_offline(False)
+        # drawn again since: a new try would have asked by then
+        with _posted(page):
+            page.get_by_role("region", name="Pickup locations").press("ArrowUp")
+        assert len(asked) == len(set(asked))
+        assert count > 0
 
 
 def test_map_renders_osm_tiles_with_attribution_and_an_origin_referrer(browser: Browser) -> None:
