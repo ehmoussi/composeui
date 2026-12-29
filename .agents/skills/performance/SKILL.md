@@ -22,13 +22,12 @@ React. Choosing ComposeUI should cost as little speed and memory as possible.
 - **Compare with that app, not with "fast enough".** Ask what the hand-written app does for the
   same action. What does it compute on the server? What does it send? What does the browser do
   without a request?
-- **A gap is a loss to reduce.** Find its cause. If the change doesn't close the gap, propose an
-  issue, as "Report a slowness noticed in passing" says. Don't dismiss the gap because the page
-  feels responsive.
-- **Compare the same work.** Use the same data, the same features and the same machine. Measure
-  what the user waits for, the bytes sent, and the server's CPU time and memory per session.
-- **Give numbers only for what you measured.** `benchmarks/twins/` has no FastAPI and React app
-  yet. Without one to measure, compare the steps of each app, and say that you didn't time them.
+- **A gap is a loss to reduce.** Find its cause. Don't dismiss the gap because the page feels
+  responsive.
+- **Compare the steps, without building that app.** Count what each app computes, sends and draws
+  for the action, and say that you didn't time them. Build one only when the user asks for a
+  benchmark: then use the same data, features and machine, and measure what the user waits for, the
+  bytes sent, and the server's CPU time and memory per session.
 - **Close the gap in ComposeUI, not in the app.** The app needs no JavaScript of its own. Prefer
   a behavior that the app declares in Python and that the page runs without a request.
 - **The goal doesn't replace the other rules.** A speed-up still needs a measured gain at a size
