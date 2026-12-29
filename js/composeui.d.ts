@@ -215,17 +215,10 @@ declare global {
     longitude: number;
     zoom: number | null;
     span: [number, number];
-    points: [number, number][];
-    /* each point's color, as #rrggbb; null: all in the color of a map without values */
-    colors: string[] | null;
-    /* each point's radius, in pixels; null: all of 3 pixels */
-    radii: number[] | null;
-    /* each point's plain text on hover, "" for none; null: no point has one */
-    texts: string[] | null;
+    /* the number of each part of the map, in its `[data-map-part]`, that this JSON goes with */
+    parts: Record<MapPart, number>;
     /* every point's opacity, from 0 to 1 */
     opacity: number;
-    /* the number of the areas' outlines, in `[data-map-outlines]`, that the colors go with */
-    outlines: number;
     /* each area's color, as #rrggbb; null: all in the color of a map without values */
     area_colors: string[] | null;
     /* each area's plain text on hover, "" for none; null: no area has one */
@@ -234,6 +227,22 @@ declare global {
     area_opacity: number;
     tiles: boolean;
     enabled: boolean;
+  }
+  type MapPart = "outlines" | "places" | "marks";
+  /* the outline of each area of a map: its polygons, or the number of a hexagon, in a grid of
+     `columns` hexagons round the world */
+  interface MapOutlines {
+    columns: number;
+    areas: (number | [number, number][][][])[];
+  }
+  /* what the points of a map look like, by their index */
+  interface MapMarks {
+    /* each point's color, as #rrggbb; null: all in the color of a map without values */
+    colors: string[] | null;
+    /* each point's radius, in pixels; null: all of 3 pixels */
+    radii: number[] | null;
+    /* each point's plain text on hover, "" for none; null: no point has one */
+    texts: string[] | null;
   }
   /* a polygon of a map's area, with the index of its area */
   interface MapPiece {

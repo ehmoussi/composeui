@@ -109,7 +109,7 @@ address names.
   whole widget that the page shows, such as a text or a button: shown twice, such a part looks as if
   shown once. Lines added to a console would show twice, so their answer waits. So does an answer
   that holds a dialog, a new address for the page, or a field, which the user can edit between the
-  two swaps. A map without the outlines that its areas need waits too (see
+  two swaps. A map without one of its parts, such as its points' places, waits too (see
   [Maps, the text editor, and notifications](web-scripts.md#maps-the-text-editor-and-notifications)).
 - **Sessions.** A signed cookie maps to a `WebSession`, which holds its renderers by id and an
   `RLock` (the timers of the status bar and of the notification take it through
