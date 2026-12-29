@@ -51,8 +51,8 @@ uv sync --group dev --group docs --all-extras
   Textual, and the web, in the light theme. The script sets each example up first, for
   example by filling in its form or running its job, so every backend shows the same
   state. It needs the `browser` group and Chromium, as `make browser-test` does. A screenshot
-  with a map also needs a network connection, for the streets of OpenStreetMap. When an
-  example changes what it shows, update its setup in the script, run
+  with a map also needs a network connection, for the streets of OpenStreetMap: without one, it
+  shows the countries. When an example changes what it shows, update its setup in the script, run
   `make screenshots EXAMPLES=<example>`, and commit the images. The script also takes
   `docs/images/quickstart-web.png` for the README. It runs the code of the README's
   quickstart, so run `make screenshots EXAMPLES=quickstart` when the quickstart changes.

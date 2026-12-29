@@ -133,7 +133,8 @@ Item {
         visible: root.tilesAddress !== ""
         // Qt's own reads the text as HTML, after a "Map ©"
         copyrightsVisible: false
-        color: "#e5e7eb"
+        // the countries show where a tile is missing
+        color: "transparent"
         plugin: tilePlugin
         onSupportedMapTypesChanged: {
             // The custom host is the last map type; never select a provider repository URL.

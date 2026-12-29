@@ -455,14 +455,16 @@ if __name__ == "__main__":
 ```
 
 - **The address.** It holds `{z}`, `{x}` and `{y}` once each: the zoom, the column and the row of a
-  tile. Another address raises `ValueError`. The server gives images of 256 x 256 pixels, in the
-  tiles of OpenStreetMap, for the zooms from 0 to 19. Vector tiles do not show.
+  tile. The site before the path holds none of them. Another address, such as one with `{s}`, raises
+  `ValueError`. The server gives images of 256 x 256 pixels, cut as the tiles of OpenStreetMap are,
+  for the zooms from 0 to 19. Vector tiles do not show.
 - **The attribution.** The map shows it as plain text. On the web, `attribution_url` makes it a
   link.
 - **The page's agreement.** On the web, the browser asks the server itself. The page refuses other
   sites, so the app agrees to the server in
   [`WebSettings.page_needs`](../user-guide/javascript-widgets.md#ask-for-what-the-page-refuses).
-  Without this, the map shows no tiles, and the log gives the line to write.
+  Without this, the map shows the countries in place of the tiles, and the log gives the line to
+  write.
 - **What the server allows.** On the web, the server must let other sites read its tiles, with the
   header `Access-Control-Allow-Origin` (CORS). A page served over HTTPS needs a tile server over
   HTTPS too.
@@ -509,6 +511,17 @@ class EarthquakesMainView(cui.MainView):
 - **The data.** The countries come from [Natural Earth](https://www.naturalearthdata.com/), at
   1:110,000,000, in the public domain. The browser downloads 50 kB, once.
 
+### When the tile server does not answer
+
+The map shows [the countries](#the-countries-without-a-network) where tiles are missing, without a
+setting. The points and the areas stay in place.
+
+- **On the web,** the page downloads the countries only once a tile fails. It asks for the tiles
+  again as soon as the browser is back online, or after 30 seconds, then after longer and longer
+  waits, up to 5 minutes. A tile that the server does not have, or refuses, starts no new try.
+- **On Qt,** the countries also show while the tiles load, and under tiles that are partly
+  transparent. Qt asks for a missing tile again a few times.
+
 ### The policy of OpenStreetMap
 
 Follow the
@@ -537,14 +550,16 @@ ComposeUI has no offline street map.
   code. When an area has a text, each move of the pointer also looks for the area under it. A
   `QColorLegend` under the map shows the colors of the points' values, and another one above it
   those of the areas'. When you package the app as an executable, include `map.qml`, the Qt Location
-  and Qt Positioning QML modules, and the location plugins.
-  For `CountryOutlines`, include `composeui/webcore/static/countries.json` too.
+  and Qt Positioning QML modules, and the location plugins. Include
+  `composeui/webcore/static/countries.json` too, unless `background` is `None`: another item, under
+  the tiles, paints the countries. A label at the bottom left shows the attribution.
 - **The web** loads [deck.gl](https://deck.gl/), which ComposeUI serves itself, when the page first
-  shows a map. A raster tile layer draws the streets, and a scatterplot layer draws the points on
-  the GPU, and finds the point under the pointer there too, to show its text. A polygon layer
-  between them draws the areas. The page's script finds the point clicked. A map wider than the
-  world shows the world again on each side, with its points and its areas. The legends of the values
-  are HTML under the map. The browser needs WebGL2. New points or areas replace the old ones in the
+  shows a map. A raster tile layer draws the streets. A polygon layer and a path layer under it draw
+  the countries, when they show. A scatterplot layer draws the points on the GPU, and finds the
+  point under the pointer there too, to show its text. A polygon layer between the tiles and the
+  points draws the areas. The page's script finds the point clicked. A map wider than the world
+  shows the world again on each side, with its points and its areas. The legends of the values are
+  HTML under the map. The browser needs WebGL2. New points or areas replace the old ones in the
   map shown, which keeps its tiles: it fits them, or keeps the viewport of the user. They also let
   the user finish a move of the map. The server sends the places of the points, their colors,
   radii and texts, and the outlines of the areas, each only when they change. So a new

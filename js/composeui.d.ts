@@ -259,7 +259,7 @@ declare global {
     area_opacity: number;
     /* the address of the tiles, with {z}, {x} and {y} for a tile; null: the map has none */
     tiles: string | null;
-    /* whether the map draws the countries, from the file of the page's `data-countries` */
+    /* whether the map draws the countries without tiles, from the file of the page's `data-countries` */
     countries: boolean;
     enabled: boolean;
   }

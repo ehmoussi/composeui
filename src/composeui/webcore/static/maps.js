@@ -139,17 +139,31 @@
       return [x * 360 - 180, latitude * 180 / Math.PI];
     })];
   }
+  /* how long a map waits before it asks again for the tiles that failed, twice as long each time */
+  var FIRST_RETRY_MS = 30000;
+  var LAST_RETRY_MS = 300000;
   /** @type {Promise<MapCountries> | null} the countries, loaded once for all the maps */
   var countriesLoad = null;
+  /* the waits before each new try of their file */
+  var COUNTRIES_RETRIES_MS = [500, 1000, 2000];
+  /** @param {number} failures @returns {Promise<any>} */
+  function fetchCountries(failures) {
+    var script = /** @type {HTMLElement} */ (document.querySelector("script[data-countries]"));
+    return window.ComposeUI.fetch(/** @type {string} */ (script.dataset.countries))
+      .then(function (response) {
+        if (!response.ok) throw new Error("Countries unavailable");
+        return response.json();
+      }).catch(function (error) {
+        if (failures === COUNTRIES_RETRIES_MS.length) throw error;
+        return new Promise(function (resolve) {
+          setTimeout(resolve, COUNTRIES_RETRIES_MS[failures]);
+        }).then(function () { return fetchCountries(failures + 1); });
+      });
+  }
   function loadCountries() {
     if (countriesLoad === null) {
-      var script = /** @type {HTMLElement} */ (document.querySelector("script[data-countries]"));
-      countriesLoad = window.ComposeUI.fetch(
-        /** @type {string} */ (script.dataset.countries))
-        .then(function (response) {
-          if (!response.ok) throw new Error("Countries unavailable");
-          return response.json();
-        }).then(function (land) {
+      countriesLoad = fetchCountries(0)
+        .then(function (land) {
           return {polygons: land.coordinates, borders: bordersOf(land.coordinates)};
         });
       /* the next map asks again */
@@ -202,6 +216,49 @@
         zoom: (spec.zoom === null ? fittedMapZoom(element, spec.span) : spec.zoom) - 1
       };
     }
+    /* a tile of the map's server failed: the countries show where the tiles are missing */
+    var hasFailed = false;
+    var retryTimer = 0;
+    var retryWait = FIRST_RETRY_MS;
+    /** @type {Set<string>} the tiles to ask for again, by deck.gl's id */
+    var toRetry = new Set();
+    /** @type {Set<string>} the tiles missing, also those not to ask for again */
+    var missing = new Set();
+    /** @param {string} address @param {string} id @param {boolean} isPassing */
+    function tileFailed(address, id, isPassing) {
+      if (address !== spec.tiles) return;  /* the map has another server since */
+      hasFailed = true;
+      missing.add(id);
+      showCountries();
+      if (!isPassing) return;
+      toRetry.add(id);
+      if (retryTimer !== 0) return;
+      retryTimer = window.setTimeout(retryTiles, retryWait);
+      retryWait = Math.min(2 * retryWait, LAST_RETRY_MS);
+    }
+    /* the browser has the network again, or the wait is over */
+    function retryTiles() {
+      if (retryTimer === 0 || spec.tiles === null) return;
+      clearTimeout(retryTimer);
+      retryTimer = 0;
+      var failed = toRetry;
+      toRetry = new Set();
+      /* a layer not drawn yet has no tile: it asks for them all */
+      if (!tiles.state) return;
+      /* the failed ones alone: deck.gl's own way loads again all those shown, and drops the rest */
+      tiles.state.tileset.tiles.forEach(function (/** @type {any} */ tile) {
+        if (failed.has(tile.id)) tile.setNeedsReload();
+      });
+      tiles.setNeedsUpdate();
+    }
+    function forgetFailures() {
+      hasFailed = false;
+      toRetry.clear();
+      missing.clear();
+      clearTimeout(retryTimer);
+      retryTimer = 0;
+      retryWait = FIRST_RETRY_MS;
+    }
     /** @param {string} address */
     function tilesLayer(address) {
       return new deck.TileLayer({
@@ -209,16 +266,35 @@
         id: "streets-" + address, data: address,
         tileSize: 256, minZoom: 0, maxZoom: 19,
         maxCacheSize: 128,
-        onViewportLoad: function () { element.setAttribute("aria-busy", "false"); },
-        /** @param {{url: string, signal: AbortSignal}} tile */
+        onViewportLoad: function () {
+          element.setAttribute("aria-busy", "false");
+          if (retryTimer === 0) retryWait = FIRST_RETRY_MS;
+          if (hasFailed && missing.size === 0) {
+            /* all are back: the countries would show through transparent ones */
+            hasFailed = false;
+            showCountries();
+          }
+        },
+        /** @param {{id: string, url: string, signal: AbortSignal}} tile */
         getTileData: function (tile) {
+          var isPassing = true;
           return fetch(tile.url, {
             signal: tile.signal, credentials: "omit", referrerPolicy: "origin"
           })
             .then(function (response) {
-              if (!response.ok) throw new Error("Map tiles unavailable");
-              return response.blob();
-            }).then(function (blob) { return createImageBitmap(blob); });
+              if (response.ok) return response.blob();
+              /* a server that has no such tile, or refuses it, says the same later */
+              isPassing = response.status >= 500 || response.status === 429;
+              throw new Error("Map tiles unavailable");
+            }).then(function (blob) { return createImageBitmap(blob); })
+            .then(function (image) {
+              missing.delete(tile.id);
+              return image;
+            })
+            .catch(function (error) {
+              if (!tile.signal.aborted) tileFailed(address, tile.id, isPassing);
+              throw error;
+            });
         },
         /** @param {any} props */
         renderSubLayers: function (props) {
@@ -437,17 +513,20 @@
         }));
       }
     });
-    /* the countries, once their file came */
+    /* the countries, once their file came: the app's choice, or under tiles that failed */
     function showCountries() {
-      var isShown = spec.countries;
+      var isShown = spec.countries || hasFailed;
       element.style.backgroundColor = isShown ? "#eef2f6" : "#e5e7eb";
       if (!isShown) {
         countries = [];
         return;
       }
-      if (countries.length !== 0) return;
+      if (countries.length !== 0) {
+        if (spec.tiles === null) element.setAttribute("aria-busy", "false");
+        return;
+      }
       loadCountries().then(function (land) {
-        if (!element.isConnected || !spec.countries || countries.length !== 0) return;
+        if (!element.isConnected || !(spec.countries || hasFailed) || countries.length !== 0) return;
         countries = [
           new deck.SolidPolygonLayer({
             id: "countries", data: land.polygons, getFillColor: [211, 217, 224],
@@ -507,6 +586,7 @@
       element.addEventListener("keydown", moveByKey);
     }
     listen();
+    window.addEventListener("online", retryTiles);
     function readSelected() {
       shownText = selectedText(element);
       selected = JSON.parse(shownText);
@@ -521,6 +601,7 @@
       element.appendChild(box);
       spec = mapSpec(element);
       if (spec.tiles !== last.tiles) {
+        forgetFailures();
         tiles = spec.tiles === null ? null : tilesLayer(spec.tiles);
         element.setAttribute("aria-busy", "true");
       }
@@ -557,6 +638,8 @@
         observer.disconnect();
         clearTimeout(timer);
         clearTimeout(askTimer);
+        forgetFailures();
+        window.removeEventListener("online", retryTiles);
         map.finalize();
       }
     };
