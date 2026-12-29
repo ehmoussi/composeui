@@ -2251,6 +2251,14 @@ def test_a_color_legend_paints_its_scale_under_its_title_with_round_ticks(qtbot:
     view.legends.stress.high = 0  # a new range keeps the format
     assert [text for _, text in stress.bar.marks][-1] == "0.0"
 
+    # bands: one color up to the edge, and the next one from it
+    view.legends.temperature.scale = scale = ColorScale.sequential(low=0, high=10, bands=2)
+    assert [text for _, text in temperature.bar.marks] == ["0", "5", "10"]
+    image = temperature.bar.grab().toImage()
+    ratio, bar = image.devicePixelRatio(), temperature.bar.bar_rect()
+    edge = [image.pixelColor(round((bar.center().x() + x) * ratio), middle) for x in (-2, 2)]
+    assert [color.name() for color in edge] == scale.table(2)
+
 
 def _near(color: QColor, expected: str) -> bool:
     """Tell whether `color` is `expected`, each channel within a few steps."""

@@ -616,7 +616,9 @@ def test_a_filter_by_a_decimal_keeps_the_rows_a_list_source_keeps(
 
 
 @given(
-    st.lists(st.sampled_from([None, math.nan, math.inf, -math.inf, -1.5, 0.0, 12.5]), max_size=6)
+    st.lists(
+        st.sampled_from([None, math.nan, math.inf, -math.inf, -1.5, 0.0, 3.0, 12.5]), max_size=6
+    )
 )
 @example([math.nan, math.inf])  # NaN stored as NULL, an infinity left out: no range
 @example([-math.inf, 0.0, 12.5])
@@ -627,3 +629,4 @@ def test_a_column_s_range_is_the_range_a_list_source_finds(depths: list[float | 
     with _sources(places) as (sql, listed):
         for name in HEADERS:  # the text, the date and the enum have none
             assert sql.column_range(name) == listed.column_range(name), name
+            assert sql.lowest_positive(name) == listed.lowest_positive(name), name

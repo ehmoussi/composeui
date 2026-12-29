@@ -350,9 +350,13 @@ view = cui.MeshView(
 - **The range.** `field_range` is `None` by default: the colors go from the lowest to the highest
   value of the component shown, and change with the component. Set it to `(low, high)` to keep a
   range. A scale with its own `low` or `high` keeps that end, whatever the values or
-  `field_range`. A value past an end takes the color of that end.
+  `field_range`. A value past an end takes the color of that end. With a
+  [`LogSpacing`](color-scales.md#logarithm-bands-and-inverted-colors), a range from 0 or less starts
+  from the lowest value over 0 of this mesh. For two meshes side by side, compute this low from the
+  values of both, with `scale.usable_low(low, values)`.
 - **The colors.** `color_scale` is `ColorScale.sequential()` by default. The view interpolates
-  the values across a face, then colors them, so a field on the points shows smooth colors.
+  the values across a face, then colors them, so a field on the points shows smooth colors. With
+  the `bands` of the scale, the edges between the colors are lines of equal value.
   A field on the cells colors each cell in one color. A point or a cell without a value is grey.
 - **With groups.** With `shown_groups`, the field colors the cells of the shown groups only.
   `other_cells` draws the other cells, as without a field.

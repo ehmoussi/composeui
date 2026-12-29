@@ -11,7 +11,7 @@ import pytest
 from hypothesis import example, given
 from hypothesis import strategies as st
 
-from composeui.core.colorscale import ColorScale
+from composeui.core.colorscale import ColorScale, LogSpacing
 from composeui.core.view import Axis, HeatmapGrid, HeatmapView, Scale
 
 
@@ -187,3 +187,12 @@ def test_the_hover_names_the_cell_s_column_row_and_value_after_their_titles() ->
 def test_a_heatmap_refuses_what_it_cannot_draw(fields: dict[str, Any], message: str) -> None:
     with pytest.raises(ValueError, match=message):
         HeatmapView(**fields)
+
+
+def test_a_heatmap_colors_by_the_logarithm_from_its_lowest_value_over_0() -> None:
+    grid = HeatmapGrid(((0, 1), (10, 100)), ("a", "b"), ("c", "d"))
+    scale = ColorScale(("#000000", "#ffffff"), spacing=LogSpacing())
+    assert HeatmapView.color_range(grid, scale) == (1, 100)
+    assert HeatmapView.cell_colors(grid, scale) == [["#000000", "#000000"], ["#808080", "#ffffff"]]
+    # none over 0: no range, so no color and no legend
+    assert HeatmapView.color_range(HeatmapGrid(((0, -1),), ("a", "b"), ("c",)), scale) is None

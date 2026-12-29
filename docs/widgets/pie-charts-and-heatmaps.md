@@ -92,7 +92,9 @@ pickups: cui.HeatmapView = cui.child(
   Textual leaves out the names that have no room.
 - **Colors.** `color_scale` gives each value its color (see
   [Color scales](color-scales.md)). The scale goes from the lowest value to the highest,
-  unless it has its own `low` and `high`. `legend_title` names the values over the legend.
+  unless it has its own `low` and `high`. `legend_title` names the values over the legend. For
+  values that cover several powers of ten, or for plain bands of color, see
+  [Logarithm, bands and inverted colors](color-scales.md#logarithm-bands-and-inverted-colors).
 - **Values in the cells.** With `show_values`, each cell writes its value, in black or white,
   whichever reads on its color. `value_format` gives the format of the values, such as
   `"{:.2f}"` or `"{:.0%}"`. The default is short: under a million, a whole value or a value of

@@ -151,3 +151,18 @@ class BeamMainView(DashboardView):
         assert isinstance(camera, MeshCamera)  # a user's move sets the camera it ends on
         x, y, z = camera.position
         self.controls.camera.text = f"Camera at ({x:.1f}, {y:.1f}, {z:.1f})"
+
+
+def banded_square(on: FieldLocation) -> Mesh:
+    """Get a flat square of 3 quads side by side, with a field "Level" from 0 to 3 along x.
+
+    On the points, the level grows evenly. On the cells and on their corners, it is 0, 1 and 3 in
+    each quad: 1 is the edge between the first and the second of 3 bands.
+    """
+    points = [[x, y, 0] for x in range(4) for y in (0, 3)]
+    quads = [[2 * x, 2 * x + 2, 2 * x + 3, 2 * x + 1] for x in range(3)]
+    if on is FieldLocation.POINTS:
+        values = [x for x in range(4) for _ in range(2)]
+    else:
+        values = [x for x in (0, 1, 3) for _ in range(1 if on is FieldLocation.CELLS else 4)]
+    return Mesh(points, {CellType.QUAD: quads}, fields={"Level": MeshField(values, on=on)})

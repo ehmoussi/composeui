@@ -3874,6 +3874,57 @@ def test_a_field_colors_the_mesh_by_its_scale_with_a_legend_and_without_new_surf
         assert len(fetched) == 2
 
 
+@pytest.mark.parametrize("on", ["points", "cells", "corners"])
+def test_a_field_s_bands_have_their_sharp_edges_where_the_legend_says(
+    browser: Browser, on: str
+) -> None:
+    pytest.importorskip("numpy")  # the mesh extra's
+    image = pytest.importorskip("PIL.Image")
+    from tests.beam import banded_square  # noqa: PLC0415 (NumPy's)
+
+    def build() -> _FieldMeshMainView:
+        view = _FieldMeshMainView()
+        view.mesh.edges = False
+        view.mesh.camera = CameraPreset.TOP
+        view.mesh.mesh = banded_square(FieldLocation(on))
+        view.mesh.color_scale = ColorScale(["#ff0000", "#00ff00", "#0000ff"], bands=3)
+        view.mesh.shown_field = "Level"
+        return view
+
+    def bands(row: list[tuple[int, int, int]]) -> list[tuple[str, float]]:
+        """Get the runs of one color in a row of pixels, with their shares, without the grey."""
+        colored = [pixel for pixel in row if max(pixel) - min(pixel) > 60]
+        names = [
+            "mixed" if sorted(pixel)[1] > 40 else ("red", "green", "blue")[pixel.index(max(pixel))]
+            for pixel in colored
+        ]
+        runs = [(name, len(list(run)) / len(names)) for name, run in itertools.groupby(names)]
+        # not the pixel that the edge of the mesh or of the bar blends with the background
+        return [(name, share) for name, share in runs if share > 0.01]
+
+    thirds = [(name, pytest.approx(1 / 3, abs=0.01)) for name in ("red", "green", "blue")]
+    with (
+        _serve(WebApplication(build_main_view=build).create_starlette_app()) as url,
+        browser.new_context(base_url=url) as context,
+    ):
+        page = context.new_page()
+        page.goto("/")
+        region = page.get_by_role("region", name="Heated beam")
+        expect(region).to_have_attribute("aria-busy", "false")
+
+        def by_bands() -> None:
+            shown = image.open(io.BytesIO(region.locator("canvas").screenshot())).convert("RGB")
+            row = [shown.getpixel((x, shown.height // 2)) for x in range(shown.width)]
+            assert bands(row) == thirds
+
+        _eventually(by_bands)
+        with page.expect_download() as download_info:
+            page.get_by_role("button", name="Save Image").click()
+        saved = image.open(download_info.value.path()).convert("RGB")
+        legend = [saved.getpixel((x, saved.height - 50)) for x in range(saved.width)]
+        assert bands(legend) == thirds
+
+
 #: notes the hues of each image that vtk.js draws: what a screenshot could miss
 _RECORD_IMAGES = """
 window.images = [];

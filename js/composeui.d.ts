@@ -330,7 +330,7 @@ declare global {
   /* a mesh view's title, and its field's legend: null without one */
   interface MeshImageSpec {
     title: string;
-    legend: {title: string; colors: string[]; marks: [number, string][]} | null;
+    legend: {title: string; stops: [number, string][]; marks: [number, string][]} | null;
   }
   /* the header of a mesh view's geometry (`_geometry` in `graphics.py`): the count of points,
      and each part's counts of triangles, edges, segments and quads. A quad is two triangles,

@@ -1211,6 +1211,22 @@ class SqliteSource:
             ((low, high),) = db.execute(sql).fetchall()
         return None if low is None else (float(low), float(high))
 
+    def lowest_positive(self, name: str) -> float | None:
+        """Get the lowest finite number over 0 of a column of numbers, or None.
+
+        SQLite reads it from the column's index if it has one.
+        """
+        if not has_range(self._column(name).type):
+            return None
+        cell = _identifier(name)
+        sql = (
+            f"SELECT MIN({cell}) FROM ({self._query})"  # noqa: S608 (quoted)
+            f" WHERE {cell} > 0 AND {cell} <= {_LARGEST_REAL}"
+        )
+        with self._table.reading() as db:
+            ((low,),) = db.execute(sql).fetchall()
+        return None if low is None else float(low)
+
     def _column(self, name: str) -> SourceColumn:
         column = self._columns.get(name)
         if column is None:

@@ -14,7 +14,7 @@ from composeui.core._views.graphics import (
     map_marks,
     selected_indexes,
 )
-from composeui.core.colorscale import ColorScale
+from composeui.core.colorscale import ColorScale, LogSpacing
 from composeui.core.model import InvalidStateError
 from composeui.core.registry import RendererType
 from composeui.core.view import MapMarker, MapPoint, MapView, SelectionMode
@@ -319,3 +319,18 @@ def test_terminal_omits_the_map_without_losing_other_views() -> None:
     view.render(RendererType.TEXTUAL)
     assert view.map.renderer is None
     assert view.move.renderer is not None
+
+
+def test_a_map_colors_by_the_logarithm_from_its_lowest_value_over_0() -> None:
+    scale = ColorScale(("#000000", "#ffffff"), spacing=LogSpacing())
+    points = [
+        MapMarker(latitude=0, longitude=index, value=value)
+        for index, value in enumerate([0, 1, 10, 100])
+    ]
+    marks = map_marks(points, scale)
+    assert marks.colors == ["#000000", "#000000", "#808080", "#ffffff"]
+    assert marks.legend == (1, 100)
+
+    # none over 0: as a map without values
+    marks = map_marks(points[:1], scale)
+    assert (marks.colors, marks.legend) == ([MAP_POINT_COLOR], None)

@@ -84,7 +84,7 @@ from composeui.core._views.navigation import (
     address_of,
     follow_link,
 )
-from composeui.core.colorscale import ColorScale, text_color
+from composeui.core.colorscale import ColorScale, LogSpacing, text_color
 from composeui.core.model import Model, RefusedError
 from composeui.core.reactivity import (
     set_value,
@@ -2241,7 +2241,8 @@ class RecordTableView(TableView, Generic[RecordT]):
                 continue
             values = [getattr(record, column.field) for record in self.records]
             numbers = [number for number in map(finite_number, values) if number is not None]
-            found = (min(numbers), max(numbers)) if len(numbers) > 0 else None
+            low = scale.usable_low(min(numbers), numbers) if len(numbers) > 0 else None
+            found = None if low is None else (low, max(numbers))
             span = ranges[index] = _range_used(scale, found)
             if span is not None:  # else no number to color
                 for row, value in enumerate(values):
@@ -2624,8 +2625,9 @@ class TableSource(Protocol[IdT]):
     A source may also have a ``column_range(name)`` method: the lowest and the highest
     finite number of a column of numbers (`has_range`), over all its rows, or None without
     one. A table colors a column by a scale without a range of its own with it
-    (`SourceTableView.column_colors`). `ListSource`, `DataFrameSource` and `SqliteSource` have
-    it.
+    (`SourceTableView.column_colors`). For a scale with a `LogSpacing`, a source has a
+    ``lowest_positive(name)`` method too: the lowest finite number over 0 of the column, or None
+    without one. `ListSource`, `DataFrameSource` and `SqliteSource` have both.
     """
 
     @property
@@ -2781,6 +2783,13 @@ class ListSource(Generic[RecordT]):
         numbers = [value for value in values if value is not None]
         return (min(numbers), max(numbers)) if len(numbers) > 0 else None
 
+    def lowest_positive(self, name: str) -> Optional[float]:
+        """Get the lowest finite number over 0 of a column of numbers, or None."""
+        if not has_range(self._column(name).type):
+            return None
+        values = (finite_number(getattr(record, name)) for record in self._records)
+        return min((value for value in values if value is not None and value > 0), default=None)
+
     def _column(self, name: str) -> SourceColumn:
         column = self._columns.get(name)
         if column is None:
@@ -2871,6 +2880,7 @@ class _RangedSource(Protocol):
     """A source that reads a column's range (see `TableSource`)."""
 
     def column_range(self, name: str) -> Optional[tuple[float, float]]: ...
+    def lowest_positive(self, name: str) -> Optional[float]: ...
 
 
 def _column_ranges(
@@ -2885,7 +2895,11 @@ def _column_ranges(
     for name, scale in colors.items():
         found = None
         if source is not None and _reads_range(scale):
-            found = cast("_RangedSource", source).column_range(name)
+            ranged = cast("_RangedSource", source)
+            found = ranged.column_range(name)
+            if found is not None and found[0] <= 0 and _reads_lowest_positive(scale):
+                low = ranged.lowest_positive(name)
+                found = None if low is None else (low, found[1])
         ranges[name] = _range_used(scale, found)
     return ranges
 
@@ -2895,14 +2909,29 @@ def _reads_range(scale: ColorScale) -> bool:
     return scale.low is None or scale.high is None
 
 
+def _reads_lowest_positive(scale: ColorScale) -> bool:
+    """Tell whether `scale` can start only over 0, and takes its low from the source."""
+    return isinstance(scale.spacing, LogSpacing) and scale.low is None
+
+
 def _check_ranges_readable(
     view: object, source: Optional[TableSource[Any]], colors: Mapping[str, ColorScale]
 ) -> None:
-    """Raise `TypeError` for a scale without a range when `source` has no ``column_range``."""
-    if source is None or hasattr(source, "column_range"):
+    """Raise `TypeError` for a scale without a range when `source` has no ``column_range``.
+
+    And for a `LogSpacing` without a low when it has no ``lowest_positive``.
+    """
+    if source is None:
         return
     for name, scale in colors.items():
-        if _reads_range(scale):
+        if _reads_lowest_positive(scale) and not hasattr(source, "lowest_positive"):
+            msg = (
+                f"Cannot color {type(view).__name__}'s column {name!r} by a LogSpacing without a"
+                f" low: {type(source).__name__} has no lowest_positive. Give the scale a low over"
+                " 0."
+            )
+            raise TypeError(msg)
+        if _reads_range(scale) and not hasattr(source, "column_range"):
             msg = (
                 f"Cannot color {type(view).__name__}'s column {name!r} by a scale without a"
                 f" low and a high: {type(source).__name__} has no column_range. Give the scale"

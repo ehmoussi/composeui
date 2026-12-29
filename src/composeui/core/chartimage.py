@@ -297,7 +297,7 @@ def _heatmap_figure(heatmap: HeatmapView, options: ImageOptions) -> Figure:
         bar = figure.colorbar(
             mcm.ScalarMappable(
                 norm=mcolors.Normalize(0, 1),
-                cmap=mcolors.ListedColormap(scale.table(256)),
+                cmap=mcolors.ListedColormap(scale.table(scale.bands or 256)),
             ),
             ax=axes,
             location="bottom",

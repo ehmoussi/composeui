@@ -2703,6 +2703,11 @@ class OtherCells(enum.Enum):
 
 #: the colors of a field's lookup table on each backend
 MESH_TABLE_COLORS: Final = 256
+#: how far a value on the edge of a color band goes into the band above, over the scale
+_BAND_EDGE = 1e-5
+#: the most entries of the table once each band's color is repeated: a GPU rounds a place on the
+#: table to about 1/256 of an entry, which must stay under `_BAND_EDGE`
+MESH_BAND_ENTRIES: Final = 4080
 #: the angle that a 3D view's camera sees, top to bottom, in degrees: VTK's own
 MESH_VIEW_ANGLE = 30.0
 #: how each backend draws a mesh view: the width of a line cell on screen, in pixels; the
@@ -2778,10 +2783,23 @@ def field_coloring(  # noqa: PLR0913 (the view's fields that the coloring is mad
     title = _field_title(field, name, component, magnitude_text)
     low, high = field_range if field_range is not None else _value_range(values)
     try:
-        low, high = scale.range(low, high)
+        low, high = scale.range(scale.usable_low(low, values), high)
     except ValueError:  # no values, or a scale's own end past the other one
         return FieldColoring(field.on, np.full(len(values), np.nan), title, None, None)
-    return FieldColoring(field.on, scale.positions_of(values, low=low, high=high), title, low, high)
+    positions = scale.positions_of(values, low=low, high=high)
+    if scale.bands is not None:
+        # a value on the edge of a band is in the band above, also once a backend rounds its
+        # place; NaN stays NaN
+        positions = np.minimum(positions + _BAND_EDGE, 1.0)
+    return FieldColoring(field.on, positions, title, low, high)
+
+
+def mesh_table(scale: ColorScale) -> list[str]:
+    """Get the lookup table that a backend maps a field's positions through, from 0 to 1.
+
+    A color per band for a scale with `ColorScale.bands`: their edges are then exact.
+    """
+    return scale.table(MESH_TABLE_COLORS if scale.bands is None else scale.bands)
 
 
 def _field_title(field: MeshField, name: str, component: Optional[int], magnitude_text: str) -> str:
@@ -2790,6 +2808,11 @@ def _field_title(field: MeshField, name: str, component: Optional[int], magnitud
         return name
     shown = magnitude_text if component is None else field.component_names[component]
     return f"{name} ({shown})"
+
+
+def position_inputs(scale: ColorScale) -> tuple[Any, ...]:
+    """Get what the positions of a field's values on `scale` come from, not its colors."""
+    return (scale.low, scale.high, scale.middle, scale.spacing, scale.bands is not None)
 
 
 class FieldColorings:
@@ -2815,8 +2838,8 @@ class FieldColorings:
         magnitude_text: str,
     ) -> Optional[FieldColoring]:
         """Get `field_coloring` of these values, the one kept if they didn't change."""
-        # what the positions are made of: the scale's ends and middle, not its colors
-        inputs = (name, component, field_range, scale.low, scale.high, scale.middle)
+        # what the positions are made of, not the scale's colors
+        inputs = (name, component, field_range, position_inputs(scale))
         kept = self._kept
         # the mesh by identity: a mesh has no equality
         if kept is None or kept[0] is not mesh or kept[1] != inputs:

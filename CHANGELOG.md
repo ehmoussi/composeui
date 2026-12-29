@@ -77,6 +77,13 @@ backends' modules included, can change in any release without an entry here.
   `UndeformedSurface()` its surface, translucent. Each has an `opacity`. The automatic fit and the
   preset views then fit both. See
   [Deformation](https://ehmoussi.github.io/composeui/widgets/meshes.html#deformation).
+- A `ColorScale` can space its values by their logarithm, with `spacing=LogSpacing()`, or
+  `SymlogSpacing()` for values of both signs. With `bands=8`, it shows 8 plain colors in place of
+  a gradient, and with `is_inverted=True`, it starts with its last color. These options apply to
+  tables, maps, heatmaps, meshes, their legends and their saved images, on every backend that shows
+  them. The new `ColorPalette` names the colors of the scales, with three new ones: Cividis, Inferno
+  and a gray scale. See
+  [Logarithm, bands and inverted colors](https://ehmoussi.github.io/composeui/widgets/color-scales.html#logarithm-bands-and-inverted-colors).
 - `Mesh.from_vtk` takes a dataset of blocks: a `vtkMultiBlockDataSet`, a PyVista `MultiBlock`, or a
   `vtkPartitionedDataSetCollection`, which VTK's reader of Exodus files gives. Each block becomes a
   group of the mesh, and the blocks share the points that have the same coordinates and values.
