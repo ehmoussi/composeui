@@ -207,7 +207,7 @@ class SolverView(cui.MainView):
   give the row's label a help, which every backend shows (see
   [Forms and their fields](forms.md#forms-and-their-fields)).
 - **Actions.** A toolbar's action shows its tooltip on its button. On the web, its shortcut
-  follows, as in "Run the solver (Alt+Shift+R)".
+  follows, as in "Run the solver (Alt+Shift+G)".
 - **Texts.** Mark the text with `T("...")` to translate it. A study does not save `tooltip`.
 
 Qt shows the widget's own tooltip. Textual shows a tooltip under the mouse only, and none for a

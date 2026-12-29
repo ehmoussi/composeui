@@ -61,7 +61,7 @@ class ActionView(View):
     icon: Optional[str] = attrs.field(default=None, metadata={OMIT: True})
     #: what the app attaches to the action; set by the app, not study data
     data: Any = attrs.field(default=None, metadata={OMIT: True})
-    #: the key that triggers it, e.g. "Ctrl+R"; the app's setup, not study data
+    #: the key that triggers it, e.g. "Ctrl+G"; the app's setup, not study data
     shortcut: Optional[str] = attrs.field(default=None, metadata={OMIT: True})
     #: whether it toggles `is_checked`; the app's setup, not study data
     is_checkable: bool = attrs.field(default=False, metadata={OMIT: True})
