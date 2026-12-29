@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import functools
 import math
 import operator
 from typing import TYPE_CHECKING, Any, Optional, Union
@@ -171,11 +172,131 @@ class MapPolygons:
     boxes: tuple[tuple[float, float, float, float], ...]
 
 
+#: how far the rows of a grid of hexagons are apart, for hexagons of width 1
+_ROW_STEP = math.sqrt(3) / 2
+
+
+@functools.lru_cache(maxsize=4096)
+def _hexagon_latitudes(columns: int, row: int) -> tuple[float, float, float, float]:
+    """Get the latitudes of the corners of a row's hexagons, from the north."""
+    middle, radius = row * _ROW_STEP, 1 / math.sqrt(3)
+    north, upper, lower, south = (
+        # beyond the edge of the map for its first and last rows, which keep their shape
+        mercator_latitude((middle + down) / columns)
+        for down in (-radius, -radius / 2, radius / 2, radius)
+    )
+    return north, upper, lower, south
+
+
+@attrs.frozen
+class MapHexagon:
+    """The outline of a `MapArea` that is a cell of a grid of hexagons over the world.
+
+    It has the `pieces` and the `boxes` of a `MapPolygons`, computed from its number: a web page
+    gets the number alone, and computes the corners itself (`hexagonOf` in `maps.js`).
+    """
+
+    #: how many hexagons go round the world
+    columns: int
+    #: the row, from the north, times `columns`, plus the column, from the west
+    cell: int
+
+    @property
+    def is_in_world(self) -> bool:
+        """Whether the grid has a cell of this number."""
+        return self.cell >= 0 and self.cell // self.columns * _ROW_STEP <= self.columns + 1
+
+    @property
+    def is_cut(self) -> bool:
+        """Whether the date line cuts it: it then has a piece on each side."""
+        row, column = divmod(self.cell, self.columns)
+        return column == 0 and row % 2 == 0
+
+    @property
+    def pieces(self) -> tuple[tuple[_Ring, ...], ...]:
+        """Get its polygons, as `MapPolygons.pieces`."""
+        west, x, east = self._longitudes()
+        north, upper, lower, south = _hexagon_latitudes(self.columns, self.cell // self.columns)
+        ring = ((x, north), (east, upper), (east, lower), (x, south), (west, lower), (west, upper))
+        return tuple(_worlds([ring])) if self.is_cut else ((ring,),)
+
+    @property
+    def boxes(self) -> tuple[tuple[float, float, float, float], ...]:
+        """Get the box of each of its polygons, as `MapPolygons.boxes`."""
+        if self.is_cut:
+            return _boxes(self.pieces)
+        west, _x, east = self._longitudes()
+        north, _upper, _lower, south = _hexagon_latitudes(self.columns, self.cell // self.columns)
+        return ((west, south, east, north),)
+
+    def _longitudes(self) -> tuple[float, float, float]:
+        """Get the longitudes of its west side, of its center and of its east side."""
+        row, column = divmod(self.cell, self.columns)
+        # odd rows are half a hexagon to the east
+        left = column + (row & 1) / 2 - 0.5
+        scale = _TURN / self.columns
+        return (
+            left * scale - _DATE_LINE,
+            (left + 0.5) * scale - _DATE_LINE,
+            (left + 1) * scale - _DATE_LINE,
+        )
+
+
+def hexagon_at(columns: int, longitude: float, down: float) -> int:
+    """Get the `MapHexagon.cell` of a place, `down` the map (`mercator_y`): the nearest center's."""
+    x = (longitude + _DATE_LINE) / _TURN * columns
+    y = down * columns / _ROW_STEP
+    row = round(y)
+    shift = (row & 1) / 2
+    column = round(x - shift)
+    past = y - row
+    if past > 1 / 3 or past < -1 / 3:  # past its sides, between its corners and the next row's
+        next_row = row + (1 if past > 0 else -1)
+        next_shift = (next_row & 1) / 2
+        next_column = round(x - next_shift)
+        # the squares of the distances, a row 3 / 4 of the square of a column
+        if (x - next_column - next_shift) ** 2 + 0.75 * (y - next_row) ** 2 < (
+            x - column - shift
+        ) ** 2 + 0.75 * past * past:
+            row, column = next_row, next_column
+    return row * columns + column % columns
+
+
+#: the outlines of an area
+MapOutline = Union[MapPolygons, MapHexagon]
+
+
+def outlines_differ(outlines: Sequence[MapOutline], others: Sequence[MapOutline]) -> bool:
+    """Tell whether areas have other outlines, without a look at each point of their polygons.
+
+    `attrs.evolve(area, value=...)` keeps an area's outline, the same object. A grid makes its
+    hexagons again for each new count: two numbers tell that they are the same.
+    """
+    return len(outlines) != len(others) or any(
+        new is not old and not (isinstance(new, MapHexagon) and new == old)
+        for new, old in zip(outlines, others)
+    )
+
+
+def _boxes(
+    pieces: Iterable[tuple[_Ring, ...]],
+) -> tuple[tuple[float, float, float, float], ...]:
+    return tuple(
+        (
+            min(x for x, _y in outer),
+            min(y for _x, y in outer),
+            max(x for x, _y in outer),
+            max(y for _x, y in outer),
+        )
+        for outer, *_holes in pieces
+    )
+
+
 def _to_polygons(
-    polygons: Union[MapPolygons, Iterable[Iterable[Iterable[Iterable[float]]]]],
-) -> MapPolygons:
+    polygons: Union[MapOutline, Iterable[Iterable[Iterable[Iterable[float]]]]],
+) -> MapOutline:
     """Read the coordinates of a GeoJSON ``MultiPolygon``; keep polygons already read."""
-    if isinstance(polygons, MapPolygons):
+    if isinstance(polygons, (MapPolygons, MapHexagon)):
         return polygons
     pieces: list[tuple[_Ring, ...]] = []
     for polygon in polygons:
@@ -185,16 +306,7 @@ def _to_polygons(
     if not pieces:
         msg = "Cannot make a map's area without a polygon of 3 points or more."
         raise ValueError(msg)
-    boxes = tuple(
-        (
-            min(x for x, _y in outer),
-            min(y for _x, y in outer),
-            max(x for x, _y in outer),
-            max(y for _x, y in outer),
-        )
-        for outer, *_holes in pieces
-    )
-    return MapPolygons(tuple(pieces), boxes)
+    return MapPolygons(tuple(pieces), _boxes(pieces))
 
 
 @attrs.frozen(kw_only=True)
@@ -203,12 +315,12 @@ class MapArea:
 
     All arguments are keyword-only. `areas_of` reads the areas of a GeoJSON file. To change the
     value of an area, use ``attrs.evolve(area, value=...)``, which keeps its polygons without
-    reading them again.
+    reading them again. `HexagonGrid.areas` makes the areas of a grid of hexagons.
     """
 
     #: the coordinates of a GeoJSON ``MultiPolygon``: a list of polygons, each a list of rings,
     #: its outline and then its holes, each a list of points, as their longitude and latitude
-    polygons: MapPolygons = attrs.field(converter=_to_polygons, repr=False)
+    polygons: MapOutline = attrs.field(converter=_to_polygons, repr=False)
     #: the number that `MapView.area_color_scale` colors; None, or NaN: none
     value: Optional[float] = attrs.field(
         default=None, converter=_to_map_value, validator=_check_map_value
@@ -224,15 +336,21 @@ def area_at(areas: Sequence[MapArea], latitude: float, longitude: float) -> Opti
     """Get the index of the area at a place, the last of the list if several are; None: none."""
     down = mercator_y(latitude)
     for index in range(len(areas) - 1, -1, -1):
-        polygons = areas[index].polygons
-        for polygon, (west, south, east, north) in zip(polygons.pieces, polygons.boxes):
-            if (
-                west <= longitude <= east
-                and south <= latitude <= north
-                and _holds(polygon, longitude, down)
-            ):
-                return index
+        if _surrounds(areas[index].polygons, latitude, longitude, down):
+            return index
     return None
+
+
+def _surrounds(outline: MapOutline, latitude: float, longitude: float, down: float) -> bool:
+    """Check that a place is in an area, `down` being `mercator_y` of its latitude."""
+    if isinstance(outline, MapHexagon):  # as the point was counted, without its corners
+        return outline.cell == hexagon_at(outline.columns, longitude, down)
+    return any(
+        west <= longitude <= east
+        and south <= latitude <= north
+        and _holds(polygon, longitude, down)
+        for polygon, (west, south, east, north) in zip(outline.pieces, outline.boxes)
+    )
 
 
 def _holds(polygon: tuple[_Ring, ...], longitude: float, down: float) -> bool:

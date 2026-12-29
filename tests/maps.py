@@ -6,6 +6,7 @@ import attrs
 from typing_extensions import override
 
 from composeui.core.colorscale import ColorScale
+from composeui.core.hexagons import HexagonGrid
 from composeui.core.view import (
     ButtonView,
     LabelView,
@@ -206,6 +207,45 @@ class ChangingMapMainView(ColoredMapMainView):
 
     def _toggle_lock(self) -> None:
         self.map.is_enabled = not self.map.is_enabled
+
+
+#: hexagons of about 100 pixels, on the map of `HexagonsMapMainView`
+HEXAGONS = HexagonGrid(width=2514, latitude=48.86)
+#: one of a row half a hexagon to the east of the others
+HEXAGON = HEXAGONS.cell(48.88, 2.35)
+_BOX = HEXAGONS.areas({HEXAGON: 0})[0].polygons.boxes[0]
+
+
+@define_view
+class HexagonsMapMainView(MainView):
+    """A map that shows two hexagons side by side: green in its center, and red to its east."""
+
+    app_title = "Hexagons map"
+    extension = ".maps"
+
+    map: MapView = child(
+        MapView,
+        title="Pickups",
+        tiles=False,
+        center=MapPoint(latitude=(_BOX[1] + _BOX[3]) / 2, longitude=(_BOX[0] + _BOX[2]) / 2),
+        zoom=12,
+        areas=HEXAGONS.areas(
+            {HEXAGON: 2000, HEXAGON + 1: 1},
+            text="Pickups: {:,}",
+        ),
+        area_color_scale=ColorScale(("#ff0000", "#00ff00")),
+        area_opacity=1,
+        selection_mode=SelectionMode.SINGLE,
+    )
+    result: LabelView = child(LabelView, text="Selected: none")
+
+    @override
+    def __attrs_post_init__(self) -> None:
+        super().__attrs_post_init__()
+        self.map.area_clicked.connect(self._show)
+
+    def _show(self, area: MapArea) -> None:
+        self.result.text = f"Selected: {area.value:.0f} pickups"
 
 
 def square(west: float, east: float, half_height: float = 0.02) -> list[tuple[float, float]]:

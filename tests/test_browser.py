@@ -234,6 +234,7 @@ from tests.maps import (
     AutoMapMainView,
     ChangingMapMainView,
     ColoredMapMainView,
+    HexagonsMapMainView,
     MapMainView,
     SelectingMapMainView,
 )
@@ -1154,6 +1155,33 @@ def test_a_map_draws_translucent_areas_in_a_paler_color(browser: Browser) -> Non
         _wait_for_color(region.locator("canvas"), 80, (137, 241, 141))
 
 
+def test_a_map_draws_the_corners_of_its_hexagons_from_their_numbers(browser: Browser) -> None:
+    app = WebApplication(build_main_view=HexagonsMapMainView).create_starlette_app()
+    with _serve(app) as url, browser.new_context(base_url=url) as context:
+        page = context.new_page()
+        page.goto("/")
+        region = page.get_by_role("region", name="Pickups")
+        expect(region).to_have_attribute("aria-busy", "false")
+        canvas = region.locator("canvas")
+        green, red, background = (0, 255, 0), (255, 0, 0), (229, 231, 235)
+        # 100 pixels across, side by side, and 115 from one corner to the opposite one
+        for right, color in ((-54, background), (-46, green), (46, green), (54, red), (146, red)):
+            _wait_for_color(canvas, right, color)
+        _wait_for_color(canvas, 154, background)
+        for down, color in ((-62, background), (-52, green), (52, green), (62, background)):
+            _wait_for_color(canvas, 0, color, down)
+        # narrow near the corner
+        _wait_for_color(canvas, 25, background, -52)
+        box = region.bounding_box()
+        assert box is not None
+        x, y = box["x"] + box["width"] / 2, box["y"] + box["height"] / 2
+        page.mouse.move(x + 80, y)
+        expect(region.locator(".deck-tooltip")).to_have_text("Pickups: 1")
+        page.mouse.click(x, y)
+        expect(page.get_by_text("Selected: 2000 pickups", exact=True)).to_be_visible()
+        _wait_for_color(canvas, 50, (17, 24, 39))  # its outline
+
+
 def test_a_map_draws_its_areas_under_its_points_and_a_click_selects_one(browser: Browser) -> None:
     app = WebApplication(build_main_view=AreasMapMainView).create_starlette_app()
     with _serve(app) as url, browser.new_context(base_url=url) as context:
@@ -1296,14 +1324,16 @@ def test_new_values_of_a_map_wait_for_the_answer_that_brings_its_outlines(browse
         _wait_for_color(canvas, -80, (0, 255, 0))
 
 
-def _wait_for_color(canvas: Locator, right: int, color: tuple[int, int, int]) -> None:
-    """Wait until the map shows `color` at `right` pixels right of its center."""
+def _wait_for_color(
+    canvas: Locator, right: int, color: tuple[int, int, int], down: int = 0
+) -> None:
+    """Wait until the map shows `color`, `right` pixels right of its center and `down` below."""
     image = pytest.importorskip("PIL.Image")
     shown = None
     canvas.page.mouse.move(0, 0)  # the box of a point's text is beside the pointer
     for _ in range(50):
         pixels = image.open(io.BytesIO(canvas.screenshot())).convert("RGB")
-        shown = pixels.getpixel((pixels.width // 2 + right, pixels.height // 2))
+        shown = pixels.getpixel((pixels.width // 2 + right, pixels.height // 2 + down))
         if shown == color:
             return
     assert shown == color

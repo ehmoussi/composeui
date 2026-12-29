@@ -9,12 +9,12 @@ from qtpy.QtGui import QColor, QPainter, QPainterPath, QPen, QPolygonF
 from qtpy.QtQuick import QQuickPaintedItem
 from typing_extensions import override
 
-from composeui.core._views.mapareas import mercator_y
+from composeui.core._views.mapareas import mercator_y, outlines_differ
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
 
-    from composeui.core._views.mapareas import MapArea, MapPolygons
+    from composeui.core._views.mapareas import MapArea, MapOutline
 
 #: the world's width in the paths' coordinates: `QPainterPath` merges the points of a smaller one
 _WORLD = 2.0**20
@@ -34,7 +34,7 @@ class QMapAreas(QQuickPaintedItem):
     def __init__(self, root: Any) -> None:
         super().__init__(root.property("areasPlace"))
         self._root = root
-        self._polygons: list[MapPolygons] = []
+        self._polygons: list[MapOutline] = []
         self._paths: list[tuple[QPainterPath, QRectF]] = []
         self._colors: list[QColor] = []
         self._selected: list[int] = []
@@ -50,11 +50,9 @@ class QMapAreas(QQuickPaintedItem):
         self.setSize(self._root.size())
 
     def show_areas(self, areas: Sequence[MapArea], colors: Sequence[str]) -> None:
-        """Paint the areas, each in its color; new values keep the paths of the same polygons."""
+        """Paint the areas, each in its color; new values keep the paths of the same outlines."""
         polygons = [area.polygons for area in areas]
-        if len(polygons) != len(self._polygons) or any(
-            new is not old for new, old in zip(polygons, self._polygons)
-        ):
+        if outlines_differ(polygons, self._polygons):
             self._polygons = polygons
             self._paths = [_path(area) for area in polygons]
         self._colors = [QColor(color) for color in colors]
@@ -117,7 +115,7 @@ def _pen(color: QColor, width: float) -> QPen:
     return pen
 
 
-def _path(polygons: MapPolygons) -> tuple[QPainterPath, QRectF]:
+def _path(polygons: MapOutline) -> tuple[QPainterPath, QRectF]:
     """Get the path of an area, its holes left empty, and its box."""
     path = QPainterPath()  # fills what an odd number of its lines surround
     for piece in polygons.pieces:

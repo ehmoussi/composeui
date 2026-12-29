@@ -534,9 +534,11 @@ See https://ehmoussi.github.io/composeui/user-guide/building-views.html#structur
   properties of the GeoJSON, and `values` gives each area's value by its key. The areas have
   `area_color_scale`, `area_legend_title`, `area_value_format` and `area_opacity`, `area_clicked`,
   and share `selection_mode` and `selected_keys` with the points. Read the file once, and set new
-  values with `attrs.evolve(area, value=...)`. The study saves the viewport and `selected_keys`, not
-  the points and the areas: build them again from the model after a load. Textual shows no map.
-  Follow OpenStreetMap's tile policy.
+  values with `attrs.evolve(area, value=...)`. For tens of thousands of points, count them in
+  hexagons: with `grid = cui.HexagonGrid(width=500, latitude=40.7)` (meters, degrees), set `areas`
+  to `grid.areas(grid.count(latitudes, longitudes))`. The study saves the viewport and
+  `selected_keys`, not the points and the areas: build them again from the model after a load.
+  Textual shows no map. Follow OpenStreetMap's tile policy.
   See https://ehmoussi.github.io/composeui/widgets/maps.html
 - **Use `MeshView` for a 3D mesh,** with the `mesh` extra (the `vtk` extra on Qt): assign a
   new `Mesh(points, cells, groups)` to change it; its arrays are read-only. To change its

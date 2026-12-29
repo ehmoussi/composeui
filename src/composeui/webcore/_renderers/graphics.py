@@ -18,6 +18,7 @@ from composeui.core._views.graphics import (
     map_marks,
     selected_indexes,
 )
+from composeui.core._views.mapareas import MapHexagon, outlines_differ
 from composeui.core._views.meshes import (
     MESH_AMBIENT,
     MESH_AXIS_COLORS,
@@ -85,7 +86,7 @@ if TYPE_CHECKING:
 
     from numpy.typing import NDArray
 
-    from composeui.core._views.mapareas import MapArea, MapKey, MapPolygons
+    from composeui.core._views.mapareas import MapArea, MapKey
     from composeui.core._views.tables import SelectionMode
     from composeui.core.colorscale import ColorScale
     from composeui.core.signal import Signal, SignalNoArgs
@@ -116,14 +117,6 @@ class MapViewLike(ViewLike, Protocol):
     viewport_changed: SignalNoArgs
 
     def click_at(self, latitude: float, longitude: float, point: MapPoint | None) -> None: ...
-
-
-def _differ(outlines: Sequence[MapPolygons], others: Sequence[MapPolygons]) -> bool:
-    """Tell whether areas have other outlines, without a look at each point.
-
-    `attrs.evolve(area, value=...)` keeps an area's outlines, the same object.
-    """
-    return len(outlines) != len(others) or any(new is not old for new, old in zip(outlines, others))
 
 
 class WebMapRenderer(WebRenderer[MapViewLike]):
@@ -208,7 +201,7 @@ class WebMapRenderer(WebRenderer[MapViewLike]):
 
     def _refresh_areas(self, view: MapViewLike, rendered_object: str, areas: list[MapArea]) -> None:
         outlines = [area.polygons for area in areas]
-        if _differ(outlines, self._outlines):
+        if outlines_differ(outlines, self._outlines):
             self._outlines = outlines
             self._outlines_number += 1
             self._has_new_outlines = True
@@ -230,7 +223,7 @@ class WebMapRenderer(WebRenderer[MapViewLike]):
     def restore_state(self, state: Any) -> None:
         (number, center, zoom), outlines_number, outlines = state
         # never the number of other outlines, which another tab can still have
-        self._outlines_number = outlines_number + _differ(self._outlines, outlines)
+        self._outlines_number = outlines_number + outlines_differ(self._outlines, outlines)
         # one that the app set while the page was freed: the page shows it
         is_same = self._view.center is center and self._view.zoom == zoom
         self._viewport_number = number + (not is_same)
@@ -312,12 +305,28 @@ class WebMapRenderer(WebRenderer[MapViewLike]):
         )
 
     def _outlines_html(self) -> Markup:
-        """Get the element that holds the outlines of the areas."""
+        """Get the element that holds the outlines of the areas.
+
+        A hexagon goes as its number in its grid, 6 times shorter than its corners, which the
+        script finds from the grid's `data-columns`. A grid other than the first one's, and a
+        hexagon that the date line cuts, go as polygons.
+        """
+        columns = next(
+            (outline.columns for outline in self._outlines if isinstance(outline, MapHexagon)), 0
+        )
+        outlines = [
+            outline.cell
+            if isinstance(outline, MapHexagon) and outline.columns == columns and not outline.is_cut
+            else outline.pieces
+            for outline in self._outlines
+        ]
         return Html(
-            '<span id="{}-outlines" hidden data-map-outlines="{}" data-number="{}"></span>'
+            '<span id="{}-outlines" hidden data-map-outlines="{}" data-columns="{}"'
+            ' data-number="{}"></span>'
         ).format(
             self.widget_id,
-            json.dumps([outline.pieces for outline in self._outlines], separators=(",", ":")),
+            json.dumps(outlines, separators=(",", ":")),
+            columns,
             self._outlines_number,
         )
 

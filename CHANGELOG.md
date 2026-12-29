@@ -68,6 +68,10 @@ backends' modules included, can change in any release without an entry here.
   the user clicks, and `selection_mode` lets the user select it, as a point.
   See
   [Areas colored by value](https://ehmoussi.github.io/composeui/widgets/maps.html#areas-colored-by-value).
+- `HexagonGrid` counts points in hexagons of a fixed width, for more points than a map can show one
+  by one. `count` gives the count of each hexagon, and `areas` the areas that `MapView.areas` draws,
+  on Qt and the web. The Uber example shows all the pickups of an hour with it, not a sample. See
+  [Points counted in hexagons](https://ehmoussi.github.io/composeui/widgets/maps.html#points-counted-in-hexagons).
 - `MapView.world_longitude` sets the longitude at the middle of a map of the world, on Qt and the
   web, such as 160 for the Pacific. It applies when the points spread over more than half of the
   world. Without it, as before, the middle follows the points, and can move far when a filter

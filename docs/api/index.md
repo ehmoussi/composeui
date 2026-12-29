@@ -38,6 +38,7 @@ chartimage
 histogram
 colorscale
 geojson
+hexagons
 ```
 
 ```{toctree}
