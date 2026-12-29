@@ -393,6 +393,7 @@ def test_what_a_subclass_adds_for_its_qt_widget_stays_on_the_server(tmp_path: Pa
     @cui.define_view(renderer_key="tests_bar.qt", qt="tests.angle_qt:QtAngle")
     class _WithQt(_Shown):
         folder: Path = tmp_path
+        level: int = 4
 
     view = _WithQt()
     view.render(RendererType.WEB)
@@ -400,6 +401,42 @@ def test_what_a_subclass_adds_for_its_qt_widget_stays_on_the_server(tmp_path: Pa
     html = view.renderer.to_html()
     assert _find(html, f"{view.renderer.widget_id}-field-level") is not None
     assert str(tmp_path) not in html
+
+    # a subclass that takes the script's key back gives it its own fields, not those added for Qt
+    @cui.define_view(renderer_key="tests_bar.shown")
+    class _Back(_WithQt):
+        depth: int = len(tmp_path.parts)
+
+    back = _Back(level=5)
+    back.render(RendererType.WEB)
+    back.folder = tmp_path / "other"
+    assert isinstance(back.renderer, WebRenderer)
+    html = back.renderer.to_html()
+    for name in ("level", "depth"):
+        assert _find(html, f"{back.renderer.widget_id}-field-{name}") is not None
+    assert str(tmp_path) not in html
+
+    # unless it declares one again
+    @cui.define_view(renderer_key="tests_bar.shown")
+    class _Declared(_WithQt):
+        folder: Path = tmp_path
+
+    declared = _Declared()
+    declared.render(RendererType.WEB)
+    assert isinstance(declared.renderer, WebRenderer)
+    html = declared.renderer.to_html()
+    assert _find(html, f"{declared.renderer.widget_id}-field-folder") is not None
+
+    # a field for the Qt widget changes on the web too, where nothing shows it
+    @cui.define_view(renderer_key="tests_bar.qt")
+    class _MoreForQt(_WithQt):
+        other: Path = tmp_path
+
+    more = _MoreForQt()
+    more.render(RendererType.WEB)
+    more.other = tmp_path / "other"
+    assert isinstance(more.renderer, WebRenderer)
+    assert str(tmp_path) not in more.renderer.to_html()
 
     # another view with the same key and class, which subclasses none of them, shows too
     @cui.define_view(renderer_key="tests_bar.qt", qt="tests.angle_qt:QtAngle")
