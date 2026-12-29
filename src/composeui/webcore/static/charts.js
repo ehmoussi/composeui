@@ -5,8 +5,9 @@
    chart waits to be drawn until its element has a width (one on a hidden page has
    none), follows its element's size, and is rebuilt when the theme changes: uPlot
    can't recolor a chart. One swapped for an element of the same version (`WebChartRenderer`:
-   only its points or its hidden series changed, as a job adds some) moves into that element
-   and takes them, keeping the user's zoom and cursor. One swapped for another version is
+   only its title or its hidden series changed, or its points too) moves into that element
+   and takes them, keeping the user's zoom and cursor. When only its points change, their
+   element is swapped alone, and the chart takes them (`pointsOf`). One swapped for another version is
    destroyed, leaving the region it shows to the chart drawn in its place. The page keeps that
    region, and posts each one that the user zooms into; a region that the app set since, of
    another number (`data-chart-region`), takes its place. A click in the legend hides or shows
@@ -32,12 +33,16 @@
   /* the series' colors (`--cui-series-*` of the stylesheet, `chartcolors.SERIES_COLORS`), of
      the light or the dark theme */
   var SERIES_COLORS = 8;
-  /** @param {string} unit @param {boolean} [whole] @returns {uPlot.Series.Value} */
-  function chartValue(unit, whole) {
+  /**
+   * @param {string} unit
+   * @param {ChartSeriesSpec} [series] its series, whose values can stop being whole
+   * @returns {uPlot.Series.Value}
+   */
+  function chartValue(unit, series) {
     return function (chart, value) {
       if (value === null || value === undefined) return "-";
       // a count as it is; else its trailing zeros kept: as many digits wherever the cursor is
-      var text = whole ? value.toFixed(0) : value.toPrecision(4);
+      var text = series !== undefined && series.whole ? value.toFixed(0) : value.toPrecision(4);
       return text + (unit === "" ? "" : " " + unit);
     };
   }
@@ -80,7 +85,7 @@
         label: series.name,
         stroke: color,
         scale: yScale(series),
-        value: chartValue(side.unit, series.whole),
+        value: chartValue(side.unit, series),
         show: !series.hidden,
       };
       if (series.kind === "bar" || series.kind === "histogram") {
@@ -2254,6 +2259,111 @@
       orders: orders,
     };
   }
+  /* the points of a chart, in an element of their own beside it. A swap brings all of them, or
+     what changed since a number, read here into those that the page has: `page.js` gives the new
+     element the one before it. Null without the points that the change starts from, such as in
+     another tab of the session, which didn't get them */
+  /** @param {HTMLElement} element the chart's @returns {ChartPoints | null} */
+  function pointsOf(element) {
+    var shown = pointsElement(element);
+    /** @type {HTMLElement[]} */
+    var unread = [];
+    /** @type {HTMLElement | undefined} */
+    var next = shown;
+    for (; next !== undefined && next.chartPoints === undefined; next = next.chartPointsBefore) {
+      unread.push(next);
+    }
+    var points = next === undefined ? null : /** @type {ChartPoints | null} */ (next.chartPoints);
+    // the oldest first
+    unread.reverse().forEach(function (part) { points = readPoints(part, points); });
+    shown.chartPoints = points;
+    shown.chartPointsBefore = undefined;
+    return points;
+  }
+  /** @param {HTMLElement} element the chart's @returns {HTMLElement} */
+  function pointsElement(element) {
+    return /** @type {HTMLElement} */ (
+      document.getElementById(element.id.slice(0, -"plot".length) + "points")
+    );
+  }
+  /** @param {HTMLElement} part @param {ChartPoints | null} last @returns {ChartPoints | null} */
+  function readPoints(part, last) {
+    var number = Number(part.dataset.number);
+    /** @type {ChartPointsSpec} */
+    var spec = JSON.parse(part.dataset.chartPoints || "{}");
+    if (part.dataset.from === undefined) {
+      return { number: number, whole: spec.whole || [], data: spec.data, pairs: spec.pairs };
+    }
+    // read already: an answer shown early shows again at its turn
+    if (last !== null && last.number === number) return last;
+    if (last === null || last.number !== Number(part.dataset.from)) return null;
+    var groups = last.data !== undefined ? [last.data] : last.pairs || [];
+    (spec.changes || []).forEach(function (change, index) {
+      changeColumns(/** @type {(number | null)[][]} */ (groups[index]), change);
+    });
+    last.number = number;
+    last.whole = spec.whole || last.whole;
+    return last;
+  }
+  /* columns of points changed in place: only what changes costs time, however many they are */
+  /** @param {(number | null)[][]} columns @param {ChartPointsChange} change */
+  function changeColumns(columns, change) {
+    columns.forEach(function (column, index) {
+      if (change.drop > 0) column.splice(0, change.drop);
+      column.length = change.keep;
+      if (change.add === undefined) return;
+      // not `push.apply`, which a long list overflows
+      /** @type {(number | null)[]} */ (change.add[index]).forEach(function (value) {
+        column.push(value);
+      });
+    });
+    (change.set || []).forEach(function (cell) {
+      /** @type {(number | null)[]} */ (columns[cell[0]])[cell[1]] = cell[2];
+    });
+  }
+  /* gives a spec its chart's points: those that the page has, none while it waits for them */
+  /** @param {HTMLElement} element @param {ChartSpec} spec */
+  function takePoints(element, spec) {
+    var points = pointsOf(element);
+    var chart = charts.get(element);
+    if (points === null && chart !== null && chart !== undefined) {
+      // the last ones drawn, until the page gets all of them: also for an image, or another theme
+      var drawn = /** @type {ChartSpec} */ (placeOf(chart).spec);
+      spec.data = drawn.data;
+      spec.pairs = drawn.pairs;
+      spec.series.forEach(function (series, index) {
+        series.whole = /** @type {ChartSeriesSpec} */ (drawn.series[index]).whole;
+      });
+      return;
+    }
+    spec.data = points === null ? undefined : points.data;
+    spec.pairs = points === null
+      ? spec.series.map(function () { return /** @type {uPlot.AlignedData} */ ([[], []]); })
+      : points.pairs;
+    spec.series.forEach(function (series, index) {
+      series.whole = points !== null && points.whole[index] === true;
+    });
+  }
+  /* the time for the answer that brings again what a lost one held, before the page asks */
+  var POINTS_WAIT_MS = 1000;
+  /* asks for the points that a chart lacks, once until they come: changes can come faster */
+  /** @param {HTMLElement} element */
+  function askPoints(element) {
+    var id = element.id;
+    // one hidden asks once it shows: the server refuses it until then
+    if (pointsOf(element) !== null || askTimers.has(id) || element.closest("[hidden]")) return;
+    askTimers.add(id);
+    window.setTimeout(function () {
+      askTimers.delete(id);
+      var shown = document.getElementById(id);
+      if (shown === null || pointsOf(shown) !== null) return;
+      htmx.ajax("post", "/_composeui/widget/" + id.slice(0, -"-plot".length), {
+        source: shown, values: { event: "points" }, swap: "none",
+      });
+    }, POINTS_WAIT_MS);
+  }
+  /** @type {Set<string>} the charts about to ask for their points, by their id */
+  var askTimers = new Set();
   /* the points of a chart as uPlot takes them, and in `spec.orders`, how its lines join them */
   /** @param {ChartSpec} spec @returns {uPlot.AlignedData} */
   function chartData(spec) {
@@ -2265,10 +2375,17 @@
     spec.orders = joined.orders;
     return joined.data;
   }
-  /** @param {HTMLElement} element @param {ChartLeft | undefined} left */
-  function drawChart(element, left) {
+  /* what an element draws, a chart with its points */
+  /** @param {HTMLElement} element @returns {ChartSpec | HeatmapSpec} */
+  function specOf(element) {
     /** @type {ChartSpec | HeatmapSpec} */
     var spec = JSON.parse(/** @type {string} */ (element.dataset.chart));
+    if (!("heatmap" in spec)) takePoints(element, spec);
+    return spec;
+  }
+  /** @param {HTMLElement} element @param {ChartLeft | undefined} left */
+  function drawChart(element, left) {
+    var spec = specOf(element);
     var given = givenRegion(element);
     // the page's region, unless the app set one since
     var region = left !== undefined && left.number === given.number
@@ -2278,7 +2395,8 @@
     var waits = region.y !== null && region.y2 === null && y2Axis(spec) !== "";
     /** @type {ChartPlace} */
     var place = {
-      element: element, spec: spec, region: waits ? WHOLE : region, settled: region,
+      element: element, points: "heatmap" in spec ? null : pointsElement(element),
+      spec: spec, region: waits ? WHOLE : region, settled: region,
       number: given.number,
     };
     var options = "heatmap" in spec
@@ -2318,9 +2436,6 @@
     var spec = JSON.parse(/** @type {string} */ (element.dataset.chart));
     var given = givenRegion(element);
     var legend = place.element.chartLegend;
-    // the chart's functions read the points of the spec it was drawn from
-    drawn.data = spec.data;
-    drawn.pairs = spec.pairs;
     place.element = element;
     element.appendChild(chart.root);
     if (legend !== undefined) {
@@ -2340,9 +2455,18 @@
       place.region = withY2(chart, { x: given.x, y: given.y, y2: null });
       place.settled = place.region;
     }
-    chart.setData(chartData(drawn));
+    showPoints(chart, place);
     updateImageLink(element, chart);
     updateReset(chart);
+  }
+  /* the points that the page has now, at the region shown */
+  /** @param {uPlot} chart @param {ChartPlace} place */
+  function showPoints(chart, place) {
+    // the chart's functions read the points of the spec it was drawn from
+    var drawn = /** @type {ChartSpec} */ (place.spec);
+    place.points = pointsElement(place.element);
+    takePoints(place.element, drawn);
+    chart.setData(chartData(drawn));
   }
   /* each value of the legend as wide as the widest it has shown: a value of other digits
      at the cursor, e.g. a minus sign or an exponent, would move its neighbours */
@@ -2674,8 +2798,7 @@
   /** @param {HTMLElement} figure @param {string} name */
   function savePng(figure, name) {
     var element = /** @type {HTMLElement} */ (figure.querySelector("[data-chart]"));
-    /** @type {ChartSpec} */
-    var spec = JSON.parse(/** @type {string} */ (element.dataset.chart));
+    var spec = /** @type {ChartSpec} */ (specOf(element));
     var shown = charts.get(element);
     var region = shown === null || shown === undefined ? WHOLE : placeOf(shown).region;
     var titleHeight = spec.title === "" ? 0 : PNG_TITLE_HEIGHT;
@@ -3016,6 +3139,16 @@
         charts.set(element, null);
       }
       observeChart(element);
+    });
+    charts.forEach(function (chart, element) {
+      if (element.dataset.chartVersion === undefined) return;  // a heatmap, which has no points
+      askPoints(element);
+      if (chart === null) return;
+      var place = placeOf(chart);
+      if (place.points !== pointsElement(element)) {
+        showPoints(chart, place);  // swapped alone
+        updateImageLink(element, chart);
+      }
     });
     left.forEach(function (old, id) {
       if (old.chart === null || old.chart === undefined) return;

@@ -293,6 +293,7 @@ if TYPE_CHECKING:
         BrowserContext,
         CDPSession,
         ConsoleMessage,
+        ElementHandle,
         FileChooser,
         FilePayload,
         FloatRect,
@@ -14979,7 +14980,7 @@ def _chart_state(page: Page) -> dict[str, Any]:
 def _wait_for_points(page: Page, count: int) -> None:
     """Wait until the page's one chart is drawn with `count` points."""
     page.wait_for_function(
-        "count => { const [chart] = ComposeUI.charts.drawn.values();"
+        "count => { const [chart] = ComposeUI.charts ? ComposeUI.charts.drawn.values() : [];"
         " return chart && chart.data[0].length === count; }",
         arg=count,
     )
@@ -15042,6 +15043,264 @@ def test_a_chart_whose_points_change_takes_them_in_place(browser: Browser) -> No
             " return chart.height === 500; }"
         )
         assert drawn.evaluate("canvas => canvas.isConnected")
+
+
+@define_view
+class _GrowingChartMainView(MainView):
+    """A sensor's curve, whose window moves, and a study's, whose gaps are filled."""
+
+    chart: ChartView = child(
+        ChartView,
+        title="Load",
+        series=[
+            Series.line("Sensor", range(8), [float(x) for x in range(8)]),
+            Series.line("Study", range(8), [math.nan] * 8),
+        ],
+    )
+    add: ButtonView = child(ButtonView, text="Add")
+    move: ButtonView = child(ButtonView, text="Move")
+    fill: ButtonView = child(ButtonView, text="Fill")
+    rename: ButtonView = child(ButtonView, text="Rename")
+    other: ButtonView = child(ButtonView, text="Other")
+
+    @override
+    def __attrs_post_init__(self) -> None:
+        super().__attrs_post_init__()
+        self.other.clicked.connect(lambda: setattr(self.other, "text", "Other shown"))
+        self.add.clicked.connect(self._add)
+        self.move.clicked.connect(self._move)
+        self.fill.clicked.connect(self._fill)
+        self.rename.clicked.connect(lambda: setattr(self.chart, "title", "Load 2"))
+
+    def _show(self, x: list[float], sensor: list[float], study: list[float]) -> None:
+        self.chart.series = [Series.line("Sensor", x, sensor), Series.line("Study", x, study)]
+
+    def _add(self) -> None:
+        sensor, study = self.chart.series
+        last = sensor.x[-1] + 1
+        self._show([*sensor.x, last], [*sensor.y, last], [*study.y, math.nan])
+
+    def _move(self) -> None:
+        self._add()
+        sensor, study = self.chart.series
+        self._show(sensor.x[1:], sensor.y[1:], study.y[1:])
+
+    def _fill(self) -> None:
+        sensor, study = self.chart.series
+        self._show([*sensor.x], [*sensor.y], [*study.y[:3], 4.7, *study.y[4:]])
+
+
+def _wait_for_columns(page: Page, x: list[float], study: list[float | None]) -> None:
+    """Wait until the page's one chart draws a sensor's curve, y = x, and a study's values."""
+    page.wait_for_function(
+        "columns => { const [chart] = ComposeUI.charts ? ComposeUI.charts.drawn.values() : [];"
+        " return chart && JSON.stringify(chart.data) === columns; }",
+        arg=json.dumps([x, x, study], separators=(",", ":")),
+    )
+
+
+def _is_gone(element: ElementHandle) -> None:
+    assert not element.evaluate("element => element.isConnected")
+
+
+def _click_step(page: Page, name: str) -> None:
+    with _posted(page):
+        page.get_by_role("button", name=name, exact=True).click()
+
+
+def test_a_chart_draws_the_points_that_each_answer_changes(browser: Browser) -> None:
+    app = WebApplication(build_main_view=_GrowingChartMainView).create_starlette_app()
+    with _serve(app) as url, browser.new_context(base_url=url) as context:
+        page = context.new_page()
+        posts: list[str] = []
+        page.on("request", lambda request: posts.append(request.post_data or ""))
+        page.goto("/")
+        canvas = page.locator("figure canvas")
+        expect(canvas).to_have_count(1)
+        drawn = canvas.element_handle()
+        _click_step(page, "Add")
+        _click_step(page, "Add")
+        _wait_for_columns(page, [*range(10)], [None] * 10)
+        _click_step(page, "Move")
+        _wait_for_columns(page, [*range(1, 11)], [None] * 10)
+        _click_step(page, "Fill")
+        study = [None, None, None, 4.7, None, None, None, None, None, None]
+        _wait_for_columns(page, [*range(1, 11)], study)
+        # the legend's value has decimals from now on
+        plot = page.locator(".u-over").bounding_box()
+        assert plot is not None
+        page.mouse.move(plot["x"] + plot["width"] * 3 / 9, plot["y"] + plot["height"] / 2)
+        expect(page.locator(".u-legend .u-series").nth(2)).to_contain_text("4.700")
+        assert drawn.evaluate("canvas => canvas.isConnected")
+        # a figure without its points, then the theme: drawn again from those that the page has
+        _click_step(page, "Rename")
+        expect(page.get_by_text("Load 2", exact=True)).to_be_visible()
+        _wait_for_columns(page, [*range(1, 11)], study)
+        drawn = canvas.element_handle()
+        page.emulate_media(color_scheme="dark")
+        page.wait_for_function("canvas => !canvas.isConnected", arg=drawn)
+        _wait_for_columns(page, [*range(1, 11)], study)
+        _click_step(page, "Add")
+        _wait_for_columns(page, [*range(1, 12)], [*study, None])
+        # the page had each change's start: it asked for no points
+        assert not any("event=points" in post for post in posts)
+
+
+def test_a_chart_draws_the_points_that_changed_before_its_script_came(browser: Browser) -> None:
+    app = WebApplication(build_main_view=_GrowingChartMainView).create_starlette_app()
+    with _serve(app) as url, browser.new_context(base_url=url) as context:
+        page = context.new_page()
+        held: list[Route] = []
+
+        def hold(route: Route) -> None:
+            held.append(route)
+
+        page.route("**/charts*.js*", hold)
+        posts: list[str] = []
+        page.on("request", lambda request: posts.append(request.post_data or ""))
+        with page.expect_request("**/charts*.js*"):
+            page.goto("/", wait_until="commit")
+        for step in ("Add", "Add", "Fill"):
+            _click_step(page, step)
+        held[0].continue_()
+        _wait_for_columns(page, [*range(10)], [None, None, None, 4.7, *[None] * 6])
+        assert not any("event=points" in post for post in posts)
+
+
+def test_a_chart_takes_once_the_points_of_an_answer_shown_early_then_at_its_turn(
+    browser: Browser,
+) -> None:
+    def build_view() -> _GrowingChartMainView:
+        view = _GrowingChartMainView()
+        view.chart.show_toolbar = False  # an answer with its fields never shows early
+        view.rename.clicked.connect(view.add.clicked.emit)  # the figure, with a point more
+        return view
+
+    app = WebApplication(build_main_view=build_view).create_starlette_app()
+    with _serve(app) as url, browser.new_context(base_url=url) as context:
+        page = context.new_page()
+        _open_counted(page)
+        _wait_for_columns(page, [*range(8)], [None] * 8)
+        _click_step(page, "Add")
+        _wait_for_columns(page, [*range(9)], [None] * 9)
+        posts: list[str] = []
+        page.on("request", lambda request: posts.append(request.post_data or ""))
+        held = _hold_the_first(page)
+        page.get_by_role("button", name="Other").click()
+        _wait_for_held(page, held, 1)
+        page.get_by_role("button", name="Rename").click()
+        _wait_for_columns(page, [*range(10)], [None] * 10)
+        _let_go(page, held)
+        expect(page.get_by_role("button", name="Other shown")).to_be_visible()
+        _click_step(page, "Add")
+        _wait_for_columns(page, [*range(11)], [None] * 11)
+        assert not any("event=points" in post for post in posts)
+
+
+def test_new_points_of_a_chart_wait_for_the_answer_that_brings_those_before(
+    browser: Browser,
+) -> None:
+    def build_view() -> _GrowingChartMainView:
+        view = _GrowingChartMainView()
+        view.chart.show_toolbar = False  # an answer with its fields never shows early
+        view.rename.clicked.connect(view.add.clicked.emit)  # the figure, with a point more
+        return view
+
+    app = WebApplication(build_main_view=build_view).create_starlette_app()
+    with _serve(app) as url, browser.new_context(base_url=url) as context:
+        page = context.new_page()
+        _open_counted(page)
+        _wait_for_columns(page, [*range(8)], [None] * 8)
+        _click_step(page, "Add")
+        _wait_for_columns(page, [*range(9)], [None] * 9)
+        posts: list[str] = []
+        page.on("request", lambda request: posts.append(request.post_data or ""))
+        held = _hold_the_first(page)
+        page.get_by_role("button", name="Add", exact=True).click()
+        _wait_for_held(page, held, 1)
+        with _received(page):
+            page.get_by_role("button", name="Rename").click()
+        _let_go(page, held)
+        _wait_for_columns(page, [*range(11)], [None] * 11)
+        assert not any("event=points" in post for post in posts)
+
+
+def test_a_chart_asks_for_the_points_that_another_tab_got_although_they_go_on_changing(
+    browser: Browser,
+) -> None:
+    app = WebApplication(build_main_view=_GrowingChartMainView).create_starlette_app()
+    with _serve(app) as url, browser.new_context(base_url=url) as context:
+        page, other = context.new_page(), context.new_page()
+        other.clock.install()
+        for tab in (page, other):
+            tab.goto("/")
+            _wait_for_columns(tab, [*range(8)], [None] * 8)
+        _click_step(page, "Add")
+        _click_step(page, "Fill")
+        other.bring_to_front()
+        _pause_clock(other)
+        points = other.locator("[data-chart-points]")
+
+        def add() -> None:
+            shown = points.get_attribute("data-number") or ""
+            other.get_by_role("button", name="Add", exact=True).click()
+            expect(points).not_to_have_attribute("data-number", shown)
+            # the last points that it can draw, until it gets all of them
+            assert _chart_state(other)["count"] == 8
+
+        add()
+        # drawn again in another theme meanwhile: still the last points
+        canvas = other.locator("figure canvas")
+        drawn = canvas.element_handle()
+        assert drawn is not None
+        other.emulate_media(color_scheme="dark")
+        _eventually(lambda: _is_gone(drawn))
+        assert _chart_state(other)["count"] == 8
+        other.clock.run_for(600)
+        add()  # less than the wait since the first one
+        with other.expect_request(lambda request: "event=points" in (request.post_data or "")):
+            other.clock.run_for(600)
+        other.clock.resume()
+        _wait_for_columns(other, [*range(11)], [None, None, None, 4.7, *[None] * 7])
+
+
+@define_view
+class _TwoSensorsMainView(MainView):
+    """Two sensors that measure in turn, each at its own times."""
+
+    chart: ChartView = child(
+        ChartView,
+        series=[Series.line("Even", [0, 2], [0, 2]), Series.line("Odd", [1, 3], [1, 3])],
+    )
+    add: ButtonView = child(ButtonView, text="Add")
+
+    @override
+    def __attrs_post_init__(self) -> None:
+        super().__attrs_post_init__()
+        self.add.clicked.connect(self._add)
+
+    def _add(self) -> None:
+        self.chart.series = [
+            Series.line(line.name, [*line.x, line.x[-1] + 2], [*line.y, line.x[-1] + 2])
+            for line in self.chart.series
+        ]
+
+
+def test_a_chart_adds_the_points_of_each_series_at_its_own_x(browser: Browser) -> None:
+    app = WebApplication(build_main_view=_TwoSensorsMainView).create_starlette_app()
+    with _serve(app) as url, browser.new_context(base_url=url) as context:
+        page = context.new_page()
+        page.goto("/")
+        for count in (4, 6, 8):
+            _wait_for_points(page, count)
+            drawn = page.evaluate(
+                "(() => { const [chart] = ComposeUI.charts.drawn.values();"
+                " return JSON.stringify(chart.data); })()"
+            )
+            even = [x if x % 2 == 0 else None for x in range(count)]
+            odd = [x if x % 2 == 1 else None for x in range(count)]
+            assert json.loads(drawn) == [[*range(count)], even, odd]
+            _click_step(page, "Add")
 
 
 @define_view
@@ -20089,7 +20348,7 @@ def test_an_enlarged_chart_drawn_again_stays_enlarged_until_its_button_goes(
     figure.get_by_role("button", name="Enlarge").click()
     expect(figure.get_by_role("button", name="Restore")).to_be_visible()
 
-    # Redraw's new points swap the whole figure: the new one goes over the window
+    # Redraw's new series swaps the whole figure: the new one goes over the window
     with _posted(page):
         page.keyboard.press("Alt+Shift+KeyR")
     expect(figure.get_by_role("button", name="Restore")).to_be_visible()

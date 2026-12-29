@@ -153,6 +153,12 @@ backends' modules included, can change in any release without an entry here.
   read, and `form.is_valid` is `False`. Before, the form passed without a check of the app's. That
   check still comes first, so an app that has one changes nothing. A `ParsedInputView` outside a
   form shows as invalid, without a message.
+- On the web, a `ChartView` whose `series` change follows them faster: the server sends only the
+  points that change, not all of them. These are the points added at the end, those that a moving
+  window adds, or the values that fill the gaps of a study's curve. With 4 lines of 3,000 points, a
+  point more on each shows after 23 ms, not 39 ms, and the answer takes 1 kB, not 120 kB. The app
+  sets its `series` as before. The first value of a series with only gaps no longer draws the chart
+  again when it has decimals.
 
 ### Fixed
 

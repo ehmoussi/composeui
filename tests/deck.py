@@ -200,4 +200,5 @@ class DialogDeckMainView(MainView):
         self.dialog.content.redraw.clicked.connect(self._redraw_flow)
 
     def _redraw_flow(self) -> None:
-        self.chart.series = [Series.line("Flow", [0, 1, 2], [3.0, 4.0, 5.0])]
+        # its name too: with new points alone, the web keeps the figure
+        self.chart.series = [Series.line("Flow again", [0, 1, 2], [3.0, 4.0, 5.0])]

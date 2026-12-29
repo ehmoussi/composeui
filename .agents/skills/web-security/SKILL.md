@@ -166,9 +166,8 @@ the checklist; the [OWASP Top 10](https://owasp.org/Top10/) is the overview.
     answers with a reload (`freed_widget`), and the post acts on nothing. A new method of
     `WebSession` that acts, or reads the model, for a request calls `_check_not_ended` first, under
     the lock: another tab's Exit can end the session while the request waits
-    (`SessionEndedError`). A renderer
-    that overrides `takes_events`, as a table that still scrolls while disabled, checks each event
-    in its `dispatch`.
+    (`SessionEndedError`). A renderer that overrides `takes_events`, as a table that still scrolls
+    while disabled or a chart that asks for its points, checks each event in its `dispatch`.
 11. **Expect a post twice, late, or out of order.** `PostOrder` serves a page's posts in order
     and answers a number that it has seen with 204: don't repeat an effect. A page that got no
     answer to the end of an edit sends it again under a new number, with the first one's as

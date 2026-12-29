@@ -1299,6 +1299,16 @@
       return shown === null || Number(shown.dataset.number) !== part[1];
     });
   }
+  /** Whether a figure comes with a change of a chart's points, or without them, that the page
+      can't start from: an earlier answer may bring what it lacks. @param {Element} part */
+  function lacksChartPoints(part) {
+    var points = /** @type {HTMLElement | null} */ (part.querySelector("[data-chart-points]"));
+    if (points === null || points.dataset.from === undefined) return false;
+    var shown = document.getElementById(points.id);
+    // its own number: shown already, by this answer
+    return shown === null || (shown.dataset.number !== points.dataset.from &&
+      shown.dataset.number !== points.dataset.number);
+  }
   /** What an answer can show before its turn; "" for nothing.
       @param {XMLHttpRequest} request */
   function earlyBody(request) {
@@ -1312,6 +1322,7 @@
       return part.getAttribute("hx-swap-oob") === "true" && part.hasAttribute("data-cui") &&
         document.getElementById(part.id) !== null && !lacksMapPart(part);
     });
+    if (Array.from(answer.content.children).some(lacksChartPoints)) return "";
     return isWhole && answer.content.querySelector(NOT_EARLY) === null ? answer.innerHTML : "";
   }
   /** The address that an answer gives the page; "" for none.
@@ -1814,6 +1825,19 @@
         "#" + CSS.escape(part.id.slice(0, -name.length)));
       if (figure === null || figure.querySelector("[data-map]") === null) return;
       if (figure.querySelector("#" + CSS.escape(part.id)) === null) figure.append(part);
+    });
+  });
+  /* a chart's points come with what changed since those that the page has (`WebChartRenderer`),
+     which the new element then leads to: `charts.js` reads them, perhaps after several swaps */
+  document.addEventListener("htmx:oobBeforeSwap", function (event) {
+    if (event.defaultPrevented) return;
+    var fragment = event.detail.fragment;
+    var target = event.detail.target;
+    var selector = "[data-chart-points][data-from]";
+    var parts = /** @type {HTMLElement[]} */ (Array.from(fragment.querySelectorAll(selector)));
+    parts.forEach(function (part) {
+      var shown = document.getElementById(part.id);
+      if (shown !== null && target.contains(shown)) part.chartPointsBefore = shown;
     });
   });
   /* a part that scrolls under its view's `max_height`, such as a table's frame or a tree's

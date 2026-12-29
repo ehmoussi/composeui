@@ -127,7 +127,8 @@ a form. `jobs_poll` runs no event: its response sends the changes that the threa
   the page) and `shows` (a router's or a tab's page shown). A form row's label is always a
   `WebFormLabelRenderer`, which the base only casts to. When the base must treat a renderer apart,
   add such a hook with a default, not an `isinstance` check, which would tie that renderer to the
-  base's module. `changes.py` collects the renderers that a request changes (`collect_dirty`), and
+  base's module. `changes.py` collects the renderers that a request changes (`collect_dirty`),
+  `chartpoints.py` thins a chart's long lines and finds which of its points changed, and
   `rendertarget.py` holds a session's view tree and its lock (`RenderTarget`).
 - **No code in the markup.** The page's `Content-Security-Policy` (`headers.py`) runs script
   files only, and htmx runs without `allowEval`: no inline handler, `hx-on`, `js:` value, or

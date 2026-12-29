@@ -308,9 +308,10 @@ Qt, the [toolbar](chart-interactions.md#the-toolbar) adds its own height, 29 pix
   the cursor, and in a stack the bar under the cursor. When a line passes the x several times, it
   shows the value of the part nearest to the cursor. Before the server sends a line of more than
   4,000 points whose x only increase or only decrease, it thins the line to the extremes of each
-  bucket of its points, and keeps the widest gap within each bucket and those at its ends. A zoom
-  does not bring back the points and the gaps left out. The server sends all the points of a line
-  whose x turn back, such as a spiral. A gap narrower than a pixel does not show.
+  bucket of its points, and keeps the widest gap within each bucket and those at its ends. It always
+  sends the first and the last points of the line. A zoom does not bring back the points and the
+  gaps left out. The server sends all the points of a line whose x turn back, such as a spiral. A
+  gap narrower than a pixel does not show.
 - **Textual** draws the chart with `textual-plotext` (in the `tui` extra). The user cannot zoom or
   hover, but the chart shows the [region](chart-interactions.md#the-part-shown) that the app sets.
   Its legend names the bars before the lines and the dots.
@@ -319,8 +320,8 @@ Only lines are thinned, on the web those whose x do not turn back. Every backend
 and bars that its axes can show, and the dots can come in any order of x. Many dots take time and
 memory. On the web, 20,000 dots make a page of about 0.8 MB, and 100,000 dots a page of about 4 MB,
 which a browser takes about half a second to show. The points of a line whose x turn back take as
-much room in the page. At each change of the series, the server sends all its points again. To send
-fewer points, give fewer, for example one in three: `Series.scatter("Runs", x[::3], y[::3])`.
+much room in the page. To send fewer points, give fewer, for example one in three:
+`Series.scatter("Runs", x[::3], y[::3])`.
 
 | Qt | Textual | Web |
 | --- | --- | --- |
@@ -331,6 +332,20 @@ A new `series` list keeps the user's zoom, and the series that the user hid (see
 example when a job adds the next point of a residual, the page updates the chart without drawing it
 again. Stacked bars and stacked histograms are the exception: a change of their points draws the
 chart again. So do a histogram's bins that end elsewhere.
+
+On the web, the server also sends only what changes in the points. This needs nothing in the app:
+give the chart its new `series` list, with all the points. The server sends only:
+
+- the points added after the others by their x, such as the next residual of a solver;
+- the points that a moving window adds, such as the last hour of a sensor;
+- the values that change, such as those that a parameter study computes in any order. Give the
+  study's series all its x from the start, and `math.nan` for each y that is not known yet.
+
+The server sends all the points again when more than about half of them change, when a series is
+added or removed, and at the first change of a chart. So it does for a line of more than 4,000
+points that loses its first ones, and from time to time as such a line grows. A dot added between
+the others by its x, not after the last one, can also send most of the dots again.
+
 To show the points more often than about 3 times per second, see
 [Show a run sooner on the web](../user-guide/tasks.md#show-a-run-sooner-on-the-web).
 
