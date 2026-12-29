@@ -21,6 +21,7 @@ import argparse
 import asyncio
 import contextlib
 import datetime
+import gc
 import gzip
 import importlib
 import json
@@ -873,6 +874,9 @@ def capture(examples: list[Example], images: Path, *, widgets: bool, backend: st
                 _qt_on_display(example, widgets=widgets)
             else:
                 qt_screenshot(example, path)
+                # free the closed window here: PySide can crash when Python collects it later on
+                # another thread, such as that of the next capture's job
+                gc.collect()
             print(path.relative_to(ROOT))  # noqa: T201 (the command's output)
         if "textual" in example.backends and backend in (None, "textual"):
             svgs[images / f"{example.name}-textual.png"] = textual_svg(example)
