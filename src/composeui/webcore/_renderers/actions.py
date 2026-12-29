@@ -59,8 +59,8 @@ def _web_shortcut(shortcut: str | None) -> tuple[str, str] | None:
     Browsers keep most Ctrl shortcuts for themselves (Ctrl+N opens a window, Ctrl+O a
     file, Ctrl+S saves the page, Ctrl+Q quits Firefox on Linux). So `Ctrl+x` becomes
     `Alt+Shift+X`, the combination web apps use for their own shortcuts. Returns the
-    label to show and the physical key (`KeyboardEvent.code`) the page's key handler
-    matches (see `page.js`); None for any other shortcut, which has no free web
+    label to show and the key the page's key handler matches, named as a
+    `KeyboardEvent.code` (see `page.js`); None for any other shortcut, which has no free web
     equivalent (e.g. `Ctrl+Shift+s` would collide with `Ctrl+s`'s `Alt+Shift+S`).
     """
     match = re.fullmatch(r"ctrl\+([a-z0-9])", shortcut or "", flags=re.IGNORECASE)

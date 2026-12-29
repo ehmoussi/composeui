@@ -5679,6 +5679,38 @@ def test_alt_shift_runs_a_menu_shortcut(page: Page) -> None:
     expect(name).to_have_value("")
 
 
+@pytest.mark.parametrize(
+    "keys",
+    [
+        pytest.param([("A", "KeyQ")], id="letter-on-azerty"),
+        pytest.param([("a", "KeyQ")], id="letter-with-caps-lock"),
+        # Clear, Ctrl+L, stays out of it
+        pytest.param([("W", "KeyL"), ("A", "KeyQ")], id="no-action-for-the-letter"),
+        pytest.param([("\u00c5", "KeyA")], id="position-with-option-on-macos"),
+    ],
+)
+def test_a_shortcut_follows_the_letter_typed_else_the_position_of_the_key(
+    browser: Browser, keys: list[tuple[str, str]]
+) -> None:
+    app = WebApplication(build_main_view=MeasuresMainView).create_starlette_app()
+    with _serve(app) as url, browser.new_context(base_url=url) as context:
+        page = context.new_page()
+        page.goto("/")
+        table = page.get_by_role("table")
+        expect(table).to_have_attribute("aria-rowcount", "10001")
+
+        # Playwright's own keyboard has a US layout only
+        alt_shift = 9
+        keyboard = context.new_cdp_session(page)
+        for typed, position in keys:
+            keyboard.send(
+                "Input.dispatchKeyEvent",
+                {"type": "rawKeyDown", "key": typed, "code": position, "modifiers": alt_shift},
+            )
+
+        expect(table).to_have_attribute("aria-rowcount", "10501")  # Add rows, Ctrl+A
+
+
 def test_a_menu_button_opens_by_click_or_key_and_closes_on_the_entry_picked(
     menu_button_page: Page,
 ) -> None:
