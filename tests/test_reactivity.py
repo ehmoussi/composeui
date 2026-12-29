@@ -13,6 +13,7 @@ import warnings
 import weakref
 from typing import TYPE_CHECKING, Any, cast
 
+import attrs
 import pytest
 from typing_extensions import override
 
@@ -563,6 +564,26 @@ def test_a_task_started_during_a_change_runs_the_reactions_of_its_own_changes() 
     assert view.copy.text == "typed"
     view.task_context.run(setattr, view.text, "text", "typed again")
     assert view.copy.text == "typed again"
+
+
+@define_view
+class PanelView(MainView):
+    panel: View = attrs.field(factory=LabelView)
+
+
+def test_what_a_check_box_shows_follows_it_again_once_the_box_is_back() -> None:
+    box = CheckBoxView()
+    part = LabelView()
+    box.shows(part)
+    view = PanelView(panel=box)
+    start_reactions(view)
+    view.panel = LabelView()  # another panel, then the same one again
+    box.is_checked = True
+    assert not part.is_visible
+    view.panel = box
+    assert part.is_visible  # what it missed
+    box.is_checked = False
+    assert not part.is_visible
 
 
 @define_view

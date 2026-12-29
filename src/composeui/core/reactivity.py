@@ -50,6 +50,8 @@ _MARK = "__composeui_reactive__"
 _SOURCES = "_composeui_sources"
 #: where a view keeps its reactions, by method name
 _REACTIONS = "_composeui_reactions"
+#: where a view keeps the functions that `follow` runs, by name, and whether each runs last
+_FOLLOWED = "_composeui_followed"
 #: values compared by equality: setting an equal one changes nothing; others by identity
 _PLAIN = (str, int, float, bool, bytes, enum.Enum, datetime.date, datetime.time, pathlib.PurePath)
 
@@ -139,6 +141,9 @@ def start_reactions(root: View) -> None:
                 if name not in reactions:
                     reactions[name] = reaction = _Reaction(view, method)
                     _schedule(reaction)
+            for name, (function, is_last) in view.__dict__.get(_FOLLOWED, {}).items():
+                if name not in reactions:  # stopped with the view, which is back
+                    _start_following(view, name, function, is_last=is_last)
             views.extend(view.children_views)
 
 
@@ -161,22 +166,29 @@ def follow(owner: View, name: str, function: Callable[[], None], *, is_last: boo
 
     For ComposeUI's helpers, e.g. `Task.show_state`: they follow their inputs as a view's
     reactive methods do, and `reactive_inputs` lists them under `name`. It stops with
-    `owner`'s methods (see `stop_reactions`), and a view started again later doesn't start
-    it again. With `is_last`, it runs once the others ran, also those that they made run.
+    `owner`'s methods (see `stop_reactions`), and starts again with them. With
+    `is_last`, it runs once the others ran, also those that they made run.
     """
     _enable()
+    followed = owner.__dict__.setdefault(_FOLLOWED, {})
+    # a helper may follow several times on one view: "shows", then "shows 2"
+    key, count = name, 1
+    while key in followed:
+        count += 1
+        key = f"{name} {count}"
+    followed[key] = (function, is_last)
+    with batch():
+        _start_following(owner, key, function, is_last=is_last)
+
+
+def _start_following(
+    owner: View, name: str, function: Callable[[], None], *, is_last: bool
+) -> None:
     reaction = _Reaction(owner, lambda _owner: function(), name)
     if is_last:
         reaction.level = _LAST_LEVEL
-    reactions: dict[str, _Reaction] = owner.__dict__.setdefault(_REACTIONS, {})
-    # a helper may follow several times on one view: "shows", then "shows 2"
-    key, count = name, 1
-    while key in reactions:
-        count += 1
-        key = f"{name} {count}"
-    reactions[key] = reaction
-    with batch():
-        _schedule(reaction)
+    owner.__dict__.setdefault(_REACTIONS, {})[name] = reaction
+    _schedule(reaction)
 
 
 def reactive_inputs(view: View) -> dict[str, list[str]]:
