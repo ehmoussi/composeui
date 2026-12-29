@@ -6,7 +6,7 @@ import math
 from typing import TYPE_CHECKING, Any
 
 import pyqtgraph as pg
-from qtpy.QtGui import QFontMetricsF
+from qtpy.QtGui import QFontMetricsF, QPainterPath
 from qtpy.QtWidgets import QApplication
 from typing_extensions import override
 
@@ -14,6 +14,8 @@ from composeui.core.view import ChartView
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
+
+    from qtpy.QtCore import QRectF
 
 
 class NameAxis(pg.AxisItem):  # type: ignore[misc,no-any-unimported]
@@ -30,8 +32,32 @@ class NameAxis(pg.AxisItem):  # type: ignore[misc,no-any-unimported]
 
     def set_names(self, names: Sequence[str]) -> None:
         """Show `names`, or numbers without any."""
+        self.prepareGeometryChange()  # its room depends on them: Qt clears the old one
         self._names = names
         self.setTicks(None)  # draws the axis again
+
+    @override
+    def boundingRect(self) -> QRectF:
+        """Get the axis' room: along the bottom, with names, as wide as the whole plot.
+
+        pyqtgraph leaves out a text that passes this. The first name can be wider than the room
+        before its place, over the empty corner under the left axis.
+        """
+        rect: QRectF = super().boundingRect()
+        plot = self.parentItem()
+        if self.orientation != "bottom" or len(self._names) == 0 or plot is None:
+            return rect
+        whole = self.mapRectFromParent(plot.boundingRect())
+        rect.setLeft(min(rect.left(), whole.left()))
+        rect.setRight(max(rect.right(), whole.right()))
+        return rect
+
+    @override
+    def shape(self) -> QPainterPath:
+        """Get where the axis takes the mouse: not over the other axes, unlike its names."""
+        path = QPainterPath()
+        path.addRect(super().boundingRect())
+        return path
 
     @override
     def tickValues(

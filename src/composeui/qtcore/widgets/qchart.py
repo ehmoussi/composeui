@@ -116,10 +116,11 @@ def _view_range(bounds: tuple[float, float] | None, *, is_log: bool) -> tuple[fl
 
 
 class _XExtent(pg.GraphicsObject):  # type: ignore[misc]
-    """The x that the second y axis' items reach, for the plot's own view to fit.
+    """An x range for the plot's own view to fit, beside its items. It draws nothing.
 
-    That view fits its own items alone, and the second view follows its x: without it,
-    a bar of the second y axis past the others would be cut. It draws nothing.
+    That view fits its own items alone. The second view follows its x: without one of these,
+    a bar of the second y axis past the others would be cut. Another holds the categories'
+    whole slots: a line reaches only their middles, where the first and last names have no room.
     """
 
     def __init__(self) -> None:
@@ -564,6 +565,9 @@ class QChart(pg.PlotWidget):  # type: ignore[misc]
         #: the x that the second view's items reach, which the plot's view fits too
         self._extent2 = _XExtent()
         plot.addItem(self._extent2)
+        #: the categories' whole slots
+        self._slots_extent = _XExtent()
+        plot.addItem(self._slots_extent)
         #: over both views, for the legend: the second view would draw over it
         self._overlay = pg.GraphicsWidget()
         self._overlay.setZValue(2)
@@ -919,12 +923,15 @@ class QChart(pg.PlotWidget):  # type: ignore[misc]
         self._extent2.set_bounds(self._view2.childrenBounds()[0])
 
     def _name_categories(self) -> None:
-        """Name the categories along the x axis: down the left side when horizontal."""
+        """Name the categories along the x axis (the left side when horizontal), each in a slot."""
         x_side = "left" if self._horizontal else "bottom"
         for side in ("left", "bottom"):
             axis = self.getPlotItem().getAxis(side)
             if isinstance(axis, NameAxis):  # not an axis of dates, which has no categories
                 axis.set_names(self._categories if side == x_side else [])
+        # not horizontal: the view's x is then the bars' values
+        has_slots = len(self._categories) > 0 and not self._horizontal
+        self._slots_extent.set_bounds([-0.5, len(self._categories) - 0.5] if has_slots else None)
 
     def _draw_reference_lines(self, *, x_log: bool) -> None:
         """Draw the reference lines afresh: a log axis takes their logs, as pyqtgraph doesn't."""
