@@ -64,7 +64,7 @@ class _Fields:
     shown: dict[str, bool]
     #: the type of each, its annotation resolved
     types: dict[str, Any]
-    #: the settings of the view replaced that it doesn't get
+    #: those that stay on the server: a change of one shows nothing
     kept: frozenset[str]
 
 
@@ -94,6 +94,26 @@ def _kept_fields(keyed: type[View]) -> set[str]:
     return settings - declared
 
 
+def _fields_between(keyed: type[View], key: str | None) -> set[str]:
+    """Get the fields that `keyed` inherits from the classes between it and another of its `key`.
+
+    Those classes have another key, for their own renderer on Qt or Textual: the script never got
+    what they add, such as a folder of the server.
+    """
+    between: set[str] = set()
+    declared: set[str] = set()
+    for base in keyed.__mro__:
+        if not attrs.has(base):
+            continue
+        names = {field.name for field in attrs.fields(base) if not field.inherited}
+        above = (vars(other).get("_renderer_key") for other in base.__mro__)
+        if getattr(base, "_renderer_key", None) != key and key in above:
+            between |= names
+        else:
+            declared |= names
+    return between - declared
+
+
 def _fields_of(cls: type[View]) -> _Fields:
     fields = _FIELDS.get(cls)
     if fields is None:
@@ -106,7 +126,11 @@ def _fields_of(cls: type[View]) -> _Fields:
         keyed = next(with_key, nearest)  # an unrelated view can share the key of a subclass
         given = {field.name for field in view_fields(keyed)}
         base = FormRowView if issubclass(cls, FormRowView) else View
-        kept = frozenset(_kept_fields(keyed))
+        kept = frozenset(
+            _kept_fields(keyed)
+            | _fields_between(keyed, key)
+            | {field.name for field in view_fields(cls) if field.name not in given}
+        )
         left_out = kept.union(field.name for field in view_fields(base))
         shown = [
             field

@@ -233,6 +233,11 @@ holds `my_app`, with `python -m my_app.app --backend qt`, so that Python finds t
 - **The view that yours subclasses.** On a backend that you give no class for, a subclass of
   `SliderView` shows as a slider. A direct subclass of `View` doesn't show there, and the log has a
   warning. Your class comes before the renderer of an installed package.
+- **What a subclass adds for Qt stays on the server.** When a script draws your view on the web, a
+  subclass with a `renderer_key` of its own can add fields for its Qt or Textual widget. The page
+  doesn't get them, also in a class below that takes the script's key again. To give one to the
+  script, declare the field again in that class. A class below with a script of its own gives it all
+  the fields.
 - **The field of a form row.** Subclass a form row, such as `FormSliderView`: your widget replaces
   its field, and ComposeUI still shows the label and the error.
 - **A handler for each field that changes.** Without one, the field raises
