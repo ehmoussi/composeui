@@ -50,6 +50,10 @@ equivalent for other shortcuts, such as Ctrl+Shift+s. Textual has no menu bar: a
 entry with a `shortcut` is a key binding, which the footer lists. On Textual, the user
 cannot reach an entry without a shortcut.
 
+On the web, a shortcut follows the letter that the user's keyboard types. On macOS, it follows the
+position of the key on a QWERTY keyboard, because Option changes the letter typed. On a French Mac,
+the user presses the key of Q for Alt+Shift+A.
+
 The File menu is built in (see
 [The File menu and picking a file](../user-guide/main-view.md#the-file-menu-and-picking-a-file)),
 and a [`LanguageMenu`](../user-guide/translation.md) lets the user switch languages, and a

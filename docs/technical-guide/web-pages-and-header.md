@@ -283,5 +283,7 @@ state is lost, or that stays in memory.
   palette sets: ComposeUI's own light palette has four pairs below 4.5:1 (secondary, info, success
   and error).
 - **By design:** `Menu.is_visible` is ignored (a drop-down is always shown). An action's `data`
-  is not displayed. Ctrl shortcuts become Alt+Shift. An unknown page address is a 404, not a
-  redirect: browsers ask for addresses of their own, like `/favicon.ico`.
+  is not displayed. Ctrl shortcuts become Alt+Shift, by the letter typed, or by the key's
+  position when it types no letter from A to Z, as with Option on macOS. An unknown
+  page address is a 404, not a redirect: browsers ask for addresses of their own, like
+  `/favicon.ico`.

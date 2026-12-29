@@ -291,15 +291,17 @@
     }, 0);
   }, true);
   /* menu shortcuts: Alt+Shift+<key> clicks the item marked with that key. Matched on the
-     physical key (`code`), so it works whatever character the keyboard layout, or the
-     Option key on macOS, would type. An action hidden, or in a hidden part, leaves its key
+     letter typed, as the page shows it: on an AZERTY keyboard, A is where QWERTY has Q. On the
+     physical key (`code`) when no letter from A to Z is typed: a digit's key with Shift, a Cyrillic
+     layout, or the Option key on macOS. An action hidden, or in a hidden part, leaves its key
      to the one shown; an item of a closed menu is shown. A file's input is always hidden:
      its label, around it, tells whether the action is. */
   document.addEventListener("keydown", function (event) {
     if (!event.altKey || !event.shiftKey || event.ctrlKey || event.metaKey) return;
+    var code = /^[a-z]$/i.test(event.key) ? "Key" + event.key.toUpperCase() : event.code;
     var item = /** @type {HTMLElement | null} */ (
       document.querySelector(
-        '[data-shortcut="' + event.code + '"]:not([hidden] *, [hidden]:not([type="file"]))'
+        '[data-shortcut="' + code + '"]:not([hidden] *, [hidden]:not([type="file"]))'
       )
     );
     if (item === null) return;
