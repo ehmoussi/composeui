@@ -503,7 +503,9 @@ See https://ehmoussi.github.io/composeui/user-guide/building-views.html#structur
 - **Set the spacing, the bands and the inversion on the `ColorScale`,** not on your data:
   `ColorScale.sequential(spacing=cui.LogSpacing())` for values over 0 that cover several powers of
   ten, `cui.SymlogSpacing(threshold=...)` for values of both signs, `bands=8`, `is_inverted=True`.
-  See https://ehmoussi.github.io/composeui/widgets/color-scales.html#logarithm-bands-and-inverted-colors
+  To let the user choose, add a `ColorScaleForm`, or a `ColorScaleDialog` that a button opens. Give
+  its `scale` to the views in a reactive method. A study saves these choices.
+  See https://ehmoussi.github.io/composeui/widgets/color-scales.html#let-the-user-choose-the-colors
 - **Build a dashboard's filters with `column_filter(cls, column, ...)`**, from
   `composeui.core.dashboard`, on a choice, a range slider or a date range. Fill them from the
   whole frame with `fill_filters(view, frame)` in one reactive method, and read the rows that they

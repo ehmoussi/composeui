@@ -82,6 +82,7 @@ from composeui.core._views.choices import (
     TreeView,
     ValuesGroupMixin,
 )
+from composeui.core._views.colorscales import ColorScaleDialog, ColorScaleForm, ColorSpacing
 from composeui.core._views.containers import (
     Align,
     ExpanderView,
@@ -321,7 +322,10 @@ __all__ = [
     "CheckListView",
     "CircleShape",
     "ColorLegendView",
+    "ColorScaleDialog",
+    "ColorScaleForm",
     "ColorScheme",
+    "ColorSpacing",
     "Column",
     "ComboBoxMixin",
     "ComboBoxView",

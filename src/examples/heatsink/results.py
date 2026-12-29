@@ -96,8 +96,10 @@ def deformation(mesh: cui.Mesh) -> Optional[str]:
     return next(iter(vectors), None)
 
 
-def value_range(meshes: list[cui.Mesh], color: Color) -> Optional[tuple[float, float]]:
-    """Get the lowest and the highest value of `color` in all the `meshes`: None for groups."""
+def value_range(
+    meshes: list[cui.Mesh], color: Color, scale: cui.ColorScale
+) -> Optional[tuple[float, float]]:
+    """Get the range of `color` that `scale` takes in all the `meshes`: None for groups."""
     name, component = color
     shown = [
         mesh.fields[name].component_values(component) for mesh in meshes if name in mesh.fields
@@ -105,7 +107,8 @@ def value_range(meshes: list[cui.Mesh], color: Color) -> Optional[tuple[float, f
     values = np.concatenate([array for array in shown if array is not None] or [np.zeros(0)])
     if not np.isfinite(values).any():
         return None
-    return float(np.nanmin(values)), float(np.nanmax(values))
+    low = scale.usable_low(float(np.nanmin(values)), values)  # over 0 for a logarithm
+    return None if low is None else (low, float(np.nanmax(values)))
 
 
 def profile(mesh: cui.Mesh, group: str, color: Color) -> tuple[Any, Any]:
@@ -161,6 +164,7 @@ class Controls(cui.SidebarView):
     scale: cui.FormSliderView = cui.child(
         cui.FormSliderView, label="Deformation scale", minimum=0, maximum=500, step=10
     )
+    colors: cui.ColorScaleForm = cui.child(cui.ColorScaleForm, initial=cui.ColorScale.rainbow())
 
 
 @cui.define_view
@@ -177,14 +181,12 @@ class Parts(cui.HorizontalView):
     part: cui.MeshView = cui.child(
         cui.MeshView,
         description="The heat sink in 3D",
-        color_scale=cui.ColorScale.rainbow(),
         height=460,
         orientation_axes=True,
     )
     other: cui.MeshView = cui.child(
         cui.MeshView,
         description="The heat sink compared",
-        color_scale=cui.ColorScale.rainbow(),
         height=460,
         orientation_axes=True,
         is_visible=False,
@@ -307,6 +309,7 @@ class HeatSinkResults(cui.DashboardView):
             view.other_cells = controls.other_cells.value or cui.OtherCells.TRANSPARENT
             view.edges = controls.edges.is_checked
             view.deformation_scale = controls.scale.value
+            view.color_scale = controls.colors.scale
 
     @cui.reactive
     def show_range(self) -> None:
@@ -314,7 +317,9 @@ class HeatSinkResults(cui.DashboardView):
         color, part, other = self.controls.color.value or GROUPS, self.parts.part, self.parts.other
         meshes = [view.mesh for view in (part, other) if view.mesh is not None]
         part.field_range = other.field_range = (
-            value_range(meshes, color) if other.mesh is not None else None
+            value_range(meshes, color, self.controls.colors.scale)
+            if other.mesh is not None
+            else None
         )
 
     @cui.reactive

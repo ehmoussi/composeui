@@ -84,6 +84,10 @@ backends' modules included, can change in any release without an entry here.
   them. The new `ColorPalette` names the colors of the scales, with three new ones: Cividis, Inferno
   and a gray scale. See
   [Logarithm, bands and inverted colors](https://ehmoussi.github.io/composeui/widgets/color-scales.html#logarithm-bands-and-inverted-colors).
+- `ColorScaleForm` lets the user choose the palette, the spacing, the bands and the inversion of a
+  color scale, on every backend. `ColorScaleDialog` shows it in a dialog that a button of the app
+  opens. A study saves these choices. See
+  [Let the user choose the colors](https://ehmoussi.github.io/composeui/widgets/color-scales.html#let-the-user-choose-the-colors).
 - `Mesh.from_vtk` takes a dataset of blocks: a `vtkMultiBlockDataSet`, a PyVista `MultiBlock`, or a
   `vtkPartitionedDataSetCollection`, which VTK's reader of Exodus files gives. Each block becomes a
   group of the mesh, and the blocks share the points that have the same coordinates and values.

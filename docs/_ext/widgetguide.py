@@ -28,6 +28,8 @@ _SECTIONS = {
     "ChartView": "widgets/charts.md",
     "PieChartView": "widgets/pie-charts-and-heatmaps.md#pie-charts",
     "ColorLegendView": "widgets/color-scales.md#a-color-legend",
+    "ColorScaleForm": "widgets/color-scales.md#let-the-user-choose-the-colors",
+    "ColorScaleDialog": "widgets/color-scales.md#let-the-user-choose-the-colors",
     "HeatmapView": "widgets/pie-charts-and-heatmaps.md#heatmaps",
     "RadioGroupView": "user-guide/forms.md#choices-in-a-row-or-a-column",
     "ComboBoxView": _FIELDS,

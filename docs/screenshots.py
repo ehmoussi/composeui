@@ -747,7 +747,7 @@ def _widget_examples() -> list[Example]:
             open_dialog,
             backends=tuple(backend for backend, keys in renderers.items() if key in keys),
             window=(550, 330),
-            terminal=(52, 10 if key in _COMPACT_KEYS | _RIBBON_KEYS else 23),
+            terminal=_terminal_preview_size(name, key),
             fits_height=_preview_fit(key),
             on_display=key == "mesh",
             has_map=key == "map",
@@ -843,6 +843,12 @@ def _web_preview_target(key: str) -> str:
     return '[data-cui="card"]' if key not in _WINDOW_KEYS else ""
 
 
+def _terminal_preview_size(name: str, key: str) -> tuple[int, int]:
+    if key in _COMPACT_KEYS | _RIBBON_KEYS:
+        return (52, 10)
+    return (52, 34 if name == "ColorScaleDialog" else 23)  # its form and its button, whole
+
+
 def _web_preview_window(key: str) -> tuple[int, int]:
     if key == "sidebar":
         return (1060, 245)
@@ -850,6 +856,9 @@ def _web_preview_window(key: str) -> tuple[int, int]:
         return (820, 690)
     if key in _COMPACT_KEYS:
         return (550, 230)
+    if key in _DIALOG_KEYS:
+        # the image is the dialog's box alone: a lower window would hide the end of a long one
+        return (550, 690)
     return (550, 690 if key not in _WINDOW_KEYS and key != "menu_button" else 330)
 
 

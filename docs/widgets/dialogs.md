@@ -55,7 +55,9 @@ The accept button shows as dangerous: red on Qt, Textual and the web. A message 
 dialog ignore `is_destructive`. The main view's own questions before they replace a file,
 discard unsaved changes or stop a calculation are destructive.
 
-A dialog is not study data: saving, opening, and New leave it alone.
+A dialog is not study data: saving, opening, and New leave it alone. Only a
+[`ColorScaleDialog`](color-scales.md#let-the-user-choose-the-colors) is an exception: a study saves
+the colors that the user chose in it.
 
 A dialog can be a field of any view: the main view, a page, a tab, a row, a column, a grid,
 a splitter, an expander, a form, or a list's record. It opens over the window and takes no
@@ -178,8 +180,9 @@ class OpenStudyDialog(cui.ContentDialogView[FolderView]):
   closing its window accepts it. Give OK a name such as `accept_text="Close"`. While OK is
   disabled, Escape leaves the dialog open. A form dialog is always a confirmation: it
   refuses `DialogKind.MESSAGE`.
-- **The content is not study data.** As for any dialog, saving, opening, and New leave it
-  alone, the rows of a table too.
+- **The content is not study data.** As for any dialog but a
+  [`ColorScaleDialog`](color-scales.md#let-the-user-choose-the-colors), saving, opening, and New
+  leave it alone, the rows of a table too.
 
 Each backend shows a content dialog as it shows a form dialog: Qt a `QDialog`, Textual a
 modal screen, and the web a modal `<dialog>`, with the view above the OK and Cancel buttons.

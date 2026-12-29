@@ -34,7 +34,10 @@ otherwise:
 
 - **Navigation:** the [page](../widgets/organizing-the-window.md#pages) and the
   [tab](../widgets/tabs-and-panes.md#tabs) shown, and an open
-  [dialog](../widgets/dialogs.md).
+  [dialog](../widgets/dialogs.md). One dialog is an exception: a study saves the
+  choices that the user made in a
+  [`ColorScaleDialog`](../widgets/color-scales.md#let-the-user-choose-the-colors), not whether it is
+  open.
 - **Layout:** the sizes of [resizable panes](../widgets/tabs-and-panes.md#resizable-panes),
   whether the [sidebar](../widgets/organizing-the-window.md#sidebar) is retracted, and whether an
   [expander](../widgets/basic-widgets.md#expander) is open.
@@ -264,7 +267,7 @@ are those since the study was last saved, opened, or started. An app without a F
 A change is what Save would write differently: a field of the study, or the model's data. A
 field changed back to its saved value is no change. UI text, a dialog, a notification, and the tab
 shown are not changes (see the list above). The status bar's message and zones are not changes
-either.
+either. A choice in a `ColorScaleDialog` is one, as a study saves it.
 
 A model tells its changes with `Model.data_version`. `DatabaseModel` counts its committed writes,
 but not those of the jobs that the study's start started (see below). It does not compare the
