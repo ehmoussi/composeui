@@ -65,8 +65,17 @@ _RUNNING: contextvars.ContextVar[_Reaction | None] = contextvars.ContextVar(
 _FLUSHING: contextvars.ContextVar[_Flush | None] = contextvars.ContextVar(
     "composeui_flushing", default=None
 )
-#: the reactions to run once the current batch of changes is over, with causes only in a trace
-_PENDING: contextvars.ContextVar[dict[_Reaction, list[str] | None] | None] = contextvars.ContextVar(
+
+
+class _Batch(dict[Any, Any]):
+    """The reactions to run once a batch of changes is over, with causes only in a trace."""
+
+    #: its reactions ran: an `asyncio` task started during the batch still has it in its context
+    is_over = False
+
+
+#: the current batch of changes
+_PENDING: contextvars.ContextVar[_Batch | None] = contextvars.ContextVar(
     "composeui_pending", default=None
 )
 
@@ -194,10 +203,10 @@ def batch() -> Generator[None]:
 
     Even after an error in the block: the changes made before it stay.
     """
-    if _PENDING.get() is not None:
+    if _current_batch() is not None:
         yield
         return
-    pending: dict[_Reaction, list[str] | None] = {}
+    pending = _Batch()
     token = _PENDING.set(pending)
     try:
         yield
@@ -205,7 +214,25 @@ def batch() -> Generator[None]:
         try:
             _flush(pending)
         finally:
+            pending.is_over = True
             _PENDING.reset(token)
+
+
+def _current_batch() -> _Batch | None:
+    """Get the batch in progress, if any, and forget one that is over.
+
+    A task started during a batch, such as that of each widget that Textual mounts, copies the
+    context: it keeps the batch, and the reaction that was running, for its whole life. The
+    changes made in it would wait for the end of a batch that ended long ago.
+    """
+    pending = _PENDING.get()
+    if pending is None or not pending.is_over:
+        return pending
+    _PENDING.set(None)
+    _FLUSHING.set(None)
+    _RUNNING.set(None)
+    _TRACKING.set(None)
+    return None
 
 
 @contextmanager
@@ -225,6 +252,7 @@ def outside_reaction() -> Generator[None]:
     For ComposeUI's helpers that `follow` some inputs, then call the app's callbacks: these may
     set the fields that the helper read.
     """
+    _current_batch()  # else the block's end would set back a reaction that is over
     token = _RUNNING.set(None)
     try:
         with untracked():
@@ -333,6 +361,7 @@ def check_change(source: Source, change: str, instead: str = "") -> None:
 
     `instead` tells what to write in its place.
     """
+    _current_batch()  # a task that a reaction started isn't this reaction
     reaction = _RUNNING.get()
     if reaction is not None and source in reaction.inputs:
         msg = (
@@ -521,14 +550,17 @@ def _set_watched(
 
     `batch` and `untracked` without their context managers: a field is set often.
     """
+    current = _current_batch()
     running = _RUNNING.get()
     if running is not None:
         check_write(view, name)
         flushing = _FLUSHING.get()
         assert flushing is not None  # a reaction runs only in a flush
         flushing.writes.setdefault(running, {})[id(view), name] = view
-    pending: dict[_Reaction, list[str] | None] = {}
-    batching = _PENDING.set(pending) if _PENDING.get() is None else None
+    pending, batching = current, None
+    if pending is None:
+        pending = _Batch()
+        batching = _PENDING.set(pending)
     # the hooks' reads, e.g. the renderer's old value, aren't the method's inputs
     tracking = _TRACKING.set(None) if _TRACKING.get() is not None else None
     values = view.__dict__
@@ -549,6 +581,7 @@ def _set_watched(
                 if len(pending) > 0:
                     _flush(pending)
             finally:
+                pending.is_over = True
                 _PENDING.reset(batching)
 
 

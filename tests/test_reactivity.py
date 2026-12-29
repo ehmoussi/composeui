@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextvars
 import gc
 import logging
 import re
@@ -20,6 +21,7 @@ from composeui.core.model import Model
 from composeui.core.reactivity import (
     ReactiveLoopError,
     ReactiveOrderWarning,
+    outside_reaction,
     reactive,
     reactive_inputs,
     start_reactions,
@@ -527,6 +529,82 @@ def test_a_field_that_another_field_s_hook_sets_runs_its_methods_again() -> None
     # the hook of `rows` drops the selected row gone, without the hooks of `selected_rows`
     view.table.rows = [["P1"]]
     assert view.selection.text == ""
+
+
+@define_view
+class OpenerView(MainView):
+    """A method starts a task, as a Textual screen that it opens does for its widgets."""
+
+    is_open: CheckBoxView = child(CheckBoxView)
+    text: LabelView = child(LabelView, text="hi")
+    copy: LabelView = child(LabelView)
+
+    @override
+    def __attrs_post_init__(self) -> None:
+        super().__attrs_post_init__()
+        self.task_context = contextvars.copy_context()
+
+    @reactive
+    def open(self) -> None:
+        if self.is_open.is_checked and len(self.text.text) > 0:
+            self.task_context = contextvars.copy_context()
+
+    @reactive
+    def copy_text(self) -> None:
+        self.copy.text = self.text.text
+
+
+def test_a_task_started_during_a_change_runs_the_reactions_of_its_own_changes() -> None:
+    view = OpenerView()
+    start_reactions(view)
+    view.is_open.is_checked = True  # `open` runs, in the batch of this change
+    # the task changes a field that `open` read: once `open` is over, no loop
+    view.task_context.run(setattr, view.text, "text", "typed")
+    assert view.copy.text == "typed"
+    view.task_context.run(setattr, view.text, "text", "typed again")
+    assert view.copy.text == "typed again"
+
+
+@define_view
+class LoaderView(MainView):
+    """A method that reads a task's state starts an `asyncio` task, as a Textual screen does."""
+
+    is_open: CheckBoxView = child(CheckBoxView)
+    count: LabelView = child(LabelView, text="0")
+
+    @override
+    def __attrs_post_init__(self) -> None:
+        super().__attrs_post_init__()
+        self.task_context = contextvars.copy_context()
+        self.load: Task[int, [], None] = self.jobs.task(lambda _job: 1)
+
+    @reactive
+    def open(self) -> None:
+        if self.is_open.is_checked and not self.load.is_running:
+            self.task_context = contextvars.copy_context()
+
+
+def test_a_task_started_by_a_reactive_method_starts_the_job_whose_state_it_read() -> None:
+    view = LoaderView()
+    start_reactions(view)
+    view.is_open.is_checked = True
+    view.task_context.run(view.load.start)  # refused to `open` itself: it would run again
+    view.jobs.wait()
+    assert view.load.result == 1
+
+
+def test_a_change_outside_a_reaction_leaves_none_running_in_a_task_that_one_started() -> None:
+    view = OpenerView()
+    start_reactions(view)
+    view.is_open.is_checked = True
+
+    def change() -> None:
+        with outside_reaction():
+            view.text.text = "typed"
+        view.text.text = "typed again"  # `open` read it, and is over
+
+    view.task_context.run(change)
+    assert view.copy.text == "typed again"
 
 
 @define_view

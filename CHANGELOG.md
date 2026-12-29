@@ -138,6 +138,9 @@ backends' modules included, can change in any release without an entry here.
 
 ### Fixed
 
+- On Textual, the reactive methods run for a change that the user makes in a dialog, or in another
+  view that a click or a reactive method showed. Before, such a change set the field, but the
+  methods that read it never ran.
 - On the web, a `ChartView` with many dots follows a slider faster: two charts of 50,000 dots in all
   change about 6 times per second instead of 3, on a computer without a graphics card. The middle of
   a dense cloud of dots shows its dots. It looked empty, because the rings around the dots hid them.
