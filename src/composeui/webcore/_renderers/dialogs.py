@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING, Any
 from markupsafe import Markup
 from typing_extensions import assert_never, override
 
-from composeui.core.view import DialogKind, DialogView, OkCancelDialogView
+from composeui.core.view import DialogKind, DialogView, OkCancelDialogView, PageWidth
 from composeui.webcore.markup import Html
 
 if TYPE_CHECKING:
@@ -27,6 +27,17 @@ class _Swap(enum.Enum):
     ADD = enum.auto()
     #: removed: its record is gone
     DELETE = enum.auto()
+
+
+def _box_width(width: PageWidth) -> str:
+    """Get the classes of a dialog's box as wide as `width` lets it grow, within the window."""
+    if width is PageWidth.NARROW:
+        return ""  # daisyUI's own, 32rem
+    if width is PageWidth.WIDE:
+        return " max-w-4xl"
+    if width is PageWidth.FULL:
+        return " max-w-none"
+    assert_never(width)
 
 
 class WebDialogRenderer(WebRenderer[DialogView]):
@@ -242,6 +253,7 @@ class WebFormDialogRenderer(WebDialogRenderer):
         self._form_view = view
         #: whether more than OK changed since the dialog was last sent: then it swaps whole
         self._is_whole = False
+        self._refresh_dispatcher["width"] = self._mark_dirty
         self._refresh_dispatcher["is_accept_enabled"] = self._refresh_accept
         self._refresh_dispatcher["has_failing_check"] = self._refresh_accept
 
@@ -302,11 +314,13 @@ class WebFormDialogRenderer(WebDialogRenderer):
         return Html(
             '<dialog {root_attributes} class="modal" data-dialog'
             '{labelledby}{describedby}{cancel} hx-swap="none">'
-            '<div class="modal-box flex flex-col gap-4">{title}{text}{form_html}{log_html}'
+            '<div class="modal-box flex flex-col gap-4{box_width}">'
+            "{title}{text}{form_html}{log_html}"
             '<div class="modal-action">{reject}{buttons}{accept_html}</div>'
             "</div></dialog>"
         ).format(
             root_attributes=self._root_attributes(oob=oob),
+            box_width=_box_width(view.width),
             labelledby=labelledby,
             describedby=describedby,
             cancel=cancel,

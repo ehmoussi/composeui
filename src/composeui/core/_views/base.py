@@ -144,6 +144,17 @@ class Orientation(enum.Enum):
     VERTICAL = enum.auto()
 
 
+class PageWidth(enum.Enum):
+    """How wide the content of a main view, a page or a dialog may grow on the web."""
+
+    #: a column of fields, easy to read
+    NARROW = enum.auto()
+    #: room for side by side views, e.g. tables
+    WIDE = enum.auto()
+    #: the whole window, or almost all of it for a dialog
+    FULL = enum.auto()
+
+
 class Tone(enum.Enum):
     """What a badge or a frame says, which gives its color in the theme, e.g. a run's state."""
 

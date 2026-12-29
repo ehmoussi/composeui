@@ -45,6 +45,7 @@ from composeui.core._views.base import (
     SESSION,
     UI_TEXT,
     LogType,
+    PageWidth,
     View,
     _attach_jobs,
     _left_out,
@@ -55,7 +56,6 @@ from composeui.core._views.base import (
 )
 from composeui.core._views.charts import ChartView
 from composeui.core._views.choices import ChoicesMixin
-from composeui.core._views.containers import PageWidth
 from composeui.core._views.content import (
     NotificationBar,
     NotificationPermission,

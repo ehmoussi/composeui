@@ -2909,6 +2909,49 @@ class _AskedMainView(_PickMainView):
         self.mesh.clicked.connect(self.question.open)
 
 
+@define_view
+class _WidthsMainView(MainView):
+    """A content dialog that its button widens, from one width to the next."""
+
+    show: ButtonView = child(ButtonView, text="Show")
+    dialog: ContentDialogView[ButtonView] = attrs.Factory(
+        lambda: ContentDialogView(title="Results", content=ButtonView(text="Widen"))
+    )
+
+    @override
+    def __attrs_post_init__(self) -> None:
+        super().__attrs_post_init__()
+        self.show.clicked.connect(self.dialog.open)
+        self.dialog.content.clicked.connect(self._widen)
+
+    def _widen(self) -> None:
+        is_narrow = self.dialog.width is PageWidth.NARROW
+        self.dialog.width = PageWidth.WIDE if is_narrow else PageWidth.FULL
+
+
+def test_a_dialog_takes_the_width_that_the_app_gives_it_within_the_window(
+    browser: Browser,
+) -> None:
+    app = WebApplication(build_main_view=_WidthsMainView)
+    with (
+        _serve(app.create_starlette_app()) as url,
+        browser.new_context(base_url=url, viewport={"width": 1600, "height": 800}) as context,
+    ):
+        page = context.new_page()
+        page.goto("/")
+        page.get_by_role("button", name="Show").click()
+        # its text's parent: the box, not the dialog, which covers the window
+        box = page.get_by_role("heading", name="Results").locator("..")
+        widen = page.get_by_role("button", name="Widen")
+        expect(box).to_have_css("width", "512px")  # 32rem
+        widen.click()
+        expect(box).to_have_css("width", "896px")  # 56rem
+        widen.click()
+        expect(box).to_have_css("width", re.compile(r"^14\d\d"))  # most of the window
+        page.set_viewport_size({"width": 390, "height": 800})  # a phone: within it
+        expect(box).to_have_css("width", re.compile(r"^3[56]\d"))
+
+
 def test_no_text_shows_over_a_dialog_nor_on_a_mesh_that_lost_its_context(
     browser: Browser,
 ) -> None:

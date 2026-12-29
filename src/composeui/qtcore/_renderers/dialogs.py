@@ -154,6 +154,8 @@ class QtFormDialogRenderer(QtWidgetRenderer[OkCancelDialogView, QFormDialog]):
                 "kind": self._refresh_kind,
                 # OK stays the default button: a form or a message ignores it
                 "is_destructive": lambda _view, _dialog, _value: None,
+                # the web's only: here, the content sizes the dialog
+                "width": lambda _view, _dialog, _value: None,
                 "accept_text": self._refresh_accept_text,
                 "reject_text": self._refresh_reject_text,
                 "is_accept_enabled": self._refresh_is_accept_enabled,

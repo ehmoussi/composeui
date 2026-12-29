@@ -160,6 +160,8 @@ class TextualFormDialogRenderer(TextualDialogRenderer):
         self._refresh_dispatcher["has_failing_check"] = self._refresh_has_failing_check
         # OK stays the primary button: a form or a message ignores it
         self._refresh_dispatcher["is_destructive"] = self._noop
+        # the web's only: here, the terminal sizes the dialog
+        self._refresh_dispatcher["width"] = self._noop
 
     @override
     def render(self) -> None:
