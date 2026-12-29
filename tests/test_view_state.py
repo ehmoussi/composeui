@@ -3941,3 +3941,28 @@ def test_a_hook_registered_after_a_first_save_applies_to_views_inside_others() -
     CONVERTER.register_unstructure_hook(_Stamp, lambda _: stamp)
     # the row's hook made before the registration must not serve the next generation
     assert CONVERTER.unstructure(page)["row"]["stamp"] == stamp
+
+
+@define_view
+class _OwnViewMainView(MainView):
+    """Makes a child view itself, as one that its other fields set."""
+
+    first: int = 3
+    notes: SliderView = attrs.field(init=False)
+    more: Optional[SliderView] = attrs.field(init=False)
+
+    @override
+    def __attrs_post_init__(self) -> None:
+        super().__attrs_post_init__()
+        self.notes = SliderView(value=self.first)
+        self.more = SliderView()
+
+
+def test_a_study_holds_a_view_that_the_class_makes_itself() -> None:
+    view = _OwnViewMainView()
+    assert view.more is not None
+    view.notes.value, view.more.value = 5, 6
+    data = view.state_data()
+    view.notes.value, view.more.value = 9, 9
+    view.load_state_data(data)
+    assert (view.notes.value, view.more.value) == (5, 6)

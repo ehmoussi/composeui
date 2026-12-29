@@ -12,6 +12,7 @@ import mimetypes
 import re
 import subprocess
 import threading
+import types
 from collections import deque
 from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path, PurePosixPath
@@ -144,6 +145,15 @@ def _is_omitted_type(tp: Any) -> bool:
     )
 
 
+def _is_view_type(tp: Any) -> bool:
+    """Check whether a (possibly generic or Optional) type is a view's."""
+    origin = get_origin(tp)
+    if origin in {Union, getattr(types, "UnionType", Union)}:  # also `View | None`
+        return any(_is_view_type(arg) for arg in get_args(tp))
+    cls = origin if origin is not None else tp
+    return isinstance(cls, type) and issubclass(cls, View)
+
+
 def _is_omitted_field(f: attrs.Attribute[Any]) -> bool:
     """Check whether `f` should skip (de)serialization: by type, or by `OMIT` tag."""
     return _is_omitted_type(f.type) or bool(f.metadata.get(OMIT, False))
@@ -226,10 +236,11 @@ def _unstructure_hook_of(cls: type[AttrsInstance]) -> Callable[[Any], dict[str, 
     # a generic view's class, e.g. a field's `RecordTableView[Room]`
     view_cls = get_origin(cls) or cls
     attrs.resolve_types(view_cls)
+    # cattrs leaves out a view that the class makes itself, unless told not to
     overrides = {
-        str(f.name): attribute_override(omit=True)
+        str(f.name): attribute_override(omit=not _is_state_field(f))
         for f in attrs.fields(view_cls)
-        if not _is_state_field(f)
+        if not _is_state_field(f) or (not f.init and _is_view_type(f.type))
     }
     unstructure_fields = make_dict_unstructure_fn(
         cls,
@@ -359,7 +370,8 @@ def _apply_state(view: View, data: dict[str, Any], initial: Optional[View] = Non
             current_field = getattr(current_view, f.name, None)
             new_value = new_data.get(f.name, _MISSING)
             if new_value is _MISSING:
-                if new_view is not None and f.init:
+                # also a view that isn't an argument, such as one that the class makes itself
+                if new_view is not None and (f.init or isinstance(current_field, View)):
                     _apply_new(states, current_view, f.name, current_field, new_view)
             elif isinstance(current_field, View) and isinstance(new_value, dict):
                 child_view = None if new_view is None else getattr(new_view, f.name, None)
