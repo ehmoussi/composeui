@@ -1146,6 +1146,9 @@ class ChartView(EnlargeMixin, View):
         A series of them shows its hovered values as integers, e.g. "45280" rather than
         "4.528e+04"; another with 4 significant digits.
         """
+        # tested at once first: counts without a gap, whose every value is read
+        if len(values) > 0 and all(map(float.is_integer, values)):
+            return min(values) > -_WHOLE_LIMIT and max(values) < _WHOLE_LIMIT
         return all(
             math.isnan(value) or (value.is_integer() and abs(value) < _WHOLE_LIMIT)
             for value in values
