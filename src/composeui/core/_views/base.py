@@ -59,7 +59,7 @@ from composeui.core.translation import (
     no_translation,
     translate_again,
 )
-from composeui.core.webwidget import JS_TWO_WAY, WebWidget, check_web_widget
+from composeui.core.webwidget import JS_EVENT, JS_TWO_WAY, WebWidget, check_web_widget
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Iterator, Mapping
@@ -774,6 +774,7 @@ def _add_key(
         check_web_widget(
             cls,
             [f.name for f in fields if f.metadata.get(JS_TWO_WAY)],
+            [f.name for f in fields if f.metadata.get(JS_EVENT)],
             {f.name for f in fields if _LAZY_SIGNAL in f.metadata},
         )
         add_web_widget(key, web, owner)

@@ -23,6 +23,11 @@ export function mount(element, view) {
     view.set("value", Number(knob.value));
     text.textContent = shown(view.value, view.unit);
   });
+  text.addEventListener("click", () => view.emit("marked", view.value));
+  knob.addEventListener("keydown", (event) => {
+    if (event.key === "Delete") view.emit("cleared");
+    if (event.key === "Insert") view.emit("marked", "much");
+  });
   return {
     update(changedView, changed) {
       log.push("update " + [...changed].join(","));

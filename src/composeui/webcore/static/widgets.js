@@ -5,6 +5,7 @@
    an object, or a promise of one, whose `update(view, changed)` shows the fields of `view` that
    the app changed, and whose `remove()` ends what it started. Both can be left out. `view` holds
    the view's fields, and `view.set(name, value)` changes one, a JS_TWO_WAY one only.
+   `view.emit(name, value)` emits a signal of the view, a JS_EVENT one only, at each call.
    `view.is_dark` tells whether the page shows its dark theme.
 
    The element that the script draws in stays as long as the view's own does. The hidden ones
@@ -26,7 +27,8 @@
    * @typedef {{update?: (view: WidgetView, changed: Set<string>) => unknown,
    *   remove?: () => void}} Drawn what `mount` returns
    * @typedef {Record<string, unknown> & {is_enabled: boolean, is_dark: boolean,
-   *   is_invalid?: boolean, set: (name: string, value: unknown) => void}} WidgetView
+   *   is_invalid?: boolean, set: (name: string, value: unknown) => void,
+   *   emit: (name: string, value?: unknown) => void}} WidgetView
    * @typedef {{root: HTMLElement, element: HTMLElement, view: WidgetView, drawn: Drawn,
    *   state: "loading" | "shown" | "failed" | "removed",
    *   parts: Map<string, Element>, changed: Set<string>}} Widget
@@ -310,6 +312,24 @@
     field.value = text;
     window.ComposeUI.dispatch(field, "input");
   }
+  /* a post of its own for each, also for the same value again: a click isn't a value to keep */
+  /** @param {Widget} widget @param {string} name @param {unknown} value */
+  function emit(widget, name, value) {
+    /** @type {string[]} */
+    var events = JSON.parse(widget.element.dataset.events || "[]");
+    if (events.indexOf(name) < 0) throw new Error(name + " isn't a JS_EVENT signal of the view");
+    /** @type {Record<string, string>} */
+    var values = {event: "emit", signal: name};
+    if (value !== undefined) {
+      values.value = JSON.stringify(value);
+      if (values.value === undefined) throw new Error("the value of " + name + " isn't JSON");
+    }
+    if (widget.state === "failed" || widget.state === "removed") return;
+    var state = /** @type {HTMLElement} */ (widget.parts.get(""));
+    if (state.dataset.takesEvents !== "true") return;  // the server would refuse it
+    htmx.ajax("post", "/_composeui/widget/" + widget.root.id,
+      {source: widget.root, values: values, swap: "none"}).catch(function () {});  // htmx says it
+  }
   /** @param {HTMLElement} element @returns {Widget} */
   function start(element) {
     /** @type {Widget} */
@@ -318,7 +338,8 @@
       state: "loading", parts: new Map(), changed: new Set(),
       view: {
         is_enabled: true, is_dark: isDark,
-        set: function (name, value) { set(widget, name, value); }
+        set: function (name, value) { set(widget, name, value); },
+        emit: function (name, value) { emit(widget, name, value); }
       }
     };
     if (element.dataset.script === undefined) {
@@ -593,10 +614,13 @@
   /* why the server refused a value: only its script's author can act on it */
   document.addEventListener("htmx:responseError", function (event) {
     var detail = /** @type {CustomEvent<{elt: Element, xhr: XMLHttpRequest}>} */ (event).detail;
-    /* the field, or the copy of it that posted (`postTypedCopy` of `page.js`) */
+    /* the widget that emitted, the field, or the copy of it that posted (`postTypedCopy` of
+       `page.js`) */
     var id = /** @type {HTMLElement} */ (detail.elt).dataset.typedCopy || detail.elt.id;
     var field = document.getElementById(id);
-    if (field !== null && field.matches("[data-web-widget] ~ [data-field], [data-own-events] > *")) {
+    if (field === null) return;
+    var isEmitted = field.querySelector(":scope > [data-web-widget]") !== null;
+    if (isEmitted || field.matches("[data-web-widget] ~ [data-field], [data-own-events] > *")) {
       console.error(detail.xhr.responseText);
     }
   });

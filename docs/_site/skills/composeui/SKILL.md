@@ -90,7 +90,8 @@ such as `QPushButton`.
 For a web widget that ComposeUI lacks, draw a view with a script:
 `define_view(renderer_key="my_app.dial", web=WebWidget(folder=..., script="dial.js"))`, from
 `composeui.core.webwidget`. The key needs a dot. Mark each field that the script changes with
-`metadata={JS_TWO_WAY: True}`, and give it its `<name>_changed` signal. Qt and Textual show the
+`metadata={JS_TWO_WAY: True}`, and give it its `<name>_changed` signal. For a click, mark a signal
+with `metadata={JS_EVENT: True}`: the script calls `view.emit(name, value)`. Qt and Textual show the
 ComposeUI view that the class subclasses, such as `SliderView`, or `FormSliderView` for a form row.
 They don't show a direct subclass of `View` or `FormRowView`: check `renders(DialView)`. For a Qt or
 Textual widget of the app's own, name its renderer class:

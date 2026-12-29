@@ -20909,6 +20909,58 @@ def test_the_last_value_that_a_script_sets_wins(knob_page: Page) -> None:
     expect(knob).to_have_value("48")
 
 
+def test_each_event_that_a_script_emits_reaches_the_app(knob_page: Page) -> None:
+    """The same event again too, and after the value set before it."""
+    page = knob_page
+    knob = page.get_by_role("slider", name="Knob")
+    expect(knob).to_have_value("3")
+    marks = page.get_by_text("Marks:")
+    held = _hold_the_posts(page)
+    shown = page.get_by_role("status").filter(has_text="bar")
+    # the first value's post waits for its answer: the second value waits for that one
+    knob.press("ArrowRight")
+    _wait_for_held(page, held, 1)
+    knob.press("ArrowRight")
+    for _ in range(3):
+        shown.click()
+    _wait_for_held(page, held, 5)
+    for route in held:
+        route.continue_()
+    expect(marks).to_have_text("Marks: 5 at 5; 5 at 5; 5 at 5;")
+
+    page.unroute_all()
+    knob.press("Delete")
+    expect(marks).to_have_text("Marks:")
+    # why the server refuses a value, for the script's author
+    with page.expect_console_message(lambda message: "can't emit the value" in message.text):
+        knob.press("Insert")
+
+
+def _disabled_knob_view() -> KnobMainView:
+    main_view = KnobMainView()
+    main_view.knob.is_enabled = False
+    return main_view
+
+
+def test_a_script_emits_nothing_from_a_disabled_view(browser: Browser) -> None:
+    """The server would refuse it: the browser's console would show an error at each click."""
+    app = WebApplication(build_main_view=_disabled_knob_view).create_starlette_app()
+    with _serve(app) as url, browser.new_context(base_url=url) as context:
+        page = context.new_page()
+        page.goto("/")
+        posts: list[str] = []
+
+        def record(request: PageRequest) -> None:
+            posts.append(request.post_data or "")
+
+        page.on("request", record)
+        page.get_by_role("status").filter(has_text="bar").click()
+        with _posted(page):
+            page.get_by_role("button", name="Double").click()
+        expect(page.get_by_text("6 bar", exact=True)).to_be_visible()
+        assert [post for post in posts if "marked" in post] == []
+
+
 def test_a_script_waits_for_its_stylesheets_to_draw(knob_page: Page) -> None:
     """It may measure what it draws."""
     page = knob_page

@@ -7,6 +7,8 @@ element of its own that holds its value as JSON: an answer swaps those of the fi
 The element of a field that the script changes (`JS_TWO_WAY`) is a text field that the user never
 sees: `page.js` posts its value as it does a typed text, one post at a time, before any other post,
 and again when an answer is lost.
+
+A signal that the script emits (`JS_EVENT`) has no element: each `view.emit` is a post of its own.
 """
 
 from __future__ import annotations
@@ -22,14 +24,10 @@ from markupsafe import Markup
 from typing_extensions import override
 
 from composeui.core._json import read_json
-from composeui.core._views.base import (
-    _BAD_STATE_ERRORS,
-    OMIT,
-    view_fields,
-)
+from composeui.core._views.base import OMIT, view_fields
 from composeui.core.registry import web_widget, web_widget_key
 from composeui.core.view import CONVERTER, FormRowView, View
-from composeui.core.webwidget import JS_TWO_WAY
+from composeui.core.webwidget import JS_EVENT, JS_TWO_WAY
 from composeui.webcore.markup import Html
 from composeui.webcore.pagefiles import failed_text, is_agreed, log_refused, refused_text
 from composeui.webcore.webrenderer import _WHOLE, UnsupportedEventError, WebRenderer
@@ -49,7 +47,7 @@ _ROW_FIELDS: Final = ("label", "log_message", "log_type", "has_form_error")
 
 
 class RefusedValueError(UnsupportedEventError):
-    """A value that the view's field can't hold, or for a field that the page can't change."""
+    """A value that the view's field or signal can't take, or for one that isn't the page's."""
 
     def __init__(self, renderer: WebRenderer[Any], reason: str) -> None:
         super().__init__(renderer, "input")
@@ -66,10 +64,12 @@ class _Fields:
     types: dict[str, Any]
     #: those that stay on the server: a change of one shows nothing
     kept: frozenset[str]
+    #: the signals that the script emits, by name: the type of the value of each, or None
+    events: dict[str, Any]
 
 
 #: what `widgets.js` adds to the `view` of a script: a field of the same name would hide it
-_GIVEN_BY_PAGE: Final = ("is_dark", "set")
+_GIVEN_BY_PAGE: Final = ("emit", "is_dark", "set")
 
 #: read once per class: a session has a renderer for each view
 _FIELDS: dict[type[View], _Fields] = {}
@@ -114,6 +114,16 @@ def _fields_between(keyed: type[View], key: str | None) -> set[str]:
     return between - declared
 
 
+def _event_type(cls: type[View], signal: attrs.Attribute[Any]) -> Any:
+    """Get the type of the value that `signal` emits, or None for a signal without arguments."""
+    # a bare `Signal` has none either, as `SignalNoArgs` is before Python 3.11
+    types: tuple[Any, ...] = getattr(signal.type, "__args__", ())
+    if len(types) > 1:
+        msg = f"{cls.__name__}.{signal.name} is JS_EVENT: its signal can have one argument at most"
+        raise TypeError(msg)
+    return types[0] if len(types) == 1 else None
+
+
 def _fields_of(cls: type[View]) -> _Fields:
     fields = _FIELDS.get(cls)
     if fields is None:
@@ -126,9 +136,10 @@ def _fields_of(cls: type[View]) -> _Fields:
         keyed = next(with_key, nearest)  # an unrelated view can share the key of a subclass
         given = {field.name for field in view_fields(keyed)}
         base = FormRowView if issubclass(cls, FormRowView) else View
+        between = _fields_between(keyed, key)
         kept = frozenset(
             _kept_fields(keyed)
-            | _fields_between(keyed, key)
+            | between
             | {field.name for field in view_fields(cls) if field.name not in given}
         )
         left_out = kept.union(field.name for field in view_fields(base))
@@ -144,10 +155,16 @@ def _fields_of(cls: type[View]) -> _Fields:
                     f" view.{field.name}. Give the field another name"
                 )
                 raise TypeError(msg)
+        known = {field.name for field in attrs.fields(cast("type[AttrsInstance]", keyed))} - between
         fields = _Fields(
             {field.name: bool(field.metadata.get(JS_TWO_WAY)) for field in shown},
             {field.name: field.type for field in shown},
             kept,
+            {
+                field.name: _event_type(cls, field)
+                for field in attrs.fields(cast("type[AttrsInstance]", cls))
+                if field.metadata.get(JS_EVENT) and field.name in known
+            },
         )
         _FIELDS[cls] = fields
     return fields
@@ -179,7 +196,7 @@ def posted_value(text: str, value_type: Any) -> tuple[Any, str] | None:
         value = CONVERTER.structure(posted, value_type)
         shown = _as_json(value)
         return (value, shown) if _is_same(read_json(shown), posted) else None
-    except _BAD_STATE_ERRORS:
+    except Exception:  # noqa: BLE001 (cattrs raises a bare one for a value out of a `Literal`)
         return None
 
 
@@ -254,6 +271,7 @@ class WebWidgetRenderer(WebRenderer[View]):
         fields = _fields_of(type(view))
         self._fields = fields.shown
         self._kept = fields.kept
+        self._events = fields.events
         #: the fields whose elements the next answer swaps, `_STATE` for the view's own state
         self._changed: set[str] = set()
         self._refresh_dispatcher.update(dict.fromkeys(self._fields, self._mark_dirty))
@@ -304,6 +322,8 @@ class WebWidgetRenderer(WebRenderer[View]):
             log_refused(type(self._view).__name__, key, widget.needs, self._agreed_needs)
         # without its files, the page's script leaves the message in the widget's place
         files = files_html(key, widget) + Markup(' aria-busy="true"')
+        if len(self._events) > 0:
+            files += Html(' data-events="{}"').format(json.dumps(list(self._events)))
         tr = self._view.tr
         return Html(
             '<div {root}{row}><div data-web-widget="{widget_id}"{files}></div>'
@@ -341,14 +361,15 @@ class WebWidgetRenderer(WebRenderer[View]):
                 json.dumps(self._is_row_invalid), label_id or "", " ".join(descriptions)
             )
             return Html(
-                '<div id="{}-state"{} data-hidden="{}" data-title="{}" data-enabled="{}"{}'
-                " hidden></div>"
+                '<div id="{}-state"{} data-hidden="{}" data-title="{}" data-enabled="{}"'
+                ' data-takes-events="{}"{} hidden></div>'
             ).format(
                 self.widget_id,
                 swap,
                 json.dumps(not self._view.is_visible),
                 self._title(),
                 json.dumps(self.is_enabled),
+                json.dumps(self._takes_values),
                 row if self._is_row else "",
             )
         value = self._field_json(name)
@@ -356,9 +377,7 @@ class WebWidgetRenderer(WebRenderer[View]):
             return Html(
                 '<div id="{}-field-{}"{} data-field="{}" data-value="{}" hidden></div>'
             ).format(self.widget_id, name, swap, name, value)
-        # hidden too: the server refuses its post, which the script would never know
-        takes_values = self.is_enabled and self._is_view_shown
-        disabled = Markup() if takes_values else Markup(" disabled")
+        disabled = Markup() if self._takes_values else Markup(" disabled")
         return set_field_html(
             f"{self.widget_id}-field-{name}",
             Html('{} data-field="{}"{}').format(swap, name, disabled),
@@ -366,6 +385,11 @@ class WebWidgetRenderer(WebRenderer[View]):
             self.widget_id,
             {"field": name},
         )
+
+    @property
+    def _takes_values(self) -> bool:
+        """Whether the script can set a value or emit a signal: the server refuses it otherwise."""
+        return self.is_enabled and self._is_view_shown
 
     def _field_json(self, name: str) -> str:
         value = getattr(self._view, name)
@@ -381,6 +405,9 @@ class WebWidgetRenderer(WebRenderer[View]):
 
     @override
     def dispatch(self, event: str, form: Mapping[str, str]) -> None:
+        if event == "emit":
+            self._emit(form.get("signal", ""), form.get("value"))
+            return
         if event != "input":
             super().dispatch(event, form)
         name = form.get("field", "")
@@ -409,6 +436,24 @@ class WebWidgetRenderer(WebRenderer[View]):
         if after == before:  # e.g. a value cut at the limit where it was
             return
         getattr(self._view, f"{name}_changed").emit(getattr(self._view, name))
+
+    def _emit(self, name: str, text: str | None) -> None:
+        """Emit the signal `name` with the value whose JSON is `text`, None for no value."""
+        view_name = type(self._view).__name__
+        if name not in self._events:
+            msg = f"{view_name} has no JS_EVENT signal {name!r}"
+            raise RefusedValueError(self, msg)
+        value_type = self._events[name]
+        signal = getattr(self._view, name)
+        if text is None and value_type is None:
+            signal.emit()
+            return
+        found = None if text is None or value_type is None else posted_value(text, value_type)
+        if found is None:
+            shown = "no value" if text is None else f"the value {text[:100]}"
+            msg = f"{view_name}.{name} can't emit {shown}"
+            raise RefusedValueError(self, msg)
+        signal.emit(found[0])
 
     def _posted_value(self, name: str, text: str) -> tuple[Any, str]:
         """Read the JSON `text` as the type of the field `name`; raise unless it is that type's.

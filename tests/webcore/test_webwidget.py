@@ -16,7 +16,7 @@ import json
 import re
 from html import unescape
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Optional
+from typing import TYPE_CHECKING, Any, Literal, Optional
 
 import attrs
 from typing_extensions import override
@@ -25,6 +25,7 @@ import composeui as cui
 from composeui.core._views.base import view_fields
 from composeui.core.registry import RendererType
 from composeui.core.renderer import RendererContainer
+from composeui.core.signal import SignalNoArgs
 from composeui.webcore._renderers.forms import WebFormLabelRenderer
 from composeui.webcore._renderers.webwidget import (
     RefusedValueError,
@@ -94,6 +95,7 @@ def test_the_page_gets_the_fields_of_the_view_but_the_private_ones(knob_view: Kn
 @cui.define_view
 class _CountedKnobView(KnobView):
     count: int = 4
+    counted: SignalNoArgs = attrs.field(factory=SignalNoArgs, metadata={cui.JS_EVENT: True})
 
 
 def test_a_field_that_a_subclass_adds_for_its_data_stays_on_the_server() -> None:
@@ -204,6 +206,93 @@ def test_a_value_that_the_field_can_t_take_is_refused(
 
     assert (knob.value, knob.maximum, knob.is_enabled) == before
     assert turns == []
+
+
+def test_each_event_of_the_script_emits_its_signal(knob_view: KnobMainView) -> None:
+    """A second click on the same point tells the app again, unlike a value set again."""
+    renderer = _renderer(knob_view.knob)
+    marks: list[int] = []
+    knob_view.knob.marked.connect(marks.append)
+
+    handle_event(renderer, "emit", {"signal": "marked", "value": "3"})
+    answer = handle_event(renderer, "emit", {"signal": "marked", "value": "3"})
+    assert marks == [3, 3]
+    assert "Marks: 3 at 3; 3 at 3;" in answer
+    handle_event(renderer, "emit", {"signal": "cleared"})
+    assert knob_view.marks.text == "Marks:"
+
+
+@pytest.mark.parametrize(
+    "form",
+    [
+        {"signal": "value_changed", "value": "3"},  # not JS_EVENT
+        {"signal": "title", "value": '"3"'},
+        {"signal": "missing"},
+        {},
+        {"signal": "marked"},
+        {"signal": "marked", "value": '"3"'},
+        {"signal": "marked", "value": "3.5"},
+        {"signal": "marked", "value": "null"},
+        {"signal": "marked", "value": "not JSON"},
+        {"signal": "cleared", "value": "3"},
+    ],
+)
+def test_an_event_that_the_signal_can_t_take_is_refused(
+    knob_view: KnobMainView, form: dict[str, str]
+) -> None:
+    knob = knob_view.knob
+    emitted: list[int] = []
+    knob.marked.connect(emitted.append)
+    knob.value_changed.connect(emitted.append)
+    knob.cleared.connect(lambda: emitted.append(0))
+
+    with pytest.raises(RefusedValueError):
+        handle_event(_renderer(knob), "emit", form)
+
+    assert emitted == []
+
+
+def test_the_script_emits_only_the_signals_that_its_own_class_marks() -> None:
+    """The script of a view of ComposeUI's key knows nothing of what a subclass adds."""
+    knob = _CountedKnobView()
+    knob.render(RendererType.WEB)
+    assert 'data-events="[&#34;marked&#34;, &#34;cleared&#34;]"' in _renderer(knob).to_html()
+    with pytest.raises(RefusedValueError, match="has no JS_EVENT signal 'counted'"):
+        handle_event(_renderer(knob), "emit", {"signal": "counted"})
+
+
+def test_an_event_takes_one_of_the_texts_that_its_signal_names(tmp_path: Path) -> None:
+    (tmp_path / "lever.js").write_text("", encoding="utf-8")
+
+    @cui.define_view(
+        renderer_key="tests_webwidget.lever", web=cui.WebWidget(folder=tmp_path, script="lever.js")
+    )
+    class _Lever(cui.View):
+        pulled: cui.Signal[Literal["left", "right"]] = attrs.field(
+            factory=cui.Signal, metadata={cui.JS_EVENT: True}
+        )
+
+    lever = _Lever()
+    lever.render(RendererType.WEB)
+    sides: list[str] = []
+    lever.pulled.connect(sides.append)
+    handle_event(_renderer(lever), "emit", {"signal": "pulled", "value": '"left"'})
+    with pytest.raises(RefusedValueError, match='can\'t emit the value "up"'):
+        handle_event(_renderer(lever), "emit", {"signal": "pulled", "value": '"up"'})
+    assert sides == ["left"]
+
+
+def test_a_signal_of_two_values_can_t_be_an_event(tmp_path: Path) -> None:
+    (tmp_path / "pad.js").write_text("", encoding="utf-8")
+
+    @cui.define_view(
+        renderer_key="tests_webwidget.pad", web=cui.WebWidget(folder=tmp_path, script="pad.js")
+    )
+    class _Pad(cui.View):
+        moved: cui.Signal[int, int] = attrs.field(factory=cui.Signal, metadata={cui.JS_EVENT: True})
+
+    with pytest.raises(TypeError, match=r"_Pad\.moved is JS_EVENT: its signal can have one"):
+        _Pad().render(RendererType.WEB)
 
 
 @attrs.frozen
@@ -528,9 +617,17 @@ def test_a_post_changes_the_view_and_a_wrong_or_disabled_one_doesn_t(
         400,
         'KnobView.value can\'t hold the value "8"',
     )
+    mark = {"event": "emit", "signal": "marked", "value": "8"}
+    assert "Marks: 8 at 8;" in knob_client.post(address, data=mark).text
+    refused = knob_client.post(address, data={**mark, "value": '"8"'})
+    assert (refused.status_code, refused.text) == (
+        400,
+        'KnobView.marked can\'t emit the value "8"',
+    )
     knob.is_enabled = False
     knob_client.post(address, data={**form, "value": "9"})
-    assert knob.value == 8
+    knob_client.post(address, data=mark)
+    assert (knob.value, main_view.marks.text) == (8, "Marks: 8 at 8;")
 
 
 def test_the_page_loads_the_script_and_the_files_beside_it(knob_client: TestClient) -> None:
