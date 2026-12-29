@@ -138,6 +138,8 @@ backends' modules included, can change in any release without an entry here.
 
 ### Fixed
 
+- `CheckBoxView.shows` and `Task.disables` set their views again once the app puts back a view that
+  it took out of the window. Before, these views no longer followed the box or the condition.
 - On Textual, the reactive methods run for a change that the user makes in a dialog, or in another
   view that a click or a reactive method showed. Before, such a change set the field, but the
   methods that read it never ran.
