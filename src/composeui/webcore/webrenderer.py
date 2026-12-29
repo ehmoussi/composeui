@@ -281,8 +281,11 @@ class WebRenderer(Renderer[TView, str]):
         return NO_NEEDS if self._target is None else self._target.page_needs
 
     def passes_events(self, _child: WebRenderer[Any]) -> bool:
-        """Tell whether `_child` takes the browser's events itself, not this renderer for it."""
-        return True
+        """Tell whether `_child` takes the browser's events itself, not this renderer for it.
+
+        What holds this renderer can refuse them for all that it holds.
+        """
+        return self.parent is None or self.is_drawn_apart or self.parent.passes_events(self)
 
     @property
     def _is_view_shown(self) -> bool:

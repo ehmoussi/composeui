@@ -807,7 +807,8 @@ class WebTableRenderer(WebFilterBarRenderer[TableViewLike]):
 
     @override
     def passes_events(self, child: WebRenderer[Any]) -> bool:
-        return child._view is not self._view.row_menu  # noqa: SLF001 (a renderer of this backend)
+        is_menu = child._view is self._view.row_menu  # noqa: SLF001 (a renderer of this backend)
+        return not is_menu and super().passes_events(child)
 
     def _render_details(self) -> None:
         """Render the details expanded since into the session, and drop those gone."""

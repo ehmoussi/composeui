@@ -2,7 +2,8 @@
 
 Give a `WebWidget` to `define_view` to show a view on the web with your own JavaScript. The
 script gets the view's fields, changes the fields that the view lets it change
-(`JS_TWO_WAY`), and emits the signals that the view lets it emit (`JS_EVENT`).
+(`JS_TWO_WAY`), and emits the signals that the view lets it emit (`JS_EVENT`). It places the
+views of ComposeUI that the view holds in its fields.
 Give a `WebCell` to `Column.web` to draw the cells of a table's column.
 See "Writing a JavaScript widget" in the user guide.
 """

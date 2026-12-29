@@ -21657,16 +21657,19 @@ def test_the_app_follows_a_long_drag_over_a_slow_network(browser: Browser, tmp_p
 def test_the_guide_s_board_keeps_its_views_working_in_the_cards_that_the_user_moves(
     browser: Browser, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The board of the technical guide: its order survives a reload of the page."""
+    """The board of the user guide: its order survives a reload of the page."""
     monkeypatch.setattr(sys, "path", [str(Path(__file__).parent.parent / "docs"), *sys.path])
     guide = importlib.import_module("guide_examples")
-    app = WebApplication(build_main_view=guide.board).create_starlette_app()
+    build = functools.partial(
+        guide.sample, "javascript-widgets", "Put views of ComposeUI in the widget", "BoardMainView"
+    )
+    app = WebApplication(build_main_view=build).create_starlette_app()
     with _serve(app) as url, browser.new_context(base_url=url) as context:
         page = context.new_page()
         page.goto("/")
-        expect(page.locator("my-board:defined")).to_be_visible()  # its script comes after the page
-        cards = page.locator("[data-card]")
+        cards = page.locator("[data-name]")
         chart = page.locator("[data-chart]")
+        expect(cards.nth(0).locator("canvas").first).to_be_visible()
         measure = page.get_by_role("button", name="Measure")
         before = chart.get_attribute("data-chart") or ""
         measure.click()
@@ -21684,6 +21687,346 @@ def test_the_guide_s_board_keeps_its_views_working_in_the_cards_that_the_user_mo
         page.reload()
         expect(cards.nth(0)).to_contain_text("Measure")
         expect(cards.nth(1).locator("canvas").first).to_be_visible()
+
+
+#: a script that puts each view in a card, which its buttons take out of the page and bring back
+_BOARD = """
+export function mount(element, view) {
+  window.mounts = (window.mounts || 0) + 1;
+  const button = (text, onclick) =>
+    Object.assign(document.createElement("button"), {textContent: text, onclick});
+  if (view.fails === "mount") throw new Error("broken");
+  let late = null;
+  const bar = document.createElement("div");
+  element.append(bar);
+  for (const [name, place] of Object.entries(view.views)) {
+    if (view.fails === "shadow" && name === "chart") {
+      const host = document.createElement("div");
+      host.attachShadow({mode: "open"}).append(place);
+      element.append(host);
+    }
+    if (view.fails === "late" && name === "chart") {
+      const root = document.createElement("div").attachShadow({mode: "open"});
+      root.append(place);
+      element.append(root.host);
+      late = () => element.append(place);
+      continue;
+    }
+    if (["forget", "shadow"].includes(view.fails) && name === "chart") continue;
+    const card = document.createElement("section");
+    card.dataset.card = name;
+    card.append(place);
+    if (view.fails !== "forget") element.append(card);  // else a closed one, not a forgotten one
+    bar.append(
+      button("Close " + name, () => card.remove()),
+      button("Open " + name, () => element.append(card)),
+      button("Free " + name, () => element.prepend(place)),
+      button("Float " + name, () => document.body.append(place)),
+      button("Fold " + name, () => { place.hidden = !place.hidden; }),
+    );
+  }
+  const drawn = {update: () => { if (view.fails === "update") throw new Error("broken"); }};
+  if (late === null) return drawn;
+  return new Promise((resolve) => requestAnimationFrame(() => { late(); resolve(drawn); }));
+}
+"""
+
+
+@define_view
+class _HolderView(VerticalView):
+    board: View = child(LabelView)
+
+
+@define_view
+class _BoardMainView(MainView):
+    holder: View = child(LabelView)
+    add: ButtonView = child(ButtonView, text="Add outside")
+    lock: ButtonView = child(ButtonView, text="Lock")
+    lock_all: ButtonView = child(ButtonView, text="Lock all")
+    hide: ButtonView = child(ButtonView, text="Hide")
+    hide_chart: ButtonView = child(ButtonView, text="Hide chart")
+    hide_name: ButtonView = child(ButtonView, text="Hide name")
+    fail: ButtonView = child(ButtonView, text="Fail")
+    typed: LabelView = child(LabelView)
+
+
+def _board_app(folder: Path, *, fails: str = "") -> Starlette:
+    """Build an app whose board holds a chart, a button, a form row and a board with a field."""
+    (folder / "board.js").write_text(_BOARD, encoding="utf-8")
+    script = WebWidget(folder=folder, script="board.js")
+
+    @define_view(renderer_key="tests_browser.tray", web=script)
+    class _TrayView(VerticalView):
+        note: InputView = child(InputView, text="note 2")
+
+    @define_view(renderer_key="tests_browser.board", web=script)
+    class _BoardView(VerticalView):
+        fails: str = ""
+        chart: ChartView = child(ChartView)
+        measure: ButtonView = child(ButtonView, text="Measure")
+        name: FormInputView = child(FormInputView, label="Name")
+        tray: View = child(_TrayView)
+
+    def build() -> _BoardMainView:
+        board = _BoardView(fails=fails)
+        holder = _HolderView(board=board)
+        main_view = _BoardMainView(holder=holder)
+        values = [1.0, 2.0]
+
+        def show() -> None:
+            board.chart.title = f"{len(values)} bars"
+            board.chart.categories = [str(index) for index in range(len(values))]
+            board.chart.series = [Series.bars("Pump", list(values))]
+            cast("_TrayView", board.tray).note.text = f"note {len(values)}"
+
+        def add() -> None:
+            values.append(3.0)
+            show()
+
+        def turn(view: View, name: str) -> Callable[[], None]:
+            return lambda: setattr(view, name, not getattr(view, name))
+
+        show()
+        board.measure.clicked.connect(add)
+        main_view.add.clicked.connect(add)
+        main_view.lock.clicked.connect(turn(board, "is_enabled"))
+        main_view.lock_all.clicked.connect(turn(holder, "is_enabled"))
+        main_view.hide.clicked.connect(turn(board, "is_visible"))
+        main_view.hide_chart.clicked.connect(turn(board.chart, "is_visible"))
+        main_view.hide_name.clicked.connect(turn(board.name, "is_visible"))
+        main_view.fail.clicked.connect(lambda: setattr(board, "fails", "update"))
+        board.name.editing_finished.connect(
+            lambda: setattr(main_view.typed, "text", f"Hello {board.name.text}")
+        )
+        return main_view
+
+    return WebApplication(build_main_view=build).create_starlette_app()
+
+
+@pytest.fixture
+def board_page(browser: Browser, tmp_path: Path) -> Iterator[Page]:
+    with _serve(_board_app(tmp_path)) as url, browser.new_context(base_url=url) as context:
+        page = context.new_page()
+        page.goto("/")
+        expect(page.locator("[data-card=chart] canvas").first).to_be_visible()
+        expect(page.locator("[data-card=note] input")).to_be_visible()
+        yield page
+
+
+def _click_button(page: Page, name: str) -> None:
+    page.get_by_role("button", name=name, exact=True).click()
+
+
+def _expect_bars(page: Page, count: int) -> None:
+    """Wait for the values of the app in the chart's card and in the inner board's."""
+    expect(page.locator("[data-card=chart]").get_by_text(f"{count} bars")).to_be_visible()
+    expect(page.locator("[data-card=chart] canvas").first).to_be_visible()
+    expect(page.locator("[data-card=note] input")).to_have_value(f"note {count}")
+
+
+def test_the_views_that_a_script_places_act_and_follow_the_app(board_page: Page) -> None:
+    page = board_page
+    _click_button(page, "Measure")
+    _expect_bars(page, 3)
+    name = page.get_by_label("Name")
+    name.press_sequentially("Ada")
+    name.press("Tab")
+    expect(page.get_by_text("Hello Ada")).to_be_visible()
+
+
+def test_a_view_in_a_card_taken_out_of_the_page_is_up_to_date_once_back(board_page: Page) -> None:
+    page = board_page
+    for name in ("chart", "tray", "measure"):
+        _click_button(page, f"Close {name}")
+    expect(page.locator("[data-chart]")).to_be_hidden()
+    _click_button(page, "Add outside")
+    # the page holds the closed views too: an answer finds them
+    expect(page.locator("[data-cui-view=note] input")).to_have_value("note 3")
+
+    # put elsewhere while its card is closed, the view stays there once the card is back
+    _click_button(page, "Free measure")
+    for name in ("chart", "tray", "measure"):
+        _click_button(page, f"Open {name}")
+    _expect_bars(page, 3)
+    expect(page.locator("[data-card=measure] button")).to_have_count(0)
+    _click_button(page, "Measure")
+    _expect_bars(page, 4)
+    assert page.evaluate("window.mounts") == 2  # the board and the one in it, once each
+
+
+@define_view
+class _DrawingsMainView(MainView):
+    drawings: View = child(LabelView)
+    change: ButtonView = child(ButtonView, text="Change")
+
+
+def test_a_table_a_map_and_a_mesh_work_in_the_cards_of_a_script(
+    browser: Browser, tmp_path: Path
+) -> None:
+    """Scripts of the page draw them: they see what an answer changes in the script's cards."""
+    pytest.importorskip("numpy")  # the mesh extra's
+    from tests.beam import beam  # noqa: PLC0415 (NumPy's)
+
+    (tmp_path / "board.js").write_text(_BOARD, encoding="utf-8")
+
+    @define_view(
+        renderer_key="tests_browser.drawings", web=WebWidget(folder=tmp_path, script="board.js")
+    )
+    class _DrawingsView(VerticalView):
+        table: TableView = child(
+            TableView, headers=["Pump"], rows=[["P1"]], selection_mode=SelectionMode.SINGLE
+        )
+        map: MapView = child(MapView, title="Pumps", tiles=False)
+        mesh: MeshView = child(MeshView, title="Beam", description="A beam")
+
+    def build() -> _DrawingsMainView:
+        drawings = _DrawingsView()
+        drawings.mesh.mesh = beam(4)
+        main_view = _DrawingsMainView(drawings=drawings)
+
+        def change() -> None:
+            drawings.table.rows = [["P1"], ["P2"]]
+            drawings.map.points = [MapPoint(latitude=40.73, longitude=-73.98)]
+            drawings.mesh.mesh = beam(6)
+
+        main_view.change.clicked.connect(change)
+        return main_view
+
+    app = WebApplication(build_main_view=build).create_starlette_app()
+    with _serve(app) as url, browser.new_context(base_url=url) as context:
+        page = context.new_page()
+        page.goto("/")
+        drawn = page.locator("[data-card=mesh] [data-mesh][aria-busy=false]")
+        expect(drawn).to_be_visible()
+        expect(page.locator("[data-card=map] canvas").first).to_be_visible()
+        for name in ("map", "mesh"):
+            _click_button(page, f"Close {name}")
+        _click_button(page, "Change")
+        row = page.locator("[data-card=table]").get_by_role("row", name="P2")
+        row.click()
+        expect(row).to_have_attribute("aria-current", "true")
+        for name in ("map", "mesh"):
+            _click_button(page, f"Open {name}")
+        expect(drawn).to_be_visible()
+        expect(page.locator("[data-card=map] canvas").first).to_be_visible()
+
+
+def test_a_disabled_or_hidden_board_keeps_its_cards_and_disables_its_views(
+    board_page: Page,
+) -> None:
+    page = board_page
+    acts = [
+        page.get_by_role("button", name="Measure", exact=True),
+        page.get_by_label("Name"),
+        page.locator("[data-card=note] input"),
+    ]
+    _click_button(page, "Lock")
+    for act in acts:
+        expect(act).to_be_disabled()
+    _click_button(page, "Lock")
+    for act in acts:
+        expect(act).to_be_enabled()
+
+    _click_button(page, "Hide")
+    expect(acts[0]).to_be_hidden()
+    _click_button(page, "Add outside")
+    _click_button(page, "Hide")
+    _expect_bars(page, 3)
+    _click_button(page, "Measure")
+    _expect_bars(page, 4)
+    assert page.evaluate("window.mounts") == 2
+
+    for name in ("chart", "name"):  # a form row's parts hide each on their own
+        place = page.locator(f"[data-cui-view={name}]")
+        _click_button(page, f"Hide {name}")
+        expect(place).to_have_attribute("data-cui-view-hidden", "")
+        expect(place).to_be_hidden()
+        _click_button(page, f"Hide {name}")
+        expect(place).to_be_visible()
+
+
+def test_a_view_that_the_script_hides_stays_hidden_when_the_app_changes(board_page: Page) -> None:
+    page = board_page
+    _click_button(page, "Fold chart")
+    _click_button(page, "Add outside")
+    expect(page.locator("[data-card=note] input")).to_have_value("note 3")
+    expect(page.locator("[data-cui-view=chart]")).to_be_hidden()
+    _click_button(page, "Fold chart")
+    _expect_bars(page, 3)
+
+
+def test_a_view_put_outside_its_board_goes_with_it(board_page: Page) -> None:
+    """Another of the same id comes with the board drawn again: an answer must find that one."""
+    page = board_page
+    _click_button(page, "Float measure")
+    floating = page.locator("body > [data-cui-view=measure]")
+    expect(floating).to_be_visible()
+    _click_button(page, "Hide")
+    expect(floating).to_be_hidden()
+    _click_button(page, "Hide")
+    expect(floating).to_be_visible()
+    _click_button(page, "Lock all")
+    expect(page.locator("[data-card=measure] button")).to_be_disabled()
+    expect(page.locator("[data-cui-view=measure]")).to_have_count(1)
+    _click_button(page, "Lock all")
+    _click_button(page, "Measure")
+    _expect_bars(page, 3)
+
+
+@pytest.mark.parametrize("fails", ["forget", "shadow"])
+def test_the_console_names_once_the_view_that_a_script_places_nowhere(
+    browser: Browser, tmp_path: Path, fails: str
+) -> None:
+    # nor in a shadow root, where no answer of the server finds the view
+    app = _board_app(tmp_path, fails=fails)
+    with _serve(app) as url, browser.new_context(base_url=url) as context:
+        page = context.new_page()
+        warnings: list[str] = []
+        page.on(
+            "console",
+            lambda message: warnings.append(message.text) if message.type == "warning" else None,
+        )
+        page.goto("/")
+        _click_button(page, "Open tray")
+        expect(page.locator("[data-card=note] input")).to_be_visible()
+        _click_button(page, "Close tray")
+        _click_button(page, "Add outside")
+        expect(page.locator("[data-cui-view=note] input")).to_have_value("note 3")
+        (warning,) = [text for text in warnings if "view.views" in text]
+        assert "board.js doesn't show view.views.chart:" in warning
+
+
+def test_no_warning_for_a_view_that_leaves_a_shadow_root_during_the_mount(
+    browser: Browser, tmp_path: Path
+) -> None:
+    app = _board_app(tmp_path, fails="late")
+    with _serve(app) as url, browser.new_context(base_url=url) as context:
+        page = context.new_page()
+        warnings: list[str] = []
+        page.on("console", lambda message: warnings.append(message.text))
+        page.goto("/")
+        expect(page.locator("[data-cui-view=chart] canvas").first).to_be_visible()
+        expect(page.locator("[data-web-widget][aria-busy=false]")).to_have_count(2)
+        assert not [text for text in warnings if "view.views" in text]
+
+
+@pytest.mark.parametrize("fails", ["mount", "update"])
+def test_the_views_of_a_script_that_fails_show_below_its_message(
+    browser: Browser, tmp_path: Path, fails: str
+) -> None:
+    app = _board_app(tmp_path, fails="mount" if fails == "mount" else "")
+    with _serve(app) as url, browser.new_context(base_url=url) as context:
+        page = context.new_page()
+        page.goto("/")
+        if fails == "update":
+            _click_button(page, "Close chart")
+            _click_button(page, "Fold measure")
+            _click_button(page, "Fail")
+        expect(page.get_by_text("This widget can't be shown.").first).to_be_visible()
+        expect(page.locator("canvas").first).to_be_visible()
+        _click_button(page, "Measure")
+        expect(page.get_by_text("3 bars")).to_be_visible()
+        expect(page.locator("[data-cui-view=note] input")).to_have_value("note 3")
 
 
 def test_a_hidden_widget_s_script_sets_nothing(browser: Browser, tmp_path: Path) -> None:

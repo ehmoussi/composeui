@@ -255,17 +255,20 @@ class _Animation:
 
 
 def _board_animation(path: Path) -> None:
-    """Record the technical guide's board: a still image doesn't show that a card moves."""
+    """Record the user guide's board: a still image doesn't show that a card moves."""
     random.seed(4)  # the example's measurements
-    app = WebApplication(build_main_view=guide.board).create_starlette_app()
+    build = partial(
+        guide.sample, "javascript-widgets", "Put views of ComposeUI in the widget", "BoardMainView"
+    )
+    app = WebApplication(build_main_view=build).create_starlette_app()
     with serve(app) as url, sync_playwright() as playwright:
         browser = playwright.chromium.launch()
         page = browser.new_page(viewport={"width": 600, "height": 900}, color_scheme="light")
         page.goto(url)
-        page.locator("my-board:defined [data-chart] canvas").first.wait_for()
+        page.locator(".board [data-chart] canvas").first.wait_for()
         measure = page.get_by_role("button", name="Measure")
         lower_card = page.get_by_role("button", name="Move to top").nth(1)
-        animation = _Animation(page, page.locator("my-board"))
+        animation = _Animation(page, page.locator(".board"))
         animation.show(1200)
         for target in (measure, measure, lower_card, measure, measure, lower_card):
             animation.click(target)
@@ -865,15 +868,15 @@ def main() -> None:
     parser.add_argument("--backend", choices=BACKENDS)
     arguments = parser.parse_args()
     names = set(arguments.names)
-    if unknown := names.difference(["web-board"], (example.name for example in examples)):
+    if unknown := names.difference(["javascript-board"], (example.name for example in examples)):
         parser.error(f"unknown previews: {', '.join(sorted(unknown))}")
     images = IMAGES / "guide"
     images.mkdir(parents=True, exist_ok=True)
     configure_offscreen()
     selected = [example for example in examples if not names or example.name in names]
     capture(selected, images, widgets=False, backend=arguments.backend)
-    if (not names or "web-board" in names) and arguments.backend in (None, "web"):
-        path = images / "web-board-web.gif"
+    if (not names or "javascript-board" in names) and arguments.backend in (None, "web"):
+        path = images / "javascript-board-web.gif"
         _board_animation(path)
         print(path.relative_to(ROOT))  # noqa: T201 (the command's output)
 

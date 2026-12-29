@@ -142,11 +142,6 @@ class WebMenuRenderer(WebRenderer[Menu]):
         return self.parent is None or self.parent._is_view_shown  # noqa: SLF001 (a renderer of this backend)
 
     @override
-    def passes_events(self, _child: WebRenderer[Any]) -> bool:
-        # a table takes the events of its row menu's entries
-        return self.parent is None or self.parent.passes_events(self)
-
-    @override
     def to_html(self, *, oob: bool = False) -> Markup:
         oob_attribute = Markup(' hx-swap-oob="true"') if oob else ""
         has_save = any(isinstance(child, SaveAction) for child in self._view.children_views)

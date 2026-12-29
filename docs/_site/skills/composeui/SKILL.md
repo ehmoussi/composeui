@@ -97,9 +97,10 @@ They don't show a direct subclass of `View` or `FormRowView`: check `renders(Dia
 Textual widget of the app's own, name its renderer class:
 `define_view(..., qt="my_app.qt_widgets:QtDial", textual="my_app.textual_widgets:TextualDial")` (see
 [Extend ComposeUI](https://ehmoussi.github.io/composeui/technical-guide/extending.html)). A view
-with a script can't hold other views: name a web renderer class instead,
-`web="my_app.web_widgets:WebBoard"` (see
-[Put views in a widget of your own](https://ehmoussi.github.io/composeui/technical-guide/extending.html#put-views-in-a-widget-of-your-own)).
+with a script can hold views of ComposeUI in its fields, such as a chart in a card that the user
+moves. The script places `view.views.<field>`, an element with the view drawn in it: move it, never
+copy it or change what is in it. Subclass `VerticalView`, so that Qt and Textual show the views one
+above the other.
 The page refuses other sites, `eval` and WebAssembly by default: copy libraries into the folder. If
 the script can't do without, give `WebWidget(needs=PageNeeds(images_from=[...]))`, and the same in
 `WebSettings(page_needs=...)`. Ask the user before you add a need there. To draw the cells of a
