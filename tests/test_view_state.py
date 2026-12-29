@@ -1120,6 +1120,8 @@ def test_a_series_of_whole_numbers_tells_its_values_are_counts() -> None:
     assert ChartView.is_whole([3.0, 0.0, -45280.0, math.nan])  # a gap aside
     assert not ChartView.is_whole([3.0, 0.5])
     assert not ChartView.is_whole([math.inf])
+    assert ChartView.is_whole([3.0, -45280.0])
+    assert not ChartView.is_whole([-1e16])
     assert not ChartView.is_whole([1e16])  # its digits no longer tell which number
 
 
