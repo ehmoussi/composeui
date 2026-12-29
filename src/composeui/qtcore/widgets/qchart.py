@@ -38,6 +38,7 @@ from composeui.qtcore.widgets.qcurvepoints import (
     nearest_branch,
     points_near_view,
 )
+from composeui.qtcore.widgets.qnameaxis import NameAxis
 from composeui.qtcore.widgets.qpenstyle import pen_style
 from composeui.qtcore.widgets.qplotbox import QPlotBox
 
@@ -464,8 +465,8 @@ class _Legend(pg.LegendItem):  # type: ignore[misc]
             label.setText(label.text)  # pyqtgraph only notes the color, for the next text
 
 
-class _NumberAxis(pg.AxisItem):  # type: ignore[misc]
-    """An axis of numbers with round ticks, written as the web writes them.
+class _ChartAxis(NameAxis):
+    """An axis of names, or of numbers with round ticks, written as the web writes them.
 
     pyqtgraph puts the ticks of a log axis at the digits of each power of 10 only, so none
     on a narrow range, and writes small and large numbers as 10⁻⁸.
@@ -476,7 +477,7 @@ class _NumberAxis(pg.AxisItem):  # type: ignore[misc]
         self, minVal: float, maxVal: float, size: float
     ) -> list[tuple[Any, list[float]]]:
         if not self.logMode:
-            return super().tickValues(minVal, maxVal, size)  # type: ignore[no-any-return]
+            return super().tickValues(minVal, maxVal, size)
         # pyqtgraph keeps a log range within what a float holds, from 1e-307 to 1e308
         ends = 10.0**minVal, 10.0**maxVal
         direction = "vertical" if self.orientation in ("left", "right") else "horizontal"
@@ -484,7 +485,11 @@ class _NumberAxis(pg.AxisItem):  # type: ignore[misc]
         return [(None, [math.log10(tick) for tick in ticks])]
 
     @override
-    def tickStrings(self, values: list[float], scale: float, spacing: float) -> list[str]:
+    def tickStrings(
+        self, values: list[float], scale: float, spacing: float
+    ) -> list[str] | list[str | None]:
+        if len(self._names) > 0:
+            return super().tickStrings(values, scale, spacing)
         # in the unit that pyqtgraph scaled, such as ms or kHz
         if self.logMode:
             # rounded, as the log and back aren't exact: 9.00000000000001e-8
@@ -525,7 +530,7 @@ class QChart(pg.PlotWidget):  # type: ignore[misc]
 
     def __init__(self, parent: QWidget | None = None) -> None:
         self._box = QPlotBox()
-        axes = {side: _NumberAxis(side) for side in ("left", "bottom", "right")}
+        axes = {side: _ChartAxis(side) for side in ("left", "bottom", "right")}
         super().__init__(parent, viewBox=self._box, axisItems=axes)
         #: the part shown as the app and the chart last told each other
         self._region: ChartRegion | None = None
@@ -862,7 +867,7 @@ class QChart(pg.PlotWidget):  # type: ignore[misc]
         if isinstance(plot.getAxis("bottom"), pg.DateAxisItem) == is_time:
             return
         plot.setAxisItems(
-            {"bottom": pg.DateAxisItem(utcOffset=0) if is_time else _NumberAxis("bottom")}
+            {"bottom": pg.DateAxisItem(utcOffset=0) if is_time else _ChartAxis("bottom")}
         )
         # the new axis has none of the old one's settings
         plot.setLabel("bottom", self._x.title or None, units=self._x.unit or None)
@@ -907,14 +912,19 @@ class QChart(pg.PlotWidget):  # type: ignore[misc]
             ys[~np.isfinite(ys)] = np.nan  # an infinite y is a gap too
             item.setData(np.asarray(x, dtype=float), ys)
             item.opts["name"] = curve.name
-        ticks = [list(enumerate(self._categories))] if len(self._categories) > 0 else None
-        x_side, y_side = ("left", "bottom") if self._horizontal else ("bottom", "left")
-        plot.getAxis(x_side).setTicks(ticks)
-        plot.getAxis(y_side).setTicks(None)
+        self._name_categories()
         self._show_series()
         self._draw_reference_lines(x_log=x_log)
         self._apply_styles()
         self._extent2.set_bounds(self._view2.childrenBounds()[0])
+
+    def _name_categories(self) -> None:
+        """Name the categories along the x axis: down the left side when horizontal."""
+        x_side = "left" if self._horizontal else "bottom"
+        for side in ("left", "bottom"):
+            axis = self.getPlotItem().getAxis(side)
+            if isinstance(axis, NameAxis):  # not an axis of dates, which has no categories
+                axis.set_names(self._categories if side == x_side else [])
 
     def _draw_reference_lines(self, *, x_log: bool) -> None:
         """Draw the reference lines afresh: a log axis takes their logs, as pyqtgraph doesn't."""

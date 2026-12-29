@@ -19,6 +19,7 @@ from composeui.core.view import Axis, ChartRegion, DragMode, HeatmapGrid, Heatma
 from composeui.qtcore.widgets.qchart import _tabular_font
 from composeui.qtcore.widgets.qcharttoolbar import QChartToolbar
 from composeui.qtcore.widgets.qcolorlegend import QColorLegend
+from composeui.qtcore.widgets.qnameaxis import NameAxis
 from composeui.qtcore.widgets.qplotbox import QPlotBox
 
 if TYPE_CHECKING:
@@ -237,7 +238,9 @@ class QHeatmap(QWidget):
         self.toolbar.serve(self._box)
         self.toolbar.save_requested.connect(self.save_image_requested.emit)
         layout.addWidget(self.toolbar)
-        self.plot = pg.PlotWidget(viewBox=self._box)
+        self.plot = pg.PlotWidget(
+            viewBox=self._box, axisItems={side: NameAxis(side) for side in ("left", "bottom")}
+        )
         layout.addWidget(self.plot, 1)
         self.legend = QColorLegend()
         layout.addWidget(self.legend)
@@ -283,8 +286,7 @@ class QHeatmap(QWidget):
         plot = self.plot.getPlotItem()
         for side, labels in (("bottom", grid.columns), ("left", grid.rows)):
             names = [label for label in labels if isinstance(label, str)]
-            # names at their indexes, every one; numbers, pyqtgraph's round ticks
-            plot.getAxis(side).setTicks([list(enumerate(names))] if len(names) > 0 else None)
+            plot.getAxis(side).set_names(names)  # without any, pyqtgraph's round numbers
         # the first row of names at the top
         plot.getViewBox().invertY(grid.has_named_rows)
         if (old.column_edges(), old.row_edges()) != (grid.column_edges(), grid.row_edges()):

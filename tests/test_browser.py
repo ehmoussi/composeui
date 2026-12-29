@@ -17084,6 +17084,66 @@ def test_an_axis_writes_each_number_apart_from_the_others(browser: Browser) -> N
             assert _axis_texts(page, "Residual")[2] == ["0", "5e-6", "1e-5", "1,5e-5", "2e-5"]
 
 
+_HOURS = [f"{hour:02}:00" for hour in range(24)]
+#: each longer than a row of the heatmap is high
+_STATIONS = [f"Station number {index}" for index in range(12)]
+
+
+@define_view
+class _NamesMainView(MainView):
+    """A chart and a heatmap of more names than a narrow page has room for."""
+
+    pickups: ChartView = child(
+        ChartView,
+        title="Pickups",
+        categories=_HOURS,
+        series=[Series.bars("Pickups", list(range(24)))],
+    )
+    week: HeatmapView = child(
+        HeatmapView,
+        title="Week",
+        grid=HeatmapGrid([list(range(24))] * 12, columns=_HOURS, rows=_STATIONS),
+    )
+
+
+def _step_of_names(page: Page, title: str) -> int:
+    """Get one name in how many the bottom axis of a chart of `_HOURS` writes, none touching."""
+    indexes = [_HOURS.index(text) for text in _axis_texts(page, title)[0]]
+    (step,) = {after - before for before, after in zip(indexes, indexes[1:])}
+    apart, width = _chart_figure(page, title).evaluate(
+        "element => { const chart = ComposeUI.charts.drawn.get(element);"
+        " chart.ctx.font = chart.axes[0].font[0];"
+        " return [chart.valToPos(1, 'x') - chart.valToPos(0, 'x'),"
+        " chart.ctx.measureText('00:00').width / devicePixelRatio]; }"
+    )
+    assert step * apart > width
+    return step
+
+
+def test_the_names_along_the_bottom_are_spaced_until_they_have_room(browser: Browser) -> None:
+    app = WebApplication(build_main_view=_NamesMainView).create_starlette_app()
+    with (
+        _serve(app) as url,
+        browser.new_context(base_url=url, viewport={"width": 500, "height": 900}) as context,
+    ):
+        page = context.new_page()
+        page.goto("/")
+        narrow = _step_of_names(page, "Pickups")
+        assert narrow > 1
+        assert _step_of_names(page, "Week") > 1
+        assert _axis_texts(page, "Week")[1] == _STATIONS  # the rows' names, each one
+
+        # a wider page, then a zoom, give room to the names between
+        page.set_viewport_size({"width": 1280, "height": 900})
+        page.wait_for_function(
+            "() => [...ComposeUI.charts.drawn.values()].every(chart => chart.width > 600)"
+        )
+        assert _step_of_names(page, "Pickups") < narrow
+        with _posted(page):
+            _drag(_figure(page, "Pickups"), (5.8, 5), (11.2, 5))
+        assert _axis_texts(page, "Pickups")[0] == _HOURS[6:12]
+
+
 def _is_near(pixel: str, color: tuple[int, int, int]) -> bool:
     """Whether a canvas' pixel, as "r,g,b", is about `color`."""
     return all(

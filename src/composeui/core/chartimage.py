@@ -39,7 +39,7 @@ from composeui.core.view import (
 )
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator
+    from collections.abc import Iterator, Sequence
     from pathlib import Path
 
     from matplotlib.artist import Artist
@@ -243,6 +243,8 @@ def _series_figure(chart: ChartView, options: ImageOptions) -> Figure:
             axes.xaxis.set_major_locator(locator)
             axes.xaxis.set_major_formatter(ConciseDateFormatter(locator, tz=datetime.timezone.utc))
         _add_legend(figure, axes, handles, is_inside=sides[True] is axes)
+        if not chart.horizontal:
+            _space_names(figure, axes, chart.categories)
     return figure
 
 
@@ -305,9 +307,31 @@ def _heatmap_figure(heatmap: HeatmapView, options: ImageOptions) -> Figure:
         bar.ax.set_xticklabels([text for _position, text in marks])
         if heatmap.legend_title != "":
             bar.set_label(heatmap.legend_title)
+        if grid.has_named_columns and len(grid.rows) > 0:  # else no cell, and no name
+            _space_names(figure, axes, [str(label) for label in grid.columns])
         if heatmap.show_values:
             _write_values(figure, axes, heatmap, colors)
     return figure
+
+
+def _space_names(figure: Figure, axes: Axes, names: Sequence[str]) -> None:
+    """Leave out the names along the bottom that would touch: one in 2 or more stays.
+
+    Measured once the figure is laid out, so call it once the rest is drawn.
+    """
+    low, high = sorted(axes.get_xlim())
+    shown = [index for index in range(len(names)) if low <= index <= high]
+    if len(shown) <= 1:
+        return
+    figure.draw_without_rendering()  # the layout, which places the axes
+    labels = axes.get_xticklabels()
+    (first, _), (second, _) = axes.transData.transform([(0, 0), (1, 0)])
+    boxes = [labels[index].get_window_extent() for index in shown]
+    # half a line between two names, a space or so
+    room = max(box.width for box in boxes) + max(box.height for box in boxes) / 2
+    step = ChartView.name_step(room, second - first, len(shown))
+    # not `set_xticks`, which would widen the range to all the names, over the user's zoom
+    axes.set_xticklabels([name if index % step == 0 else "" for index, name in enumerate(names)])
 
 
 def _label_cells(axes: Axes, heatmap: HeatmapView) -> None:

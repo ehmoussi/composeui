@@ -206,8 +206,8 @@
       axes[0].splits = function (chart, axisIndex, min, max) {
         return indexesWithin(names.length, min, max);
       };
-      axes[0].values = function (chart, splits) {
-        return splits.map(function (split) { return name(chart, split); });
+      axes[0].values = function (chart, splits, axisIndex) {
+        return namesWithRoom(chart, axisIndex, splits, names);
       };
       axes[0].grid = { show: false };
     }
@@ -451,8 +451,8 @@
         options.splits = function (chart, axisIndex, min, max) {
           return indexesWithin(labels.texts.length, min, max);
         };
-        options.values = function (chart, splits) {
-          return splits.map(function (split) { return labels.texts[split] || ""; });
+        options.values = function (chart, splits, axisIndex) {
+          return namesWithRoom(chart, axisIndex, splits, labels.texts);
         };
       }
       else options.values = numberTexts(false);
@@ -604,9 +604,9 @@
       return widestText(chart, axis, powers) < widestText(chart, axis, texts) ? powers : texts;
     };
   }
-  /* the texts of a linear axis at the bottom, one in 2 or more once they would touch, and none
-     past the edge: uPlot sets its ticks apart whatever their texts. Counted from 0 by the ticks'
-     `increment`, so that a move keeps the same */
+  /* the texts of a linear axis or of names at the bottom, one in 2 or more once they would
+     touch, and none past the edge: uPlot sets its ticks apart whatever their texts. Counted
+     from 0 by the ticks' `increment`, so that a move keeps the same */
   /**
    * @param {uPlot} chart @param {uPlot.Axis} axis @param {number[]} splits
    * @param {string[]} texts @param {number} increment @returns {string[]}
@@ -627,6 +627,16 @@
       var end = left + chart.valToPos(split, scale) + widestText(chart, axis, [text]) / 2;
       return end <= chart.width ? text : "";
     });
+  }
+  /* the names of an axis, each at its index: at the bottom, those that have room */
+  /**
+   * @param {uPlot} chart @param {number} axisIndex @param {number[]} splits
+   * @param {string[]} names @returns {string[]}
+   */
+  function namesWithRoom(chart, axisIndex, splits, names) {
+    var axis = /** @type {uPlot.Axis} */ (chart.axes[axisIndex]);
+    var texts = splits.map(function (split) { return names[split] || ""; });
+    return axis.side === 2 ? textsWithRoom(chart, axis, splits, texts, 1) : texts;
   }
   /* uPlot leaves out the labels of a log axis that have no room, those of even steps too:
      all of these have some */

@@ -87,7 +87,9 @@ pickups: cui.HeatmapView = cui.child(
   names is at the top, and the first row of numbers at the bottom. Give numbers finite and in
   increasing order. Each number is at the middle of its cell, and its cell goes halfway to the
   next number. So cells can have different widths. `values` can be a NumPy array of rows, and
-  `columns` and `rows` NumPy arrays too. A value of `None` or NaN leaves its cell empty.
+  `columns` and `rows` NumPy arrays too. A value of `None` or NaN leaves its cell empty. Where the
+  names of the columns would touch, Qt, the web, and a saved image write one name in 2 or more.
+  Textual leaves out the names that have no room.
 - **Colors.** `color_scale` gives each value its color (see
   [Color scales](color-scales.md)). The scale goes from the lowest value to the highest,
   unless it has its own `low` and `high`. `legend_title` names the values over the legend.
