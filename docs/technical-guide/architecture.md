@@ -468,7 +468,7 @@ be excluded:
   gives `_apply_state` its values for the study fields that the data lacks, in the fields' order:
   a choice and a table of records' records first, then the other fields. A view field stays the
   live view, with its renderer, and only its own fields change. A field that the view sets itself
-  (`init=False`) keeps its value.
+  (`init=False`) keeps its value, unless it holds a view: a study saves and loads this view too.
 - **A value that no longer fits is left out.** A view that drops a saved value as it loads, such as
   a table's selection beyond its rows (`TableMixin.loadable`) or a choice no longer offered, calls
   `leave_out`, not the log. During a load (`MainView.load_state_data`), the context variable
