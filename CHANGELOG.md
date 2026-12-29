@@ -56,6 +56,9 @@ backends' modules included, can change in any release without an entry here.
   mesh was shown. With `needs_opengl = True` on the view's renderer, the window no longer disappears
   and comes back when the user first opens the view's page. See
   [Add a widget from another package](https://ehmoussi.github.io/composeui/technical-guide/extending.html#add-a-widget-from-another-package).
+- On the web, `width=PageWidth.WIDE` or `FULL` on a form or content dialog gives its content more
+  room, such as for a table of many columns or a chart. Before, every dialog was at most 32rem wide.
+  See [Dialog width](https://ehmoussi.github.io/composeui/widgets/dialogs.html#dialog-width).
 - `MapView.point_opacity` sets the opacity of a map's points, on Qt and the web. With 1, each point
   has the color that the legend gives to its value. By default, the points stay translucent, at
   0.55, as before.

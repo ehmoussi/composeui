@@ -29,6 +29,7 @@ from composeui.core._views.base import (
     STRETCH,
     UI_TEXT,
     Orientation,
+    PageWidth,
     Tone,
     View,
     _release_tasks,
@@ -50,17 +51,6 @@ from composeui.core.translation import (
 
 if TYPE_CHECKING:
     from collections.abc import Iterable
-
-
-class PageWidth(enum.Enum):
-    """How wide the content of a main view or page may grow on the web."""
-
-    #: a column of fields, easy to read
-    NARROW = enum.auto()
-    #: room for side by side views, e.g. tables
-    WIDE = enum.auto()
-    #: the whole window
-    FULL = enum.auto()
 
 
 class Align(enum.Enum):

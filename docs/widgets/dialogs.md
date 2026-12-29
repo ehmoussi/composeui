@@ -187,6 +187,32 @@ class OpenStudyDialog(cui.ContentDialogView[FolderView]):
 Each backend shows a content dialog as it shows a form dialog: Qt a `QDialog`, Textual a
 modal screen, and the web a modal `<dialog>`, with the view above the OK and Cancel buttons.
 
+## Dialog width
+
+On the web, a dialog is at most 32rem wide. A form or content dialog that needs more room, such as
+for a table of many columns or a chart, sets its `width`, a `PageWidth`:
+
+- **`NARROW`,** the default, keeps the dialog at most 32rem wide.
+- **`WIDE`** lets it grow to 56rem.
+- **`FULL`** takes almost the whole width of the window.
+
+```python
+import composeui as cui
+
+table = cui.TableView(
+    headers=["Name", "Study", "Size", "Last used", "Computer"],
+    rows=[["plate.med", "Heat sink", "120 MB", "2026-12-01", "laptop"]],
+)
+dialog = cui.ContentDialogView(title="Remove files", content=table, width=cui.PageWidth.WIDE)
+```
+
+A subclass gives its default with the type: `width: cui.PageWidth = cui.PageWidth.WIDE`. Without
+the type, the dialog stays narrow. Only a [page or a main view](organizing-the-window.md#page-width)
+sets its `width` without the type.
+
+The dialog never gets wider than the window: on a phone, a wide table still scrolls sideways. A
+`DialogView`, a message or a question, has no `width`. On Qt and Textual, `width` changes nothing.
+
 ## Buttons and checks of a dialog
 
 A form or content dialog can have buttons of its own between Cancel and OK, for example

@@ -13,6 +13,7 @@ from composeui.core.view import (
     InputView,
     LabelView,
     MainView,
+    PageWidth,
     VerticalView,
     child,
     define_view,
@@ -114,4 +115,22 @@ async def test_a_dialog_of_a_hidden_container_takes_the_user_s_text(driver: Driv
             dialog.open()
 
         await driver.type(dialog.content, "Pump")
+        assert dialog.content.text == "Pump"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("width", [PageWidth.WIDE, PageWidth.FULL])
+async def test_a_dialog_widened_while_open_stays_open_and_takes_the_user_s_text(
+    driver: Driver, width: PageWidth
+) -> None:
+    view = _PanelMainView()
+    dialog = view.panel.rename
+    async with driver.open(view):
+        async with driver.by_code():
+            dialog.open()
+        async with driver.by_code():
+            dialog.width = width
+
+        await driver.type(dialog.content, "Pump")
+        assert dialog.is_visible
         assert dialog.content.text == "Pump"

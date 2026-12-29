@@ -187,8 +187,8 @@ See https://ehmoussi.github.io/composeui/user-guide/building-views.html#structur
   backend, ask `cui.renders(cui.MapView)`, or `cui.current_backend()`, as the views are
   built.
 - **Decorate every view class with `@define_view`,** and give it typed fields. Fields are
-  keyword-only. A class variable such as `app_title`, `extension`, `align`, or `width`
-  configures the class and is not state.
+  keyword-only. A class variable such as `app_title`, `extension`, `align`, or a
+  page's `width` configures the class and is not state.
 - **Keep a view's own value in a plain field,** such as `count: int = 0`: `self.count += 1` runs the
   reactive methods that read it, and no widget shows it. Tag it `OMIT` if a study must not save it,
   or can't, such as an array or a dataframe. The data that the whole app works on stays in the
@@ -605,6 +605,10 @@ See https://ehmoussi.github.io/composeui/user-guide/building-views.html#structur
   call `super().accept()` only to close it. For a view to read only, set
   `kind=DialogKind.MESSAGE` (OK alone, Escape accepts) and `accept_text="Close"`. See
   https://ehmoussi.github.io/composeui/widgets/dialogs.html#content-dialogs
+- **Widen a form or content dialog on the web** with `width=cui.PageWidth.WIDE` (or `FULL`), such as
+  for a table of many columns or a chart. A subclass writes the type:
+  `width: cui.PageWidth = cui.PageWidth.WIDE`. See
+  https://ehmoussi.github.io/composeui/widgets/dialogs.html#dialog-width
 - **Give a dialog buttons of its own**, such as Apply, as `DialogButtonView` fields of a
   form or content dialog: a click leaves the dialog open unless `closes=True`, and waits for
   the checks unless `checks=False`. Check any view the dialog shows with

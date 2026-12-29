@@ -19,7 +19,15 @@ import attrs
 from typing_extensions import override
 
 from composeui.core import reactivity
-from composeui.core._views.base import OMIT, UI_TEXT, LogType, View, catching_context, define_view
+from composeui.core._views.base import (
+    OMIT,
+    UI_TEXT,
+    LogType,
+    PageWidth,
+    View,
+    catching_context,
+    define_view,
+)
 from composeui.core._views.content import LogView, Validator
 from composeui.core._views.controls import DialogButtonView
 from composeui.core._views.forms import FormT, FormView
@@ -307,6 +315,8 @@ class OkCancelDialogView(DialogView):
 
     #: a confirmation by default, OK and Cancel; a message shows OK alone (`ContentDialogView`)
     kind: DialogKind = attrs.field(default=DialogKind.CONFIRM)
+    #: how wide the dialog may grow on the web, e.g. for a table or a chart
+    width: PageWidth = attrs.field(default=PageWidth.NARROW)
     #: whether OK can be pressed, as the app or the form says; a failing check also stops it
     is_accept_enabled: bool = attrs.field(default=True)
     #: a check of the dialog's own failed when last run (`validate`)
