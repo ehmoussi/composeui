@@ -89,7 +89,7 @@
 - [Pages, dialogs, and the header on the web](https://ehmoussi.github.io/composeui/technical-guide/web-pages-and-header.html): pages, tabs, and dialogs, pages freed and built again, and the header, icons, and images
 - [File transfers on the web](https://ehmoussi.github.io/composeui/technical-guide/web-file-transfers.html): uploads, opening and saving studies, download tickets, and streaming
 - [Reloading on a change](https://ehmoussi.github.io/composeui/technical-guide/reloading.html): how `--reload` works on Qt, Textual, and the web
-- [Extend ComposeUI](https://ehmoussi.github.io/composeui/technical-guide/extending.html): how to add a widget or a backend, give a view your own Qt and Textual widgets, and add a widget from another package, with its scripts for a web renderer
+- [Extend ComposeUI](https://ehmoussi.github.io/composeui/technical-guide/extending.html): how to add a widget or a backend, give a view your own Qt and Textual widgets, put views in a web widget of your own, and add a widget from another package, with its scripts for a web renderer
 - [Development](https://ehmoussi.github.io/composeui/technical-guide/development.html): setup, commands, tests, translations, the styles of the web backend, and code style
 - [Documentation site, CI, and releases](https://ehmoussi.github.io/composeui/technical-guide/docs-site-ci-and-releases.html): how the documentation site is built, what the continuous integration checks, and how a release is published
 

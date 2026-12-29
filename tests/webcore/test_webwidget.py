@@ -11,6 +11,7 @@ pytest.importorskip("starlette")
 pytest.importorskip("httpx2" if sys.version_info >= (3, 11) else "httpx")
 
 import contextlib
+import importlib
 import json
 import re
 from html import unescape
@@ -33,7 +34,12 @@ from composeui.webcore._renderers.webwidget import (
 from composeui.webcore.changes import collect_dirty
 from composeui.webcore.headers import page_policy
 from composeui.webcore.webapplication import WebApplication
-from composeui.webcore.webrenderer import WebRenderer, handle_event, render_dirty
+from composeui.webcore.webrenderer import (
+    UnsupportedEventError,
+    WebRenderer,
+    handle_event,
+    render_dirty,
+)
 from tests.knob import KnobFormMainView, KnobMainView, KnobRowView, KnobView
 from tests.webcore.support import _Browser, _Element, _element, _find, _swapped, _widget_id
 
@@ -1241,3 +1247,46 @@ def test_a_disabled_cell_s_field_takes_no_value(notes: tuple[_NotesMainView, _Br
     html = client.get("/").text
     assert ["disabled" in field.attributes for field in _note_fields(html)] == [True, False, False]
     assert html.count("data-own-events") == 2
+
+
+@cui.define_view(renderer_key="tests_board.board", web="my_app.web_widgets:WebBoard")
+class _Board(cui.VerticalView):
+    """Views in the cards of the technical guide's board: the dialog and the row have none."""
+
+    titles: tuple[str, ...] = ("First",)
+    order: list[int] = attrs.field(factory=list)
+    first: cui.LabelView = cui.child(cui.LabelView)
+    dialog: cui.OkCancelDialogView = cui.child(cui.OkCancelDialogView)
+    name: cui.FormInputView = cui.child(cui.FormInputView)
+    second: cui.ButtonView = cui.child(cui.ButtonView)
+    third: cui.LabelView = cui.child(cui.LabelView)
+
+
+@pytest.fixture
+def _guide_app(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
+    """Let the test import the guide's `my_app`, forgotten after it: other examples name one."""
+    monkeypatch.setattr(sys, "path", [str(Path(__file__).parents[2] / "docs"), *sys.path])
+    importlib.import_module("guide_examples").board()
+    yield
+    for name in [name for name in sys.modules if name.partition(".")[0] == "my_app"]:
+        del sys.modules[name]
+
+
+@pytest.mark.usefixtures("_guide_app")
+def test_the_guide_s_board_moves_only_its_cards() -> None:
+    board = _Board(order=[9, 3])  # as in a study of a board that had more views
+    board.render(RendererType.WEB)
+    renderer = board.renderer
+    assert isinstance(renderer, WebRenderer)
+    assert re.findall(r'data-card="(\d+)"', renderer.to_html()) == ["3", "0", "4"]
+
+    renderer.dispatch("board-moved", {"order": "4,3,0"})
+    assert board.order == [4, 3, 0]
+    for order in ("", "4,3", "4,3,3", "4,3,0,2", "x,3,0"):
+        with pytest.raises(UnsupportedEventError):
+            renderer.dispatch("board-moved", {"order": order})
+    assert board.order == [4, 3, 0]
+
+    board.is_enabled = False  # with the views that it holds
+    assert isinstance(board.second.renderer, WebRenderer)
+    assert not board.second.renderer.is_enabled

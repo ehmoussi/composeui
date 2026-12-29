@@ -253,6 +253,184 @@ holds `my_app`, with `python -m my_app.app --backend qt`, so that Python finds t
 - **One minor version.** The renderers' base classes are not in the API and can change in any
   release. Pin ComposeUI to one minor version, such as `composeui>=0.8,<0.9`.
 
+### Put views in a widget of your own
+
+A widget of your own can also hold views of ComposeUI. For example, a dashboard shows a chart, a
+button and other views in cards, and each user moves to the top the card that they look at most. The
+views are ComposeUI's, and the cards are yours.
+
+A script of a [`WebWidget`](../user-guide/javascript-widgets.md) can't hold views: write a web
+renderer class. [Add scripts to a web renderer](#add-scripts-to-a-web-renderer) explains its files,
+its root tag, its custom element and the event that it posts.
+
+![Clicks on Measure add bars to the chart. Move to top puts a card above the other, and Measure still adds bars](../images/guide/web-board-web.gif)
+
+This board has two cards: a chart of a pump's pressure, and a button that adds a measurement to it.
+"Move to top" puts a card above the other. The app is in
+`my_app/board.py`:
+
+```python
+import random
+from typing import List, Tuple
+
+import attrs
+
+import composeui as cui
+
+
+@cui.define_view(renderer_key="my_app.board", web="my_app.web_widgets:WebBoard")
+class BoardView(cui.VerticalView):
+    """Views in cards that the user puts in order."""
+
+    titles: Tuple[str, ...] = ("Pump pressure", "New measurement")
+    order: List[int] = attrs.field(factory=list)
+    chart: cui.ChartView = cui.child(cui.ChartView, y=cui.Axis("Pressure", unit="kPa"))
+    measure: cui.ButtonView = cui.child(cui.ButtonView, text="Measure")
+
+
+@cui.define_view
+class BoardMainView(cui.MainView):
+    board: BoardView = cui.child(BoardView)
+    pressures: List[float] = attrs.field(factory=lambda: [3.0, 6.0])
+
+    def __attrs_post_init__(self) -> None:
+        super().__attrs_post_init__()
+        self.board.measure.clicked.connect(self.add_pressure)
+        self.show_pressures()
+
+    def add_pressure(self) -> None:
+        self.pressures = [*self.pressures, random.randint(2, 9)]  # an example of a measurement
+        self.show_pressures()
+
+    def show_pressures(self) -> None:
+        self.board.chart.categories = [str(i + 1) for i in range(len(self.pressures))]
+        self.board.chart.series = [cui.Series.bars("Pump", self.pressures)]
+```
+
+The renderer writes the HTML of each view in a card with its title, in the order of `order`. In
+`my_app/web_widgets.py`:
+
+```python
+from collections.abc import Mapping
+from pathlib import Path
+from typing import Any
+
+from markupsafe import Markup
+from typing_extensions import override
+
+from composeui.webcore.markup import Html
+from composeui.webcore.pagefiles import WebFiles
+from composeui.webcore.webrenderer import WebRenderer
+from my_app.board import BoardView
+
+
+class WebBoard(WebRenderer[BoardView]):
+    _role = "board"
+    page_files = WebFiles(
+        folder=Path(__file__).parent / "static",
+        scripts=("board.js",),
+        stylesheets=("board.css",),
+    )
+
+    def __init__(self, view: BoardView) -> None:
+        super().__init__(view)
+        self._refresh_dispatcher.update({"order": self._mark_dirty, "titles": self._mark_dirty})
+
+    @override
+    def render(self) -> None:
+        super().render()
+        self._adopt(self._view.children_views)
+
+    def _cards(self) -> dict[int, WebRenderer[Any]]:
+        """Get the renderer of each view that has a card, by the view's position."""
+        renderers = [view.renderer for view in self._view.children_views]
+        return {
+            index: renderer
+            for index, renderer in enumerate(renderers)
+            # the page draws a dialog itself
+            if isinstance(renderer, WebRenderer) and not renderer.is_drawn_apart
+        }
+
+    @override
+    def to_html(self, *, oob: bool = False) -> Markup:
+        cards = self._cards()
+        order = self._view.order
+        shown = sorted(cards, key=lambda index: order.index(index) if index in order else len(order))
+        titles = dict(enumerate(self._view.titles))
+        disabled = Markup("" if self.is_enabled else " disabled")
+        return Html(
+            '<div {}><my-board><input type="hidden" name="order"'
+            ' hx-post="/_composeui/widget/{}" hx-trigger="board-moved"'
+            ' data-post-event hx-swap="none"{}><div>{}</div></my-board></div>'
+        ).format(
+            self._root_attributes(oob=oob),
+            self.widget_id,
+            disabled,
+            Markup("").join(
+                Html(
+                    '<section data-card="{}"><header><h2>{}</h2>'
+                    '<button type="button" class="btn btn-sm" data-move{}>Move to top</button>'
+                    "</header>{}</section>"
+                ).format(index, titles.get(index, ""), disabled, cards[index].to_html())
+                for index in shown
+            ),
+        )
+
+    @override
+    def dispatch(self, event: str, form: Mapping[str, str]) -> None:
+        order = form.get("order", "").split(",")
+        if event != "board-moved" or sorted(order) != sorted(str(index) for index in self._cards()):
+            super().dispatch(event, form)  # refuses the post
+        with self.stop_refresh():  # the page has moved the card already
+            self._view.order = [int(index) for index in order]
+```
+
+The script moves the card, then posts the new order:
+
+```javascript
+/* my_app/static/board.js */
+customElements.define("my-board", class extends HTMLElement {
+  connectedCallback() {
+    this.onclick = (event) => {
+      const button = event.target.closest("[data-move]");
+      // a click on another button of a card, or in a board that a card holds
+      if (button?.closest("my-board") !== this) return;
+      const card = button.closest("[data-card]");
+      const cards = card.parentElement;
+      cards.prepend(card);
+      button.focus();
+      const input = this.querySelector(":scope > input");
+      input.value = [...cards.children].map((child) => child.dataset.card).join(",");
+      input.dispatchEvent(new Event("board-moved"));
+    };
+  }
+});
+```
+
+```css
+/* my_app/static/board.css */
+my-board > div, my-board section { display: grid; gap: 1rem; }
+my-board section { border: 1px solid #8888; border-radius: 0.5rem; padding: 1rem; }
+my-board section > button { justify-self: start; }
+my-board section:has(> [hidden]) { display: none; } /* a view that the app hides */
+my-board header { display: flex; justify-content: space-between; align-items: center; }
+my-board h2 { font-weight: 600; }
+```
+
+- **The views work as elsewhere.** "Measure" still adds a bar to the chart after the user moves a
+  card: the page finds each view by its id, wherever the script put it.
+- **Call `_adopt` in `render`.** A view in a disabled board is then disabled too.
+- **Keep the user's order in a field.** The board shows it again after a reload of the page, and it
+  goes in a study. `stop_refresh` keeps the server from sending the board again, with every view in
+  it.
+- **Move the cards, don't copy them.** Two copies of a view would have the same id.
+- **Put a form row in a form.** A form row alone, such as `FormInputView`, has no card in this
+  example. A `FormView` that holds it has one.
+- **Mark the button that moves a card,** here with `data-move`. A view in a card can be a button
+  too, such as "Measure".
+- **Qt and Textual show the views one above the other,** as `BoardView` subclasses `VerticalView`.
+  They don't follow `order`.
+
 ## Add a widget from another package
 
 A package outside ComposeUI can add a view and its renderers without a change to ComposeUI. For
