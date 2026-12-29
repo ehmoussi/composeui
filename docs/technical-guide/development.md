@@ -182,7 +182,7 @@ rule for many inputs.
   size, about 16 for work that grows with its square. For work that must not grow, time it
   at 16 times the size (`factor=16`). Never compare a time with a fixed limit: a slow CI
   runner fails it. The other tests' workers disturb a short run less often than a long one:
-  `growth` makes the runs of both sizes about as long, and at least 50 ms, and gives the
+  `growth` makes the runs of both sizes about as long, and about 0.2 s or more, and gives the
   median of the ratios of 7 pairs of runs.
 - A property-based test, with [Hypothesis](https://hypothesis.readthedocs.io/), checks a
   rule for many inputs that Hypothesis makes. Use one when two implementations must agree,
