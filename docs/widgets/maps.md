@@ -26,6 +26,10 @@ class PickupsMainView(cui.MainView):
     )
 ```
 
+The [Uber pickups example](../../src/examples/uberpickups.py) shows more points in the same way:
+
+![Hundreds of blue points cover Manhattan and Brooklyn, over the streets](../images/guide/map-pickups-web.png)
+
 ## Coordinates, points, and viewport
 
 - **Coordinates.** `MapPoint(latitude=..., longitude=...)` takes degrees, as keyword
@@ -96,17 +100,23 @@ class TurbinesMainView(cui.MainView):
         title="Turbines",
         points=[
             cui.MapMarker(
-                latitude=52.4006, longitude=-0.9471, value=0.97, radius=6, text="Turbine 1: 97%"
+                latitude=52.4006, longitude=-0.9471, value=0.99, radius=9, text="Turbine 1: 99%"
             ),
             cui.MapMarker(
-                latitude=52.4026, longitude=-0.9495, value=0.91, radius=6, text="Turbine 2: 91%"
+                latitude=52.4026, longitude=-0.9495, value=0.91, radius=9, text="Turbine 2: 91%"
+            ),
+            cui.MapMarker(
+                latitude=52.4040, longitude=-0.9441, value=0.95, radius=9, text="Turbine 3: 95%"
             ),
         ],
+        point_opacity=1,
         color_scale=cui.ColorScale.sequential(low=0.9, high=1),
         legend_title="Availability",
         value_format="{:.0%}",
     )
 ```
+
+![Three turbines on a street map take their color from the legend of the availability](../images/guide/map-values-web.png)
 
 - **Values.** `value` is a finite number, or `None`. NaN, a dataframe's missing value, gives
   `None`. Infinity raises `ValueError`.
@@ -162,6 +172,7 @@ class Station:
 
 STATIONS = [
     Station("A12", "Louvre", 48.861, 2.336),
+    Station("B07", "Bastille", 48.853, 2.369),
     Station("C33", "Nation", 48.848, 2.396),
 ]
 
@@ -179,11 +190,13 @@ class StationsMainView(cui.MainView):
             cui.MapMarker(
                 latitude=station.latitude,
                 longitude=station.longitude,
+                radius=8,
                 text=station.name,
                 key=station.code,
             )
             for station in STATIONS
         ],
+        point_opacity=1,
     )
     table: cui.SourceTableView = cui.child(
         cui.SourceTableView, selection_mode=cui.SelectionMode.MULTIPLE
@@ -203,6 +216,8 @@ class StationsMainView(cui.MainView):
     def select_on_map(self) -> None:
         self.places.selected_keys = self.table.selected_ids
 ```
+
+![Bastille has a dark ring on the map, and its row is selected in the table](../images/guide/map-selection-web.png)
 
 - **Keys.** `key` is a text or an integer. Another type, such as a float, raises `TypeError`. The
   points that have the same key are selected together. The user cannot select a point without a
@@ -295,6 +310,11 @@ class DistrictsMainView(cui.MainView):
     def show_district(self, area: cui.MapArea) -> None:
         self.chosen.text = f"{area.text}: {area.value:.0f} bikes"
 ```
+
+The [Vélib' example](../../src/examples/velib.py) colors the 20 districts of Paris in this way.
+Here, the user selected one:
+
+![The districts of Paris are colored from light to dark red, and one has a thick dark outline](../images/guide/map-areas-web.png)
 
 - **The file.** `areas_of` takes the path of a file, or its content already read, as a `dict`. Each
   feature with a polygon gives an area, with its islands and its holes. `areas_of` leaves out the
@@ -389,7 +409,7 @@ ComposeUI has no offline street map yet, and no other tile server.
 
 | Qt | Web |
 | --- | --- |
-| ![Three site markers appear on a tile-free Qt map](../images/widgets/MapView-qt.png) | ![The same three markers appear on a tile-free browser map](../images/widgets/MapView-web.png) |
+| ![Four stations of Paris on a Qt map, colored by their bikes](../images/widgets/MapView-qt.png) | ![The same four stations on a map in the browser](../images/widgets/MapView-web.png) |
 
 The [Uber pickups example](../../src/examples/uberpickups.py) shows up to 10,000 pickups
 for the hour that a slider picks

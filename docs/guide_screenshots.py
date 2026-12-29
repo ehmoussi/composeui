@@ -7,7 +7,17 @@ from functools import partial
 from typing import TYPE_CHECKING
 
 import guide_examples as guide
-from screenshots import BACKENDS, IMAGES, Example, capture, configure_offscreen
+from screenshots import (
+    BACKENDS,
+    IMAGES,
+    Example,
+    capture,
+    configure_offscreen,
+    prepare_pickups,
+    prepare_velib,
+    setup_pickups,
+    setup_velib,
+)
 from widget_previews import (
     Preview,
     SampleForm,
@@ -17,6 +27,7 @@ from widget_previews import (
 )
 
 from composeui.core import view as views
+from examples import uberpickups, velib
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -260,6 +271,56 @@ def _study_tree() -> views.TreeView:
         ],
         expanded=[("Study 1",)],
     )
+
+
+def _map_examples(card: str) -> list[Example]:
+    figure = "figure:has([data-map])"  # the map alone, in its app
+    return [
+        Example(
+            "map-pickups",
+            uberpickups.UberPickupsMainView,
+            prepare_pickups,
+            uberpickups.UberPickupsModel,
+            setup_pickups,
+            backends=("web",),
+            window=(1200, 1300),
+            has_map=True,
+            web_target=figure,
+        ),
+        Example(
+            "map-values",
+            partial(guide.sample, "maps", "Points that carry data", "TurbinesMainView"),
+            backends=("web",),
+            window=(750, 800),
+            has_map=True,
+            web_target=card,
+        ),
+        Example(
+            "map-selection",
+            partial(
+                guide.sample,
+                "maps",
+                "Select points",
+                "StationsMainView",
+                setup=guide.select_station,
+            ),
+            backends=("web",),
+            window=(750, 900),
+            has_map=True,
+            web_target=card,
+        ),
+        Example(
+            "map-areas",
+            velib.VelibView,
+            prepare_velib,
+            services=(velib.velib,),
+            setup=setup_velib,
+            backends=("web",),
+            window=(1500, 1300),
+            has_map=True,
+            web_target=figure,
+        ),
+    ]
 
 
 def _documented_examples(card: str) -> list[Example]:
@@ -633,6 +694,7 @@ def _examples() -> list[Example]:
     }
     return [
         *_documented_examples(card),
+        *_map_examples(card),
         *[
             Example(
                 name,

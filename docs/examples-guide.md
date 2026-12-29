@@ -705,7 +705,7 @@ a user's file, and files that can't be read.
 
 [`gallery.py`](../src/examples/gallery.py) shows every public view of ComposeUI, a page per family,
 each view in a card above the code that makes it. Its views also make the screenshots of the
-[widget catalog](widgets.md).
+[widget catalog](widgets.md). The streets of its map need a network connection.
 
 From the repository root, select the extra for the backend you want to run.
 
