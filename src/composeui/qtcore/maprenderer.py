@@ -22,7 +22,7 @@ if TYPE_CHECKING:
     from collections.abc import Sequence
 
     from composeui.core._views.mapareas import MapArea, MapKey
-    from composeui.core._views.mapbackground import TileServer
+    from composeui.core._views.mapbackground import MapBackground
     from composeui.core._views.tables import SelectionMode
     from composeui.core.colorscale import ColorScale
     from composeui.core.signal import Signal, SignalNoArgs
@@ -46,7 +46,7 @@ class MapViewLike(ViewLike, Protocol):
     selected_keys: Sequence[MapKey]
     point_opacity: float
     height: int
-    background: TileServer | None
+    background: MapBackground | None
     user_agent: str
     clicked: Signal[float, float]
     viewport_changed: SignalNoArgs
@@ -97,6 +97,7 @@ class QtMapRenderer(QtWidgetRenderer[MapViewLike, QMap]):
             self._connect(widget.viewport_moved, self._viewport_moved)
             self._connect(widget.clicked, self._clicked)
             self._connect(widget.map.resized, self._resize)
+            self._connect(widget.left_component, self._configure_late)
             self.refresh()
 
     @staticmethod
@@ -253,7 +254,7 @@ class QtMapRenderer(QtWidgetRenderer[MapViewLike, QMap]):
             self._refresh_height(self._view, widget, self._view.height)
 
     def _configure(
-        self, view: MapViewLike, widget: QMap, user_agent: str, background: TileServer | None
+        self, view: MapViewLike, widget: QMap, user_agent: str, background: MapBackground | None
     ) -> None:
         if not widget.configure(user_agent, background):
             return
@@ -268,12 +269,17 @@ class QtMapRenderer(QtWidgetRenderer[MapViewLike, QMap]):
         self._refresh_area_opacity(view, widget, view.area_opacity)
 
     def _refresh_background(
-        self, view: MapViewLike, widget: QMap, value: TileServer | None
+        self, view: MapViewLike, widget: QMap, value: MapBackground | None
     ) -> None:
         self._configure(view, widget, view.user_agent, value)
 
     def _refresh_user_agent(self, view: MapViewLike, widget: QMap, value: str) -> None:
         self._configure(view, widget, value, view.background)
+
+    def _configure_late(self) -> None:
+        widget = self._rendered_object
+        assert widget is not None
+        self._configure(self._view, widget, self._view.user_agent, self._view.background)
 
     def _clicked(self, latitude: float, longitude: float, index: int) -> None:
         self._view.click_at(latitude, longitude, None if index < 0 else self._view.points[index])

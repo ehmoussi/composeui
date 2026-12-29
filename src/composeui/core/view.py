@@ -232,7 +232,12 @@ from composeui.core._views.main import (
     MainView,
 )
 from composeui.core._views.mapareas import MapArea, MapKey
-from composeui.core._views.mapbackground import OPEN_STREET_MAP, TileServer
+from composeui.core._views.mapbackground import (
+    OPEN_STREET_MAP,
+    CountryOutlines,
+    MapBackground,
+    TileServer,
+)
 from composeui.core._views.meshes import (
     CameraPreset,
     CameraSide,
@@ -333,6 +338,7 @@ __all__ = [
     "ComboBoxView",
     "ConsoleView",
     "ContentDialogView",
+    "CountryOutlines",
     "Crumb",
     "DateInputMixin",
     "DateInputView",
@@ -426,6 +432,7 @@ __all__ = [
     "LogView",
     "MainView",
     "MapArea",
+    "MapBackground",
     "MapKey",
     "MapMarker",
     "MapPoint",

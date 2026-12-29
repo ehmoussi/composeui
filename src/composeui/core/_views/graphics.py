@@ -47,7 +47,7 @@ from composeui.core._views.mapareas import (
     mercator_latitude,
     mercator_y,
 )
-from composeui.core._views.mapbackground import OPEN_STREET_MAP, TileServer
+from composeui.core._views.mapbackground import OPEN_STREET_MAP, MapBackground
 from composeui.core._views.tables import SelectionMode
 from composeui.core.colorscale import ColorScale
 from composeui.core.signal import Signal, SignalNoArgs
@@ -229,7 +229,7 @@ def _span_around(ranges: Sequence[tuple[float, float]], center: float) -> float:
 
 @define_view
 class MapView(EnlargeMixin, View):
-    """An interactive street map with geographic points and areas drawn over its tiles.
+    """An interactive map of points and areas, over the streets or over the countries.
 
     Qt uses Qt Location, and the web uses deck.gl. Textual does not render this view.
     With ``center=None`` and ``zoom=None``, the map fits its points and areas and follows new data
@@ -395,9 +395,11 @@ class MapView(EnlargeMixin, View):
         metadata={OMIT: True},
     )
     height: int = attrs.field(default=400, validator=attrs.validators.ge(1), metadata={OMIT: True})
-    #: what the map draws under its areas and points: the tiles of a server; None: nothing, without
-    #: any network request
-    background: Optional[TileServer] = attrs.field(default=OPEN_STREET_MAP, metadata={OMIT: True})
+    #: what the map draws under its areas and points: the tiles of a server, or the countries,
+    #: without any network request; None: nothing
+    background: Optional[MapBackground] = attrs.field(
+        default=OPEN_STREET_MAP, metadata={OMIT: True}
+    )
     #: identifies the native app to the tile server; the web uses the browser's identity
     user_agent: str = attrs.field(
         default="ComposeUI (+https://github.com/ehmoussi/composeui)", metadata={OMIT: True}

@@ -14,11 +14,14 @@ from composeui.core._views.graphics import (
     map_marks,
     selected_indexes,
 )
+from composeui.core._views.mapareas import area_at
+from composeui.core._views.mapbackground import country_polygons
 from composeui.core.colorscale import ColorScale, LogSpacing
 from composeui.core.model import InvalidStateError
 from composeui.core.registry import RendererType
 from composeui.core.view import (
     OPEN_STREET_MAP,
+    MapArea,
     MapMarker,
     MapPoint,
     MapView,
@@ -372,6 +375,14 @@ def test_a_tile_server_names_the_site_that_the_app_agrees_to() -> None:
     )
     assert server.site == "http://tiles.example.org:8080"
     assert PageNeeds(data_from=[server.site]).data_from == (server.site,)
+
+
+def test_the_countries_of_a_map_hold_the_land_and_not_the_sea() -> None:
+    land = MapArea(polygons=country_polygons())
+    paris, chukotka, atlantic = (48.86, 2.35), (67.5, -179), (40, -40)
+    assert area_at([land], *paris) == 0
+    assert area_at([land], *chukotka) == 0  # past the date line
+    assert area_at([land], *atlantic) is None
 
 
 def test_an_attribution_opens_only_a_page_of_the_web() -> None:

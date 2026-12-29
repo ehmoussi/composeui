@@ -19,6 +19,8 @@ Item {
     property var areaTexts: []
     // where the areas are painted, under the points
     property alias areasPlace: areasPlace
+    // where the countries are painted, under the tiles
+    property alias countriesPlace: countriesPlace
     // the text of the point, or of the area, under the pointer, shown beside it; "": none
     property string hoveredText: ""
     // where each point was drawn last, in pixels, its radius and its text: what the pointer is
@@ -120,6 +122,10 @@ Item {
         moved()
     }
 
+    Item {
+        id: countriesPlace
+        anchors.fill: parent
+    }
     Map {
         id: map
         center: QtPositioning.coordinate(root.latitude, root.longitude)
