@@ -460,9 +460,11 @@ ComposeUI has no offline street map yet, and no other tile server.
   world shows the world again on each side, with its points and its areas. The legends of the values
   are HTML under the map. The browser needs WebGL2. New points or areas replace the old ones in the
   map shown, which keeps its tiles: it fits them, or keeps the viewport of the user. They also let
-  the user finish a move of the map. The server sends all the points, and the colors and texts of
-  the areas, at each change, but not for a new selection. It sends the outlines of the areas only
-  when they change. For a hexagon, it sends the number of its cell, from which the page computes the
+  the user finish a move of the map. The server sends the places of the points, their colors,
+  radii and texts, and the outlines of the areas, each only when they change. So a new
+  `point_opacity` sends no point, and new values at the same places do not send the places again.
+  The server sends the colors and texts of the areas at each change, but not for a new selection.
+  For a hexagon, it sends the number of its cell, from which the page computes the
   corners.
 - **Textual** does not show a `MapView`. The other views of the app still show.
 

@@ -19,6 +19,7 @@ pytest.importorskip("starlette")
 pytest.importorskip("httpx2" if sys.version_info >= (3, 11) else "httpx")
 
 from composeui.core._views import meshes
+from composeui.core._views.graphics import MapMarks, map_marks
 from composeui.core.chartcolors import SERIES_COLORS
 from composeui.core.colorscale import ColorScale, SymlogSpacing
 from composeui.core.hexagons import HexagonGrid
@@ -49,6 +50,7 @@ from composeui.core.view import (
 )
 from composeui.webcore._renderers import graphics
 from composeui.webcore.order import LOST_HEADER, PAGE_HEADER, SHOWN_HEADER
+from composeui.webcore.rendertarget import call_in_session
 from composeui.webcore.session import WebSession
 from composeui.webcore.webapplication import WebApplication
 from tests.leftpages import LeftPagesMainView
@@ -56,6 +58,7 @@ from tests.maps import (
     HEXAGON,
     HEXAGONS,
     AreasMapMainView,
+    ColoredMapMainView,
     HexagonsMapMainView,
     MapMainView,
     SelectingMapMainView,
@@ -65,7 +68,7 @@ from tests.skinnedmesh import skinned_cubes
 from tests.webcore.support import _Browser, _element, _find, _session_of, _show_pages, _widget_id
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Iterator
+    from collections.abc import Callable, Iterator, Sequence
 
     if sys.version_info >= (3, 11):
         import httpx2 as httpx
@@ -88,7 +91,7 @@ def test_map_http_updates_events_and_tile_attribution() -> None:
         data_map = attributes["data-map"]
         assert data_map is not None
         spec = json.loads(data_map)
-        assert spec["points"] == [[-73.98, 40.73]]
+        assert _map_part(response.text, widget, "places")[0] == [[-73.98, 40.73]]
         assert spec["tiles"] is False
         move = {"event": "viewport", "number": str(spec["number"]), "zoom": "12"}
         assert "OpenStreetMap contributors" not in figure.text
@@ -113,6 +116,21 @@ def test_map_http_updates_events_and_tile_attribution() -> None:
         response = client.get("/")
         assert "© OpenStreetMap contributors" in response.text
         assert 'href="https://www.openstreetmap.org/copyright"' in response.text
+
+
+def _map_part(text: str, widget: str, name: str) -> tuple[Any, int]:
+    """Get a part of the map that `text` brings, such as its points' places, and its number."""
+    attributes = _element(text, f"{widget}-{name}").attributes
+    return json.loads(attributes["data-content"] or ""), int(attributes["data-number"] or "")
+
+
+def _parts_in(text: str, widget: str) -> set[str]:
+    """Get the names of the parts of the map that `text` brings."""
+    return {
+        name
+        for name in ("outlines", "places", "marks")
+        if _find(text, f"{widget}-{name}") is not None
+    }
 
 
 def _map_spec(text: str, widget: str) -> dict[str, Any]:
@@ -236,12 +254,63 @@ def test_a_map_built_again_never_gives_its_outlines_a_number_that_another_tab_ha
     assert places.renderer is None
     places.areas = places.areas[1:]  # while the page is freed
     text = _show_pages(session, "places")
-    assert _outlines(text, widget)[1] == _map_spec(text, widget)["outlines"]
+    assert _outlines(text, widget)[1] == _map_spec(text, widget)["parts"]["outlines"]
     number = _outlines(text, widget)[1]
     assert number not in numbers
     _show_pages(session, "other", "more")
     assert places.renderer is None
     assert _outlines(_show_pages(session, "places"), widget)[1] == number  # the same outlines
+    session.close()
+
+
+def test_a_map_built_again_numbers_the_points_changed_while_its_page_was_freed() -> None:
+    main_view = _LeftMapMainView()
+    places = main_view.router.places.map
+    session = WebSession(main_view, kept_pages=1)
+    widget = _widget_id(places.renderer)
+    places.points = [MapMarker(latitude=48.86, longitude=2.35, value=1)]
+    old = _map_spec(session.page_html(), widget)["parts"]
+
+    _show_pages(session, "other", "more")
+    assert places.renderer is None
+    places.points = _revalued(places.points)  # while the page is freed
+    marks = _map_spec(_show_pages(session, "places"), widget)["parts"]
+    assert marks == old  # one value alone takes the same color
+    _show_pages(session, "other", "more")
+    assert places.renderer is None
+    places.points = [*places.points, *_shifted(places.points)]
+    new = _map_spec(_show_pages(session, "places"), widget)["parts"]
+    assert new["places"] != old["places"]
+    assert new["marks"] != old["marks"]
+    assert new["outlines"] == old["outlines"]
+    session.close()
+
+
+def test_a_map_on_a_page_not_shown_reads_its_new_points_only_once_shown(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    read: list[int] = []
+
+    def count_marks(points: Sequence[MapPoint], scale: ColorScale) -> MapMarks:
+        read.append(len(points))
+        return map_marks(points, scale)
+
+    monkeypatch.setattr(graphics, "map_marks", count_marks)
+    main_view = _LeftMapMainView()
+    places = main_view.router.places.map
+    session = WebSession(main_view, kept_pages=3)
+    widget = _widget_id(places.renderer)
+    session.page_html()
+    _show_pages(session, "other")
+    read.clear()
+    points = [MapMarker(latitude=48.86, longitude=2.35, value=1)] * 7
+    call_in_session(session, lambda: setattr(places, "points", points))  # as a job does
+    session.poll_jobs()
+    assert places.renderer is not None
+    assert read == []
+    text = _show_pages(session, "places")
+    assert read == [7]
+    assert len(_map_part(text, widget, "places")[0]) == 7
     session.close()
 
 
@@ -262,9 +331,11 @@ def test_map_sends_its_points_colors_radii_and_texts_and_shows_the_legend() -> N
         widget = _widget_id(view.map.renderer)
         spec = _map_spec(response.text, widget)
         # gray: a point without a value among others with one
-        assert spec["colors"] == ["#000000", "#ffffff", "#9ca3af"]
-        assert spec["radii"] == [8, 3, 3]
-        assert spec["texts"] == ["Deep", "", ""]
+        assert _map_part(response.text, widget, "marks")[0] == {
+            "colors": ["#000000", "#ffffff", "#9ca3af"],
+            "radii": [8, 3, 3],
+            "texts": ["Deep", "", ""],
+        }
         assert spec["opacity"] == 0.8
         figure = _element(response.text, widget)
         assert any("data-map-legend" in attrs for _tag, attrs in figure.descendants)
@@ -272,15 +343,13 @@ def test_map_sends_its_points_colors_radii_and_texts_and_shows_the_legend() -> N
         assert "10 km" in figure.text
         assert "30 km" in figure.text
         view.map.points = [MapMarker(latitude=40.73, longitude=-73.98, value=1)]
-        spec = _map_spec(client.get("/").text, widget)
-        assert (spec["colors"], spec["radii"], spec["texts"]) == (["#808080"], None, None)
+        marks, _number = _map_part(client.get("/").text, widget, "marks")
+        assert marks == {"colors": ["#808080"], "radii": None, "texts": None}
         view.map.points = [MapPoint(latitude=40.73, longitude=-73.98)]
         response = client.get("/")
         figure = _element(response.text, widget)
-        spec = _map_spec(response.text, widget)
-        assert spec["colors"] is None
-        assert spec["radii"] is None
-        assert spec["texts"] is None
+        marks, _number = _map_part(response.text, widget, "marks")
+        assert marks == {"colors": None, "radii": None, "texts": None}
         assert not any("data-map-legend" in attrs for _tag, attrs in figure.descendants)
         assert "Depth (km)" not in figure.text
 
@@ -342,7 +411,7 @@ def test_a_click_on_a_point_selects_it_and_sends_the_selection_alone() -> None:
         text = client.get("/").text
         widget = _widget_id(view.map.renderer)
         assert _selected_indexes(text, widget) == []
-        longitude, latitude = _map_spec(text, widget)["points"][2]
+        longitude, latitude = _map_part(text, widget, "places")[0][2]
         click = {"event": "click", "latitude": "48.861", "longitude": "2.36", "point": "2"}
         click |= {"point_latitude": str(latitude), "point_longitude": str(longitude)}
         text = client.post(f"/_composeui/widget/{widget}", data=click).text
@@ -354,7 +423,7 @@ def test_a_click_on_a_point_selects_it_and_sends_the_selection_alone() -> None:
         view.map.clicked.connect(drop_the_first)
         beside = {"event": "click", "latitude": "48.9", "longitude": "2.4"}
         text = client.post(f"/_composeui/widget/{widget}", data=beside).text
-        assert len(_map_spec(text, widget)["points"]) == 3
+        assert len(_map_part(text, widget, "places")[0]) == 3
         assert _selected_indexes(text, widget) == [1]
 
 
@@ -394,14 +463,14 @@ def test_a_map_sends_its_areas_apart_from_its_points_with_a_legend_of_their_own(
         widget = _widget_id(view.map.renderer)
         spec = _map_spec(text, widget)
         outlines, number = _outlines(text, widget)
-        assert spec["outlines"] == number
+        assert spec["parts"]["outlines"] == number
         # the island of the first area, and its hole
         assert [[len(polygon) for polygon in area] for area in outlines] == [[2, 1], [1], [1]]
         assert outlines[1][0][0][0] == list(view.map.areas[1].polygons.pieces[0][0][0])
         assert spec["area_colors"] == ["#ff0000", "#00ff00", "#9ca3af"]
         assert spec["area_texts"] == ["<b>West</b>", "East", ""]
         assert spec["area_opacity"] == 0.4
-        assert spec["colors"] is None  # the point stays blue
+        assert _map_part(text, widget, "marks")[0]["colors"] is None  # the point stays blue
         assert text.count("data-map-legend") == 1
         assert "Bikes" in _element(text, widget).text
         view.map.points = [MapMarker(latitude=48.86, longitude=2.35, value=3)]
@@ -418,8 +487,8 @@ def test_a_map_sends_its_areas_apart_from_its_points_with_a_legend_of_their_own(
 
 
 def _outlines(text: str, widget: str) -> tuple[list[Any], int]:
-    attributes = _element(text, f"{widget}-outlines").attributes
-    return json.loads(attributes["data-map-outlines"] or ""), int(attributes["data-number"] or "")
+    content, number = _map_part(text, widget, "outlines")
+    return content["areas"], number
 
 
 def test_a_map_sends_its_hexagons_by_their_numbers_and_the_others_by_their_corners() -> None:
@@ -438,9 +507,7 @@ def test_a_map_sends_its_hexagons_by_their_numbers_and_the_others_by_their_corne
         text = client.get("/").text
         widget = _widget_id(view.map.renderer)
         outlines, _number = _outlines(text, widget)
-        assert _element(text, f"{widget}-outlines").attributes["data-columns"] == str(
-            HEXAGONS.columns
-        )
+        assert _map_part(text, widget, "outlines")[0]["columns"] == HEXAGONS.columns
         assert outlines[:2] == [HEXAGON, HEXAGON + 1]
         # each polygon by its corners
         assert [[len(ring) for (ring,) in area] for area in outlines[2:]] == [[4, 4], [6], [4]]
@@ -462,16 +529,89 @@ def test_new_values_of_the_areas_leave_out_their_outlines_and_new_areas_bring_th
         text = click(view.swap)
         spec = _map_spec(text, widget)
         assert spec["area_colors"] == ["#00ff00", "#ff0000", "#9ca3af"]
-        assert spec["outlines"] == number
+        assert spec["parts"]["outlines"] == number
         assert _find(text, f"{widget}-outlines") is None
 
         text = click(view.turn)
         turned, next_number = _outlines(text, widget)
         assert turned == outlines[::-1]
-        assert _map_spec(text, widget)["outlines"] == next_number != number
+        assert _map_spec(text, widget)["parts"]["outlines"] == next_number != number
         assert _find(click(view.swap), f"{widget}-outlines") is None
         view.map.areas = view.map.areas[:1]
         assert len(_outlines(client.get("/").text, widget)[0]) == 1
+
+
+def _shifted(points: Sequence[MapPoint]) -> list[MapPoint]:
+    return [attrs.evolve(point, latitude=point.latitude + 0.01) for point in points]
+
+
+def _named(points: Sequence[MapPoint]) -> list[MapPoint]:
+    return [attrs.evolve(point, key="a") for point in points if isinstance(point, MapMarker)]
+
+
+def _revalued(points: Sequence[MapPoint]) -> list[MapPoint]:
+    return [attrs.evolve(point, value=5) for point in points if isinstance(point, MapMarker)]
+
+
+@pytest.mark.parametrize(
+    ("change", "parts"),
+    [
+        (lambda view: setattr(view, "point_opacity", 0.2), set()),
+        (lambda view: setattr(view, "title", "Depths of today"), set()),
+        (lambda view: setattr(view, "points", _named(view.points)), set()),
+        (lambda view: setattr(view, "points", _revalued(view.points)), {"marks"}),
+        (lambda view: setattr(view, "color_scale", ColorScale(("#000000", "#ffffff"))), {"marks"}),
+        (lambda view: setattr(view, "points", _shifted(view.points)), {"places"}),
+        (lambda view: setattr(view, "points", view.points[:1]), {"places", "marks"}),
+    ],
+    ids=["opacity", "title", "keys", "values", "scale", "places", "fewer"],
+)
+def test_a_change_of_a_map_brings_only_the_part_of_its_points_that_it_changes(
+    change: Callable[[MapView], None], parts: set[str]
+) -> None:
+    view = ColoredMapMainView()
+    view.map.clicked.connect(lambda: change(view.map))
+    app = WebApplication(build_main_view=lambda: view)
+    with _Browser(app.create_starlette_app()) as client:
+        first = client.get("/").text
+        widget = _widget_id(view.map.renderer)
+        assert _parts_in(first, widget) == {"outlines", "places", "marks"}
+        old = _map_spec(first, widget)["parts"]
+        data = {"event": "click", "latitude": "0", "longitude": "0"}
+        text = client.post(f"/_composeui/widget/{widget}", data=data).text
+        assert _parts_in(text, widget) == parts
+        # each part's number changes with it alone
+        new = _map_spec(text, widget)["parts"]
+        assert {name for name, number in new.items() if number != old[name]} == parts
+        assert all(_map_part(text, widget, name)[1] == new[name] for name in parts)
+        page = client.get("/").text
+        assert _map_part(page, widget, "places")[0] == [
+            [point.longitude, point.latitude] for point in view.map.points
+        ]
+        assert len(_map_part(page, widget, "marks")[0]["colors"]) == len(view.map.points)
+
+
+def test_new_values_at_the_same_places_change_the_legend_and_not_the_fit() -> None:
+    view = ColoredMapMainView()
+    view.map.center = view.map.zoom = None
+    changes = [_revalued, _shifted]
+    view.map.clicked.connect(lambda: setattr(view.map, "points", changes.pop(0)(view.map.points)))
+    app = WebApplication(build_main_view=lambda: view)
+    with _Browser(app.create_starlette_app()) as client:
+        first = client.get("/").text
+        widget = _widget_id(view.map.renderer)
+
+        def click() -> str:
+            url = f"/_composeui/widget/{widget}"
+            data = {"event": "click", "latitude": "0", "longitude": "0"}
+            response: httpx.Response = client.post(url, data=data)
+            return response.text
+
+        fitted = _map_spec(first, widget)["latitude"]
+        text = click()
+        assert _map_spec(text, widget)["latitude"] == fitted
+        assert "5" in _element(text, widget).text
+        assert _map_spec(click(), widget)["latitude"] == pytest.approx(fitted + 0.01, abs=1e-4)
 
 
 def test_a_new_count_of_the_same_hexagons_leaves_out_their_outlines() -> None:
@@ -497,12 +637,12 @@ def test_a_new_count_of_the_same_hexagons_leaves_out_their_outlines() -> None:
 
         text = click()
         assert _map_spec(text, widget)["area_colors"] == ["#ff0000", "#00ff00"]
-        assert _map_spec(text, widget)["outlines"] == number
+        assert _map_spec(text, widget)["parts"]["outlines"] == number
         assert _find(text, f"{widget}-outlines") is None
         assert _outlines(click(), widget)[1] != number
 
 
-def test_the_answer_after_a_lost_one_brings_the_outlines_it_brought_but_not_the_others() -> None:
+def test_the_answer_after_a_lost_one_brings_the_parts_it_brought_but_not_the_others() -> None:
     view = AreasMapMainView()
     app = WebApplication(build_main_view=lambda: view)
     with _Browser(app.create_starlette_app()) as client:
@@ -517,25 +657,31 @@ def test_the_answer_after_a_lost_one_brings_the_outlines_it_brought_but_not_the_
 
         click(view.turn, "0", "")
         text = click(view.swap, "1", "1")
-        assert _map_spec(text, widget)["outlines"] == _outlines(text, widget)[1]
+        assert _map_spec(text, widget)["parts"]["outlines"] == _outlines(text, widget)[1]
         text = click(view.swap, "2", "")
         assert _find(text, f"{widget}-outlines") is None
         text = click(view.swap, "3", "3")
         assert _find(text, f"{widget}-outlines") is None
+        # nor does the points' part, which only the answer that changed it brings
+        view.map.points = _shifted(view.map.points)
+        assert _parts_in(click(view.swap, "4", ""), widget) == {"places"}
+        assert _parts_in(click(view.swap, "5", "5"), widget) == {"places"}
+        assert _parts_in(click(view.swap, "6", ""), widget) == set()
         # a page that the server forgot can have lost anything
         text = click(view.swap, "3", "3", page="b")
-        assert _map_spec(text, widget)["outlines"] == _outlines(text, widget)[1]
+        assert _map_spec(text, widget)["parts"]["outlines"] == _outlines(text, widget)[1]
 
 
-def test_a_map_sends_its_outlines_to_a_page_that_asks_also_when_disabled() -> None:
+def test_a_map_sends_its_parts_to_a_page_that_asks_also_when_disabled() -> None:
     view = AreasMapMainView()
     view.map.is_enabled = False
     app = WebApplication(build_main_view=lambda: view)
     with _Browser(app.create_starlette_app()) as client:
         shown = client.get("/").text
         widget = _widget_id(view.map.renderer)
-        text = client.post(f"/_composeui/widget/{widget}", data={"event": "areas"}).text
-        assert _outlines(text, widget) == _outlines(shown, widget)
+        text = client.post(f"/_composeui/widget/{widget}", data={"event": "parts"}).text
+        for part in ("outlines", "places", "marks"):
+            assert _map_part(text, widget, part) == _map_part(shown, widget, part)
 
 
 def test_a_map_without_a_center_fits_its_areas() -> None:
@@ -546,6 +692,15 @@ def test_a_map_without_a_center_fits_its_areas() -> None:
         spec = _map_spec(client.get("/").text, _widget_id(view.renderer))
         assert spec["longitude"] == pytest.approx(15)
         assert spec["span"][0] == pytest.approx(10 / 360)
+        # again for other areas, then around the center that the app gives
+        view.areas = [MapArea(polygons=[[[(40, 0), (60, 0), (60, 10), (40, 10)]]])]
+        spec = _map_spec(client.get("/").text, _widget_id(view.renderer))
+        assert spec["longitude"] == pytest.approx(50)
+        assert spec["span"][0] == pytest.approx(20 / 360)
+        view.center = MapPoint(latitude=5, longitude=40)
+        spec = _map_spec(client.get("/").text, _widget_id(view.renderer))
+        assert spec["longitude"] == 40
+        assert spec["span"][0] == pytest.approx(40 / 360)
 
 
 def test_a_click_on_an_area_selects_it_and_sends_the_selection_alone() -> None:

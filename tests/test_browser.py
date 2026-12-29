@@ -230,6 +230,7 @@ from tests.leftpages import LeftPagesMainView
 from tests.links import LinksMainView
 from tests.listview import PIPES, PipesMainView
 from tests.maps import (
+    PIXELS_PER_DEGREE,
     AreasMapMainView,
     AutoMapMainView,
     ChangingMapMainView,
@@ -1239,7 +1240,7 @@ def test_a_map_draws_its_areas_under_its_points_and_a_click_selects_one(browser:
             _wait_for_color(canvas, right, color)
         hover(-80, "<b>West</b>")
         # the map kept its outlines: it asked for none
-        assert not any("event=areas" in post for post in posts)
+        assert not any("event=parts" in post for post in posts)
         assert drawn.evaluate("canvas => canvas.isConnected")
 
 
@@ -1270,7 +1271,7 @@ def test_a_map_asks_for_the_outlines_that_another_tab_of_its_session_got(browser
             page.get_by_role("button", name="Turn the areas").click()
         other.bring_to_front()
         canvas = other.get_by_role("region", name="Districts").locator("canvas")
-        with other.expect_request(lambda request: "event=areas" in (request.post_data or "")):
+        with other.expect_request(lambda request: "event=parts" in (request.post_data or "")):
             other.get_by_role("button", name="Swap the values").click()
         _wait_for_color(canvas, 80, (255, 0, 0))
         _wait_for_color(canvas, -80, (0, 255, 0))
@@ -1298,7 +1299,7 @@ def test_a_map_whose_values_go_on_changing_still_asks_for_its_outlines(browser: 
         swap()
         other.clock.run_for(600)
         swap()  # less than the wait since the first one
-        with other.expect_request(lambda request: "event=areas" in (request.post_data or "")):
+        with other.expect_request(lambda request: "event=parts" in (request.post_data or "")):
             other.clock.run_for(600)
 
 
@@ -1574,7 +1575,8 @@ def test_new_points_keep_the_selected_one_in_its_ring(changing_map_page: Page) -
     page.mouse.click(*_middle_of(region))
     _eventually(is_ringed)
     _press_and_wait(page, "Add Paris first")
-    expect(region).to_have_attribute("data-map", re.compile("48.86"))
+    places = page.locator("[data-map-part='places']")
+    expect(places).to_have_attribute("data-content", re.compile(r"48\.86"))
     _eventually(is_ringed)
     _shows_red(canvas)()
 
@@ -1588,6 +1590,104 @@ def test_the_text_of_a_map_s_point_goes_with_the_point(changing_map_page: Page) 
     with _posted(page):
         page.keyboard.press("Enter")
     expect(text).to_be_hidden()
+
+
+def test_new_values_and_opacity_of_a_map_keep_its_points_where_they_are(
+    changing_map_page: Page,
+) -> None:
+    page = changing_map_page
+    region = page.get_by_role("region", name="Depths")
+    canvas = region.locator("canvas")
+    posts: list[str] = []
+    page.on("request", lambda request: posts.append(request.post_data or ""))
+    places = page.locator("[data-map-part='places']").element_handle()
+    _wait_for_color(canvas, 0, (255, 0, 0))
+    _wait_for_color(canvas, 12, (255, 0, 0))
+
+    _press_and_wait(page, "Invert the values")
+    _wait_for_color(canvas, 0, (0, 255, 0))
+    _wait_for_color(canvas, 12, (229, 231, 235))  # its radius is smaller too: the map's gray
+    x, y = _middle_of(region)
+    page.mouse.move(x, y)
+    expect(region.locator(".deck-tooltip")).to_have_text("Inverted")
+    _press_and_wait(page, "Faint points")
+    _wait_for_color(canvas, 0, (114, 243, 117))  # half of the green over the gray
+
+    # the page kept the element of the places, and asked for no part
+    assert places.evaluate("part => part.isConnected")
+    assert not any("event=parts" in post for post in posts)
+
+
+@pytest.mark.parametrize(
+    ("change", "right", "color"),
+    [
+        # half of each color over the map's gray
+        ("Invert the values", 60, (114, 243, 117)),
+        ("Shift the points", 160, (242, 115, 117)),
+    ],
+    ids=["marks", "places"],
+)
+def test_a_map_asks_for_the_part_of_its_points_that_another_tab_of_its_session_got(
+    browser: Browser, change: str, right: int, color: tuple[int, int, int]
+) -> None:
+    view = ChangingMapMainView()
+    view.map.center = MapPoint(latitude=0, longitude=0)
+    view.map.points = [
+        MapMarker(latitude=0, longitude=60 / PIXELS_PER_DEGREE, value=0, radius=16),
+        MapMarker(latitude=0, longitude=-60 / PIXELS_PER_DEGREE, value=1, key="selected"),
+    ]
+    view.map.selected_keys = ["selected"]
+    app = WebApplication(build_main_view=lambda: view).create_starlette_app()
+    held: list[Route] = []
+
+    def is_ask(request: PageRequest) -> bool:
+        return "event=parts" in (request.post_data or "")
+
+    def hold_the_ask(route: Route) -> None:
+        if is_ask(route.request):
+            held.append(route)
+        else:
+            route.continue_()
+
+    with _serve(app) as url, browser.new_context(base_url=url) as context:
+        page, other = context.new_page(), context.new_page()
+        for tab in (page, other):
+            tab.goto("/")
+            expect(tab.get_by_role("region", name="Depths")).to_have_attribute("aria-busy", "false")
+        _press_and_wait(page, change)
+        other.bring_to_front()
+        canvas = other.get_by_role("region", name="Depths").locator("canvas")
+        _wait_for_color(canvas, 60, (255, 0, 0))
+        other.route("**/_composeui/widget/**", hold_the_ask)
+        with other.expect_request(is_ask):
+            other.get_by_role("button", name="Faint points").click()
+        # until then, no point in another color, and no ring at the place that none has
+        _wait_requested(other, lambda: len(held) == 1)
+        _wait_for_color(canvas, 60, (229, 231, 235))
+        _wait_for_color(canvas, 0, (229, 231, 235))
+        held[0].continue_()
+        _wait_for_color(canvas, right, color)
+
+
+def test_a_new_opacity_waits_for_the_answer_that_brings_the_points(browser: Browser) -> None:
+    app = WebApplication(build_main_view=ChangingMapMainView).create_starlette_app()
+    with _serve(app) as url, browser.new_context(base_url=url) as context:
+        page = context.new_page()
+        _open_counted(page)
+        region = page.get_by_role("region", name="Depths")
+        canvas = region.locator("canvas")
+        _wait_for_color(canvas, 0, (255, 0, 0))
+        shown = region.get_attribute("data-map") or ""
+        held = _hold_the_first(page)
+        page.get_by_role("button", name="Invert the values").click()
+        _wait_for_held(page, held, 1)
+        with _received(page):
+            page.get_by_role("button", name="Faint points").click()
+        page.evaluate("new Promise(requestAnimationFrame)")
+        expect(region).to_have_attribute("data-map", shown)
+
+        _let_go(page, held)
+        _wait_for_color(canvas, 0, (114, 243, 117))
 
 
 def test_new_points_leave_the_keys_to_the_map(changing_map_page: Page) -> None:
@@ -1604,7 +1704,8 @@ def test_new_points_leave_the_keys_to_the_map(changing_map_page: Page) -> None:
     _wait_requested(page, lambda: len(held) == 1)
     with _posted(page):
         held[0].continue_()
-    expect(region).to_have_attribute("data-map", re.compile("London"))
+    marks = page.locator("[data-map-part='marks']")
+    expect(marks).to_have_attribute("data-content", re.compile("London"))
     page.keyboard.press("ArrowRight")
     expect(page.get_by_text(re.compile(r"^Center 48\.860, 2\.36"))).to_be_visible()
 

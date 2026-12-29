@@ -7,7 +7,17 @@ import hashlib
 import json
 import math
 import threading
-from typing import TYPE_CHECKING, Any, Callable, Final, Literal, NamedTuple, Optional
+from array import array
+from typing import (
+    TYPE_CHECKING,
+    Any,
+    Callable,
+    Final,
+    Literal,
+    NamedTuple,
+    Optional,
+    get_args,
+)
 
 from markupsafe import Markup
 from typing_extensions import Protocol, assert_never, override
@@ -119,6 +129,17 @@ class MapViewLike(ViewLike, Protocol):
     def click_at(self, latitude: float, longitude: float, point: MapPoint | None) -> None: ...
 
 
+#: the parts of a map that grow with its points and areas, each in an element of its own: an
+#: answer leaves out those that the page has. The outlines of the areas; the points' places; and
+#: their marks, which are their colors, radii and texts
+_MapPart = Literal["outlines", "places", "marks"]
+_MAP_PARTS: Final[frozenset[_MapPart]] = frozenset(get_args(_MapPart))
+
+
+def _compact_json(content: object) -> str:
+    return json.dumps(content, allow_nan=False, separators=(",", ":"))
+
+
 class WebMapRenderer(WebRenderer[MapViewLike]):
     """A map that the page's script draws with deck.gl, from the JSON in its `data-map`.
 
@@ -130,20 +151,20 @@ class WebMapRenderer(WebRenderer[MapViewLike]):
     The indexes of the selected points and areas go in an element of their own, swapped alone
     when only they change: the script then marks them on the map shown, which keeps its tiles.
 
-    The outlines of the areas go in an element of their own too, sent with the page, then only when
-    they change: `page.js` moves the element shown into a new map that comes without it. Its number
-    says which outlines the rest of the map goes with. A page that has other outlines asks for the
-    right ones (the "areas" event).
+    The parts that grow with the points and the areas (`_MapPart`) go in elements of their own too,
+    sent with the page, then only when they change: `page.js` moves the element shown into a new map
+    that comes without it. Its number says which part the rest of the map goes with. A page that has
+    an older one asks for the right ones (the "parts" event).
     """
 
     _role = "map"
     is_labelable = False
-    _part_marks = ("_is_whole", "_has_new_outlines")
+    _part_marks = ("_is_whole", "_new_parts")
 
     @property
     @override
     def takes_events(self) -> bool:
-        # a disabled map still asks for its outlines: `dispatch` refuses the user's events
+        # a disabled map still asks for its parts: `dispatch` refuses the user's events
         return (
             self._is_view_shown
             and self._is_held
@@ -152,21 +173,31 @@ class WebMapRenderer(WebRenderer[MapViewLike]):
 
     def __init__(self, view: MapViewLike) -> None:
         super().__init__(view)
-        #: the map is to go to the page, not only what is selected; its outlines only with
-        #: `_has_new_outlines`
+        #: the map is to go to the page, not only what is selected; and of its parts the
+        #: `_new_parts`
         self._is_whole = True
         self._viewport_number = 0
-        #: the outlines to draw, by area, their number, and whether they are to go to the page
+        #: the parts to go to the page, and the number of each, which counts its changes
+        self._new_parts = _MAP_PARTS
+        self._numbers: dict[_MapPart, int] = {"outlines": 0, "places": 0, "marks": 0}
+        #: the outlines to draw, by area
         self._outlines = [area.polygons for area in view.areas]
-        self._outlines_number = 0
-        self._has_new_outlines = True
+        #: what the places and the marks last read were, for a new list of the same ones
+        self._digests: dict[_MapPart, bytes] = {}
+        #: whether to read the points' places again, and their marks (`_read_points`)
+        self._has_new_points = True
+        self._has_new_marks = True
+        #: the range of the points' legend, and the marks' JSON until it goes to the page
+        self._legend_range: tuple[float, float] | None = None
+        self._marks_json: str | None = None
+        #: what `_fit` read, and what it gave
+        self._fit_inputs: tuple[Any, ...] = ()
+        self._fitted: tuple[MapPoint, float, float] | None = None
         self._refresh_dispatcher.update(
             dict.fromkeys(
                 (
                     "title",
                     "world_longitude",
-                    "points",
-                    "color_scale",
                     "legend_title",
                     "value_format",
                     "point_opacity",
@@ -182,6 +213,8 @@ class WebMapRenderer(WebRenderer[MapViewLike]):
             )
         )
         self._refresh_dispatcher.update(dict.fromkeys(("center", "zoom"), self._refresh_viewport))
+        self._refresh_dispatcher["points"] = self._refresh_points
+        self._refresh_dispatcher["color_scale"] = self._refresh_color_scale
         self._refresh_dispatcher["areas"] = self._refresh_areas
         # a click reads it
         self._refresh_dispatcher["selection_mode"] = lambda _view, _rendered_object, _value: None
@@ -199,31 +232,104 @@ class WebMapRenderer(WebRenderer[MapViewLike]):
         self._viewport_number += 1
         self._mark_dirty(view, rendered_object, value)
 
+    def _refresh_points(
+        self, view: MapViewLike, rendered_object: str, points: list[MapPoint]
+    ) -> None:
+        self._has_new_points = self._has_new_marks = True
+        self._mark_dirty(view, rendered_object, points)
+
+    def _refresh_color_scale(
+        self, view: MapViewLike, rendered_object: str, scale: ColorScale
+    ) -> None:
+        self._has_new_marks = True
+        self._mark_dirty(view, rendered_object, scale)
+
     def _refresh_areas(self, view: MapViewLike, rendered_object: str, areas: list[MapArea]) -> None:
         outlines = [area.polygons for area in areas]
         if outlines_differ(outlines, self._outlines):
             self._outlines = outlines
-            self._outlines_number += 1
-            self._has_new_outlines = True
+            self._renew("outlines")
         self._mark_dirty(view, rendered_object, areas)
 
     @override
     def show_again(self, parts: Mapping[str, Any] = _WHOLE) -> None:
         if len(parts) == 0:
-            self._has_new_outlines = True
+            self._new_parts = _MAP_PARTS
         super().show_again(parts)
+
+    @override
+    def changed_parts(self) -> Mapping[str, Any]:
+        if self.is_in_page:  # else its next page brings it whole, and only then reads its points
+            self._read_points()  # the marks would miss what the points change
+        return super().changed_parts()
+
+    def _renew(self, part: _MapPart) -> None:
+        self._numbers[part] += 1
+        self._new_parts |= {part}
+
+    def _read_points(self) -> None:
+        """Find which parts the points and their scale change, once for each change of them.
+
+        An app often gives new points at the same places: their new values change the marks alone.
+        """
+        if self._has_new_points:
+            points = self._view.points
+            coordinates = (c for point in points for c in (point.longitude, point.latitude))
+            self._compare("places", array("d", coordinates).tobytes())
+            self._has_new_points = False
+        if self._has_new_marks:
+            self._marks_json = self._read_marks()
+            self._compare("marks", self._marks_json.encode())
+            self._has_new_marks = False
+
+    def _read_marks(self) -> str:
+        """Get the JSON of the points' colors, radii and texts, and note their legend."""
+        marks = map_marks(self._view.points, self._view.color_scale)
+        self._legend_range = marks.legend
+        has_one_radius = all(radius == MAP_POINT_RADIUS for radius in marks.radii)
+        return _compact_json(
+            {
+                # None: all the points take the one color of a map without values
+                "colors": None if marks.legend is None else marks.colors,
+                # None: all the points of the radius of a `MapPoint`
+                "radii": None if has_one_radius else marks.radii,
+                # None: no point shows a text on hover
+                "texts": marks.texts if any(marks.texts) else None,
+            }
+        )
+
+    def _compare(self, part: _MapPart, content: bytes) -> None:
+        """Renew `part` if its content isn't the last one, known by a digest: it can be large."""
+        digest = hashlib.blake2b(content, digest_size=16).digest()
+        if self._digests.setdefault(part, digest) != digest:
+            self._digests[part] = digest
+            self._renew(part)
+
+    def _fit(self) -> tuple[MapPoint, float, float]:
+        """Get `MapView.point_bounds`, computed once for the same places and outlines."""
+        view = self._view
+        numbers = self._numbers["places"], self._numbers["outlines"]
+        inputs = *numbers, view.center, view.world_longitude
+        if self._fitted is None or inputs != self._fit_inputs:
+            self._fit_inputs = inputs
+            self._fitted = MapView.point_bounds(
+                view.points, view.center, view.world_longitude, view.areas
+            )
+        return self._fitted
 
     @override
     def kept_state(self) -> object | None:
         # the page keeps the user's viewport of this number, by the widget's id
         viewport = self._viewport_number, self._view.center, self._view.zoom
-        return viewport, self._outlines_number, self._outlines
+        return viewport, self._numbers, self._outlines, self._digests
 
     @override
     def restore_state(self, state: Any) -> None:
-        (number, center, zoom), outlines_number, outlines = state
-        # never the number of other outlines, which another tab can still have
-        self._outlines_number = outlines_number + outlines_differ(self._outlines, outlines)
+        (number, center, zoom), numbers, outlines, digests = state
+        # never the number of another part, which another tab can still have: `_read_points`
+        # compares the points with the digests
+        self._numbers, self._digests = dict(numbers), dict(digests)
+        self._numbers["outlines"] += outlines_differ(self._outlines, outlines)
         # one that the app set while the page was freed: the page shows it
         is_same = self._view.center is center and self._view.zoom == zoom
         self._viewport_number = number + (not is_same)
@@ -233,42 +339,29 @@ class WebMapRenderer(WebRenderer[MapViewLike]):
         is_whole, self._is_whole = self._is_whole, False
         if oob and not is_whole:
             return self._selected_html(oob=True)
-        has_outlines = not oob or self._has_new_outlines
-        self._has_new_outlines = False
         view = self._view
-        center, span_x, span_y = MapView.point_bounds(
-            view.points, view.center, view.world_longitude, view.areas
-        )
-        marks = map_marks(view.points, view.color_scale)
+        self._read_points()
+        parts = self._new_parts if oob else _MAP_PARTS
+        self._new_parts = frozenset()
+        parts_html = Markup().join(self._part_html(part) for part in sorted(parts))
+        self._marks_json = None
+        center, span_x, span_y = self._fit()
         areas = area_marks(view.areas, view.area_color_scale)
-        spec = json.dumps(
+        spec = _compact_json(
             {
                 "number": self._viewport_number,
                 "latitude": center.latitude,
                 "longitude": center.longitude,
                 "zoom": view.zoom,
                 "span": [span_x, span_y],
-                "points": [[p.longitude, p.latitude] for p in view.points],
-                # None: all the points take the one color of a map without values
-                "colors": None if marks.legend is None else marks.colors,
-                # None: all the points of the radius of a `MapPoint`
-                "radii": (
-                    None
-                    if all(radius == MAP_POINT_RADIUS for radius in marks.radii)
-                    else marks.radii
-                ),
-                # None: no point shows a text on hover
-                "texts": marks.texts if any(marks.texts) else None,
+                "parts": self._numbers,
                 "opacity": view.point_opacity,
-                "outlines": self._outlines_number,
                 "area_colors": None if areas.legend is None else areas.colors,
                 "area_texts": areas.texts if any(areas.texts) else None,
                 "area_opacity": view.area_opacity,
                 "tiles": view.tiles,
                 "enabled": self.is_enabled,
-            },
-            allow_nan=False,
-            separators=(",", ":"),
+            }
         )
         attribution = (
             Markup(
@@ -284,7 +377,7 @@ class WebMapRenderer(WebRenderer[MapViewLike]):
             '<div id="{widget}-map" data-map="{spec}" data-widget="{widget}" data-enlarge-body'
             ' role="region"'
             ' aria-label="{title}" tabindex="0" style="height:{height}px;position:relative;'
-            'width:100%;background:#e5e7eb"></div>{outlines}{selected}{area_legend}{legend}'
+            'width:100%;background:#e5e7eb"></div>{parts}{selected}{area_legend}{legend}'
             "<small>{attribution}</small></figure>"
         ).format(
             root=self._root_attributes(oob=oob),
@@ -293,42 +386,49 @@ class WebMapRenderer(WebRenderer[MapViewLike]):
             spec=spec,
             widget=self.widget_id,
             height=view.height,
-            outlines=self._outlines_html() if has_outlines else Markup(),
+            parts=parts_html,
             selected=self._selected_html(oob=False),
             area_legend=self._legend(
                 view.area_color_scale, view.area_legend_title, view.area_value_format, areas.legend
             ),
             legend=self._legend(
-                view.color_scale, view.legend_title, view.value_format, marks.legend
+                view.color_scale, view.legend_title, view.value_format, self._legend_range
             ),
             attribution=attribution,
         )
 
-    def _outlines_html(self) -> Markup:
-        """Get the element that holds the outlines of the areas.
+    def _part_html(self, part: _MapPart) -> Markup:
+        """Get the element that holds a part of the map, which the page keeps by its number."""
+        return Html(
+            '<span id="{}-{}" hidden data-map-part="{}" data-number="{}" data-content="{}"></span>'
+        ).format(self.widget_id, part, part, self._numbers[part], self._part_json(part))
 
-        A hexagon goes as its number in its grid, 6 times shorter than its corners, which the
-        script finds from the grid's `data-columns`. A grid other than the first one's, and a
-        hexagon that the date line cuts, go as polygons.
+    def _part_json(self, part: _MapPart) -> str:
+        if part == "outlines":
+            return self._outlines_json()
+        if part == "places":
+            return _compact_json([[p.longitude, p.latitude] for p in self._view.points])
+        if part == "marks":
+            return self._read_marks() if self._marks_json is None else self._marks_json
+        assert_never(part)
+
+    def _outlines_json(self) -> str:
+        """Get the outlines of the areas, each as its polygons, or as its number for a hexagon.
+
+        The number is 6 times shorter than the corners, which the script finds from the grid's
+        `columns`. A grid other than the first one's, and a hexagon that the date line cuts, go
+        as polygons.
         """
         columns = next(
             (outline.columns for outline in self._outlines if isinstance(outline, MapHexagon)), 0
         )
-        outlines = [
+        areas = [
             outline.cell
             if isinstance(outline, MapHexagon) and outline.columns == columns and not outline.is_cut
             else outline.pieces
             for outline in self._outlines
         ]
-        return Html(
-            '<span id="{}-outlines" hidden data-map-outlines="{}" data-columns="{}"'
-            ' data-number="{}"></span>'
-        ).format(
-            self.widget_id,
-            json.dumps(outlines, separators=(",", ":")),
-            columns,
-            self._outlines_number,
-        )
+        return _compact_json({"columns": columns, "areas": areas})
 
     def _selected_html(self, *, oob: bool) -> Markup:
         """Get the element that holds the indexes of the selected points and areas."""
@@ -386,8 +486,8 @@ class WebMapRenderer(WebRenderer[MapViewLike]):
 
     @override
     def dispatch(self, event: str, form: Mapping[str, str]) -> None:
-        if event == "areas":
-            self._has_new_outlines = True
+        if event == "parts":
+            self._new_parts = _MAP_PARTS
             self._mark_dirty(self._view, self.widget_id, None)
             return
         if event not in ("click", "viewport") or not self.is_enabled:

@@ -243,28 +243,38 @@ swaps that the scripts handle.
   piece per polygon, with the index of its area, for its color and its text. For a click, the page
   posts only the place: the server finds the area itself (`area_at`), as Qt does.
 - **Hexagons by their number.** An area of a `HexagonGrid` holds a `MapHexagon`: the number of its
-  cell, and the hexagons round the world (`data-columns`). The page gets the number, not the six
+  cell, and the hexagons round the world (`columns`). The page gets the number, not the six
   corners, and `hexagonOf` in `maps.js` computes the corners as `MapHexagon.pieces` does. For the
   2,250 hexagons of the Uber example, a new hour sends 17 kB compressed, colors and texts included.
   A hexagon that the date line cuts, or one of a second grid on the same map, is sent as polygons.
   `area_at` compares cells too, so a click selects the hexagon that counted the place.
-- **The outlines of a map's areas.** They are the heaviest part of a map, and new values keep them.
-  So they are in an element of their own (`data-map-outlines`), which an answer leaves out when each
-  area keeps its outline object, as after `attrs.evolve(area, value=...)`. The renderer compares the
-  objects, not their coordinates, and hexagons by their numbers: a new count of the same cells keeps
-  the outlines too. When a map comes without its outlines, `page.js` moves the
-  outlines' element of the map shown into the new map before the swap. `maps.js` then keeps the same
-  pieces, so deck.gl computes the colors again, but not the triangles. For 1,000 areas of 200
-  points, the script takes about 20 ms, against 220 ms with the outlines.
-- **The number of the outlines.** The colors go with the outlines by their index, so `data-map`
-  (`outlines`) and the element of the outlines (`data-number`) hold the same number, which counts
-  the changes of the outlines. A page can have other outlines: an answer goes only to the tab that
-  asked, while the tabs of a browser share a session. `maps.js` draws no area until the numbers
-  match. If they still differ after 1 s, it posts the `areas` event, whose answer brings the map
-  with its outlines. A disabled map takes this event too, but refuses the user's clicks and moves. A
-  map built again with its page keeps its number, or takes a new one if its outlines changed
-  meanwhile, as another tab can still have the older ones. An answer without the outlines that its
-  map needs does not show before its turn (`lacksOutlines` in `page.js`).
+- **The parts of a map.** Three parts of a map grow with its points and areas: the outlines of the
+  areas, the places of the points, and the marks of the points, which are their colors, radii and
+  texts. Each part is in an element of its own (`data-map-part`), which an answer leaves out when
+  the change keeps it. A new opacity brings none of them, and new values at the same places bring
+  the marks alone. When a map comes without a part, `page.js` moves the element of the map shown
+  into the new map before the swap. `maps.js` then keeps what it read from it. So for new values,
+  deck.gl computes the colors again, but not the triangles of the areas.
+- **What a change costs.** For 40,000 points with a text each, the server answers a new opacity in
+  2 ms with 0.8 kB compressed, against 224 ms with 1 MB for the whole map. It answers new values in
+  about 100 ms with 340 kB, against 229 ms with 1 MB. In headless Chromium, the page shows the new
+  opacity 16 ms after the click, against 274 ms, and the new values after 130 ms, against 282 ms.
+- **How the server compares the parts.** An app gives new points at each reading, also at the same
+  places. So the renderer reads the points once per list, and compares their coordinates and their
+  marks with a digest of the last ones. For the outlines, it compares the objects, which
+  `attrs.evolve(area, value=...)` keeps, and hexagons by their numbers. The center and the spans
+  that the page fits (`MapView.point_bounds`) are computed again only for other places or outlines,
+  or another `center` or `world_longitude`.
+- **The number of a part.** The marks go with the places by their index, and the colors of the areas
+  with the outlines. So `data-map` (`parts`) and the element of each part (`data-number`) hold the
+  same number, which counts the changes of the part. A page can have an older part: an answer goes
+  only to the tab that asked, while the tabs of a browser share a session. `maps.js` draws no area
+  until the numbers of the outlines match, and no point until those of the places and the marks do.
+  If a number still differs after 1 s, it posts the `parts` event, whose answer brings the map with
+  its three parts. A disabled map takes this event too, but refuses the user's clicks and moves. A
+  map built again with its page keeps the number of a part, or takes a new one if the part changed
+  meanwhile, as another tab can still have the older one. An answer without a part that its map
+  needs does not show before its turn (`lacksMapPart` in `page.js`).
 - **A map's selection.** The indexes of the selected points and areas are in an element of their own
   (`data-map-selected`), beside the map's. When only the selection changes, the answer swaps this
   element alone, and `maps.js` gives deck.gl new layers for them. The other layers stay, so a click

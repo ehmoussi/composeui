@@ -160,6 +160,9 @@ class ChangingMapMainView(ColoredMapMainView):
     fit: ButtonView = child(ButtonView, text="Fit the points")
     paris: ButtonView = child(ButtonView, text="Add Paris first")
     streets: ButtonView = child(ButtonView, text="Streets")
+    faint: ButtonView = child(ButtonView, text="Faint points")
+    invert: ButtonView = child(ButtonView, text="Invert the values")
+    shift: ButtonView = child(ButtonView, text="Shift the points")
     lock: ButtonView = child(ButtonView, text="Lock")
 
     @override
@@ -174,6 +177,9 @@ class ChangingMapMainView(ColoredMapMainView):
         self.fit.clicked.connect(self._fit)
         self.paris.clicked.connect(self._add_paris)
         self.streets.clicked.connect(self._toggle_streets)
+        self.faint.clicked.connect(self._fade)
+        self.invert.clicked.connect(self._invert)
+        self.shift.clicked.connect(self._shift)
         self.lock.clicked.connect(self._toggle_lock)
 
     def _clicked(self, latitude: float, longitude: float) -> None:
@@ -201,6 +207,24 @@ class ChangingMapMainView(ColoredMapMainView):
 
     def _fit(self) -> None:
         self.map.center = self.map.zoom = None
+
+    def _fade(self) -> None:
+        self.map.point_opacity = 0.5
+
+    def _invert(self) -> None:
+        """Give the other values and radii to the points, at the same places."""
+        self.map.points = [
+            attrs.evolve(point, value=1 - point.value, radius=19 - point.radius, text="Inverted")
+            for point in self.map.points
+            if isinstance(point, MapMarker) and point.value is not None
+        ]
+
+    def _shift(self) -> None:
+        """Move the points 100 pixels to the right, with the same colors, radii and texts."""
+        self.map.points = [
+            attrs.evolve(point, longitude=point.longitude + 100 / PIXELS_PER_DEGREE)
+            for point in self.map.points
+        ]
 
     def _toggle_streets(self) -> None:
         self.map.tiles = not self.map.tiles

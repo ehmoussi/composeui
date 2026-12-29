@@ -182,6 +182,10 @@ backends' modules included, can change in any release without an entry here.
   again: it went blank, then drew its streets again, and stopped a move of the user. A change of the
   map's other settings keeps the map too. When the app gives `center` or `zoom` another value, a
   move that the user made just before no longer replaces it.
+- On the web, a change of a map sends its points only when they change. A new title or
+  `point_opacity` sends none of them, and new values at the same places do not send the places
+  again. For 40,000 points, the server answers a new title in 3 ms with 0.8 kB compressed. Before,
+  it sent the whole map, in 224 ms with 1 MB.
 - On the web, a map keeps the focus of the keyboard as its points change. Before, the arrow keys and
   `+` and `-` stopped working until the user went back to the map.
 - On the web, a map takes the first click or tap after the page opens, and one held for up to 2
