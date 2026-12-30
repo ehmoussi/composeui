@@ -385,6 +385,132 @@ def test_a_click_with_ctrl_only_selects_its_row_with_activates_on_click(qtbot: Q
     assert activated == []
 
 
+def test_only_a_button_s_own_place_in_its_cell_leaves_the_selection(qtbot: QtBot) -> None:
+    view = CellWidgetsMainView()
+    view.variables.selection_mode = SelectionMode.MULTIPLE
+    view.render(RendererType.QT)
+    window = _widget(view)
+    qtbot.addWidget(window)
+    window.resize(800, 400)
+    window.show()
+    qtbot.waitExposed(window)
+    table = _table(view.variables)
+    viewport, left = table.viewport(), Qt.MouseButton.LeftButton
+    cell = table.visualRect(table.model().index(0, 3))
+    button = QPoint(cell.right() - 4, cell.center().y())
+    clicked: list[tuple[int, int]] = []
+    view.variables.cell_clicked.connect(lambda row, column: clicked.append((row, column)))
+
+    # neither with Shift, nor by the hand's small move before the release
+    qtbot.mouseClick(viewport, left, Qt.KeyboardModifier.ShiftModifier, button)
+    qtbot.mousePress(viewport, left, pos=button)
+    place = button - QPoint(2, 0)
+    position, on_screen = QPointF(place), QPointF(viewport.mapToGlobal(place))
+    none, held = Qt.MouseButton.NoButton, Qt.KeyboardModifier.NoModifier
+    QApplication.sendEvent(
+        viewport, QMouseEvent(QEvent.Type.MouseMove, position, on_screen, none, left, held)
+    )
+    qtbot.mouseRelease(viewport, left, pos=place)
+    assert (view.variables.selected_rows, clicked) == ([], [(0, 3), (0, 3)])
+
+    # on the cell's text, beside the button: a click on the row
+    qtbot.mouseClick(viewport, left, pos=QPoint(cell.left() + 4, cell.center().y()))
+    assert (view.variables.selected_rows, len(clicked)) == ([0], 2)
+
+    # a double click there opens the row, one on the button doesn't
+    activated: list[int] = []
+    view.variables.row_activated.connect(activated.append)
+    qtbot.mouseDClick(viewport, left, pos=button)
+    assert activated == []
+    text = QPoint(cell.left() + 4, cell.center().y())
+    qtbot.mouseClick(viewport, left, pos=text)  # a double click's first one
+    qtbot.mouseDClick(viewport, left, pos=text)
+    assert activated == [0]
+
+    # on a button that takes no click: on its row too
+    clicked.clear()
+    view.variables.selected_rows = [0]
+    view.variables.cell_styles = {(0, 3): CellStyle(is_enabled=False)}
+    qtbot.mouseClick(viewport, left, pos=button)
+    assert (view.variables.selected_rows, clicked) == ([], [])
+
+
+@pytest.mark.parametrize(
+    "change", ["nothing", "disabled", "disabled with new rows", "the same rows"]
+)
+def test_a_double_click_on_a_link_clicks_it_once_and_leaves_the_rows(
+    qtbot: QtBot, change: str
+) -> None:
+    view = CellWidgetsMainView()
+    variables = view.variables
+    variables.selected_rows = [0]
+    view.render(RendererType.QT)
+    window = _widget(view)
+    qtbot.addWidget(window)
+    window.resize(800, 400)
+    window.show()
+    qtbot.waitExposed(window)
+    table = _table(variables)
+    activated: list[int] = []
+    clicked: list[int] = []
+    variables.row_activated.connect(activated.append)
+
+    def answer(row: int, column: int) -> None:
+        clicked.append(row)
+        if change == "the same rows":
+            variables.rows = [list(cells) for cells in variables.rows]
+        elif change != "nothing":
+            variables.cell_styles = {(row, column): CellStyle(is_enabled=False)}
+        if change == "disabled with new rows":
+            variables.rows = [variables.rows[0], ["false", "Stress", "Output", "Started", "doc"]]
+
+    variables.cell_clicked.connect(answer)
+    link = table.visualRect(table.model().index(1, 4)).center()
+    qtbot.mouseClick(table.viewport(), Qt.MouseButton.LeftButton, pos=link)
+    qtbot.mouseDClick(table.viewport(), Qt.MouseButton.LeftButton, pos=link)
+
+    assert (clicked, activated, variables.selected_rows) == ([1], [], [0])
+
+
+def test_the_keys_act_on_the_row_selected_after_a_click_on_another_row_s_button(
+    qtbot: QtBot,
+) -> None:
+    view = CellWidgetsMainView()
+    variables = view.variables
+    variables.rows = [["true", f"V{row}", "Input", "Normal", "doc"] for row in range(100)]
+    view.render(RendererType.QT)
+    window = _widget(view)
+    qtbot.addWidget(window)
+    window.resize(800, 400)
+    window.show()
+    qtbot.waitExposed(window)
+    table = _table(variables)
+    viewport = table.viewport()
+    left = Qt.MouseButton.LeftButton
+    activated: list[int] = []
+    clicked: list[int] = []
+    variables.row_activated.connect(activated.append)
+    variables.cell_clicked.connect(lambda row, _column: clicked.append(row))
+
+    def click(row: int, column: int) -> None:
+        index = table.model().index(row, column)
+        table.scrollTo(index)
+        qtbot.mouseClick(viewport, left, pos=table.visualRect(index).center())
+
+    click(90, 4)  # a link, no row selected
+    qtbot.keyClick(table, Qt.Key.Key_Return)
+    assert (clicked, activated) == ([90], [])
+
+    click(1, 1)
+    click(90, 4)
+    # the table stays where the user clicked
+    assert table.visualRect(table.model().index(90, 4)).intersects(viewport.rect())
+    qtbot.keyClick(table, Qt.Key.Key_Return)
+    assert (clicked, activated, variables.selected_rows) == ([90, 90], [1], [1])
+    qtbot.keyClick(table, Qt.Key.Key_Down)
+    assert variables.selected_rows == [2]
+
+
 @pytest.mark.parametrize("kind", ["text", "large"])
 def test_the_row_under_the_pointer_is_tinted_while_a_click_opens_rows(
     qtbot: QtBot, kind: str

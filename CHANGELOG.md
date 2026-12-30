@@ -155,6 +155,11 @@ backends' modules included, can change in any release without an entry here.
   must include `composeui/webcore/static/countries.json`, as it does `map.qml`.
 - On the web, Ctrl+C on more than 100 rows of a `SourceTableView` sends their text to the browser in
   pieces. The server no longer holds the whole text. A million rows of two columns took 125 MB.
+- **Breaking:** On Qt and Textual, a click on the widget of a table's cell, such as a button, a link
+  or a check box, no longer selects or deselects its row, as on the web. Before, a click on a row's
+  "Delete" button also selected that row in place of the user's, or deselected it in a table that
+  selects several rows. A `cell_clicked` callback that reads `selected_rows` must use the row that
+  the signal emits instead.
 - In a `SourceTableView` on Qt and Textual, Shift+click after a click that deselected its row
   deselects the rows from it. Before, it selected them.
 - On Textual, a `TableView` or a `RecordTableView` with `SelectionMode.MULTIPLE` shows the rows that
@@ -237,6 +242,12 @@ backends' modules included, can change in any release without an entry here.
   click does, on the web and in a `TableView` on Textual, as on Qt. Before, its second click undid
   the first: a double click on a row that was not selected opened it, or showed its cell's field,
   but left it not selected.
+- On Textual and the web, a double click on an editable cell no longer edits another row's cell when
+  the first click's `selection_changed` callback moves the rows. It now edits nothing, as on Qt.
+- On Qt, a double click on a button or a link in a table's cell no longer opens its row, as on
+  Textual and the web. A double click on another cell edits it, or opens its row, also when the
+  first click's `selection_changed` callback gives the same rows again. Before, it did nothing the
+  first time.
 - On the web, a table's search keeps the text that the user types while the table's rows change,
   such as in a table of measures that the app updates each second. Before, each change of the rows
   erased the keys typed in the last 300 ms.

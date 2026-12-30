@@ -92,6 +92,7 @@ from tests.webcore.support import (
     _listed,
     _page_tag,
     _pick_cell_file,
+    _rows_version,
     _show_pages,
     _shows_files,
     _swapped,
@@ -243,7 +244,7 @@ def test_a_table_s_path_by_kind_lists_the_study_as_each_row_s_kind_picks(
         # typed: from the study, and refused out of it, `..` followed
         for text, shown in [(str(Path("inputs", "mesh.med")), True), ("../elsewhere/x.med", False)]:
             for event in ("start_edit", "edit"):
-                post(event, row="0", column=str(PATH), text=text)
+                post(event, row="0", column=str(PATH), text=text, version=_rows_version(renderer))
             assert (path(0) == text) == shown, text
         # without roots, the browser can't give a folder's path: typed, without a button
         table.cell_widgets = {
@@ -342,6 +343,7 @@ def test_a_table_s_file_path_typed_outside_its_server_roots_is_refused(
     def type_path(text: str) -> None:
         for event in ("start_edit", "edit"):
             data = {"event": event, "row": "0", "column": "1", "text": text}
+            data["version"] = _rows_version(renderer)
             client.post(f"/_composeui/widget/{renderer.widget_id}", data=data)
 
     for text in ("/etc/passwd", str(root / "beam" / ".." / ".."), "a\0b"):
@@ -600,6 +602,7 @@ class _Places(NamedTuple):
 
     def post(self, event: str, row: str, column: str, text: str = "") -> Any:
         data = {"event": event, "row": row, "column": column, "text": text}
+        data["version"] = _rows_version(self.table.renderer)
         return self.client.post(f"/_composeui/widget/{self.table_id}", data=data)
 
     def edit(self, row: str, column: str, text: str) -> str:
@@ -703,6 +706,22 @@ def test_rows_answering_an_edit_are_shown_its_row_still_selected(places: _Places
     assert _rows_with(body, table_id, "aria-current") == [f"{table_id}-row-1"]
     assert places.texts(places.edit("1", "1", "Foggy")) == ["Harbour", "LakeWindy"]
     assert len(places.edited) == 2
+
+
+def test_a_cell_s_field_opens_only_on_the_row_that_the_page_showed(places: _Places) -> None:
+    table = places.table
+
+    def opens(**posted: str) -> bool:
+        data = {"event": "start_edit", "row": "0", "column": "1", **posted}
+        body = places.client.post(f"/_composeui/widget/{places.table_id}", data=data).text
+        return len(places.fields(body)) == 1
+
+    seen = {"version": _rows_version(table.renderer), "cells": _cells(table.renderer, 0)}
+    table.rows = [["Lake", "Calm"], ["Bay", "Windy"]]  # another row changed, as by a job
+    assert opens(**seen)
+    table.rows = [["Bay", "Windy"], ["Lake", "Calm"]]
+    for posted in (seen, {"version": "", "cells": ""}, {"version": "\u00b2"}, {}):
+        assert not opens(**posted), posted
 
 
 def test_a_refusal_in_an_edit_refuses_it_and_says_why(places: _Places) -> None:
@@ -825,7 +844,9 @@ def test_a_table_s_cells_and_headers_look_as_the_view_says() -> None:
                 client.post(f"/_composeui/widget/{table_id}", data={"event": event, **values}).text
             )
 
-        assert _find(post("start_edit", row="1", column="1"), f"{table_id}-cell-1-1") is None
+        version = _rows_version(view.points.renderer)
+        body = post("start_edit", row="1", column="1", version=version)
+        assert _find(body, f"{table_id}-cell-1-1") is None
         post("check", row="1", cells=_cells(view.points.renderer, 1), column="4", checked="on")
         assert view.points.rows[1][4] == "False"
 
@@ -994,7 +1015,7 @@ def test_a_table_s_cell_widgets_post_their_edits_and_clicks() -> None:
         # a stale page's posts: text typed in a check box, a role no longer editable, a
         # click on a text cell
         for event in ("start_edit", "edit"):
-            post(event, row="0", column="0", text="maybe")
+            post(event, row="0", column="0", text="maybe", version=_rows_version(table.renderer))
         table.editable_columns = [0]
         post("pick", row="1", cells=_cells(table.renderer, 1), column="2", text="Input")
         post("click_cell", row="0", cells=_cells(table.renderer, 0), column="1")
@@ -1116,7 +1137,12 @@ def test_a_table_s_file_path_is_uploaded_or_typed_its_copy_kept_while_a_cell_hol
         # or the path is typed
         client.post(
             f"/_composeui/widget/{table_id}",
-            data={"event": "start_edit", "row": "1", "column": "1"},
+            data={
+                "event": "start_edit",
+                "row": "1",
+                "column": "1",
+                "version": _rows_version(table.renderer),
+            },
         )
         client.post(
             f"/_composeui/widget/{table_id}",
@@ -2013,7 +2039,13 @@ def test_a_table_ignores_a_row_or_a_column_that_is_no_index(
         for row, column in ((index, "0"), ("0", index)):
             response = client.post(
                 f"/_composeui/widget/{_widget_id(table.renderer)}",
-                data={"event": event, "row": row, "column": column, "entry": index},
+                data={
+                    "event": event,
+                    "row": row,
+                    "column": column,
+                    "entry": index,
+                    "version": _rows_version(table.renderer),
+                },
             )
             assert response.is_success, event
     assert table.rows == before
@@ -2842,8 +2874,8 @@ def test_a_cell_being_edited_stays_open_once_its_table_is_built_again_on_the_sam
     session, page = left_pages
     table = page.rooms
     table_id = _widget_id(table.renderer)
-    cells = {"row": "1", "column": "0", "cells": _cells(table.renderer, 1)}
-    session.handle_event(table_id, "start_edit", cells)
+    cell = {"row": "1", "column": "0", "version": _rows_version(table.renderer)}
+    session.handle_event(table_id, "start_edit", cell)
 
     _leave_for_long(session)
     if changed:

@@ -47,9 +47,9 @@ from qtpy.QtWidgets import (
     QToolTip,
     QWidget,
 )
-from typing_extensions import override
+from typing_extensions import assert_never, override
 
-from composeui.core._views.tables import PLAIN_CELL, ClickAction
+from composeui.core._views.tables import PLAIN_CELL, ClickAction, reports_click
 from composeui.core.view import (
     CHECKED_TEXTS,
     CellKind,
@@ -336,6 +336,38 @@ class QCellDelegate(QStyledItemDelegate):
     def _is_disabled(self, index: _Index) -> bool:
         return not self._model.style(index.row(), index.column()).is_enabled
 
+    def takes_click(self, option: QStyleOptionViewItem, index: _Index, point: QPoint) -> bool:
+        """Tell whether a click at `point` acts on the cell's widget, not on its row."""
+        widget = self._widget(index)
+        if widget is None or self._is_disabled(index):
+            return False
+        if not reports_click(widget.kind) and index.column() not in self._model.editable_columns:
+            return False
+        return self._widget_rect(self._over_cell(option, index), index, widget).contains(point)
+
+    def _widget_rect(
+        self, option: QStyleOptionViewItem, index: _Index, widget: CellWidget
+    ) -> QRect:
+        """Get where a cell's widget takes the clicks, `option` being over the cell alone."""
+        kind = widget.kind
+        if kind is CellKind.LINK or kind is CellKind.COMBOBOX:
+            return option.rect
+        if kind is CellKind.CHECK_BOX:
+            item = QStyleOptionViewItem(option)
+            self.initStyleOption(item, index)
+            view: Optional[QWidget] = option.widget
+            style = view.style() if view is not None else QApplication.style()
+            return style.subElementRect(QStyle.SubElement.SE_ItemViewItemCheckIndicator, item, view)
+        if (
+            kind is CellKind.BUTTON
+            or kind is CellKind.FILE_PATH
+            or kind is CellKind.FOLDER_PATH
+            or kind is CellKind.SAVE_PATH
+            or kind is CellKind.PATH_BY_KIND
+        ):
+            return self.button_rect(option.rect, option, self.button_text(widget))
+        assert_never(kind)
+
     def _over_cell(self, option: QStyleOptionViewItem, index: _Index) -> QStyleOptionViewItem:
         """Get `option` over the cell alone: not over the detail under its (last) row."""
         view = self.parent()
@@ -474,33 +506,23 @@ class QCellDelegate(QStyledItemDelegate):
         option: QStyleOptionViewItem,
         index: _Index,
     ) -> bool:
-        option = self._over_cell(option, index)
         widget = self._widget(index)
         if event.type() == QEvent.Type.MouseButtonPress:
             self._pressed = (index.row(), index.column())
         if (
             widget is not None
-            and not self._is_disabled(index)
             and isinstance(event, QMouseEvent)
             and event.type() == QEvent.Type.MouseButtonRelease
             and event.button() == Qt.MouseButton.LeftButton
+            and self.takes_click(option, index, event.position().toPoint())
         ):
-            position = event.position().toPoint()
-            if widget.kind is CellKind.LINK or (
-                widget.kind is CellKind.BUTTON
-                and self.button_rect(option.rect, option, widget.text).contains(position)
-            ):
+            if reports_click(widget.kind):
                 self.cell_clicked.emit(index.row(), index.column())
-            elif (
-                widget.kind.is_path
-                and index.column() in self._model.editable_columns
-                and self.button_rect(option.rect, option, "\u2026").contains(position)
-            ):
+            elif widget.kind.is_path:
                 self.browse_clicked.emit(index.row(), index.column())
                 return True
             elif (
                 widget.kind is CellKind.COMBOBOX
-                and index.column() in self._model.editable_columns
                 # not the release of a click that closed the popup
                 and self._pressed == (index.row(), index.column())
                 and isinstance(view := self.parent(), QAbstractItemView)
@@ -508,13 +530,13 @@ class QCellDelegate(QStyledItemDelegate):
                 # like a check box, a combobox answers one click, not Qt's double click
                 # (opened once the release is done: the view then resets its state, which
                 # must say the editor is open when the edit is answered)
-                handled = super().editorEvent(event, model, option, index)
+                handled = super().editorEvent(event, model, self._over_cell(option, index), index)
                 cell = QPersistentModelIndex(index)
                 QTimer.singleShot(
                     0, lambda: view.edit(self._model.index(cell.row(), cell.column()))
                 )
                 return handled
-        return super().editorEvent(event, model, option, index)
+        return super().editorEvent(event, model, self._over_cell(option, index), index)
 
     @override
     def createEditor(self, parent: QWidget, option: QStyleOptionViewItem, index: _Index) -> QWidget:
@@ -785,13 +807,12 @@ class QTextTableView(QTableView):
     The columns share the width, except the check box columns of `set_cell_widgets`, each as
     wide as its box or its header.
 
-    The columns of `set_cell_widgets` show widgets (see `QCellDelegate`): a click or
-    Space toggles an editable check box at once, `cell_edited` emitting it. A click on a
-    button or a link, or Space on its cell, emits `cell_clicked`. A click on an editable
-    path's button, or Space on its cell, emits `browse_clicked`, and `set_text` gives the
-    cell the path picked, as the user's edit. A check-all column's
-    header starts with the box `set_checked_columns` shows, whose click emits
-    `check_all_clicked`.
+    The columns of `set_cell_widgets` show widgets (see `QCellDelegate`), whose click doesn't
+    select the row. A click or Space toggles an editable check box at once, `cell_edited`
+    emitting it. A click on a button or a link, or Space on its cell, emits `cell_clicked`. A
+    click on an editable path's button, or Space on its cell, emits `browse_clicked`, and
+    `set_text` gives the cell the path picked, as the user's edit. A check-all column's header
+    starts with the box `set_checked_columns` shows, whose click emits `check_all_clicked`.
 
     The rows of `set_details` start with a button (see `QDetailHeader`), whose click, or
     + and - on the row, emits `detail_toggled`. An expanded row is taller: its detail's
@@ -878,6 +899,13 @@ class QTextTableView(QTableView):
         #: rows from the press's selection make Qt drop the click, and its double click
         self._press_version = 0
         self._press_opens = False
+        #: the cell pressed, invalid once Qt's model is reset, also with the same rows
+        self._press_cell = QPersistentModelIndex()
+        #: the current cell before a press on a widget, given back at the release
+        self._cell_before: QPersistentModelIndex | None = None
+        #: the last press, or a double click's first one, was on a cell's widget: its click acts on
+        #: it alone, and neither selects the row nor opens it
+        self._is_on_widget = False
         self.activated.connect(self._activate)
         self.clicked.connect(self._activate_clicked)
 
@@ -918,17 +946,34 @@ class QTextTableView(QTableView):
         painter.end()
 
     def _activate(self, index: QModelIndex) -> None:
-        if not (self._click_action is not ClickAction.NONE and self._is_double_click):
+        # Enter opens its row always, a double click as `_opens` says, unless its first click did
+        if not self._is_double_click or (
+            self._click_action is ClickAction.NONE and not self._is_on_widget
+        ):
             self.row_activated.emit(index.row())
 
     def _opens(self, index: QModelIndex) -> bool:
         """Tell whether a click (with the option) or a double click on a cell opens its row."""
         row, column = index.row(), index.column()
         edits = Qt.ItemFlag.ItemIsEditable | Qt.ItemFlag.ItemIsUserCheckable
-        clicks = self._model.kind(row, column) in (CellKind.BUTTON, CellKind.LINK)
+        kind = self._model.kind(row, column)
+        clicks = kind is not None and reports_click(kind)
         return not self._model.flags(index) & edits and not (
             clicks and self._model.style(row, column).is_enabled
         )
+
+    def _presses_widget(self, event: QMouseEvent) -> bool:
+        """Tell whether the left button goes down on a cell's widget."""
+        place = event.position().toPoint()
+        index = self.indexAt(place)
+        if event.button() != Qt.MouseButton.LeftButton or not index.isValid():
+            return False
+        option = QStyleOptionViewItem()
+        self.initViewItemOption(option)
+        option.rect = self.visualRect(index)
+        delegate = self.itemDelegate()
+        assert isinstance(delegate, QCellDelegate)
+        return delegate.takes_click(option, index, place)
 
     def _activate_clicked(self, index: QModelIndex) -> None:
         if _is_held() or not self._opens(index) or not self._click_acts(index.row()):
@@ -943,18 +988,27 @@ class QTextTableView(QTableView):
         self._press_version = self._model.version
         place = event.position().toPoint()
         self._press_opens = self._opens(self.indexAt(place))
+        self._press_cell = QPersistentModelIndex(self.indexAt(place))
+        self._is_on_widget = self._presses_widget(event)
+        if (
+            self._is_on_widget
+            and self.selectionMode() is QAbstractItemView.SelectionMode.SingleSelection
+        ):
+            self._cell_before = QPersistentModelIndex(self.currentIndex())
         with self.toggling():
             super().mousePressEvent(event)
         index = self.indexAt(place)  # after the press: it can close an editor, which changes rows
         if (
             event.button() == Qt.MouseButton.LeftButton
             and self.extends(event.modifiers())
+            and not self._is_on_widget
             and index.isValid()
         ):
             self.range_requested.emit(index.row())
 
     @override
     def mouseReleaseEvent(self, event: QMouseEvent) -> None:
+        self._give_back_current()  # before the widget acts: its callback can change the rows
         super().mouseReleaseEvent(event)
         if (
             self._press_opens
@@ -968,19 +1022,53 @@ class QTextTableView(QTableView):
                 self.selected_toggled.emit()
         self._press_opens = False  # once: not again at a double click's release
 
+    def _give_back_current(self) -> None:
+        """Make the cell from before a press on a widget current again: the keys act on its row.
+
+        Qt makes the cell pressed current, though its row is not selected: Enter would open it.
+        """
+        before, self._cell_before = self._cell_before, None
+        if before is None:
+            return
+        scrolls = self.hasAutoScroll()
+        self.setAutoScroll(False)  # else the table scrolls away from the widget clicked
+        self.selectionModel().setCurrentIndex(
+            self._model.index(before.row(), before.column()),
+            QItemSelectionModel.SelectionFlag.NoUpdate,
+        )
+        self.setAutoScroll(scrolls)
+
     @override
     def mouseDoubleClickEvent(self, event: QMouseEvent) -> None:
         if self._model.version != self._press_version:
             # new rows since its first click: Qt's press would select the row now under
-            # the pointer. The first click opened the row with the option, else this does
-            if self._click_action is ClickAction.NONE and self._opens(
-                self.indexAt(event.position().toPoint())
+            # the pointer. The first click opened the row with the option, else this does,
+            # unless it was on a widget, and selected no row
+            if (
+                self._click_action is ClickAction.NONE
+                and not self._is_on_widget
+                and self._opens(self.indexAt(event.position().toPoint()))
             ):
                 self.selected_activated.emit()
             return
+        index = self.indexAt(event.position().toPoint())
+        # the widget may be gone since the first click, or the pointer have moved onto it
+        self._is_on_widget = self._is_on_widget or self._presses_widget(event)
+        # the same rows given since the first click, or other styles: Qt, its model reset, would
+        # take this click as a first one
+        is_reset = (
+            not self._press_cell.isValid()
+            and index.isValid()
+            and event.button() == Qt.MouseButton.LeftButton
+        )
+        if is_reset and self._is_on_widget:
+            return  # the widget has taken the first click
         self._is_double_click = True
         try:
-            super().mouseDoubleClickEvent(event)
+            if not is_reset:
+                super().mouseDoubleClickEvent(event)
+            elif not self.edit(index, QAbstractItemView.EditTrigger.DoubleClicked, event):
+                self._activate(index)
         finally:
             self._is_double_click = False
 
@@ -1047,7 +1135,7 @@ class QTextTableView(QTableView):
         if is_space and (
             index.isValid() and self._model.style(index.row(), index.column()).is_enabled
         ):
-            if kind in (CellKind.BUTTON, CellKind.LINK):
+            if kind is not None and reports_click(kind):
                 self.cell_clicked.emit(index.row(), index.column())
                 return
             if kind is not None and kind.is_path and index.column() in self._model.editable_columns:
@@ -1075,9 +1163,12 @@ class QTextTableView(QTableView):
     def selectionCommand(
         self, index: QModelIndex | QPersistentModelIndex, event: QEvent | None = None
     ) -> QItemSelectionModel.SelectionFlag:
-        if isinstance(event, QMouseEvent) and self.extends(event.modifiers()):
-            # the range is the renderer's to select: the press would toggle its row alone, and
-            # a move before the release the rows from the press
+        if isinstance(event, QMouseEvent) and (
+            self._is_on_widget or self.extends(event.modifiers())
+        ):
+            # the click is the widget's, a move before the release included; or the range is the
+            # renderer's to select: the press would toggle its row alone, and a move the rows
+            # from the press
             return QItemSelectionModel.SelectionFlag.NoUpdate
         return super().selectionCommand(index, event)
 

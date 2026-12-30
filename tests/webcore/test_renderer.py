@@ -83,6 +83,7 @@ from tests.webcore.support import (
     _element,
     _HostileFinder,
     _part,
+    _rows_version,
     _RowsMainView,
     _swapped,
 )
@@ -282,7 +283,8 @@ def _open_cell(table: TableView, renderer: WebTableRenderer) -> None:
         if widget is not None and widget.server_roots:
             renderer.dispatch("browse", {"row": "0", "column": str(column)})
         elif widget is None:
-            renderer.dispatch("start_edit", {"row": "0", "column": str(column)})
+            version = _rows_version(renderer)
+            renderer.dispatch("start_edit", {"row": "0", "column": str(column), "version": version})
             return
 
 

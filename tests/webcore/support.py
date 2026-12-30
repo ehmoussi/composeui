@@ -175,6 +175,12 @@ def _cells(renderer: Any, row: int) -> str:
     return renderer._row_digest(row)  # noqa: SLF001 (what the rendered cells post)
 
 
+def _rows_version(renderer: Any) -> str:
+    """Get the version of a table's rows that a cell's edit names, as the page shows it."""
+    assert isinstance(renderer, WebTableRenderer)
+    return str(renderer._version)  # noqa: SLF001 (the body's `data-version`)
+
+
 def _part(row: Any, name: str) -> WebRenderer[Any]:
     """One of a form row's renderers: "label", "field" or "log"."""
     assert isinstance(row.renderer, RendererContainer)

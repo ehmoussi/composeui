@@ -30,7 +30,8 @@
      since the first click selects nothing either: it lands on another row. The double click
      posts the rows' version as its first click saw them: when the answer to that click gives
      new rows, the server opens the row selected. */
-  /** @type {{body: string, version: string | undefined, row: string | undefined} | null} */
+  /** @type {{body: string, version: string | undefined, row: string | undefined,
+      cells: string | undefined} | null} */
   var firstClick = null;
   window.addEventListener("click", function (event) {
     var row = selectedBy(/** @type {Element} */ (event.target));
@@ -38,7 +39,8 @@
     if (row === null) return;
     var body = /** @type {HTMLElement} */ (row.parentElement);
     if (event.detail === 1) {
-      firstClick = {body: body.id, version: body.dataset.version, row: row.dataset.activate};
+      firstClick = {body: body.id, version: body.dataset.version, row: row.dataset.activate,
+        cells: row.dataset.cells};
     } else if (firstVersion(body) !== body.dataset.version || (event.detail === 2 &&
         firstClick?.body === body.id && firstClick.row === row.dataset.activate)) {
       event.stopPropagation();
@@ -82,9 +84,22 @@
       swap: "none"
     });
   }
-  /* a row's click posts its index, or its position in a large table, with the version of the rows
-     shown: once these changed, the server knows that it can name another row */
+  /* a row's click, or a cell's edit, posts its index, or its position in a large table, with the
+     version of the rows shown: once these changed, the server knows that it can name another row */
   document.addEventListener("htmx:configRequest", function (event) {
+    if (event.detail.parameters.event === "start_edit") {
+      /* with its row's cells, by which the server knows a row that new ones left as it was. A
+         double click's as its first click saw them, as in `activateRow`; F2 sends no mouse
+         event */
+      var edited = /** @type {HTMLElement} */ (event.detail.elt.closest("tr"));
+      var body = /** @type {HTMLElement} */ (edited.parentElement);
+      var version = event.detail.triggeringEvent instanceof MouseEvent
+        ? firstVersion(body) : body.dataset.version;
+      event.detail.parameters.version = version;
+      event.detail.parameters.cells = version === body.dataset.version
+        ? edited.dataset.cells : firstClick?.cells;
+      return;
+    }
     if (event.detail.parameters.event !== "select") return;
     var row = event.detail.elt;
     if (row.tagName !== "TR") return;

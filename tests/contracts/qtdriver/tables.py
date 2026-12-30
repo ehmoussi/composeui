@@ -289,7 +289,8 @@ class QtTables(QtBase):
         self._qtbot.waitUntil(popup.isVisible)
         option = popup.visualRect(popup.model().index(editor.findText(text), 0)).center()
         self._qtbot.mouseClick(popup.viewport(), Qt.MouseButton.LeftButton, pos=option)
-        self._qtbot.waitUntil(lambda: table.state() is not QAbstractItemView.State.EditingState)
+        # Qt deletes the list later: the next pick would find it
+        self._qtbot.waitUntil(lambda: table.viewport().findChild(QComboBox) is None)
 
     async def expand_row(self, view: View, position: int) -> None:
         header = _table(view).verticalHeader()

@@ -122,6 +122,13 @@ A click on a button or a link emits `cell_clicked` with the row and the column. 
 is an index into `rows`, whatever the order. A link with a route shows its page first.
 `click_cell(row, column)` does the same from code.
 
+A click on a cell's widget acts on the widget only: it doesn't select or deselect the row. The user
+can then click a row's button and keep another row selected. To act on the row clicked, use the row
+that `cell_clicked` emits, not `selected_rows`. A click elsewhere on the row selects it. On Qt and
+the web, that includes the space of the cell beside its button or its box. On Textual, the whole
+cell is the widget. A disabled widget, or one that edits a cell in a column that is not editable,
+does nothing. On Qt and Textual, a click on it selects the row, but not on the web.
+
 With `check_all=True`, the column's header starts with a check box. The box is checked when
 all the shown rows are, and partly checked when only some are. A click checks every shown
 row, or unchecks them all when all are checked. Each changed cell is an edit. The app does
@@ -156,7 +163,7 @@ What each backend shows:
     toggles it instead of sorting.
 - **The web** shows a check box, a `<select>`, a button, or a link-like button. A link with
   a route is a real link to its page's address: a middle click, or a click with Ctrl, opens it
-  in a new tab. A click on a widget does not select its row.
+  in a new tab.
   - A file path's "…" button uploads the file that the user picks in the browser. The session
     keeps a copy of the file, and the cell shows the copy's path.
   - At the table's next upload, the session removes each copy whose path no cell of the table
