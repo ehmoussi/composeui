@@ -134,7 +134,7 @@ async def test_a_label_shows_its_text_as_it_is_with_its_line_breaks(driver: Driv
 
 
 @pytest.mark.asyncio
-async def test_a_markdown_text_shows_formatted(driver: Driver) -> None:
+async def test_a_markdown_text_shows_formatted_and_its_html_as_text(driver: Driver) -> None:
     view = HelpMainView()
 
     async with driver.open(view):
@@ -142,8 +142,10 @@ async def test_a_markdown_text_shows_formatted(driver: Driver) -> None:
         await driver.wait_until(lambda: driver.markdown_blocks(view.help) == expected)
 
         async with driver.by_code():
-            view.help.text = "## Results\n\nAll [done](https://example.com)."
-        changed = [("h2", "Results"), ("text", "All done.")]
+            view.help.text = (
+                "## Results\n\nAll [done](https://example.com), <b>twice</b>.\n\n<p>End</p>"
+            )
+        changed = [("h2", "Results"), ("text", "All done, <b>twice</b>."), ("text", "<p>End</p>")]
         await driver.wait_until(lambda: driver.markdown_blocks(view.help) == changed)
 
 
