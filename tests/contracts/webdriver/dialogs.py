@@ -3,63 +3,76 @@
 from __future__ import annotations
 
 import json
-from html.parser import HTMLParser
 from typing import TYPE_CHECKING, Optional
 
-from typing_extensions import override
-
-from tests.contracts.webdriver.base import WebBase, _view_id
-from tests.webcore.support import _element
+from tests.contracts.webdriver.actions import WebActions
+from tests.contracts.webdriver.base import _view_id
+from tests.contracts.webdriver.containers import _Part, _TreeReader
 
 if TYPE_CHECKING:
-    from composeui.core.view import View
+    from composeui.core.view import DialogView, OkCancelDialogView, View
 
 
-class WebDialogs(WebBase):
+class WebDialogs(WebActions):
+    def shown_dialog(self, view: DialogView) -> Optional[tuple[str, str]]:
+        reader = _TreeReader("app")
+        reader.feed(self._page())
+        assert reader.root is not None
+        # once in the page, and in no element that hides it: the browser opens it over the page
+        dialog_id = _view_id(view)
+        (dialog,) = [
+            part for part in reader.root.children if part.attributes.get("id") == dialog_id
+        ]
+        assert sum(part.attributes.get("id") == dialog_id for part in reader.root.walk()) == 1
+        if "hidden" in dialog.attributes:
+            return None
+        return _named(dialog, "aria-labelledby"), _named(dialog, "aria-describedby")
+
+    def dialog_message(self, view: OkCancelDialogView) -> str:
+        log_id = _view_id(view.log_view)
+        (log,) = [
+            part for part in self._element(view).walk() if part.attributes.get("id") == log_id
+        ]
+        return "" if "hidden" in log.attributes else log.all_text
+
     def dialog_buttons(self, view: View) -> list[str]:
-        finder = _AnswerFinder(_view_id(view))
-        finder.feed(self._page())
-        return finder.answers
+        return [
+            button.all_text
+            + (" (danger)" if "btn-error" in button.classes else "")
+            + (" (off)" if "disabled" in button.attributes else "")
+            for button in self._answers(view)
+        ]
+
+    async def click_answer(self, view: View, text: str) -> None:
+        (button,) = [button for button in self._answers(view) if button.all_text == text]
+        self._click(button)
+
+    async def press_enter(self, view: DialogView) -> None:
+        # the browser focuses the button marked so as it opens the dialog, and Enter presses it
+        (button,) = [button for button in self._answers(view) if "autofocus" in button.attributes]
+        self._click(button)
 
     async def press_escape(self, view: View) -> None:
         # the browser closes the dialog, and htmx posts the `cancel` it triggers on
-        dialog = _element(self._page(), _view_id(view)).attributes
-        if dialog.get("hx-trigger") == "cancel":
-            self._send(view, json.loads(dialog["hx-vals"] or "{}"))
+        dialog = self._element(view)
+        if dialog.attributes.get("hx-trigger") == "cancel":
+            self._click(dialog)
+
+    def _answers(self, view: View) -> list[_Part]:
+        """Get the answering buttons, from the first one."""
+        return [
+            part
+            for part in self._element(view).walk()
+            if part.tag == "button"
+            and json.loads(part.attributes.get("hx-vals") or "{}").get("event")
+            in ("accept", "reject")
+        ]
 
 
-class _AnswerFinder(HTMLParser):
-    """Find the texts of the answering buttons of a dialog, by its id, in order."""
-
-    def __init__(self, element_id: str) -> None:
-        super().__init__()
-        self._element_id = element_id
-        self._depth = 0  # the tags open in the dialog, from it
-        self._answer_depth = 0  # the tags open in an answering button, from it
-        self.answers: list[str] = []
-
-    @override
-    def handle_starttag(self, tag: str, attrs: list[tuple[str, Optional[str]]]) -> None:
-        attributes = dict(attrs)
-        if self._depth == 0 and attributes.get("id") != self._element_id:
-            return
-        self._depth += 1
-        if self._answer_depth > 0:
-            self._answer_depth += 1
-        elif tag == "button":
-            event = json.loads(attributes.get("hx-vals") or "{}").get("event")
-            if event in ("accept", "reject"):
-                self._answer_depth = 1
-                self.answers.append("")
-
-    @override
-    def handle_endtag(self, tag: str) -> None:
-        if self._depth > 0:
-            self._depth -= 1
-        if self._answer_depth > 0:
-            self._answer_depth -= 1
-
-    @override
-    def handle_data(self, data: str) -> None:
-        if self._answer_depth > 0:
-            self.answers[-1] += data
+def _named(dialog: _Part, attribute: str) -> str:
+    """Read the element that an attribute of `dialog` names by its id; "" for none."""
+    named = dialog.attributes.get(attribute)
+    if named is None:
+        return ""
+    (part,) = [part for part in dialog.walk() if part.attributes.get("id") == named]
+    return part.all_text

@@ -13,6 +13,7 @@ VIEWS = frozenset(
     {
         "action",
         "button",
+        "dialog_button",
         "menu",
         "menu_button",
         "ribbon",
