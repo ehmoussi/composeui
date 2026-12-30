@@ -17,6 +17,7 @@ from composeui.qtcore.widgets.qcharttoolbar import TOOLBAR_HEIGHT
 from composeui.qtcore.widgets.qcolorlegend import QColorLegend
 from composeui.qtcore.widgets.qheatmap import QHeatmap
 from composeui.qtcore.widgets.qpiechart import QPieChart
+from composeui.qtcore.widgets.qplaintext import plain_title
 
 if TYPE_CHECKING:
     from qtpy.QtWidgets import QWidget
@@ -162,7 +163,7 @@ class QtChartRenderer(_QtFigureRenderer[ChartViewLike, QChart]):
 
     @staticmethod
     def _refresh_save_image_text(_view: ChartViewLike, rendered_object: QChart, value: str) -> None:
-        rendered_object.save_image_action.setText(f"{value}…")
+        rendered_object.save_image_action.setText(plain_title(f"{value}…"))
         rendered_object.toolbar.name_button(rendered_object.toolbar.save_button, value)
 
     @staticmethod
@@ -333,7 +334,7 @@ class QtPieChartRenderer(_QtFigureRenderer[PieChartViewLike, QPieChart]):
     def _refresh_save_image_text(
         _view: PieChartViewLike, rendered_object: QPieChart, value: str
     ) -> None:
-        rendered_object.save_image_action.setText(f"{value}…")
+        rendered_object.save_image_action.setText(plain_title(f"{value}…"))
         rendered_object.toolbar.name_button(rendered_object.toolbar.save_button, value)
 
     @staticmethod
@@ -471,7 +472,7 @@ class QtHeatmapRenderer(_QtFigureRenderer[HeatmapViewLike, QHeatmap]):
     def _refresh_save_image_text(
         _view: HeatmapViewLike, rendered_object: QHeatmap, value: str
     ) -> None:
-        rendered_object.save_image_action.setText(f"{value}…")
+        rendered_object.save_image_action.setText(plain_title(f"{value}…"))
         rendered_object.toolbar.name_button(rendered_object.toolbar.save_button, value)
 
     @staticmethod

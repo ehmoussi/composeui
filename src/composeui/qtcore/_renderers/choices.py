@@ -18,7 +18,7 @@ from composeui.qtcore._renderers.containers import _cap_part
 from composeui.qtcore.qtrenderer import QtWidgetRenderer
 from composeui.qtcore.widgets.qchecklist import QCheckList, QMultiComboBox
 from composeui.qtcore.widgets.qmarkicon import QMarkAnimation, mark_icon, running_frame
-from composeui.qtcore.widgets.qplaintext import plain_tool_tip
+from composeui.qtcore.widgets.qplaintext import plain_title, plain_tool_tip
 from composeui.qtcore.widgets.qradiogroup import QRadioGroup
 from composeui.qtcore.widgets.qsearchtree import QSearchTree
 from composeui.qtcore.widgets.qvaluecombobox import QValueComboBox
@@ -276,7 +276,7 @@ class _QtChoicesRenderer(
             if name == "search":
                 self._check_list(widget).set_search(value)
             elif name == "check_all_text":
-                self._check_list(widget).check_all.setText(value)
+                self._check_list(widget).check_all.setText(plain_title(value))
             self._show(widget, view.shown_once(name, value))
 
         return refresh
@@ -354,7 +354,7 @@ class QtMultiComboBoxRenderer(_QtChoicesRenderer[QMultiComboBox]):
     @override
     def _show(self, widget: QMultiComboBox, shown: ChoicesShown) -> None:
         widget.check_list.show_choices(shown)
-        widget.setText(shown.summary)
+        widget.setText(plain_title(shown.summary))
 
 
 class QtTreeRenderer(QtWidgetRenderer[TreeView, QSearchTree]):

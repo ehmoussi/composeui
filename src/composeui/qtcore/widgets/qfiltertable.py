@@ -19,7 +19,7 @@ from composeui.core._views.tables import split_pattern
 from composeui.core.view import as_pattern
 from composeui.qtcore.theme import set_theme_style, theme_color
 from composeui.qtcore.widgets.qflowlayout import QFlowLayout
-from composeui.qtcore.widgets.qplaintext import plain_label, plain_tool_tip
+from composeui.qtcore.widgets.qplaintext import plain_label, plain_title, plain_tool_tip
 from composeui.qtcore.widgets.qsearchedit import QSearchEdit
 from composeui.qtcore.widgets.qtexttable import QTextTableView
 
@@ -67,7 +67,7 @@ class QFilterChip(QWidget):
     def __init__(self, text: str, edit_text: str, remove_text: str) -> None:
         super().__init__()
         self.open_button = _ChipButton()
-        self.open_button.setText(f"{text} {EDIT}")
+        self.open_button.setText(plain_title(f"{text} {EDIT}"))
         self.open_button.setAccessibleName(text)
         self.open_button.setToolTip(plain_tool_tip(edit_text))
         self.open_button.setAutoRaise(True)
@@ -164,9 +164,9 @@ class QTableFilterBar(QWidget):
     def set_texts(self, texts: dict[str, str]) -> None:
         self._texts = texts
         self.search.setPlaceholderText(texts.get("search", ""))
-        self.add_filter.setText(texts.get("add_filter", ""))
-        self.add.setText(texts.get("add", ""))
-        self.clear.setText(texts.get("clear", ""))
+        self.add_filter.setText(plain_title(texts.get("add_filter", "")))
+        self.add.setText(plain_title(texts.get("add", "")))
+        self.clear.setText(plain_title(texts.get("clear", "")))
         self.pattern.setToolTip(plain_tool_tip(texts.get("pattern", "")))
         self.pattern.setAccessibleName(texts.get("pattern", ""))
         self.column.setAccessibleName(texts.get("column", ""))

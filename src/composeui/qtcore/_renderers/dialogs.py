@@ -14,6 +14,7 @@ from composeui.qtcore.qtrenderer import QtWidgetRenderer
 from composeui.qtcore.qtslot import connect_slot
 from composeui.qtcore.theme import set_danger_style
 from composeui.qtcore.widgets.qformdialog import QFormDialog
+from composeui.qtcore.widgets.qplaintext import plain_title
 from composeui.qtcore.widgets.qwindowrelease import release_when_hidden
 
 #: macOS shows no title on a message box (Apple's guidelines): its bold text is the title there,
@@ -128,13 +129,13 @@ class QtDialogRenderer(QtWidgetRenderer[DialogView, QMessageBox]):
         self, _view: DialogView, _rendered_object: QMessageBox, value: str
     ) -> None:
         assert self._accept_button is not None
-        self._accept_button.setText(value)
+        self._accept_button.setText(plain_title(value))
 
     def _refresh_reject_text(
         self, _view: DialogView, _rendered_object: QMessageBox, value: str
     ) -> None:
         assert self._reject_button is not None
-        self._reject_button.setText(value)
+        self._reject_button.setText(plain_title(value))
 
 
 class QtFormDialogRenderer(QtWidgetRenderer[OkCancelDialogView, QFormDialog]):
@@ -206,13 +207,13 @@ class QtFormDialogRenderer(QtWidgetRenderer[OkCancelDialogView, QFormDialog]):
     def _refresh_accept_text(
         _view: OkCancelDialogView, rendered_object: QFormDialog, value: str
     ) -> None:
-        rendered_object.ok_button.setText(value)
+        rendered_object.ok_button.setText(plain_title(value))
 
     @staticmethod
     def _refresh_reject_text(
         _view: OkCancelDialogView, rendered_object: QFormDialog, value: str
     ) -> None:
-        rendered_object.cancel_button.setText(value)
+        rendered_object.cancel_button.setText(plain_title(value))
 
     # each is told its own field's new value, not yet the view's
     @staticmethod

@@ -20,6 +20,7 @@ from composeui.qtcore._renderers.files import _ask_file, _ask_folder, _ask_save
 from composeui.qtcore._renderers.forms import _widget_of
 from composeui.qtcore.qtrenderer import _QWIDGETSIZE_MAX, QtWidgetRenderer
 from composeui.qtcore.widgets.qfiltertable import QFilterTable
+from composeui.qtcore.widgets.qplaintext import plain_title
 from composeui.qtcore.widgets.qsourcetable import QDataFilterTable
 
 if TYPE_CHECKING:
@@ -262,7 +263,7 @@ class QtSourceTableRenderer(QtWidgetRenderer[SourceTableViewLike, QDataFilterTab
         _view: SourceTableViewLike, rendered_object: QDataFilterTable, value: dict[str, str]
     ) -> None:
         # "empty": the web's; here the headers stay, over no row
-        rendered_object.table.export_action.setText(f"{value.get('export', '')}…")
+        rendered_object.table.export_action.setText(plain_title(f"{value.get('export', '')}…"))
 
     @staticmethod
     def _refresh_export_filename(

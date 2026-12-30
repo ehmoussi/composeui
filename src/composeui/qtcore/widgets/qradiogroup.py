@@ -13,6 +13,7 @@ from qtpy.QtWidgets import (
 from typing_extensions import override
 
 from composeui.qtcore.widgets.qflowlayout import QFlowLayout
+from composeui.qtcore.widgets.qplaintext import plain_title
 
 if TYPE_CHECKING:
     from qtpy.QtGui import QResizeEvent
@@ -89,7 +90,7 @@ class QRadioGroup(QWidget):
             button.deleteLater()
         self._values = values
         for i, value_text in enumerate(self._values):
-            button = QRadioButton(value_text)
+            button = QRadioButton(plain_title(value_text))
             self._add(button)
             self._button_group.addButton(button, i)
         self._fit_height()
@@ -124,6 +125,4 @@ class QRadioGroup(QWidget):
     @Slot()
     def _emit_value_changed_signal(self, button_id: int) -> None:
         """Emit the value changed signal."""
-        value_text = self._button_group.button(button_id).text()
-        value = self._values[value_text]
-        self.value_changed.emit(value)
+        self.value_changed.emit(list(self._values.values())[button_id])

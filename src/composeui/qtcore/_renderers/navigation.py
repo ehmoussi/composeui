@@ -75,7 +75,7 @@ from composeui.qtcore.widgets.qcolumnlayout import QColumnLayout
 from composeui.qtcore.widgets.qpagearea import QPageArea
 from composeui.qtcore.widgets.qpageentry import QPageList, QPageToolBar
 from composeui.qtcore.widgets.qpagetrail import QPageCrumb, QPageTrail
-from composeui.qtcore.widgets.qplaintext import plain_tool_tip
+from composeui.qtcore.widgets.qplaintext import plain_title, plain_tool_tip
 from composeui.qtcore.widgets.qsidebar import QSidebar
 
 if TYPE_CHECKING:
@@ -173,7 +173,7 @@ class _QtPageStep:
     def show_title(self) -> None:
         page = self._router.current_page
         assert page is not None  # a step's router has pages
-        self.crumb.setText(_page_action(page).iconText())
+        self.crumb.setText(plain_title(_page_action(page).iconText()))
 
     def _show_again(self) -> None:
         """Show the page of the router as it opens: on the first page inside it."""

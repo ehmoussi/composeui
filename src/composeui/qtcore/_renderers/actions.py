@@ -39,7 +39,7 @@ from composeui.core.view import (
 from composeui.qtcore._renderers.controls import show_variant
 from composeui.qtcore.qtrenderer import QtWidgetRenderer
 from composeui.qtcore.theme import choose_scheme
-from composeui.qtcore.widgets.qplaintext import plain_tool_tip
+from composeui.qtcore.widgets.qplaintext import plain_title, plain_tool_tip
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -151,7 +151,7 @@ class QtActionRenderer(QtWidgetRenderer[ActionView, QAction]):
         self.show_enabled((view, "is_enabled", value))
 
     def _refresh_text(self, view: ActionView, rendered_object: QAction, text: str) -> None:
-        rendered_object.setText(text)
+        rendered_object.setText(plain_title(text))
         if view.tooltip == "":
             QtActionRenderer._refresh_tooltip(view, rendered_object, "")
         if self.entry is not None:
@@ -162,7 +162,7 @@ class QtActionRenderer(QtWidgetRenderer[ActionView, QAction]):
     @override
     @staticmethod
     def _refresh_tooltip(_view: ActionView, rendered_object: QAction, value: str) -> None:
-        # without one, Qt's own: the text without its "&"
+        # without one, Qt's own: the action's text, each "&&" written as "&"
         rendered_object.setToolTip("")
         rendered_object.setToolTip(plain_tool_tip(value or rendered_object.toolTip()))
 
@@ -240,7 +240,7 @@ class QtMenuRenderer(QtWidgetRenderer[Menu, QMenu]):
 
     @staticmethod
     def _refresh_title(_view: Menu, rendered_object: QMenu, title: str) -> None:
-        rendered_object.setTitle(title)
+        rendered_object.setTitle(plain_title(title))
 
     @staticmethod
     def _noop(_view: Menu, _rendered_object: QMenu, _value: object) -> None:
@@ -289,7 +289,7 @@ class QtMenuButtonRenderer(QtWidgetRenderer[MenuButtonView, QPushButton]):
 
     @staticmethod
     def _refresh_text(_view: MenuButtonView, rendered_object: QPushButton, value: str) -> None:
-        rendered_object.setText(value)
+        rendered_object.setText(plain_title(value))
 
     @staticmethod
     def _refresh_variant(
@@ -460,7 +460,7 @@ class QtRibbonTabRenderer(QtWidgetRenderer[RibbonTab, QWidget]):
         index = self._index(page)
         if index is not None:
             assert self.tabs is not None  # it gave the index
-            self.tabs.setTabText(index, title)
+            self.tabs.setTabText(index, plain_title(title))
 
     def _refresh_tab_tooltip(self, _view: RibbonTab, page: QWidget, value: str) -> None:
         index = self._index(page)

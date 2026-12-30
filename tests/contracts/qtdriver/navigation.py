@@ -18,7 +18,7 @@ from composeui.qtcore._renderers.navigation import QtRouterRenderer
 from composeui.qtcore.widgets.qpageentry import QPageEntry, QPageToolBar
 from composeui.qtcore.widgets.qpagetrail import QPageCrumb, QPageTrail
 from tests.contracts.driver import check_worked
-from tests.contracts.qtdriver.base import QtBase, _label
+from tests.contracts.qtdriver.base import QtBase, _drawn, _label
 from tests.contracts.support import main_router, main_rows
 
 if TYPE_CHECKING:
@@ -93,7 +93,7 @@ class QtNavigation(QtBase):
                 texts = [_entry_text(entry) for entry in bar.findChildren(QPageEntry)]
             else:
                 texts = [
-                    crumb.text() + ("" if crumb.list_menu is None else " ▾")
+                    _drawn(crumb.text()) + ("" if crumb.list_menu is None else " ▾")
                     for crumb in _steps(bar)
                 ]
             rows.append((bar.y(), texts))
@@ -112,7 +112,7 @@ class QtNavigation(QtBase):
             crumb
             for bar in self._window.findChildren(QPageTrail)
             for crumb in _steps(bar)
-            if crumb.text() == title
+            if _drawn(crumb.text()) == title
         ]
         self._step_menu = menu = crumb.list_menu
         if menu is None:
@@ -122,7 +122,7 @@ class QtNavigation(QtBase):
         menu.popup(crumb.mapToGlobal(crumb.rect().bottomLeft()))
         return [
             ("> " if action.isChecked() else "")
-            + action.text().replace("\t", " ")
+            + _drawn(action.text()).replace("\t", " ")
             + ("" if action.isEnabled() else " (off)")
             for action in menu.actions()
         ]
@@ -130,7 +130,9 @@ class QtNavigation(QtBase):
     async def pick_step_page(self, title: str) -> None:
         menu = self._step_menu
         assert menu is not None
-        (action,) = [action for action in menu.actions() if action.text().split("\t")[0] == title]
+        (action,) = [
+            action for action in menu.actions() if _drawn(action.text()).split("\t")[0] == title
+        ]
         place = menu.actionGeometry(action).center()
         self._qtbot.mouseClick(menu, Qt.MouseButton.LeftButton, pos=place)
         self._qtbot.waitUntil(lambda: not menu.isVisible())
@@ -138,7 +140,7 @@ class QtNavigation(QtBase):
 
 def _entry_text(entry: QPageEntry) -> str:
     current = "> " if entry.button.isChecked() else ""
-    return f"{current}{entry.button.text()} {entry.badge}".rstrip()
+    return f"{current}{_drawn(entry.button.text())} {entry.badge}".rstrip()
 
 
 def _steps(trail: QToolBar) -> list[QPageCrumb]:

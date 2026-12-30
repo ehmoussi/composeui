@@ -21,7 +21,7 @@ from qtpy.QtWidgets import (
 from composeui.qtcore.widgets.qfiltertable import EDIT, QFilterTable
 from composeui.qtcore.widgets.qsourcetable import QDataFilterTable
 from composeui.qtcore.widgets.qtexttable import QCheckHeader, QDetailHeader
-from tests.contracts.qtdriver.base import QtBase, _widget
+from tests.contracts.qtdriver.base import QtBase, _drawn, _widget
 from tests.qtcore.support import _widget as _any_widget
 
 if TYPE_CHECKING:
@@ -86,7 +86,7 @@ class QtTables(QtBase):
             " ".join(headers),
             *rows,
             *(bar.column.itemText(index) for index in range(bar.column.count())),
-            *(chip.open_button.text() for chip in bar.chips),
+            *(_drawn(chip.open_button.text()) for chip in bar.chips),
             bar.count.text(),
         ]
 
@@ -104,7 +104,7 @@ class QtTables(QtBase):
         if menu is None:
             return []
         return [
-            (action.text(), action.isEnabled())
+            (_drawn(action.text()), action.isEnabled())
             for action in menu.actions()
             if action.isVisible() and not action.isSeparator()
         ]
@@ -112,7 +112,7 @@ class QtTables(QtBase):
     async def pick_menu_entry(self, view: View, text: str) -> None:
         menu = _shown_menu(view)
         assert menu is not None
-        (action,) = [action for action in menu.actions() if action.text() == text]
+        (action,) = [action for action in menu.actions() if _drawn(action.text()) == text]
         place = menu.actionGeometry(action).center()
         self._qtbot.mouseClick(menu, Qt.MouseButton.LeftButton, pos=place)
         self._qtbot.waitUntil(lambda: not menu.isVisible())
@@ -364,7 +364,7 @@ def _bar(view: View) -> QTableFilterBar:
 
 
 def _chip_text(chip: QFilterChip) -> str:
-    return str(chip.open_button.text()).removesuffix(f" {EDIT}")
+    return _drawn(chip.open_button.text()).removesuffix(f" {EDIT}")
 
 
 def _shown_menu(view: View) -> Optional[QMenu]:

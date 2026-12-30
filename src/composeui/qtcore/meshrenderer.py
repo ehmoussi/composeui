@@ -28,6 +28,7 @@ from composeui.qtcore._renderers.graphics import (
 )
 from composeui.qtcore.qtrenderer import QtWidgetRenderer
 from composeui.qtcore.widgets.qmesh import QMesh
+from composeui.qtcore.widgets.qplaintext import plain_title
 
 if TYPE_CHECKING:
     from composeui.core.signal import Signal, SignalNoArgs
@@ -242,7 +243,7 @@ class QtMeshRenderer(QtWidgetRenderer[MeshViewLike, QMesh]):
 
     @staticmethod
     def _refresh_save_image_text(_view: MeshViewLike, widget: QMesh, value: str) -> None:
-        widget.save_image_button.setText(value)
+        widget.save_image_button.setText(plain_title(value))
 
     def _save_image(self) -> None:
         """Ask where to save the view's image, as a PNG file, and save it."""

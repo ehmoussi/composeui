@@ -20,7 +20,7 @@ from typing_extensions import override
 
 from composeui.core._views.content import follow_match, matches_text
 from composeui.core.view import find_in_lines
-from composeui.qtcore.widgets.qplaintext import plain_label
+from composeui.qtcore.widgets.qplaintext import plain_label, plain_title
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping, Sequence
@@ -368,8 +368,8 @@ class QSearchBox(QWidget):
 
     def set_texts(self, texts: Mapping[str, str]) -> None:
         """Name the controls, by what they're for (see `CONSOLE_TEXTS` and `EDITOR_TEXTS`)."""
-        self.save.setText(f"{texts.get('save', '')}…")
-        self.copy.setText(texts.get("copy", ""))
+        self.save.setText(plain_title(f"{texts.get('save', '')}…"))
+        self.copy.setText(plain_title(texts.get("copy", "")))
         self.search.setPlaceholderText(texts.get("search", ""))
 
     def show_matches(self, current: int, count: int, texts: Mapping[str, str]) -> None:

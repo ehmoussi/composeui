@@ -18,7 +18,7 @@ from composeui.qtcore._renderers.inputs import InputViewLike, QtLineRenderer
 from composeui.qtcore.qtrenderer import QtWidgetRenderer
 from composeui.qtcore.widgets.qfilepathfield import QFilePathField
 from composeui.qtcore.widgets.qfileupload import QFileUpload
-from composeui.qtcore.widgets.qplaintext import plain_tool_tip
+from composeui.qtcore.widgets.qplaintext import plain_title, plain_tool_tip
 
 if TYPE_CHECKING:
     from collections.abc import Iterable
@@ -325,7 +325,7 @@ class QtFileUploadRenderer(QtWidgetRenderer[FileUploadViewLike, QFileUpload]):
     def _refresh_browse_text(
         _view: FileUploadViewLike, rendered_object: QFileUpload, value: str
     ) -> None:
-        rendered_object.button.setText(value)
+        rendered_object.button.setText(plain_title(value))
 
     @staticmethod
     def _refresh_extensions(

@@ -50,7 +50,9 @@ Qt and Textual widgets, and how a package outside ComposeUI adds a widget.
            rendered_object.setText(value)
    ```
 
-   `plain_label()` tells Qt to display text as plain text, not as rich text. See the
+   `plain_label()` tells Qt to display text as plain text, not as rich text. A button, a check
+   box, a menu, an action, a tab or a group box takes its text through `plain_title(...)`, so that
+   Qt shows the `&` of "R&D". See the
    implementations for [Qt](../../src/composeui/qtcore/_renderers/content.py),
    [Textual](../../src/composeui/textualcore/_renderers/content.py), and
    [the web](../../src/composeui/webcore/_renderers/content.py).

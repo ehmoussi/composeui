@@ -23,6 +23,10 @@ class ControlsDriver(Protocol):
         """Read whether `view`'s box shows checked."""
         ...
 
+    def check_box_text(self, view: View) -> str:
+        """Read the text that `view`'s box shows beside it."""
+        ...
+
     async def slide(self, view: View, end: Literal["start", "end"]) -> None:
         """Move `view`'s handle to the start of the track, or to its end, by key.
 

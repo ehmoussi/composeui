@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import re
 from collections import defaultdict
 from typing import TYPE_CHECKING, Optional
 
@@ -11,7 +10,7 @@ from qtpy.QtWidgets import QGroupBox, QLabel, QSplitter, QTabBar, QTabWidget
 
 from composeui.qtcore.widgets.qexpander import QExpander
 from tests.contracts.driver import check_worked
-from tests.contracts.qtdriver.base import QtBase, _widget
+from tests.contracts.qtdriver.base import QtBase, _drawn, _widget
 from tests.qtcore.support import _move_pressed, _press, _release
 
 if TYPE_CHECKING:
@@ -82,11 +81,6 @@ class QtContainers(QtBase):
         if percent != 0:
             _move_pressed(handle, end)
         _release(handle, start)  # the border followed the mouse
-
-
-def _drawn(text: str) -> str:
-    """Get `text` as Qt draws it: it takes a ``&`` for the mark of a shortcut's letter."""
-    return re.sub("&(.?)", r"\1", text)
 
 
 def _tab_widget(view: View) -> QTabWidget:

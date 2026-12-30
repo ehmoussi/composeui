@@ -15,7 +15,7 @@ from qtpy.QtWidgets import (
 from composeui.qtcore.widgets.qchecklist import QCheckList, QMultiComboBox
 from composeui.qtcore.widgets.qsearchtree import QSearchTree
 from composeui.qtcore.widgets.qvaluecombobox import QValueComboBox, _SearchPopup
-from tests.contracts.qtdriver.base import QtBase, _widget
+from tests.contracts.qtdriver.base import QtBase, _drawn, _widget
 
 if TYPE_CHECKING:
     from composeui.core.view import View
@@ -37,14 +37,14 @@ class QtChoices(QtBase):
             for _ in range(abs(moves)):
                 self._qtbot.keyClick(box, key)
         else:
-            (button,) = [b for b in field.findChildren(QRadioButton) if b.text() == label]
+            (button,) = [b for b in field.findChildren(QRadioButton) if _drawn(b.text()) == label]
             self._qtbot.mouseClick(button, Qt.MouseButton.LeftButton)
 
     def chosen(self, view: View) -> Optional[str]:
         field = _widget(view)
         if isinstance(field, QComboBox):
             return None if field.currentIndex() == -1 else field.currentText()
-        checked = [b.text() for b in field.findChildren(QRadioButton) if b.isChecked()]
+        checked = [_drawn(b.text()) for b in field.findChildren(QRadioButton) if b.isChecked()]
         assert len(checked) <= 1
         return checked[0] if checked else None
 
@@ -73,7 +73,7 @@ class QtChoices(QtBase):
         if menu is not None:
             menu.popup(field.mapToGlobal(field.rect().bottomLeft()))  # as a click does
             self._qtbot.waitUntil(menu.isVisible)
-        (box,) = [box for box in _check_list(view).boxes if box.text() == label]
+        (box,) = [box for box in _check_list(view).boxes if _drawn(box.text()) == label]
         # on its row, past its text, which checks it too
         self._qtbot.mouseClick(
             box, Qt.MouseButton.LeftButton, pos=QPoint(box.width() - 4, box.height() // 2)
@@ -82,7 +82,7 @@ class QtChoices(QtBase):
             menu.close()
 
     def checks(self, view: View) -> list[tuple[str, bool]]:
-        return [(box.text(), box.isChecked()) for box in _check_list(view).boxes]
+        return [(_drawn(box.text()), box.isChecked()) for box in _check_list(view).boxes]
 
     async def open_list(self, view: View) -> None:
         field = _widget(view)
