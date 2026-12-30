@@ -599,6 +599,21 @@ def test_the_file_menu_is_buttons_in_the_header(
     assert 'role="separator"' not in header
 
 
+def test_a_disabled_file_menu_disables_its_buttons(
+    main_view: HelloMainView, client: TestClient
+) -> None:
+    menu = main_view.file_menu
+    menu.is_enabled = False
+
+    page = client.get("/").text
+
+    for action in (menu.new, menu.open_file, menu.save):
+        button = _element(page, _action_id(action))
+        assert button.tag == "button"
+        assert "disabled" in button.attributes
+        assert "data-shortcut" not in button.attributes
+
+
 def test_an_app_without_studies_has_no_file_buttons() -> None:
     views: list[HelpViewerMainView] = []
 

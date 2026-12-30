@@ -214,6 +214,8 @@ backends' modules included, can change in any release without an entry here.
   `GroupFormView`. Before, a button "R&D" showed "RD": Qt took the `&` for the mark of a shortcut's
   letter, and on Windows and Linux Alt+D clicked the button, or a switch. The `shortcut` of an
   `ActionView` still gives it its keys. A text "&File" shows its `&` too, and makes no Alt+F.
+- On the web, the New, Open and Save buttons of a disabled File menu show as disabled. Before, they
+  looked enabled, and a click on one did nothing.
 - On Qt, a `MeshView` shows the whole mesh when its deformation grows after the user turned it.
   Before, the part that came nearer to the viewer was cut.
 - On the web, a map shows its points and its streets on both sides of the date line. Of two points
