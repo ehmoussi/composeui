@@ -72,7 +72,9 @@ class TextualBase:
 
     async def _pick_listed(self, text: str) -> None:
         assert self._pilot is not None
-        listed = self._pilot.app.screen.query_one(OptionList)
+        await self._pick_in(self._pilot.app.screen.query_one(OptionList), text)
+
+    async def _pick_in(self, listed: OptionList, text: str) -> None:
         (place,) = [i for i, option in enumerate(listed.options) if str(option.prompt) == text]
         for _ in listed.options:  # down from the first entry, past the disabled ones
             if listed.highlighted == place:

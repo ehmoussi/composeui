@@ -27,14 +27,12 @@ from textual.widgets import (
 from textual_fspicker.parts import DirectoryNavigation
 from typing_extensions import override
 
-from composeui.core._views.tables import SOURCE_TABLE_WINDOW
 from composeui.core.application import _add_reference_to_signals
 from composeui.core.registry import RendererType
 from composeui.core.view import (
     ButtonView,
     CellStyle,
     CellWidget,
-    EditRefusedError,
     ListSource,
     MainView,
     Orientation,
@@ -153,7 +151,7 @@ async def test_the_summary_table_shows_each_edit_as_plain_text() -> None:
 
 
 @pytest.mark.asyncio
-async def test_clicking_a_table_row_selects_it_and_emits_only_for_the_user() -> None:
+async def test_the_arrow_keys_select_a_table_s_row() -> None:
     view = HorizontalMainView()
     view.render(RendererType.TEXTUAL)
     assert isinstance(view.renderer, TextualMainRenderer)
@@ -170,34 +168,17 @@ async def test_clicking_a_table_row_selects_it_and_emits_only_for_the_user() -> 
         await pilot.pause()
         assert not table.show_cursor  # nothing selected yet
 
-        # the header, then the rows: South is the second
-        await pilot.click(table, offset=(2, 2))
+        table.focus()
+        view.tables.narrow.selected_rows = [1]
         await pilot.pause()
-        assert table.show_cursor
-        assert view.tables.narrow.selected_rows == [1]
-        assert emitted == [[1]]
-
         await pilot.press("down")
         await pilot.pause()
         assert view.tables.narrow.selected_rows == [2]
-        assert emitted == [[1], [2]]
-
-        # set from code: shown, but not the user's doing
-        view.tables.narrow.selected_rows = [0]
-        await pilot.pause()
-        assert table.cursor_row == 0
-        # new rows still holding it, moved: the cursor follows it
-        view.tables.narrow.rows = [["West"], ["North"]]
-        await pilot.pause()
-        assert (table.show_cursor, table.cursor_row) == (True, 1)
-        view.tables.narrow.rows = [["West"]]
-        await pilot.pause()
-        assert not table.show_cursor
-        assert emitted == [[1], [2]]
+        assert emitted == [[2]]
 
 
 @pytest.mark.asyncio
-async def test_enter_or_a_double_click_activates_a_table_row_unless_it_edits() -> None:
+async def test_enter_selects_the_cursor_s_row_then_activates_it() -> None:
     view = EditableTableMainView()
     # sorted by place, the harbour shows first: the table emits its index in `rows`
     view.places.sortable_columns = [0]
@@ -222,62 +203,21 @@ async def test_enter_or_a_double_click_activates_a_table_row_unless_it_edits() -
         await pilot.pause()
         assert emitted == [("selected", [1]), ("activated", 1)]
 
-        # the header, then the rows: the lake's is the second
-        await pilot.double_click(table, offset=(2, 2))
-        await pilot.pause()
-        assert emitted[-1] == ("activated", 0)
-        count = len(emitted)
-        # a double click on a note edits it instead
-        place = next(iter(table.columns.values()))
-        await pilot.double_click(table, offset=(place.get_render_width(table) + 1, 2))
-        await pilot.pause()
-        assert isinstance(app.screen, ComposeRowEditor)
-        assert len(emitted) == count
-
 
 @pytest.mark.asyncio
-async def test_a_click_activates_a_row_with_activates_on_click_unless_it_edits_or_clicks() -> None:
-    view = CellWidgetsMainView()
-    view.render(RendererType.TEXTUAL)
-    assert isinstance(view.renderer, TextualMainRenderer)
-    app = view.renderer.app
-    assert app is not None
-    assert isinstance(view.variables.renderer, TextualWidgetRenderer)
-    box = view.variables.renderer.widget
-    assert isinstance(box, ComposeFilterTable)
-    table = box.table
-    events: list[tuple[object, ...]] = []
-    view.variables.selection_changed.connect(lambda rows: events.append(("selected", rows)))
-    view.variables.row_activated.connect(lambda row: events.append(("activated", row)))
-    view.variables.cell_clicked.connect(lambda row, _column: events.append(("clicked", row)))
-
-    def x(column: int) -> int:
-        """Get the offset of a column's first character."""
-        return sum(each.get_render_width(table) for each in list(table.columns.values())[:column])
+async def test_a_click_with_ctrl_only_selects_its_row_with_activates_on_click() -> None:
+    view = EditableTableMainView()
+    view.places.activates_on_click = True
+    app = _app_of(view)
+    activated: list[int] = []
+    view.places.row_activated.connect(activated.append)
 
     async with app.run_test(size=(120, 40)) as pilot:
         await pilot.pause()
-        view.variables.activates_on_click = True
-        # the header, then the rows: the stress's is the second
-        await pilot.click(table, offset=(x(1) + 1, 2))  # its name: selected, then activated
-        assert events == [("selected", [1]), ("activated", 1)]
-        await pilot.double_click(table, offset=(x(1) + 1, 2))  # its first click only
-        assert events[2:] == [("activated", 1)]
-        await pilot.click(table, offset=(x(1) + 1, 1), control=True)
+        await pilot.click(ComposeTable, offset=(2, 1), control=True)
         await pilot.pause()
-        assert events[3:] == [("selected", [0])]
-        await pilot.click(table, offset=(x(4) + 1, 1))  # a link reports its click only
-        assert events[4:] == [("clicked", 0)]
-        await pilot.click(table, offset=(x(0) + 1, 1))  # a box: toggled
-        assert view.variables.rows[0][0] == "False"
-        assert events[5:] == []
-
-        view.variables.activates_on_click = False
-        await pilot.click(table, offset=(x(1) + 1, 2))
-        await pilot.pause()
-        assert events[5:] == [("selected", [1])]
-        await pilot.double_click(table, offset=(x(1) + 1, 2))
-        assert events[6:] == [("activated", 1)]
+        assert view.places.selected_rows == [0]
+        assert activated == []
 
 
 @pytest.mark.asyncio
@@ -337,70 +277,6 @@ async def test_a_range_measures_no_column_for_each_of_its_rows(
 
 
 @pytest.mark.asyncio
-async def test_a_click_activates_a_large_table_s_row_with_activates_on_click() -> None:
-    view = MillionRowsMainView()
-    view.table.selection_mode = SelectionMode.MULTIPLE
-    view.table.activates_on_click = True
-    view.render(RendererType.TEXTUAL)
-    assert isinstance(view.renderer, TextualMainRenderer)
-    app = view.renderer.app
-    assert app is not None
-    events: list[tuple[str, object]] = []
-    view.table.selection_changed.connect(lambda ids: events.append(("selected", ids)))
-    view.table.row_activated.connect(lambda row_id: events.append(("activated", row_id)))
-
-    async with app.run_test(size=(80, 30)) as pilot:
-        await pilot.click(ComposeSourceTable, offset=(15, 2))  # the second row's line
-        await pilot.click(ComposeSourceTable, offset=(15, 4), shift=True)  # extends only
-        assert events == [("selected", [1]), ("activated", 1), ("selected", [1, 2, 3])]
-        await pilot.double_click(ComposeSourceTable, offset=(15, 6))
-        assert events[3:] == [("selected", [1, 2, 3, 5]), ("activated", 5)]
-
-
-_GESTURES = [("click", True), ("double click", True), ("double click", False)]
-
-
-async def _open_first_row(
-    pilot: Pilot[None], table: type[ComposeTable | ComposeSourceTable], gesture: str
-) -> None:
-    """Open the first row (the header's line, then the rows') with `gesture`."""
-    if gesture == "click":
-        await pilot.click(table, offset=(2, 1))
-    else:
-        await pilot.double_click(table, offset=(2, 1))
-    await pilot.pause()
-
-
-@pytest.mark.asyncio
-@pytest.mark.parametrize(("gesture", "activates_on_click"), _GESTURES)
-async def test_a_row_opened_after_its_selection_s_callback_gave_new_rows_is_the_row_selected(
-    gesture: str, *, activates_on_click: bool
-) -> None:
-    view = EditableTableMainView()
-    places = view.places
-    places.rows = [["Lake", "Calm"], ["Harbour", "Busy"], ["Bay", "Windy"]]
-    places.activates_on_click = activates_on_click
-    view.render(RendererType.TEXTUAL)
-    assert isinstance(view.renderer, TextualMainRenderer)
-    app = view.renderer.app
-    assert app is not None
-    opened: list[str] = []
-    places.row_activated.connect(lambda row: opened.append(places.rows[row][0]))
-
-    def reverse() -> None:
-        places.rows = list(reversed(places.rows))
-
-    places.selection_changed.connect(reverse)
-
-    async with app.run_test(size=(120, 40)) as pilot:
-        await pilot.pause()
-        # the lake's row: its selection moves it to the end
-        await _open_first_row(pilot, ComposeTable, gesture)
-        assert opened == ["Lake"]
-        assert [places.rows[row][0] for row in places.selected_rows] == ["Lake"]
-
-
-@pytest.mark.asyncio
 async def test_enter_opens_nothing_once_its_selection_gave_new_rows_selecting_several() -> None:
     view = EditableTableMainView()
     places = view.places
@@ -432,32 +308,7 @@ async def test_enter_opens_nothing_once_its_selection_gave_new_rows_selecting_se
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize(("gesture", "activates_on_click"), _GESTURES)
-async def test_a_large_table_s_row_opened_after_its_selection_sorted_it_is_the_one_selected(
-    gesture: str, *, activates_on_click: bool
-) -> None:
-    view = RoomsDataMainView()
-    rooms = view.rooms
-    rooms.activates_on_click = activates_on_click
-    view.render(RendererType.TEXTUAL)
-    assert isinstance(view.renderer, TextualMainRenderer)
-    app = view.renderer.app
-    assert app is not None
-    (kitchen,) = rooms.ids(0, 1)
-    opened: list[object] = []
-    rooms.row_activated.connect(opened.append)
-    rooms.selection_changed.connect(lambda: rooms.sort_by("name"))
-
-    async with app.run_test(size=(80, 30)) as pilot:
-        await pilot.pause()
-        # the kitchen's row: its selection sorts the rooms by name, which moves it to the end
-        await _open_first_row(pilot, ComposeSourceTable, gesture)
-        assert opened == [kitchen]
-        assert rooms.selected_ids == [kitchen]
-
-
-@pytest.mark.asyncio
-async def test_a_click_or_enter_adds_or_removes_its_row_in_a_table_selecting_several() -> None:
+async def test_enter_adds_or_removes_the_cursor_s_row_in_a_table_selecting_several() -> None:
     view = HorizontalMainView()
     table_view = view.tables.narrow
     table_view.selection_mode = SelectionMode.MULTIPLE
@@ -485,59 +336,10 @@ async def test_a_click_or_enter_adds_or_removes_its_row_in_a_table_selecting_sev
         await pilot.pause()
         assert table_view.selected_rows == [1, 2]
         assert checked() == ["", "✓", "✓"]
-        await pilot.click(table, offset=(2, 2))
+        await pilot.press("enter")
         await pilot.pause()
-        assert table_view.selected_rows == [2]
-        assert emitted == [[1], [1, 2], [2]]
-
-        # set from code: shown, but not the user's doing
-        table_view.selected_rows = [0, 1]
-        await pilot.pause()
-        assert checked() == ["✓", "✓", ""]
-        # new rows still holding one of them, moved: its check follows it
-        table_view.rows = [["West"], ["North"]]
-        await pilot.pause()
-        assert checked() == ["", "✓"]
-        assert emitted == [[1], [1, 2], [2]]
-
-
-@pytest.mark.asyncio
-async def test_selecting_every_row_of_a_table_takes_a_time_that_grows_with_its_rows() -> None:
-    view = StyledTablesMainView()
-    tables = [view.numbers, view.runs]
-    for table_view in tables:
-        table_view.selection_mode = SelectionMode.MULTIPLE
-    view.render(RendererType.TEXTUAL)
-    assert isinstance(view.renderer, TextualMainRenderer)
-    app = view.renderer.app
-    assert app is not None
-
-    async with app.run_test(size=(120, 40)) as pilot:
-        await pilot.pause()
-
-        def select_all(size: int) -> Callable[[], object]:
-            # a table each: each size its own rows
-            table_view = tables.pop()
-            table_view.row_headers = []
-            table_view.headers = ["Run", "State"]
-            table_view.rows = [[f"Run {row}", "Done"] for row in range(size)]
-            every = list(range(size))
-            assert isinstance(table_view.renderer, TextualWidgetRenderer)
-            box = table_view.renderer.widget
-            assert isinstance(box, ComposeFilterTable)
-            # selected before the first run too: else its `[]` changes nothing, and it does
-            # half the work of the others, which `growth` can compare with a whole one
-            table_view.selected_rows = every
-
-            def select() -> None:
-                table_view.selected_rows = []
-                table_view.selected_rows = every
-                assert str(box.table.get_cell_at(Coordinate(size - 1, 0))) == "✓"
-
-            return select
-
-        # each row's check looking itself up in the selected rows grows with their square
-        assert growth(select_all, 4000) < 6
+        assert table_view.selected_rows == [1]
+        assert emitted == [[1], [1, 2], [1]]
 
 
 @pytest.mark.asyncio
@@ -582,72 +384,60 @@ async def test_a_double_click_s_second_click_on_another_row_selects_the_row_that
 
 
 @pytest.mark.asyncio
-async def test_f2_or_a_double_click_edits_a_row_s_editable_cells_keeping_the_selection() -> None:
-    view = EditableTableMainView()
+async def test_selecting_every_row_of_a_table_takes_a_time_that_grows_with_its_rows() -> None:
+    view = StyledTablesMainView()
+    tables = [view.numbers, view.runs]
+    for table_view in tables:
+        table_view.selection_mode = SelectionMode.MULTIPLE
     view.render(RendererType.TEXTUAL)
     assert isinstance(view.renderer, TextualMainRenderer)
     app = view.renderer.app
     assert app is not None
-    assert isinstance(view.places.renderer, TextualWidgetRenderer)
-    box = view.places.renderer.widget
-    assert isinstance(box, ComposeFilterTable)
-    table = box.table
-    edited: list[tuple[int, int, str, list[str]]] = []
-
-    def record(row: int, column: int, text: str) -> None:
-        # the row as it was: the edit is applied once the callbacks have run, then the row
-        # as `cell_edit_applied` finds it
-        edited.append((row, column, text, view.places.rows[row]))
-
-    view.places.cell_edited.connect(record)
-    view.places.cell_edit_applied.connect(record)
-
-    def cells() -> list[list[str]]:
-        return [[str(cell) for cell in table.get_row_at(row)] for row in range(table.row_count)]
 
     async with app.run_test(size=(120, 40)) as pilot:
         await pilot.pause()
-        # the header, then the rows: the harbour's, short of its note, is the second
-        await pilot.click(table, offset=(2, 2))
+
+        def select_all(size: int) -> Callable[[], object]:
+            # a table each: each size its own rows
+            table_view = tables.pop()
+            table_view.row_headers = []
+            table_view.headers = ["Run", "State"]
+            table_view.rows = [[f"Run {row}", "Done"] for row in range(size)]
+            every = list(range(size))
+            assert isinstance(table_view.renderer, TextualWidgetRenderer)
+            box = table_view.renderer.widget
+            assert isinstance(box, ComposeFilterTable)
+            # selected before the first run too: else its `[]` changes nothing, and it does
+            # half the work of the others, which `growth` can compare with a whole one
+            table_view.selected_rows = every
+
+            def select() -> None:
+                table_view.selected_rows = []
+                table_view.selected_rows = every
+                assert str(box.table.get_cell_at(Coordinate(size - 1, 0))) == "✓"
+
+            return select
+
+        # each row's check looking itself up in the selected rows grows with their square
+        assert growth(select_all, 4000) < 6
+
+
+@pytest.mark.asyncio
+async def test_f2_edits_a_row_from_its_first_editable_cell_and_escape_leaves_it_as_it_was() -> None:
+    view = EditableTableMainView()
+    app = _app_of(view)
+
+    async with app.run_test(size=(120, 40)) as pilot:
+        await pilot.pause()
+        await pilot.click(ComposeTable, offset=(2, 1))  # the lake's row
         await pilot.press("f2")
         await pilot.pause()
         assert isinstance(app.screen, ComposeRowEditor)
         assert app.focused is app.screen.inputs[1]  # the only editable cell, the note
-        await pilot.press(*"Busy", "enter")
-        await pilot.pause()
-        assert view.places.rows == [["Lake", "Calm"], ["Harbour", "Busy"]]
-        assert cells() == [["Lake", "Calm"], ["Harbour", "Busy"]]
-        assert edited == [(1, 1, "Busy", ["Harbour"]), (1, 1, "Busy", ["Harbour", "Busy"])]
-        # its row moved nowhere: it stays selected
-        assert view.places.selected_rows == [1]
-
-        # the lake's note: past the place's cell, whose own double click edits nothing
-        await pilot.double_click(table, offset=(2, 1))
-        await pilot.pause()
-        assert not isinstance(app.screen, ComposeRowEditor)
-        place = next(iter(table.columns.values()))
-        note = place.get_render_width(table) + 1
-        await pilot.double_click(table, offset=(note, 1))
-        await pilot.pause()
-        assert isinstance(app.screen, ComposeRowEditor)
-        # Escape leaves the row as it was
         await pilot.press("ctrl+a", *"Windy", "escape")
         await pilot.pause()
         assert not isinstance(app.screen, ComposeRowEditor)
-        assert (view.places.rows, len(edited)) == ([["Lake", "Calm"], ["Harbour", "Busy"]], 2)
-
-        # the app answers with its rows sorted by note: the cursor follows the lake
-        def answer(row: int, column: int, text: str) -> None:
-            rows = replace_cell(view.places.rows, row, column, text)
-            view.places.rows = sorted(rows, key=lambda cells: cells[1])
-
-        view.places.cell_edited.connect(answer)
-        await pilot.double_click(table, offset=(note, 1))
-        await pilot.press("end", *["backspace"] * len("Calm"), *"Windy", "enter")
-        await pilot.pause()
-        assert cells() == [["Harbour", "Busy"], ["Lake", "Windy"]]
-        assert view.places.selected_rows == [1]
-        assert table.cursor_row == 1
+        assert view.places.rows == [["Lake", "Calm"], ["Harbour"]]
 
 
 @pytest.mark.asyncio
@@ -714,7 +504,7 @@ async def test_a_table_s_cells_and_headers_look_as_the_view_says() -> None:
 
 
 @pytest.mark.asyncio
-async def test_a_table_s_cell_widgets_edit_their_cells_or_report_their_clicks() -> None:
+async def test_space_toggles_a_cell_s_box_and_a_double_click_clicks_a_link_once() -> None:
     view = CellWidgetsMainView()
     view.render(RendererType.TEXTUAL)
     assert isinstance(view.renderer, TextualMainRenderer)
@@ -744,43 +534,17 @@ async def test_a_table_s_cell_widgets_edit_their_cells_or_report_their_clicks() 
         assert cells(0) == ["\u2611", "Length", "Input \u25be", "Normal [\u2026]", "doc"]
         assert header() == "\u25a3 Keep"  # some rows checked
 
-        # a click toggles a box: the header's follows
-        await pilot.click(table, offset=(x(0) + 1, 2))
-        await pilot.pause()
-        assert view.variables.rows[1][0] == "True"
-        assert (cells(1)[0], header()) == ("\u2611", "\u2611 Keep")
-        # the header's box unchecks every row, each an edit
-        await pilot.click(table, offset=(x(0) + 1, 0))
-        await pilot.pause()
-        assert [row[0] for row in view.variables.rows] == ["False", "False"]
-        assert header() == "\u2610 Keep"
+        await pilot.click(table, offset=(x(1) + 1, 2))
         # Space toggles the cursor row's box
         await pilot.press("space")
         await pilot.pause()
-        assert [row[0] for row in view.variables.rows] == ["False", "True"]
+        assert view.variables.rows[1][0] == "True"
+        assert (cells(1)[0], header()) == ("\u2611", "\u2611 Keep")
 
-        # a combobox's click picks among its options
-        await pilot.click(table, offset=(x(2) + 1, 1))
-        await pilot.pause()
-        assert isinstance(app.screen, ComposeOptionPicker)
-        await pilot.press("down", "enter")
-        await pilot.pause()
-        assert view.variables.rows[0][2] == "Output"
-
-        # a button and a link report their clicks, editing nothing; a double click, once,
-        # opening no row
-        await pilot.click(table, offset=(x(3) + 1, 2))
+        # a double click clicks a link once, opening no row
         await pilot.double_click(table, offset=(x(4) + 1, 1))
         await pilot.pause()
-        assert events == [
-            (1, 0, "True"),
-            (0, 0, "False"),
-            (1, 0, "False"),
-            (1, 0, "True"),
-            (0, 2, "Output"),
-            (1, 3),
-            (0, 4),
-        ]
+        assert events == [(1, 0, "True"), (0, 4)]
 
 
 @pytest.mark.asyncio
@@ -1045,32 +809,6 @@ async def test_a_table_s_file_path_is_picked_in_the_file_picker_or_typed(tmp_pat
         assert len(app.screen_stack) == 1
 
 
-@pytest.mark.asyncio
-async def test_a_refused_edit_leaves_its_cell_and_the_selection_as_they_were() -> None:
-    view = EditableTableMainView()
-    view.render(RendererType.TEXTUAL)
-    assert isinstance(view.renderer, TextualMainRenderer)
-    app = view.renderer.app
-    assert app is not None
-    assert isinstance(view.places.renderer, TextualWidgetRenderer)
-    box = view.places.renderer.widget
-    assert isinstance(box, ComposeFilterTable)
-    table = box.table
-
-    def refuse(_row: int, _column: int, _text: str) -> None:
-        raise EditRefusedError
-
-    view.places.cell_edited.connect(refuse)
-    async with app.run_test(size=(120, 40)) as pilot:
-        await pilot.pause()
-        await pilot.click(table, offset=(2, 1))  # the lake's row
-        await pilot.press("f2", *"Windy", "enter")
-        await pilot.pause()
-        assert view.places.rows == [["Lake", "Calm"], ["Harbour"]]
-        assert [str(cell) for cell in table.get_row_at(0)] == ["Lake", "Calm"]
-        assert view.places.selected_rows == [0]
-
-
 def _sorted_rooms(
     view: Optional[SortedRoomsMainView] = None,
 ) -> tuple[SortedRoomsMainView, App[Any], ComposeFilterTable]:
@@ -1091,32 +829,12 @@ def _shown_column(table: ComposeTable, column: int) -> list[str]:
 
 
 @pytest.mark.asyncio
-async def test_clicking_a_sortable_header_sorts_by_it_then_back_and_marks_the_order() -> None:
+async def test_a_table_that_filters_by_no_column_shows_no_bar() -> None:
     view, app, box = _sorted_rooms()
-    table = box.table
 
     async with app.run_test(size=(160, 40)) as pilot:
         await pilot.pause()
-
-        async def click_header(column: int) -> None:
-            x = sum(c.get_render_width(table) for c in list(table.columns.values())[:column])
-            await pilot.click(table, offset=(x + 1, 0))
-            await pilot.pause()
-
-        await click_header(2)  # the occupants
-        assert _shown_column(table, 2) == ["2", "9", "10", ""]
-        assert str(list(table.columns.values())[2].label) == "Occupants ▲"
-        await click_header(2)
-        assert _shown_column(table, 2) == ["10", "9", "2", ""]
-        assert str(list(table.columns.values())[2].label) == "Occupants ▼"
-        await click_header(2)
-        assert view.rooms.sort_column is None
-        assert _shown_column(table, 0) == ["Hall", "kitchen", "Attic", "Bedroom"]
-        assert str(list(table.columns.values())[2].label) == "Occupants"
-
-        # a table sorting and filtering by no column: no bar
-        assert isinstance(view.notes.renderer, TextualWidgetRenderer)
-        notes = view.notes.renderer.widget
+        notes = _widget(view.notes)
         assert isinstance(notes, ComposeFilterTable)
         assert not notes.bar.display
         assert box.bar.display
@@ -1137,7 +855,7 @@ async def _add_filter(pilot: Pilot[Any], bar: ComposeFilterBar, option: int, tex
 
 
 @pytest.mark.asyncio
-async def test_the_filter_bar_searches_and_adds_filters_shown_as_chips(
+async def test_the_filter_bar_waits_for_the_typing_and_focuses_a_new_filter_s_chip(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     view, app, box = _sorted_rooms()
@@ -1153,56 +871,34 @@ async def test_the_filter_bar_searches_and_adds_filters_shown_as_chips(
         _set_search_delay(monkeypatch, 10)
         await pilot.press("M")
         await _wait_until(pilot, lambda: _shown_column(table, 0) == ["Bedroom"])
-        assert str(bar.count.render()) == "1 of 4"
-        await pilot.press(*["backspace"] * 4)
+        view.rooms.search = ""
         await pilot.pause()
-        assert table.row_count == 4
-        assert not bar.count.display
 
-        # a value that doesn't parse isn't added: the field says why, the editor stays
+        # a value that doesn't parse: the field is marked, its placeholder an example
         await _add_filter(pilot, bar, 1, "warm")  # the temperature
-        assert bar.is_editing()
         assert bar.value.has_class("-invalid")
-        assert str(bar.value.tooltip) == '"warm" isn\'t a number'
         assert bar.value.placeholder == ">=20, 18..24"
         await _add_filter(pilot, bar, 1, ">=20")
         assert not bar.is_editing()
-        assert _shown_column(table, 0) == ["kitchen", "Bedroom"]
         (chip,) = bar.chips.query(ComposeFilterChip)
         assert str(chip.open_button.label) == "Temperature: >=20 \u270e"
         assert str(chip.open_button.tooltip) == "Edit the filter on Temperature"
-        # its chip has the focus, after the next refresh: Enter opens it again, to replace
-        # the filter on its column; another column's combines
+        # its chip has the focus, after the next refresh: Enter opens it again
         await _wait_until(pilot, lambda: app.focused is chip.open_button)
         await pilot.press("enter")
         await pilot.pause()
         assert bar.value.value == ">=20"
-        await _add_filter(pilot, bar, 1, ">=21")
-        await _add_filter(pilot, bar, 3, "true")  # heated
-        assert view.rooms.filters == {1: ">=21", 3: "true"}
-        assert _shown_column(table, 0) == ["Bedroom"]
-
-        chips = list(bar.chips.query(ComposeFilterChip))
-        await pilot.click(chips[0].remove_button)
-        await pilot.pause()
-        assert view.rooms.filters == {3: "true"}
-        await _add_filter(pilot, bar, 2, ">100")  # occupants
-        assert table.row_count == 0
-        assert box.empty.display
-        assert str(box.empty.render()) == "No rows match the filters"
         # Escape closes the editor, adding nothing
-        await pilot.click(bar.add_filter)
-        await pilot.pause()
         await pilot.press(*"=", "escape")
         await pilot.pause()
         assert not bar.is_editing()
-        assert view.rooms.filters == {2: ">100", 3: "true"}
+        assert view.rooms.filters == {1: ">=20"}
 
 
 @pytest.mark.asyncio
-async def test_the_filter_editor_s_toggle_makes_the_value_a_regular_expression() -> None:
-    view, app, box = _sorted_rooms()
-    bar, table = box.bar, box.table
+async def test_the_filter_editor_offers_a_regular_expression_for_text_only() -> None:
+    _view, app, box = _sorted_rooms()
+    bar = box.bar
 
     async with app.run_test(size=(160, 40)) as pilot:
         await pilot.pause()
@@ -1213,60 +909,16 @@ async def test_the_filter_editor_s_toggle_makes_the_value_a_regular_expression()
         await pilot.click(bar.pattern)
         await pilot.pause()
         assert bar.value.placeholder == "a regular expression, as Room [1-3]"
-        await pilot.click(bar.value)
-        await pilot.press(*"^(hall|attic)$", "enter")
-        await pilot.pause()
-        assert _shown_column(table, 0) == ["Hall", "Attic"]
-        (chip,) = bar.chips.query(ComposeFilterChip)
-        assert str(chip.open_button.label) == "Room matches ^(hall|attic)$ \u270e"
-
-        # reopened, the toggle is on and the value the pattern as typed
-        await pilot.press("enter")
-        await pilot.pause()
-        assert bar.is_pattern()
-        assert bar.value.value == "^(hall|attic)$"
+        await pilot.press("escape")
         await _add_filter(pilot, bar, 1, ">=20")  # the temperature
+        await pilot.press("enter")  # its chip, opened again
+        await pilot.pause()
+        assert bar.is_editing()
         assert not bar.pattern.display
-        assert view.rooms.filters == {0: "/^(hall|attic)$/", 1: ">=20"}
 
 
 @pytest.mark.asyncio
-async def test_a_click_and_an_edit_on_a_sorted_filtered_table_reach_their_rows() -> None:
-    view = SortedRoomsMainView()
-    rooms = view.rooms
-    rooms.filters = {3: "true"}
-    rooms.sort_by(0)
-    rooms.sort_by(0)  # descending: the kitchen, then the bedroom
-    view, app, box = _sorted_rooms(view)
-    table = box.table
-    emitted: list[list[int]] = []
-    rooms.selection_changed.connect(emitted.append)
-    edited: list[tuple[Room, Room]] = []
-    rooms.record_edited.connect(lambda old, new: edited.append((old, new)))
-
-    async with app.run_test(size=(160, 40)) as pilot:
-        await pilot.pause()
-        # the header, then the rows: the bedroom is the second
-        await pilot.click(table, offset=(2, 2))
-        await pilot.pause()
-        assert rooms.selected_records == [Room("Bedroom", 21, 9, is_heated=True)]
-        assert emitted == [[3]]
-
-        # renamed, the bedroom sorts first and stays selected
-        await pilot.press("f2")
-        await pilot.pause()
-        await pilot.press("end", *["backspace"] * len("Bedroom"), *"Study", "enter")
-        await pilot.pause()
-        assert edited == [
-            (Room("Bedroom", 21, 9, is_heated=True), Room("Study", 21, 9, is_heated=True))
-        ]
-        assert _shown_column(table, 0) == ["Study", "kitchen"]
-        assert rooms.selected_rows == [3]
-        assert table.cursor_row == 0
-
-
-@pytest.mark.asyncio
-async def test_a_large_table_draws_the_lines_on_screen_reading_only_their_windows() -> None:
+async def test_a_large_table_s_headers_stay_on_top_and_its_cursor_on_a_row_left() -> None:
     view = MillionRowsMainView()
     view.render(RendererType.TEXTUAL)
     assert isinstance(view.renderer, TextualMainRenderer)
@@ -1279,12 +931,9 @@ async def test_a_large_table_draws_the_lines_on_screen_reading_only_their_window
         table = app.query_one(ComposeSourceTable)
         assert table.virtual_size.height == 1_000_001  # the headers' line, then the rows'
         assert table.render_line(0).text.split() == ["Value", "Half"]
-        assert table.render_line(2).text.split() == ["2", "2", "0.5"]
         table.scroll_to(y=500_000, animate=False)
         await pilot.pause()
-        assert table.render_line(1).text.split() == ["500,001", "1000000", "250000.0"]
         assert table.render_line(0).text.split() == ["Value", "Half"]  # still on top
-        assert len(source.read) < 10 * SOURCE_TABLE_WINDOW
 
         table.focus()
         await pilot.press("home", "down", "down")
@@ -1297,7 +946,7 @@ async def test_a_large_table_draws_the_lines_on_screen_reading_only_their_window
 
 
 @pytest.mark.asyncio
-async def test_a_large_table_s_header_clicks_sort_by_its_column_marking_the_order() -> None:
+async def test_a_click_on_a_large_table_s_row_numbers_or_rows_sorts_nothing() -> None:
     view = MillionRowsMainView()
     view.render(RendererType.TEXTUAL)
     assert isinstance(view.renderer, TextualMainRenderer)
@@ -1305,17 +954,9 @@ async def test_a_large_table_s_header_clicks_sort_by_its_column_marking_the_orde
     assert app is not None
 
     async with app.run_test(size=(80, 30)) as pilot:
-        table = app.query_one(ComposeSourceTable)
-        # the positions take "1,000,000 ", the two columns share the 70 cells left
-        half = (len("1,000,000 ") + 35 + 2, 0)
-        await pilot.click(ComposeSourceTable, offset=half)
-        assert (view.table.sort_column, view.table.sort_descending) == ("half", False)
-        assert table.render_line(0).text.split() == ["Value", "Half", "▲"]
-        await pilot.click(ComposeSourceTable, offset=half)
-        assert table.render_line(0).text.split() == ["Value", "Half", "▼"]
         await pilot.click(ComposeSourceTable, offset=(3, 0))  # over the positions: nothing
         await pilot.click(ComposeSourceTable, offset=(15, 2))  # on a row: nothing
-        assert view.table.sort_column == "half"
+        assert view.table.sort_column is None
 
         view.table.shows_row_numbers = False  # the first column takes their place
         await pilot.click(ComposeSourceTable, offset=(3, 0))
@@ -1323,7 +964,7 @@ async def test_a_large_table_s_header_clicks_sort_by_its_column_marking_the_orde
 
 
 @pytest.mark.asyncio
-async def test_a_large_table_s_cursor_and_clicks_select_its_rows_and_activate_one() -> None:
+async def test_the_keys_select_a_large_table_s_rows_activate_one_and_reach_its_ends() -> None:
     view = MillionRowsMainView()
     view.table.selection_mode = SelectionMode.MULTIPLE
     view.render(RendererType.TEXTUAL)
@@ -1340,73 +981,12 @@ async def test_a_large_table_s_cursor_and_clicks_select_its_rows_and_activate_on
         assert view.table.selected_ids == [2, 3, 4]
         assert activated == [4]
 
-        await pilot.click(ComposeSourceTable, offset=(15, 1))  # the first row's line
-        await pilot.click(ComposeSourceTable, offset=(15, 3))  # the selected third: off
-        await pilot.double_click(ComposeSourceTable, offset=(15, 7))
-        assert view.table.selected_ids == [3, 4, 0, 6]
-        assert activated == [4, 6]
-
         await pilot.press("end")
         assert table.cursor == 999_999
         last = table.scrollable_content_region.height - 1
         assert table.render_line(last).text.split()[0] == "1,000,000"
         await pilot.press("home")  # back up: scrolled to the first row
         assert table.render_line(1).text.split()[0] == "1"
-
-
-@pytest.mark.asyncio
-async def test_a_large_table_s_bar_searches_and_filters_its_columns_by_name() -> None:
-    view = RoomsDataMainView()
-    view.render(RendererType.TEXTUAL)
-    assert isinstance(view.renderer, TextualMainRenderer)
-    app = view.renderer.app
-    assert app is not None
-
-    async with app.run_test(size=(160, 40)) as pilot:
-        await pilot.pause()
-        box = app.query_one(ComposeDataFilterTable)
-        bar = box.bar
-        assert bar.display
-        await pilot.click(bar.search)
-        await pilot.press(*"room", "enter")  # searches at once
-        await pilot.pause()
-        assert (view.rooms.search, view.rooms.row_count) == ("room", 1)
-        assert str(bar.count.render()) == "1 of 3"
-        await pilot.press(*["backspace"] * 4)
-        await pilot.pause()
-
-        await _add_filter(pilot, bar, 1, "warm")  # the temperature: by the column's name
-        assert str(bar.value.tooltip) == '"warm" isn\'t a number'
-        await _add_filter(pilot, bar, 1, ">19")
-        assert view.rooms.filters == {"temperature": ">19"}
-        assert view.rooms.row_count == 2
-        (chip,) = bar.chips.query(ComposeFilterChip)
-        assert str(chip.open_button.label) == "Temperature: >19 \u270e"
-
-        view.rooms.filters = {"temperature": ">30"}
-        await pilot.pause()
-        assert box.empty.display
-        (chip,) = bar.chips.query(ComposeFilterChip)
-        await pilot.click(chip.remove_button)
-        await pilot.pause()
-        assert (view.rooms.filters, view.rooms.row_count, box.empty.display) == ({}, 3, False)
-
-
-@pytest.mark.asyncio
-async def test_ctrl_c_copies_a_large_table_s_selected_rows_to_the_clipboard() -> None:
-    view = MillionRowsMainView()
-    view.table.selection_mode = SelectionMode.MULTIPLE
-    view.render(RendererType.TEXTUAL)
-    assert isinstance(view.renderer, TextualMainRenderer)
-    app = view.renderer.app
-    assert app is not None
-
-    async with app.run_test(size=(80, 30)) as pilot:
-        app.query_one(ComposeSourceTable).focus()
-        await pilot.press("down", "space", "down", "down", "space", "ctrl+c")
-        await pilot.pause()
-        # the value, then its half
-        assert app.clipboard == "2\t0.5\n6\t1.5"
 
 
 @pytest.mark.asyncio
@@ -1562,26 +1142,6 @@ async def test_a_check_box_column_leaves_its_header_and_cells_once_a_plain_one()
         assert [boxed, (header(), first_cell())] == [("▣ Keep", "☑"), ("Keep", "True")]
 
 
-@pytest.mark.asyncio
-async def test_a_header_s_click_sorts_or_checks_only_a_column_that_allows_it() -> None:
-    rooms, rooms_app, rooms_box = _sorted_rooms()
-    rooms.rooms.sortable_columns = [2]
-    async with rooms_app.run_test(size=(160, 40)) as pilot:
-        await pilot.pause()
-        await pilot.click(rooms_box.table, offset=(1, 0))  # the room's
-        await pilot.pause()
-        assert rooms.rooms.sort_column is None
-
-    view = CellWidgetsMainView()
-    view.variables.editable_columns = []
-    app = _app_of(view)
-    async with app.run_test(size=(120, 40)) as pilot:
-        await pilot.pause()
-        await pilot.click(_widget(view.variables), offset=(1, 0))  # the box
-        await pilot.pause()
-        assert [row[0] for row in view.variables.rows] == ["True", "false"]
-
-
 class _EscapeApp(App[None]):
     """A filter bar in an app counting the Escapes that reach it."""
 
@@ -1642,24 +1202,6 @@ async def test_the_search_s_button_shows_a_search_the_app_sets_before_a_user_s_e
 
         assert (bar.search.value, view.rooms.search) == ("hall", "hall")
         assert bar.clear_search.display
-
-
-@pytest.mark.asyncio
-async def test_the_filter_bar_clears_its_filters_and_shows_a_search_set_in_code() -> None:
-    view = SortedRoomsMainView()
-    view.rooms.filters = {1: ">=20", 3: "true"}  # the bar clears two or more
-    view, app, box = _sorted_rooms(view)
-
-    async with app.run_test(size=(160, 40)) as pilot:
-        await pilot.pause()
-        await pilot.click(box.bar.clear)
-        await pilot.pause()
-        view.rooms.search = "kit"
-        await pilot.pause()
-
-        assert view.rooms.filters == {}
-        assert box.bar.search.value == "kit"
-        assert box.bar.clear_search.display
 
 
 @pytest.mark.asyncio
@@ -1979,7 +1521,7 @@ async def test_a_row_s_arrow_shows_its_detail_under_the_table_without_selecting_
 
 
 @pytest.mark.asyncio
-async def test_a_click_expands_a_row_with_expands_on_click_unless_on_a_button_or_held() -> None:
+async def test_a_click_with_ctrl_expands_no_row_and_enter_opens_it() -> None:
     view = OrdersMainView()
     orders = view.orders
     orders.expands_on_click = True
@@ -1996,55 +1538,16 @@ async def test_a_click_expands_a_row_with_expands_on_click_unless_on_a_button_or
         assert isinstance(box, ComposeFilterTable)
         table = box.table
         line = table.render_line(1).text
-        client, call = line.index("Martin"), line.rindex("Martin")
+        client = line.index("Martin")
 
-        await pilot.click(table, offset=(client, 1))  # selected, then expanded
+        await pilot.click(table, offset=(client, 1), control=True)
         await pilot.pause()
-        assert events == [("selected", [0]), ("expanded", [0])]
-        assert _detail_titles(box) == ["▾ 101  Martin  Martin"]
-        # again, on the row selected: collapsed (elsewhere in the cell: not a double click)
-        await pilot.click(table, offset=(client + 1, 1))
-        await pilot.pause()
-        assert events[2:] == [("expanded", [])]
-        await pilot.double_click(table, offset=(client, 3))  # its first click only
-        await pilot.pause()
-        assert events[3:] == [("selected", [2]), ("expanded", [2])]
-        await pilot.click(table, offset=(client, 2))  # a row without a detail: only selected
-        await pilot.click(table, offset=(call, 1))  # the Call button: clicked, not expanded
-        await pilot.click(table, offset=(client + 2, 1), control=True)  # held: only selected
-        await pilot.pause()
-        assert events[5:] == [("selected", [1]), ("clicked", 0), ("selected", [0])]
+        assert events == [("selected", [0])]
         table.focus()
-        await pilot.press("enter")  # Enter still opens the row
+        await pilot.press("enter")
         await pilot.pause()
-        assert events[8:] == [("activated", 0)]
-        assert orders.expanded_rows == [2]
-
-
-@pytest.mark.asyncio
-async def test_a_row_expanded_after_its_selection_gave_new_rows_is_the_row_selected() -> None:
-    view = OrdersMainView()
-    orders = view.orders
-    orders.expands_on_click = True
-    app = _app_of(view)
-
-    def reverse() -> None:
-        orders.records = list(reversed(orders.records))
-
-    orders.selection_changed.connect(reverse)
-
-    async with app.run_test(size=(80, 40)) as pilot:
-        await pilot.pause()
-        box = _widget(orders)
-        assert isinstance(box, ComposeFilterTable)
-        table = box.table
-        client = table.render_line(1).text.index("Martin")
-        # 101's row: its selection moves it to the end. The click expands it, and the double
-        # click nothing more
-        await pilot.double_click(table, offset=(client, 1))
-        await pilot.pause()
-        assert [orders.records[row].number for row in orders.expanded_rows] == [101]
-        assert [orders.records[row].number for row in orders.selected_rows] == [101]
+        assert events[1:] == [("activated", 0)]
+        assert orders.expanded_rows == []
 
 
 @pytest.mark.asyncio

@@ -8,10 +8,13 @@ import attrs
 import pytest
 from typing_extensions import override
 
+from composeui.core._views.tables import SOURCE_TABLE_WINDOW
 from composeui.core.colorscale import ColorScale
 from composeui.core.view import (
+    CellStyle,
     CellWidget,
     Column,
+    EditRefusedError,
     ListSource,
     MainView,
     RecordTableView,
@@ -23,7 +26,19 @@ from composeui.core.view import (
 )
 from tests.colorscales import SAMPLES, ColoredTablesMainView
 from tests.links import LinksMainView
-from tests.tables import ORDERS, OrderMenusMainView, Part
+from tests.tables import (
+    ORDERS,
+    SORTED_COLUMNS,
+    CellWidgetsMainView,
+    EditableTableMainView,
+    MillionRowsMainView,
+    MillionSource,
+    OrderMenusMainView,
+    OrdersMainView,
+    Part,
+    Room,
+    SortedRoomsMainView,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Hashable, Sequence
@@ -532,3 +547,619 @@ async def test_a_click_before_a_change_of_the_selection_mode_starts_no_range(
             table.selection_mode = SelectionMode.MULTIPLE
         await driver.click_row(table, 4, extends=True)
     assert emitted == [[1], [1, 4]]
+
+
+#: numbers that sort otherwise as text (9 < 10), an empty cell, names in mixed case
+_ROOMS = [
+    Room("Hall", 18),
+    Room("kitchen", 20.5, 10, is_heated=True),
+    Room("Attic", 9, 2),
+    Room("Bedroom", 21, 9, is_heated=True),
+]
+
+#: every column sortable and filterable; none editable, whose double click would open no row
+_ROOM_COLUMNS = [attrs.evolve(column, editable=False) for column in SORTED_COLUMNS]
+
+
+@define_view
+class _RoomTablesMainView(MainView):
+    """The same rooms in a small table and in a large one, each room known by its name."""
+
+    small: RecordTableView[Room] = attrs.field(
+        factory=lambda: RecordTableView[Room](columns=_ROOM_COLUMNS, records=list(_ROOMS))
+    )
+    large: SourceTableView = attrs.field(
+        factory=lambda: SourceTableView(
+            source=ListSource(
+                Room,
+                {column.field: column.header for column in _ROOM_COLUMNS},
+                list(_ROOMS),
+                id_field="name",
+            ),
+            filterable_columns=[column.field for column in _ROOM_COLUMNS],
+        )
+    )
+
+
+class _Rooms:
+    """One of the two tables of rooms, its rows told by the rooms' names."""
+
+    def __init__(self, kind: str) -> None:
+        self.main_view = _RoomTablesMainView()
+        self._is_small = kind == "small"
+        self.table = self.main_view.small if self._is_small else self.main_view.large
+        (self.main_view.large if self._is_small else self.main_view.small).is_visible = False
+        #: the names of the rows that each signal reported
+        self.selections: list[list[str]] = []
+        self.activated: list[str] = []
+        self.table.selection_changed.connect(
+            lambda rows: self.selections.append([self._name(row) for row in rows])
+        )
+        self.table.row_activated.connect(lambda row: self.activated.append(self._name(row)))
+
+    def _name(self, row: Any) -> str:
+        return self.main_view.small.records[row].name if self._is_small else str(row)
+
+    @property
+    def selected(self) -> list[str]:
+        if self._is_small:
+            return [self._name(row) for row in self.main_view.small.selected_rows]
+        return list(self.main_view.large.selected_ids)
+
+    def select(self, *names: str) -> None:
+        """Select the rows of these rooms, by code."""
+        names_shown = [room.name for room in self.main_view.small.records]
+        if self._is_small:
+            self.main_view.small.selected_rows = [names_shown.index(name) for name in names]
+        else:
+            self.main_view.large.selected_ids = list(names)
+
+    def give(self, rooms: Sequence[Room]) -> None:
+        """Give the table these rooms, by code."""
+        if self._is_small:
+            self.main_view.small.records = list(rooms)
+        else:
+            source = self.main_view.large.source
+            assert isinstance(source, ListSource)
+            source.records = list(rooms)
+
+    def filters(self) -> dict[str, str]:
+        """Read the filters by their column's field."""
+        if self._is_small:
+            fields = [column.field for column in _ROOM_COLUMNS]
+            return {fields[column]: text for column, text in self.main_view.small.filters.items()}
+        return dict(self.main_view.large.filters)
+
+
+_KINDS = pytest.mark.parametrize("kind", ["small", "large"])
+
+
+@pytest.mark.asyncio
+@_KINDS
+async def test_a_click_selects_a_row_that_new_rows_keep_and_only_the_click_is_reported(
+    driver: Driver, kind: str
+) -> None:
+    rooms = _Rooms(kind)
+    hall, kitchen, attic, bedroom = _ROOMS
+    async with driver.open(rooms.main_view):
+        assert await driver.selected_positions(rooms.table) == []
+        await driver.click_row(rooms.table, 1)
+        assert await driver.selected_positions(rooms.table) == [1]
+        async with driver.by_code():
+            rooms.select("Attic")
+        assert await driver.selected_positions(rooms.table) == [2]
+        # new rows that still hold it, where it was, then moved
+        for given, position in (([bedroom, hall, attic], 2), ([attic, kitchen], 0)):
+            async with driver.by_code():
+                rooms.give(given)
+            assert await driver.selected_positions(rooms.table) == [position]
+        assert (rooms.selected, rooms.selections) == (["Attic"], [["kitchen"]])
+        async with driver.by_code():
+            rooms.give([kitchen])
+        assert await driver.selected_positions(rooms.table) == []
+
+
+@pytest.mark.asyncio
+@_KINDS
+async def test_each_click_adds_or_removes_its_row_in_a_table_selecting_several(
+    driver: Driver, kind: str
+) -> None:
+    rooms = _Rooms(kind)
+    table = rooms.table
+    table.selection_mode = SelectionMode.MULTIPLE
+    async with driver.open(rooms.main_view):
+        await driver.click_row(table, 2)
+        await driver.click_row(table, 0)
+        assert await driver.selected_positions(table) == [0, 2]
+        await driver.click_row(table, 2)
+        assert await driver.selected_positions(table) == [0]
+        assert [sorted(names) for names in rooms.selections] == [
+            ["Attic"],
+            ["Attic", "Hall"],
+            ["Hall"],
+        ]
+
+        async with driver.by_code():
+            rooms.select("kitchen", "Attic")
+        assert await driver.selected_positions(table) == [1, 2]
+        async with driver.by_code():
+            rooms.give([_ROOMS[2], _ROOMS[0], _ROOMS[1]])  # the attic, the hall, the kitchen
+        assert await driver.selected_positions(table) == [0, 2]
+        async with driver.by_code():
+            table.selection_mode = SelectionMode.SINGLE  # a click replaces the row
+        await driver.click_row(table, 1)
+        assert await driver.selected_positions(table) == [1]
+        assert rooms.selections[3:] == [["Hall"]]
+
+
+@pytest.mark.asyncio
+@_KINDS
+@pytest.mark.parametrize("mode", list(SelectionMode))
+async def test_a_double_click_opens_the_row_shown_there_and_selects_it_once(
+    driver: Driver, kind: str, mode: SelectionMode
+) -> None:
+    rooms = _Rooms(kind)
+    rooms.table.selection_mode = mode
+    async with driver.open(rooms.main_view):
+        async with driver.by_code():
+            rooms.give(list(reversed(_ROOMS)))
+        await driver.click_header(rooms.table, 0)  # Attic, Bedroom, Hall, kitchen
+        await driver.click_row(rooms.table, 0)
+        assert rooms.activated == []
+        await driver.open_row(rooms.table, 2)
+        assert rooms.activated == ["Hall"]
+        selected = [2] if mode is SelectionMode.SINGLE else [0, 2]
+        assert await driver.selected_positions(rooms.table) == selected
+
+
+@pytest.mark.asyncio
+@_KINDS
+async def test_a_click_selects_then_opens_its_row_with_activates_on_click_and_opens_it_again(
+    driver: Driver, kind: str
+) -> None:
+    rooms = _Rooms(kind)
+    table = rooms.table
+    table.activates_on_click = True
+    selected_first: list[list[str]] = []
+    table.row_activated.connect(lambda: selected_first.append(list(rooms.selected)))
+    async with driver.open(rooms.main_view):
+        await driver.click_row(table, 1)
+        assert (rooms.selections, rooms.activated) == ([["kitchen"]], ["kitchen"])
+        await driver.click_row(table, 1)  # selected already: only opened
+        assert (rooms.selections, rooms.activated) == ([["kitchen"]], ["kitchen", "kitchen"])
+        assert selected_first == [["kitchen"], ["kitchen"]]
+
+
+@pytest.mark.asyncio
+@_KINDS
+async def test_a_click_opens_a_row_with_activates_on_click_unless_it_extends(
+    driver: Driver, kind: str
+) -> None:
+    rooms = _Rooms(kind)
+    table = rooms.table
+    table.selection_mode = SelectionMode.MULTIPLE
+    table.activates_on_click = True
+    async with driver.open(rooms.main_view):
+        await driver.click_row(table, 0)
+        assert (rooms.selected, rooms.activated) == (["Hall"], ["Hall"])
+        await driver.click_row(table, 2, extends=True)
+        assert (rooms.selected, rooms.activated) == (["Hall", "kitchen", "Attic"], ["Hall"])
+        await driver.open_row(table, 3)  # its first click opens the row, once
+        assert rooms.activated == ["Hall", "Bedroom"]
+        assert rooms.selected == ["Hall", "kitchen", "Attic", "Bedroom"]
+
+
+@pytest.mark.asyncio
+@_KINDS
+@pytest.mark.parametrize("gesture", ["double click", "click", "double click that opens once"])
+async def test_a_row_opened_is_the_one_clicked_once_its_selection_moved_the_rows(
+    driver: Driver, kind: str, gesture: str
+) -> None:
+    rooms = _Rooms(kind)
+    table = rooms.table
+    table.activates_on_click = gesture != "double click"
+    if kind == "small":
+        table.selection_changed.connect(lambda: rooms.give(list(reversed(_ROOMS))))
+    else:  # the rows it has, in another order
+        table.selection_changed.connect(lambda: rooms.main_view.large.sort_by("temperature"))
+    async with driver.open(rooms.main_view):
+        # the hall's row: the last one now, or the one after the attic's
+        if gesture == "click":
+            await driver.click_row(table, 0)
+        else:
+            await driver.open_row(table, 0)
+        assert (rooms.activated, rooms.selected) == (["Hall"], ["Hall"])
+        position = 3 if kind == "small" else 1
+        assert await driver.selected_positions(table) == [position]
+
+
+@pytest.mark.asyncio
+@_KINDS
+async def test_clicks_on_a_header_sort_the_rows_by_it_then_back(driver: Driver, kind: str) -> None:
+    rooms = _Rooms(kind)
+    table = rooms.table
+    async with driver.open(rooms.main_view):
+        assert driver.shown_order(table) is None
+        for order, occupants in (
+            ((2, False), ["2", "9", "10", ""]),  # an empty cell last, either way
+            ((2, True), ["10", "9", "2", ""]),
+            (None, ["", "10", "2", "9"]),
+        ):
+            await driver.click_header(table, 2)
+            assert (driver.shown_order(table), driver.column_texts(table, 2)) == (order, occupants)
+
+
+@pytest.mark.asyncio
+async def test_a_click_on_the_header_of_a_column_that_cannot_sort_sorts_nothing(
+    driver: Driver,
+) -> None:
+    main_view = _TrialsMainView()
+    table = main_view.small
+    async with driver.open(main_view):
+        await driver.click_header(table, 0)
+        assert (driver.shown_order(table), table.sort_column) == (None, None)
+        await driver.click_header(table, 1)
+        assert (driver.shown_order(table), table.sort_column) == ((1, False), 1)
+
+
+@pytest.mark.asyncio
+@_KINDS
+async def test_a_search_shows_the_rows_that_hold_its_text_and_their_count(
+    driver: Driver, kind: str
+) -> None:
+    rooms = _Rooms(kind)
+    table = rooms.table
+    async with driver.open(rooms.main_view):
+        await driver.search_rows(table, "ROOM")
+        assert (table.search, driver.column_texts(table, 0)) == ("ROOM", ["Bedroom"])
+        assert driver.shown_count(table) == "1 of 4"
+        async with driver.by_code():
+            table.search = "h"
+        assert driver.row_search(table) == "h"
+        assert driver.column_texts(table, 0) == ["Hall", "kitchen"]
+        await driver.search_rows(table, "")
+        assert (table.search, len(driver.column_texts(table, 0))) == ("", 4)
+        assert driver.shown_count(table) == ""
+
+
+@pytest.mark.asyncio
+@_KINDS
+async def test_the_bar_s_filters_combine_and_each_is_replaced_or_removed(
+    driver: Driver, kind: str
+) -> None:
+    rooms = _Rooms(kind)
+    table = rooms.table
+    async with driver.open(rooms.main_view):
+        assert await driver.add_filter(table, "Temperature", "warm") == '"warm" isn\'t a number'
+        assert (rooms.filters(), driver.filter_chips(table)) == ({}, [])
+        assert await driver.add_filter(table, "Temperature", ">=20") == ""
+        assert driver.filter_chips(table) == ["Temperature: >=20"]
+        assert driver.column_texts(table, 0) == ["kitchen", "Bedroom"]
+
+        assert await driver.open_filter(table, "Temperature: >=20") == (">=20", False)
+        assert await driver.add_filter(table, "Temperature", ">=10") == ""
+        assert driver.filter_chips(table) == ["Temperature: >=10"]
+        assert driver.column_texts(table, 0) == ["Hall", "kitchen", "Bedroom"]
+        assert await driver.add_filter(table, "Occupants", ">9") == ""
+        assert rooms.filters() == {"temperature": ">=10", "occupants": ">9"}
+        assert driver.column_texts(table, 0) == ["kitchen"]
+
+        await driver.remove_filter(table, "Temperature: >=10")
+        assert driver.filter_chips(table) == ["Occupants: >9"]
+        assert driver.no_row_text(table) == ""
+        assert await driver.add_filter(table, "Room", "hall") == ""
+        assert driver.column_texts(table, 0) == []
+        assert driver.no_row_text(table) == "No rows match the filters"
+        await driver.clear_filters(table)
+        assert (rooms.filters(), driver.filter_chips(table)) == ({}, [])
+        assert (len(driver.column_texts(table, 0)), driver.no_row_text(table)) == (4, "")
+
+
+@pytest.mark.asyncio
+@_KINDS
+async def test_the_filter_editor_s_toggle_makes_its_text_a_regular_expression(
+    driver: Driver, kind: str
+) -> None:
+    rooms = _Rooms(kind)
+    table = rooms.table
+    chip = "Room matches ^(hall|attic)$"
+    async with driver.open(rooms.main_view):
+        assert await driver.add_filter(table, "Room", "^(hall|attic)$", is_pattern=True) == ""
+        assert driver.column_texts(table, 0) == ["Hall", "Attic"]
+        assert driver.filter_chips(table) == [chip]
+        assert await driver.open_filter(table, chip) == ("^(hall|attic)$", True)
+        assert (
+            await driver.add_filter(table, "Room", "(hall", is_pattern=True)
+            == '"(hall" isn\'t a valid regular expression'
+        )
+        assert rooms.filters() == {"name": "/^(hall|attic)$/"}
+
+
+@pytest.mark.asyncio
+async def test_an_edited_cell_is_reported_then_applied_moved_or_refused_as_the_app_answers(
+    driver: Driver,
+) -> None:
+    main_view = EditableTableMainView()
+    places = main_view.places
+    reported: list[tuple[int, int, str, list[str]]] = []
+
+    def record(row: int, column: int, text: str) -> None:
+        # the row as the edit finds it, then as `cell_edit_applied` does
+        reported.append((row, column, text, places.rows[row]))
+
+    def answer(_row: int, _column: int, text: str) -> None:
+        if text == "Windy":  # the app's own rows, the lake's now last
+            places.rows = [["Harbour", "Busy"], ["Lake", "Windy"]]
+        elif text == "Foggy":
+            raise EditRefusedError
+
+    places.cell_edited.connect(record)
+    places.cell_edit_applied.connect(record)
+    places.cell_edited.connect(answer)
+    async with driver.open(main_view):
+        await driver.type_cell(places, 1, 1, "Busy")  # its row is short of the cell
+        assert places.rows == [["Lake", "Calm"], ["Harbour", "Busy"]]
+        assert reported == [(1, 1, "Busy", ["Harbour"]), (1, 1, "Busy", ["Harbour", "Busy"])]
+        assert await driver.selected_positions(places) == [1]
+
+        await driver.type_cell(places, 0, 1, "Windy")
+        assert driver.column_texts(places, 1) == ["Busy", "Windy"]
+        assert await driver.selected_positions(places) == [1]
+        assert [edit[:3] for edit in reported[2:]] == [(0, 1, "Windy")]
+
+        await driver.type_cell(places, 1, 1, "Foggy")
+        assert driver.column_texts(places, 1) == ["Busy", "Windy"]
+        assert await driver.selected_positions(places) == [1]
+        assert [edit[:3] for edit in reported[3:]] == [(1, 1, "Foggy")]
+
+        await driver.type_cell(places, 0, 1, "Busy")  # the text it has
+        assert len(reported) == 4
+
+
+@pytest.mark.asyncio
+async def test_a_double_click_types_in_an_editable_cell_rather_than_opening_its_row(
+    driver: Driver,
+) -> None:
+    main_view = EditableTableMainView()
+    places = main_view.places
+    activated: list[int] = []
+    edited: list[str] = []
+    places.row_activated.connect(activated.append)
+    places.cell_edited.connect(lambda _row, _column, text: edited.append(text))
+    async with driver.open(main_view):
+        assert await driver.edit_opens(places, 0, 1)
+        assert (activated, edited) == ([], [])
+        async with driver.by_code():
+            places.cell_styles = {(0, 1): CellStyle(is_enabled=False)}
+        assert not await driver.edit_opens(places, 0, 1)
+        assert activated == [0]
+        assert not await driver.edit_opens(places, 1, 0)  # not an editable column's
+        assert activated == [0, 1]
+
+
+@pytest.mark.asyncio
+async def test_a_click_and_an_edit_on_a_sorted_filtered_table_reach_their_rows(
+    driver: Driver,
+) -> None:
+    main_view = SortedRoomsMainView()
+    rooms = main_view.rooms
+    selections: list[list[int]] = []
+    edited: list[tuple[Room, Room]] = []
+    rooms.selection_changed.connect(selections.append)
+    rooms.record_edited.connect(lambda old, new: edited.append((old, new)))
+    bedroom, study = _ROOMS[3], attrs.evolve(_ROOMS[3], name="Study")
+    async with driver.open(main_view):
+        async with driver.by_code():
+            rooms.filters = {3: "true"}
+            rooms.sort_descending = True
+            rooms.sort_column = 0
+        assert driver.column_texts(rooms, 0) == ["kitchen", "Bedroom"]
+        await driver.type_cell(rooms, 1, 0, "Study")
+        # the row clicked, renamed: sorted first, and still selected
+        assert (selections, edited) == ([[3]], [(bedroom, study)])
+        assert driver.column_texts(rooms, 0) == ["Study", "kitchen"]
+        assert rooms.selected_records == [study]
+        assert await driver.selected_positions(rooms) == [0]
+
+
+@pytest.mark.asyncio
+async def test_a_cell_s_widget_edits_it_or_reports_its_click_opening_no_row(
+    driver: Driver,
+) -> None:
+    main_view = CellWidgetsMainView()
+    variables = main_view.variables
+    variables.activates_on_click = True
+    events: list[tuple[object, ...]] = []
+    variables.cell_edited.connect(lambda row, column, text: events.append((row, column, text)))
+    variables.cell_clicked.connect(lambda row, column: events.append((row, column)))
+    variables.row_activated.connect(lambda row: events.append(("activated", row)))
+    async with driver.open(main_view):
+        assert (driver.checked_cells(variables, 0), driver.checked_column(variables, 0)) == (
+            [True, False],
+            None,
+        )
+        await driver.check_cell(variables, 1, 0)
+        assert (driver.checked_cells(variables, 0), driver.checked_column(variables, 0)) == (
+            [True, True],
+            True,
+        )
+        await driver.check_column(variables, 0)
+        assert (driver.checked_cells(variables, 0), driver.checked_column(variables, 0)) == (
+            [False, False],
+            False,
+        )
+        assert events == [(1, 0, "True"), (0, 0, "False"), (1, 0, "False")]
+
+        await driver.pick_cell(variables, 0, 2, "Output")
+        assert driver.column_texts(variables, 2) == ["Output", "Output"]
+        await driver.click_cell(variables, 1, 3)  # a button
+        await driver.click_cell(variables, 0, 4)  # a link
+        assert events[3:] == [(0, 2, "Output"), (1, 3), (0, 4)]
+
+
+@pytest.mark.asyncio
+async def test_a_box_that_the_user_cannot_edit_ignores_its_clicks(driver: Driver) -> None:
+    main_view = CellWidgetsMainView()
+    variables = main_view.variables
+    variables.cell_styles = {(1, 0): CellStyle(is_enabled=False)}
+    async with driver.open(main_view):
+        await driver.check_cell(variables, 1, 0)
+        assert driver.checked_cells(variables, 0) == [True, False]
+        await driver.check_column(variables, 0)  # the boxes enabled alone
+        assert driver.checked_cells(variables, 0) == [False, False]
+
+        async with driver.by_code():
+            variables.cell_styles = {}
+            variables.editable_columns = []
+        await driver.check_cell(variables, 0, 0)
+        await driver.check_column(variables, 0)
+        assert driver.checked_cells(variables, 0) == [False, False]
+
+
+@pytest.mark.asyncio
+async def test_a_row_s_arrow_shows_its_detail_without_selecting_the_row(driver: Driver) -> None:
+    main_view = OrdersMainView()
+    orders = main_view.orders
+    expanded: list[list[int]] = []
+    selections: list[list[int]] = []
+    orders.expanded_changed.connect(expanded.append)
+    orders.selection_changed.connect(selections.append)
+    async with driver.open(main_view):
+        assert driver.expanded_arrows(orders) == [False, None, False]  # 102 has no parts
+        await driver.expand_row(orders, 0)
+        assert driver.expanded_arrows(orders) == [True, None, False]
+        first = orders.detail_view(0)
+        assert first is not None
+        assert driver.is_detail_shown(orders, first)
+        await driver.expand_row(orders, 0)
+        assert driver.expanded_arrows(orders) == [False, None, False]
+        assert not driver.is_detail_shown(orders, first)
+        assert (expanded, selections) == ([[0], []], [])
+
+        async with driver.by_code():
+            orders.expanded_rows = [0, 2]
+        assert driver.expanded_arrows(orders) == [True, None, True]
+        first = orders.detail_view(0)
+        last = orders.detail_view(2)
+        assert first is not None
+        assert last is not None
+        async with driver.by_code():
+            orders.search = "Bernard"  # the first row hidden, with its detail
+        assert (driver.is_detail_shown(orders, first), driver.is_detail_shown(orders, last)) == (
+            False,
+            True,
+        )
+        async with driver.by_code():
+            orders.search = ""
+            orders.records = [ORDERS[2], ORDERS[1]]  # moved, and gone
+        assert driver.expanded_arrows(orders) == [True, None]
+        assert driver.is_detail_shown(orders, last)
+        assert len(expanded) == 2
+
+
+@pytest.mark.asyncio
+async def test_a_click_expands_a_row_with_expands_on_click_unless_on_its_button(
+    driver: Driver,
+) -> None:
+    main_view = OrdersMainView()
+    orders = main_view.orders
+    events: list[tuple[str, object]] = []
+    orders.selection_changed.connect(lambda rows: events.append(("selected", rows)))
+    orders.expanded_changed.connect(lambda rows: events.append(("expanded", rows)))
+    orders.row_activated.connect(lambda row: events.append(("activated", row)))
+    orders.cell_clicked.connect(lambda row, _column: events.append(("clicked", row)))
+    async with driver.open(main_view):
+        async with driver.by_code():
+            orders.expands_on_click = True
+        await driver.click_row(orders, 0)
+        assert events == [("selected", [0]), ("expanded", [0])]
+        await driver.click_row(orders, 0)  # selected already
+        assert events[2:] == [("expanded", [])]
+        await driver.click_cell(orders, 0, 2)
+        assert events[3:] == [("clicked", 0)]
+        await driver.click_row(orders, 1)  # without a detail
+        assert events[4:] == [("selected", [1])]
+        await driver.click_row(orders, 0)
+        assert events[5:] == [("selected", [0]), ("expanded", [0])]
+        await driver.open_row(orders, 2)  # its first click expands the row, the second nothing
+        assert events[7:] == [("selected", [2]), ("expanded", [0, 2])]
+
+
+@pytest.mark.asyncio
+async def test_a_row_expanded_is_the_one_clicked_once_its_selection_moved_the_rows(
+    driver: Driver,
+) -> None:
+    main_view = OrdersMainView()
+    orders = main_view.orders
+    orders.expands_on_click = True
+    orders.selection_changed.connect(
+        lambda: setattr(orders, "records", list(reversed(orders.records)))
+    )
+    async with driver.open(main_view):
+        await driver.click_row(orders, 0)  # 101, now last
+        assert driver.column_texts(orders, 0) == ["103", "102", "101"]
+        assert driver.expanded_arrows(orders) == [False, None, True]
+        assert await driver.selected_positions(orders) == [2]
+
+
+@pytest.mark.asyncio
+async def test_a_large_table_reads_only_the_windows_of_the_rows_scrolled_to(
+    driver: Driver,
+) -> None:
+    main_view = MillionRowsMainView()
+    table = main_view.table
+    source = table.source
+    assert isinstance(source, MillionSource)
+    async with driver.open(main_view):
+        assert driver.row_texts(table, 1) == ["2", "2", "0.5"]
+        await driver.scroll_to(table, 500_000)
+        assert driver.row_texts(table, 500_000) == ["500,001", "1000000", "250000.0"]
+        assert len(source.read) < 10 * SOURCE_TABLE_WINDOW
+
+        async with driver.by_code():
+            source.size = 3
+            source.changed.emit()
+            await driver.wait_until(lambda: table.row_count == 3)  # a job orders so many rows
+        assert driver.column_texts(table, 0) == ["0", "2", "4"]
+
+
+@pytest.mark.asyncio
+async def test_a_large_table_s_selected_rows_are_copied_in_their_order(driver: Driver) -> None:
+    main_view = MillionRowsMainView()
+    table = main_view.table
+    table.selection_mode = SelectionMode.MULTIPLE
+    async with driver.open(main_view):
+        await driver.click_row(table, 3)
+        await driver.click_row(table, 1)
+        assert await driver.copy_rows(table) == "2\t0.5\n6\t1.5"
+
+
+@pytest.mark.asyncio
+async def test_a_large_table_s_new_source_shows_its_columns_in_its_headers_and_its_bar(
+    driver: Driver,
+) -> None:
+    rooms = _Rooms("large")
+    table = rooms.main_view.large
+    async with driver.open(rooms.main_view):
+        async with driver.by_code():
+            table.filters = {"name": "hall"}
+            table.source = ListSource(Room, {"name": "Place"}, [Room("Hall", 18), Room("Cave", 9)])
+        shown = " ".join(driver.table_texts(table))
+        assert ("Room" in shown, "Occupants" in shown) == (False, False)
+        # in the headers, which come first, and not in the filter only
+        assert "Place" in driver.table_texts(table)[0].replace("Place: hall", "")
+        assert driver.filter_chips(table) == ["Place: hall"]
+        assert driver.column_texts(table, 0) == ["Hall"]
+
+
+@pytest.mark.asyncio
+async def test_new_styles_color_a_table_s_cells_in_place_of_the_old_ones(driver: Driver) -> None:
+    main_view = EditableTableMainView()
+    places = main_view.places
+    places.cell_styles = {(0, 0): CellStyle(background="#dc2626")}
+    async with driver.open(main_view):
+        assert driver.cell_look(places, 0, 0) == ("#dc2626", "#ffffff")
+        async with driver.by_code():
+            places.cell_styles = {(1, 0): CellStyle(background="#fde68a")}
+        assert driver.cell_look(places, 0, 0) == _PLAIN
+        assert driver.cell_look(places, 1, 0) == ("#fde68a", "#000000")
