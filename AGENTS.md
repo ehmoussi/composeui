@@ -221,7 +221,8 @@ docs/            # user guide, widget pages, deploying, examples guide, technica
 - In `qtcore`, give a button, a check box, a menu, an action, a tab or a group box its text through
   `plain_title` (`qtcore/widgets/qplaintext.py`). Else Qt takes the `&` of "R&D" for the mark of a
   shortcut's letter, and shows "RD". A label (`plain_label`), a tooltip (`plain_tool_tip`) and an
-  accessible name need no `plain_title`.
+  accessible name need no `plain_title`. A label of a pyqtgraph plot (a title, an axis' title or
+  unit, a legend's name) takes its text through `plain_html`: it always reads HTML.
 - A Qt renderer connects a widget's signal to its own methods with `_connect`, e.g.
   `self._connect(widget.toggled, self._update_checked)`, and to a view's signal with
   `_relay`, e.g. `self._relay(self._view.toggled, widget.toggled)`. Both build a `QtSlot`

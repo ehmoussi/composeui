@@ -40,6 +40,7 @@ from composeui.qtcore.widgets.qcurvepoints import (
 )
 from composeui.qtcore.widgets.qnameaxis import NameAxis
 from composeui.qtcore.widgets.qpenstyle import pen_style
+from composeui.qtcore.widgets.qplaintext import plain_html
 from composeui.qtcore.widgets.qplotbox import QPlotBox
 
 if TYPE_CHECKING:
@@ -449,7 +450,7 @@ class _Legend(pg.LegendItem):  # type: ignore[misc]
         self._is_filling = True
         self.clear()
         for item, key, name in series:
-            self.addItem(_LegendSample(item, key), name)
+            self.addItem(_LegendSample(item, key), plain_html(name))
         self._is_filling = False
         self.updateSize()
         self.layout.activate()  # each mark at its place now, not at the next event
@@ -643,7 +644,7 @@ class QChart(pg.PlotWidget):  # type: ignore[misc]
         )
 
     def set_title(self, title: str) -> None:
-        self.getPlotItem().setTitle(title or None)
+        self.getPlotItem().setTitle(plain_html(title) or None)
 
     def set_axis(self, side: str, axis: Axis) -> None:
         """Show `axis` at a `side`, labeled, as a log axis or a linear one.
@@ -711,10 +712,13 @@ class QChart(pg.PlotWidget):  # type: ignore[misc]
 
     def _label_axes(self) -> None:
         """Label each axis at its side: the x at the bottom, or at the left horizontal."""
-        plot = self.getPlotItem()
         x_side, y_side = ("left", "bottom") if self._horizontal else ("bottom", "left")
         for side, axis in ((x_side, self._x), (y_side, self._y), ("right", self._y2)):
-            plot.setLabel(side, axis.title or None, units=axis.unit or None)
+            self._label_axis(side, axis)
+
+    def _label_axis(self, side: str, axis: Axis) -> None:
+        title, unit = plain_html(axis.title), plain_html(axis.unit)
+        self.getPlotItem().setLabel(side, title or None, units=unit or None)
 
     def _keep_x_bounds(self, view_box: pg.ViewBox, _x_range: tuple[float, float]) -> None:
         self._keep_bounds(view_box, 0)
@@ -874,7 +878,7 @@ class QChart(pg.PlotWidget):  # type: ignore[misc]
             {"bottom": pg.DateAxisItem(utcOffset=0) if is_time else _ChartAxis("bottom")}
         )
         # the new axis has none of the old one's settings
-        plot.setLabel("bottom", self._x.title or None, units=self._x.unit or None)
+        self._label_axis("bottom", self._x)
         self._show_grid()
         self._apply_palette()
 
@@ -1000,7 +1004,7 @@ class QChart(pg.PlotWidget):  # type: ignore[misc]
         return QSize(*_SIZE_HINT)
 
     def legend_names(self) -> list[str]:
-        return [label.text for _sample, label in self._legend.items]
+        return [label.item.toPlainText() for _sample, label in self._legend.items]
 
     def hover_text(self) -> str:
         """Get the values the hover shows, empty while the cursor is off the chart."""

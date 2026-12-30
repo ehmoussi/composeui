@@ -20,6 +20,7 @@ from composeui.qtcore.widgets.qchart import _tabular_font
 from composeui.qtcore.widgets.qcharttoolbar import QChartToolbar
 from composeui.qtcore.widgets.qcolorlegend import QColorLegend
 from composeui.qtcore.widgets.qnameaxis import NameAxis
+from composeui.qtcore.widgets.qplaintext import plain_html
 from composeui.qtcore.widgets.qplotbox import QPlotBox
 
 if TYPE_CHECKING:
@@ -268,7 +269,7 @@ class QHeatmap(QWidget):
         self._apply_palette()
 
     def set_title(self, title: str) -> None:
-        self.plot.getPlotItem().setTitle(title or None)
+        self.plot.getPlotItem().setTitle(plain_html(title) or None)
         self._apply_palette()
 
     def set_axis(self, side: str, axis: Axis) -> None:
@@ -277,7 +278,8 @@ class QHeatmap(QWidget):
             self._x = axis
         else:
             self._y = axis
-        self.plot.getPlotItem().setLabel(side, axis.title or None, units=axis.unit or None)
+        title, unit = plain_html(axis.title), plain_html(axis.unit)
+        self.plot.getPlotItem().setLabel(side, title or None, units=unit or None)
 
     def set_grid(self, grid: HeatmapGrid) -> None:
         """Show `grid`'s cells: a grid of other cells fits the view to them again."""
