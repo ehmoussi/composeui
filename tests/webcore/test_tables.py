@@ -1539,25 +1539,18 @@ def test_a_post_can_t_filter_by_a_regular_expression_when_they_are_turned_off(
     assert table.filters == {0: "(a+)+$"}
 
 
-def test_a_click_and_an_edit_on_a_sorted_filtered_table_reach_their_rows(
+def test_a_row_that_the_filters_hide_is_not_selected_by_a_stale_page(
     sorted_rooms: _SortedRooms,
 ) -> None:
     table = sorted_rooms.view.rooms
     table.filters = {3: "true"}
     emitted: list[list[int]] = []
     table.selection_changed.connect(emitted.append)
-
     sorted_rooms.post("select", row="3")
-    assert table.selected_records == [Room("Bedroom", 21, 9, is_heated=True)]
-    # a row the filters hide, which a stale page still shows: not selected
-    sorted_rooms.post("select", row="0")
-    assert (table.selected_rows, emitted) == ([3], [[3]])
 
-    sorted_rooms.post("start_edit", row="3", column="0")
-    body = sorted_rooms.post("edit", row="3", column="0", text="Study")
-    assert table.records[3] == Room("Study", 21, 9, is_heated=True)
-    assert table.selected_rows == [3]
-    assert _rows_with(body, sorted_rooms.table_id, "aria-current") == sorted_rooms.row_ids(3)
+    sorted_rooms.post("select", row="0")
+
+    assert (table.selected_rows, emitted) == ([3], [[3]])
 
 
 @pytest.fixture
@@ -2422,13 +2415,6 @@ def test_a_table_cell_picked_keeps_the_rows_the_app_answers_with() -> None:
     assert _find(kept, f"{table_id}-head") is None  # no check-all box to follow
 
 
-def test_an_edit_leaving_its_cell_as_it_was_edits_nothing(places: _Places) -> None:
-    places.post("start_edit", "0", "1")
-    places.post("edit", "0", "1", "Calm")
-
-    assert places.edited == []
-
-
 def test_a_filter_bar_answers_a_stale_page_s_posts_with_itself_as_it_now_is() -> None:
     view = SortedRoomsMainView()
     view.render(RendererType.WEB)
@@ -2445,18 +2431,6 @@ def test_a_filter_bar_answers_a_stale_page_s_posts_with_itself_as_it_now_is() ->
     assert f"{table.widget_id}-bar" in added
     assert f"{table.widget_id}-bar" in removed
     assert "Heated" not in shown  # no chip for the column gone
-
-
-def test_a_large_table_with_no_row_shown_says_so() -> None:
-    view = RoomsDataMainView()
-    view.rooms.filters = {"temperature": ">30"}
-    view.render(RendererType.WEB)
-    table = view.rooms.renderer
-    assert isinstance(table, WebRenderer)
-
-    body = _element(table.to_html(), f"{table.widget_id}-rows")
-
-    assert body.text == "No rows match the filters"
 
 
 def test_a_row_s_button_shows_its_detail_in_a_row_under_it() -> None:

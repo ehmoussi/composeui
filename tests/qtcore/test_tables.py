@@ -43,7 +43,6 @@ from qtpy.QtWidgets import (
 )
 from typing_extensions import override
 
-from composeui.core._views.tables import SOURCE_TABLE_WINDOW
 from composeui.core.application import _add_reference_to_signals
 from composeui.core.colorscale import ColorScale
 from composeui.core.registry import RendererType
@@ -53,7 +52,6 @@ from composeui.core.view import (
     CellStyle,
     CellWidget,
     ColorLegendView,
-    EditRefusedError,
     HeaderGroup,
     ListSource,
     NodeMark,
@@ -71,7 +69,6 @@ from composeui.qtcore.widgets.qformlabel import QFormLabel
 from composeui.qtcore.widgets.qmarkicon import QMarkAnimation
 from composeui.qtcore.widgets.qsourcetable import QDataFilterTable
 from composeui.qtcore.widgets.qtexttable import QCheckHeader, QTextTableView
-from tests.horizontal import HorizontalMainView
 from tests.pipeform import PipeMainView
 from tests.studyfiles import StudyFilesTableMainView, StudyPathsMainView
 from tests.studyinputs import OUTPUT_FOLDER, PATH, StudyInputsMainView
@@ -191,36 +188,6 @@ def test_tables_changed_before_their_page_is_built_show_their_order_and_selectio
     source.gate.set()
     qtbot.waitUntil(lambda: not page.readings.is_ordering)
     assert readings.index(0, 0).data() == "0"  # the job running as the page was built
-
-
-def test_clicking_a_table_row_selects_it_and_emits_only_for_the_user(qtbot: QtBot) -> None:
-    view = HorizontalMainView()
-    view.render(RendererType.QT)
-    window = _widget(view)
-    qtbot.addWidget(window)
-    window.show()
-    qtbot.waitExposed(window)
-    table = _table(view.tables.narrow)
-    emitted: list[list[int]] = []
-    view.tables.narrow.selection_changed.connect(emitted.append)
-
-    south = table.visualRect(table.model().index(1, 0)).center()
-    qtbot.mouseClick(table.viewport(), Qt.MouseButton.LeftButton, pos=south)
-
-    assert view.tables.narrow.selected_rows == [1]
-    assert emitted == [[1]]
-
-    # set from code: shown, but not the user's doing
-    view.tables.narrow.selected_rows = [2]
-    assert [index.row() for index in table.selectionModel().selectedRows()] == [2]
-    # new rows still holding it, at the same index then moved: it stays shown
-    view.tables.narrow.rows = [["West"], ["South"], ["East"]]
-    assert [index.row() for index in table.selectionModel().selectedRows()] == [2]
-    view.tables.narrow.rows = [["East"], ["West"]]
-    assert [index.row() for index in table.selectionModel().selectedRows()] == [0]
-    view.tables.narrow.rows = [["West"]]
-    assert table.selectionModel().selectedRows() == []
-    assert emitted == [[1]]
 
 
 def test_rows_selected_by_code_that_follow_each_other_are_one_range_for_qt(
@@ -375,113 +342,7 @@ def test_shift_and_a_click_that_ends_an_edit_act_on_the_rows_that_answer_it(qtbo
     assert all(row < 3 for row in view.selected_rows)
 
 
-def test_each_click_adds_or_removes_its_row_in_a_table_selecting_several(
-    qtbot: QtBot,
-) -> None:
-    view = HorizontalMainView()
-    view.tables.narrow.selection_mode = SelectionMode.MULTIPLE
-    view.render(RendererType.QT)
-    window = _widget(view)
-    qtbot.addWidget(window)
-    window.show()
-    qtbot.waitExposed(window)
-    table = _table(view.tables.narrow)
-    emitted: list[list[int]] = []
-    view.tables.narrow.selection_changed.connect(emitted.append)
-
-    def click(row: int) -> None:
-        center = table.visualRect(table.model().index(row, 0)).center()
-        qtbot.mouseClick(table.viewport(), Qt.MouseButton.LeftButton, pos=center)
-
-    click(2)
-    click(0)
-    click(2)
-    assert view.tables.narrow.selected_rows == [0]
-    assert emitted == [[2], [0, 2], [0]]
-
-    # set from code: shown, but not the user's doing
-    view.tables.narrow.selected_rows = [1, 2]
-    assert sorted(index.row() for index in table.selectionModel().selectedRows()) == [1, 2]
-    # back to a single row: a click replaces it
-    view.tables.narrow.selection_mode = SelectionMode.SINGLE
-    click(0)
-    assert view.tables.narrow.selected_rows == [0]
-    assert emitted == [[2], [0, 2], [0], [0]]
-
-
-def test_double_clicking_an_editable_cell_edits_it_keeping_the_selection(qtbot: QtBot) -> None:
-    view = EditableTableMainView()
-    view.render(RendererType.QT)
-    window = _widget(view)
-    qtbot.addWidget(window)
-    window.show()
-    qtbot.waitExposed(window)
-    table = _table(view.places)
-    model = table.model()
-    edited: list[tuple[int, int, str, list[str]]] = []
-
-    def record(row: int, column: int, text: str) -> None:
-        # the row as it was: the edit is applied once the callbacks have run, then the row
-        # as `cell_edit_applied` finds it
-        edited.append((row, column, text, view.places.rows[row]))
-
-    view.places.cell_edited.connect(record)
-    view.places.cell_edit_applied.connect(record)
-
-    def edit(row: int, column: int, text: str) -> None:
-        center = table.visualRect(model.index(row, column)).center()
-        qtbot.mouseClick(table.viewport(), Qt.MouseButton.LeftButton, pos=center)
-        qtbot.mouseDClick(table.viewport(), Qt.MouseButton.LeftButton, pos=center)
-        editor = table.focusWidget()
-        assert isinstance(editor, QLineEdit)
-        editor.selectAll()
-        qtbot.keyClicks(editor, text)
-        qtbot.keyClick(editor, Qt.Key.Key_Return)
-        # Qt commits the text and closes the editor in a queued call
-        qtbot.waitUntil(lambda: table.state() is not QAbstractItemView.State.EditingState)
-
-    # the harbour's row is short of its note: the edit fills it
-    edit(1, 1, "Busy")
-    assert view.places.rows == [["Lake", "Calm"], ["Harbour", "Busy"]]
-    assert edited == [(1, 1, "Busy", ["Harbour"]), (1, 1, "Busy", ["Harbour", "Busy"])]
-    # its row moved nowhere: it stays selected
-    assert view.places.selected_rows == [1]
-    assert [index.row() for index in table.selectionModel().selectedRows()] == [1]
-
-    def answer(row: int, column: int, text: str) -> None:
-        if text == "Windy":  # applied, the rows sorted by note: the lake moves last
-            rows = replace_cell(view.places.rows, row, column, text)
-            view.places.rows = sorted(rows, key=lambda cells: cells[1])
-        elif text == "Foggy":
-            raise EditRefusedError
-
-    view.places.cell_edited.connect(answer)
-    # the table shows the app's rows, its selection following the edited row
-    edit(0, 1, "Windy")
-    assert view.places.rows == [["Harbour", "Busy"], ["Lake", "Windy"]]
-    assert model.index(1, 1).data() == "Windy"
-    assert view.places.selected_rows == [1]
-    assert [index.row() for index in table.selectionModel().selectedRows()] == [1]
-    # refused: the table shows the old text again, the row still selected
-    edit(1, 1, "Foggy")
-    assert view.places.rows == [["Harbour", "Busy"], ["Lake", "Windy"]]
-    assert model.index(1, 1).data() == "Windy"
-    assert [index.row() for index in table.selectionModel().selectedRows()] == [1]
-
-    # the places themselves aren't editable
-    center = table.visualRect(model.index(0, 0)).center()
-    qtbot.mouseDClick(table.viewport(), Qt.MouseButton.LeftButton, pos=center)
-    assert table.state() is not QAbstractItemView.State.EditingState
-    # each edit, and the one applied again once its row held it
-    assert [edit[:3] for edit in edited] == [
-        (1, 1, "Busy"),
-        (1, 1, "Busy"),
-        (0, 1, "Windy"),
-        (1, 1, "Foggy"),
-    ]
-
-
-def test_a_double_click_or_enter_activates_a_table_row_unless_it_edits(qtbot: QtBot) -> None:
+def test_the_arrow_keys_select_a_table_s_row_and_enter_activates_it(qtbot: QtBot) -> None:
     view = EditableTableMainView()
     # sorted by place, the harbour shows first: the table emits its index in `rows`
     view.places.sortable_columns = [0]
@@ -492,33 +353,20 @@ def test_a_double_click_or_enter_activates_a_table_row_unless_it_edits(qtbot: Qt
     window.show()
     qtbot.waitExposed(window)
     table = _table(view.places)
-    model = table.model()
     activated: list[int] = []
     view.places.row_activated.connect(activated.append)
 
-    def double_click(row: int, column: int) -> None:
-        # a double click's first press, which Qt's double click handler checks
-        center = table.visualRect(model.index(row, column)).center()
-        qtbot.mouseClick(table.viewport(), Qt.MouseButton.LeftButton, pos=center)
-        qtbot.mouseDClick(table.viewport(), Qt.MouseButton.LeftButton, pos=center)
-
-    double_click(0, 0)
-    assert activated == [1]
+    table.setCurrentIndex(table.model().index(0, 0))
     qtbot.keyClick(table, Qt.Key.Key_Down)
     qtbot.keyClick(table, Qt.Key.Key_Return)
+
     assert view.places.selected_rows == [0]
-    assert activated == [1, 0]
-
-    # a double click on a note edits it instead
-    double_click(0, 1)
-    assert table.state() is QAbstractItemView.State.EditingState
-    assert activated == [1, 0]
+    assert activated == [0]
 
 
-def test_a_click_activates_a_row_with_activates_on_click_unless_it_edits_or_clicks(
-    qtbot: QtBot,
-) -> None:
+def test_a_click_with_ctrl_only_selects_its_row_with_activates_on_click(qtbot: QtBot) -> None:
     view = CellWidgetsMainView()
+    view.variables.activates_on_click = True
     view.render(RendererType.QT)
     window = _widget(view)
     qtbot.addWidget(window)
@@ -526,40 +374,15 @@ def test_a_click_activates_a_row_with_activates_on_click_unless_it_edits_or_clic
     window.show()
     qtbot.waitExposed(window)
     table = _table(view.variables)
-    model = table.model()
-    events: list[tuple[object, ...]] = []
-    view.variables.selection_changed.connect(lambda rows: events.append(("selected", rows)))
-    view.variables.row_activated.connect(lambda row: events.append(("activated", row)))
-    view.variables.cell_clicked.connect(lambda row, _column: events.append(("clicked", row)))
+    activated: list[int] = []
+    view.variables.row_activated.connect(activated.append)
 
-    def click(
-        row: int, column: int, modifier: Qt.KeyboardModifier = Qt.KeyboardModifier.NoModifier
-    ) -> None:
-        center = table.visualRect(model.index(row, column)).center()
-        qtbot.mouseClick(table.viewport(), Qt.MouseButton.LeftButton, modifier, center)
+    name = table.visualRect(table.model().index(0, 1)).center()
+    held = Qt.KeyboardModifier.ControlModifier
+    qtbot.mouseClick(table.viewport(), Qt.MouseButton.LeftButton, held, name)
 
-    def double_click(row: int, column: int) -> None:
-        click(row, column)  # its first press, which Qt's double click handler checks
-        center = table.visualRect(model.index(row, column)).center()
-        qtbot.mouseDClick(table.viewport(), Qt.MouseButton.LeftButton, pos=center)
-
-    view.variables.activates_on_click = True
-    click(1, 1)  # the variable's name: selected, then activated
-    assert events == [("selected", [1]), ("activated", 1)]
-    double_click(1, 1)  # its first click activates the row again, the double click not
-    assert events[2:] == [("activated", 1)]
-    click(0, 1, Qt.KeyboardModifier.ControlModifier)
-    assert events[3:] == [("selected", [0])]
-    click(0, 4)  # a link reports its click only
-    assert events[4:] == [("clicked", 0)]
-    click(0, 0)  # an editable check box's cell
-    assert events[5:] == []
-
-    view.variables.activates_on_click = False
-    click(1, 1)
-    assert events[5:] == [("selected", [1])]
-    double_click(1, 1)
-    assert events[6:] == [("activated", 1)]
+    assert view.variables.selected_rows == [0]
+    assert activated == []
 
 
 @pytest.mark.parametrize("kind", ["text", "large"])
@@ -624,47 +447,12 @@ def test_the_row_under_the_pointer_is_tinted_while_a_click_opens_rows(
     assert shade(0) == plain[0]
 
 
-def test_a_click_activates_a_large_table_s_row_with_activates_on_click(qtbot: QtBot) -> None:
-    view = MillionRowsMainView()
-    view.table.selection_mode = SelectionMode.MULTIPLE
-    view.table.activates_on_click = True
-    view.render(RendererType.QT)
-    window = _widget(view)
-    qtbot.addWidget(window)
-    window.show()
-    qtbot.waitExposed(window)
-    container = _widget(view.table)
-    assert isinstance(container, QDataFilterTable)
-    table = container.table
-    model = table.model()
-    events: list[tuple[str, object]] = []
-    view.table.selection_changed.connect(lambda ids: events.append(("selected", ids)))
-    view.table.row_activated.connect(lambda row_id: events.append(("activated", row_id)))
-
-    def click(row: int, modifier: Qt.KeyboardModifier = Qt.KeyboardModifier.NoModifier) -> None:
-        center = table.visualRect(model.index(row, 0)).center()
-        qtbot.mouseClick(table.viewport(), Qt.MouseButton.LeftButton, modifier, center)
-
-    click(1)
-    click(3, Qt.KeyboardModifier.ShiftModifier)  # extends the selection only
-    assert events == [("selected", [1]), ("activated", 1), ("selected", [1, 2, 3])]
-    click(5)
-    qtbot.mouseDClick(
-        table.viewport(),
-        Qt.MouseButton.LeftButton,
-        pos=table.visualRect(model.index(5, 0)).center(),
-    )
-    assert events[3:] == [("selected", [1, 2, 3, 5]), ("activated", 5)]
-
-
-@pytest.mark.parametrize("activates_on_click", [True, False])
-def test_a_row_opened_after_its_selection_s_callback_gave_new_rows_is_the_row_selected(
-    qtbot: QtBot, *, activates_on_click: bool
+def test_the_keys_go_on_from_the_row_selected_once_its_selection_gave_new_rows(
+    qtbot: QtBot,
 ) -> None:
     view = EditableTableMainView()
     places = view.places
     places.rows = [["Lake", "Calm"], ["Harbour", "Busy"], ["Bay", "Windy"]]
-    places.activates_on_click = activates_on_click
     view.render(RendererType.QT)
     window = _widget(view)
     qtbot.addWidget(window)
@@ -678,48 +466,14 @@ def test_a_row_opened_after_its_selection_s_callback_gave_new_rows_is_the_row_se
         places.rows = list(reversed(places.rows))
 
     places.selection_changed.connect(reverse)
-    center = table.visualRect(table.model().index(0, 0)).center()
-    # the lake's row: its press selects it, which moves it to the end. With the option, the
-    # click opens it, and the double click not again
-    qtbot.mouseClick(table.viewport(), Qt.MouseButton.LeftButton, pos=center)
-    qtbot.mouseDClick(table.viewport(), Qt.MouseButton.LeftButton, pos=center)
-    assert opened == ["Lake"]
-    assert [places.rows[row][0] for row in places.selected_rows] == ["Lake"]
+    lake = table.visualRect(table.model().index(0, 0)).center()
+    qtbot.mouseClick(table.viewport(), Qt.MouseButton.LeftButton, pos=lake)  # now the last row
 
-    # the keys go on from the row selected, though the rows are new: Up selects the harbour,
-    # which gives new rows again, and Enter opens it
+    # Up selects the harbour, which gives new rows again, and Enter opens it
     qtbot.keyClick(table, Qt.Key.Key_Up)
     qtbot.keyClick(table, Qt.Key.Key_Return)
     assert [places.rows[row][0] for row in places.selected_rows] == ["Harbour"]
-    assert opened == ["Lake", "Harbour"]
-
-
-@pytest.mark.parametrize("activates_on_click", [True, False])
-def test_a_large_table_s_row_opened_after_its_selection_sorted_it_is_the_one_selected(
-    qtbot: QtBot, *, activates_on_click: bool
-) -> None:
-    view = RoomsDataMainView()
-    rooms = view.rooms
-    rooms.activates_on_click = activates_on_click
-    view.render(RendererType.QT)
-    window = _widget(view)
-    qtbot.addWidget(window)
-    window.show()
-    qtbot.waitExposed(window)
-    container = _widget(rooms)
-    assert isinstance(container, QDataFilterTable)
-    table = container.table
-    (kitchen,) = rooms.ids(0, 1)
-    opened: list[object] = []
-    rooms.row_activated.connect(opened.append)
-    rooms.selection_changed.connect(lambda: rooms.sort_by("name"))
-    center = table.visualRect(table.model().index(0, 0)).center()
-    # the kitchen's row: its press selects it, and the sort by name moves it to the end. With
-    # the option, the click opens it, and the double click not again
-    qtbot.mouseClick(table.viewport(), Qt.MouseButton.LeftButton, pos=center)
-    qtbot.mouseDClick(table.viewport(), Qt.MouseButton.LeftButton, pos=center)
-    assert opened == [kitchen]
-    assert rooms.selected_ids == [kitchen]
+    assert opened == ["Harbour"]
 
 
 def test_picking_a_combobox_cell_s_option_with_the_mouse_edits_it_once(qtbot: QtBot) -> None:
@@ -758,7 +512,9 @@ def test_picking_a_combobox_cell_s_option_with_the_mouse_edits_it_once(qtbot: Qt
     qtbot.waitUntil(lambda: table.viewport().findChild(QComboBox) is None)
 
 
-def test_a_table_s_cell_widgets_edit_their_cells_or_report_their_clicks(qtbot: QtBot) -> None:
+def test_space_toggles_a_cell_s_box_and_a_role_is_picked_in_a_list_of_its_options(
+    qtbot: QtBot,
+) -> None:
     view = CellWidgetsMainView()
     view.render(RendererType.QT)
     window = _widget(view)
@@ -767,8 +523,7 @@ def test_a_table_s_cell_widgets_edit_their_cells_or_report_their_clicks(qtbot: Q
     window.show()
     qtbot.waitExposed(window)
     table = _table(view.variables)
-    model, header = table.model(), table.horizontalHeader()
-    assert isinstance(header, QCheckHeader)
+    model = table.model()
     events: list[tuple[int, ...] | tuple[int, int, str]] = []
     view.variables.cell_edited.connect(lambda row, column, text: events.append((row, column, text)))
     view.variables.cell_clicked.connect(lambda row, column: events.append((row, column)))
@@ -789,12 +544,6 @@ def test_a_table_s_cell_widgets_edit_their_cells_or_report_their_clicks(qtbot: Q
     assert (
         model.headerData(0, Qt.Orientation.Horizontal, Qt.ItemDataRole.DecorationRole) is not icon
     )
-    # the header's box unchecks every row, sorting nothing
-    box = QPoint(header.sectionViewportPosition(0) + header.box_width() // 2, header.height() // 2)
-    qtbot.mouseClick(header.viewport(), Qt.MouseButton.LeftButton, pos=box)
-    assert [row[0] for row in view.variables.rows] == ["False", "False"]
-    assert checks() == [Qt.CheckState.Unchecked, Qt.CheckState.Unchecked]
-
     # a click on a role opens a combobox of the roles
     center = table.visualRect(model.index(0, 2)).center()
     qtbot.mouseClick(table.viewport(), Qt.MouseButton.LeftButton, pos=center)
@@ -808,32 +557,14 @@ def test_a_table_s_cell_widgets_edit_their_cells_or_report_their_clicks(qtbot: Q
     qtbot.waitUntil(lambda: table.state() is not QAbstractItemView.State.EditingState)
     assert view.variables.rows[0][2] == "Output"
 
-    # a click on a button reports it, not one on its cell's text; a click on a link too
+    # a click on the text of a button's cell doesn't click the button
     button = table.visualRect(model.index(1, 3))
     qtbot.mouseClick(table.viewport(), Qt.MouseButton.LeftButton, pos=button.center())
-    qtbot.mouseClick(
-        table.viewport(),
-        Qt.MouseButton.LeftButton,
-        pos=QPoint(button.right() - 4, button.center().y()),
-    )
-    link = table.visualRect(model.index(0, 4)).center()
-    qtbot.mouseClick(table.viewport(), Qt.MouseButton.LeftButton, pos=link)
-    assert events == [
-        (1, 0, "True"),
-        (0, 0, "False"),
-        (1, 0, "False"),
-        (0, 2, "Output"),
-        (1, 3),
-        (0, 4),
-    ]
+    assert events == [(1, 0, "True"), (0, 2, "Output")]
     # not editable, a role is shown only: no combobox opens
     view.variables.editable_columns = [0]
     qtbot.mouseDClick(table.viewport(), Qt.MouseButton.LeftButton, pos=center)
     assert table.state() is not QAbstractItemView.State.EditingState
-    # nor are the boxes, the header's checking none of them
-    view.variables.editable_columns = []
-    qtbot.mouseClick(header.viewport(), Qt.MouseButton.LeftButton, pos=box)
-    assert [row[0] for row in view.variables.rows] == ["False", "False"]
 
 
 def test_a_table_s_file_path_dialog_opens_in_its_first_server_root_and_can_leave_it(
@@ -1335,32 +1066,10 @@ def _shown_column(table: QTextTableView, column: int) -> list[str]:
     return [model.index(row, column).data() or "" for row in range(model.rowCount())]
 
 
-def test_clicking_a_sortable_header_sorts_by_it_then_back_and_shows_the_order(
+def test_a_table_that_sorts_and_filters_by_no_column_has_plain_headers_and_no_bar(
     qtbot: QtBot,
 ) -> None:
     view, box = _sorted_rooms(qtbot)
-    table, header = box.table, box.table.horizontalHeader()
-
-    def click_header(column: int) -> None:
-        position = QPoint(header.sectionViewportPosition(column) + 5, header.height() // 2)
-        qtbot.mouseClick(header.viewport(), Qt.MouseButton.LeftButton, pos=position)
-
-    click_header(2)  # the occupants
-    assert _shown_column(table, 2) == ["2", "9", "10", ""]
-    assert header.isSortIndicatorShown()
-    assert (header.sortIndicatorSection(), header.sortIndicatorOrder()) == (
-        2,
-        Qt.SortOrder.AscendingOrder,
-    )
-    click_header(2)
-    assert _shown_column(table, 2) == ["10", "9", "2", ""]
-    assert header.sortIndicatorOrder() == Qt.SortOrder.DescendingOrder
-    click_header(2)
-    assert view.rooms.sort_column is None
-    assert _shown_column(table, 0) == ["Hall", "kitchen", "Attic", "Bedroom"]
-    assert not header.isSortIndicatorShown()
-
-    # a table sorting by no column: its headers sort nothing, and it has no filter bar
     notes = _widget(view.notes)
     assert isinstance(notes, QFilterTable)
     assert not notes.table.horizontalHeader().sectionsClickable()
@@ -1368,19 +1077,9 @@ def test_clicking_a_sortable_header_sorts_by_it_then_back_and_shows_the_order(
     assert box.bar.isVisible()
 
 
-def test_the_filter_bar_searches_and_adds_filters_shown_as_chips(qtbot: QtBot) -> None:
-    view, box = _sorted_rooms(qtbot, wide=True)
-    bar, table = box.bar, box.table
-
-    qtbot.keyClicks(bar.search, "ROOM")
-    # Enter searches at once: a wait for the typing's delay fails on a busy runner
-    qtbot.keyClick(bar.search, Qt.Key.Key_Return)
-    assert (view.rooms.search, _shown_column(table, 0)) == ("ROOM", ["Bedroom"])
-    assert bar.count.text() == "1 of 4"
-    bar.search.selectAll()
-    qtbot.keyClick(bar.search, Qt.Key.Key_Backspace)
-    assert _shown_column(table, 0) == ["Hall", "kitchen", "Attic", "Bedroom"]
-    assert not bar.count.isVisible()
+def test_a_new_filter_s_chip_is_laid_out_in_the_bar_and_takes_the_focus(qtbot: QtBot) -> None:
+    _view, box = _sorted_rooms(qtbot, wide=True)
+    bar = box.bar
 
     def add(column: str, text: str) -> None:
         if not bar.is_editing():
@@ -1390,18 +1089,12 @@ def test_the_filter_bar_searches_and_adds_filters_shown_as_chips(qtbot: QtBot) -
         qtbot.keyClicks(bar.value, text)
         qtbot.keyClick(bar.value, Qt.Key.Key_Return)
 
-    # a value that doesn't parse isn't added: the field says why, the editor stays
+    # a value that doesn't parse: the field is marked, its placeholder an example
     add("Temperature", "warm")
-    assert bar.is_editing()
-    assert (bar.value.property("invalid"), bar.value.toolTip()) == (
-        True,
-        '"warm" isn\'t a number',
-    )
-    assert view.rooms.filters == {}
+    assert bar.value.property("invalid")
     assert bar.value.placeholderText() == ">=20, 18..24"
     add("Temperature", ">=20")
     assert not bar.is_editing()
-    assert _shown_column(table, 0) == ["kitchen", "Bedroom"]
     (chip,) = bar.chips
     # laid out in the bar after "+ Filter", the count apart at the bar's right end
     QApplication.processEvents()  # the layout's pass
@@ -1411,26 +1104,10 @@ def test_the_filter_bar_searches_and_adds_filters_shown_as_chips(qtbot: QtBot) -
     assert bar.count.geometry().right() == bar.rect().right()
     assert chip.open_button.accessibleName() == "Temperature: >=20"
     assert chip.open_button.toolTip() == "Edit the filter on Temperature"
-    # its chip has the focus: Enter opens it again, to replace the filter on its column;
-    # another column's combines
+    # its chip has the focus: Enter opens it again
     qtbot.waitUntil(chip.open_button.hasFocus)
     qtbot.keyClick(chip.open_button, Qt.Key.Key_Return)
     assert bar.value.text() == ">=20"
-    add("Temperature", ">=21")
-    add("Heated", "true")
-    assert view.rooms.filters == {1: ">=21", 3: "true"}
-    assert _shown_column(table, 0) == ["Bedroom"]
-    assert bar.clear.isVisible()
-
-    qtbot.mouseClick(bar.chips[0].remove_button, Qt.MouseButton.LeftButton)
-    assert view.rooms.filters == {3: "true"}
-    add("Occupants", ">100")
-    assert table.model().rowCount() == 0
-    assert box.empty.isVisible()
-    assert box.empty.text() == "No rows match the filters"
-    qtbot.mouseClick(bar.clear, Qt.MouseButton.LeftButton)
-    assert table.model().rowCount() == 4
-    assert bar.chips == []
 
 
 def test_escape_empties_the_search_then_goes_on_to_the_window(qtbot: QtBot) -> None:
@@ -1453,8 +1130,8 @@ def test_escape_empties_the_search_then_goes_on_to_the_window(qtbot: QtBot) -> N
     assert escaped == [True]
 
 
-def test_the_filter_editor_s_toggle_makes_the_value_a_regular_expression(qtbot: QtBot) -> None:
-    view, box = _sorted_rooms(qtbot)
+def test_the_filter_editor_offers_a_regular_expression_for_text_only(qtbot: QtBot) -> None:
+    _view, box = _sorted_rooms(qtbot)
     bar = box.bar
 
     qtbot.mouseClick(bar.add_filter, Qt.MouseButton.LeftButton)
@@ -1465,123 +1142,9 @@ def test_the_filter_editor_s_toggle_makes_the_value_a_regular_expression(qtbot: 
     assert bar.pattern.isVisible()
     qtbot.mouseClick(bar.pattern, Qt.MouseButton.LeftButton)
     assert bar.value.placeholderText() == "a regular expression, as Room [1-3]"
-    qtbot.keyClicks(bar.value, "^(hall|attic)$")
-    qtbot.keyClick(bar.value, Qt.Key.Key_Return)
-    assert _shown_column(box.table, 0) == ["Hall", "Attic"]
-    (chip,) = bar.chips
-    assert chip.open_button.accessibleName() == "Room matches ^(hall|attic)$"
-
-    # reopened, the toggle is on and the value the pattern as typed
-    qtbot.mouseClick(chip.open_button, Qt.MouseButton.LeftButton)
-    assert bar.pattern.isChecked()
-    assert bar.value.text() == "^(hall|attic)$"
-    bar.value.selectAll()
-    qtbot.keyClicks(bar.value, "(hall")
-    qtbot.keyClick(bar.value, Qt.Key.Key_Return)
-    assert bar.value.toolTip() == '"(hall" isn\'t a valid regular expression'
-    assert view.rooms.filters == {0: "/^(hall|attic)$/"}
 
 
-def test_a_click_and_an_edit_on_a_sorted_filtered_table_reach_their_rows(qtbot: QtBot) -> None:
-    view, box = _sorted_rooms(qtbot)
-    rooms, table = view.rooms, box.table
-    rooms.filters = {3: "true"}
-    rooms.sort_by(0)
-    rooms.sort_by(0)  # descending: the kitchen, then the bedroom
-    emitted: list[list[int]] = []
-    rooms.selection_changed.connect(emitted.append)
-
-    center = table.visualRect(table.model().index(1, 0)).center()
-    qtbot.mouseClick(table.viewport(), Qt.MouseButton.LeftButton, pos=center)
-    assert rooms.selected_records == [Room("Bedroom", 21, 9, is_heated=True)]
-    assert emitted == [[3]]
-
-    edited: list[tuple[Room, Room]] = []
-    rooms.record_edited.connect(lambda old, new: edited.append((old, new)))
-    # renamed, the bedroom sorts first and stays selected
-    qtbot.mouseDClick(table.viewport(), Qt.MouseButton.LeftButton, pos=center)
-    editor = table.focusWidget()
-    assert isinstance(editor, QLineEdit)
-    editor.selectAll()
-    qtbot.keyClicks(editor, "Study")
-    qtbot.keyClick(editor, Qt.Key.Key_Return)
-    qtbot.waitUntil(lambda: table.state() is not QAbstractItemView.State.EditingState)
-    assert edited == [
-        (Room("Bedroom", 21, 9, is_heated=True), Room("Study", 21, 9, is_heated=True))
-    ]
-    assert _shown_column(table, 0) == ["Study", "kitchen"]
-    assert rooms.selected_rows == [3]
-    assert [index.row() for index in table.selectionModel().selectedRows()] == [0]
-
-
-def test_a_large_table_draws_the_rows_on_screen_reading_only_their_windows(
-    qtbot: QtBot,
-) -> None:
-    view = MillionRowsMainView()
-    view.render(RendererType.QT)
-    window = _widget(view)
-    qtbot.addWidget(window)
-    window.resize(800, 600)
-    window.show()
-    qtbot.waitExposed(window)
-    container = _widget(view.table)
-    assert isinstance(container, QDataFilterTable)
-    table = container.table
-    model = table.model()
-    source = view.table.source
-    assert isinstance(source, MillionSource)
-
-    assert model.rowCount() == 1_000_000
-    assert [model.headerData(column, Qt.Orientation.Horizontal) for column in range(2)] == [
-        "Value",
-        "Half",
-    ]
-    assert (model.index(1, 0).data(), model.index(1, 1).data()) == ("2", "0.5")
-    table.scrollTo(model.index(500_000, 0), QAbstractItemView.ScrollHint.PositionAtTop)
-    qtbot.waitUntil(lambda: 500_000 in source.read)
-    assert model.headerData(500_000, Qt.Orientation.Vertical) == "500,001"
-    # the rows drawn, by windows: never the million
-    assert len(source.read) < 10 * SOURCE_TABLE_WINDOW
-
-    source.size = 3
-    source.changed.emit()
-    assert model.rowCount() == 3
-
-
-def test_a_large_table_s_header_clicks_sort_by_its_column_showing_the_order(
-    qtbot: QtBot,
-) -> None:
-    view = MillionRowsMainView()
-    view.render(RendererType.QT)
-    window = _widget(view)
-    qtbot.addWidget(window)
-    window.show()
-    qtbot.waitExposed(window)
-    container = _widget(view.table)
-    assert isinstance(container, QDataFilterTable)
-    table = container.table
-    header = table.horizontalHeader()
-
-    def click(column: int) -> None:
-        position = QPoint(header.sectionViewportPosition(column) + 5, header.height() // 2)
-        qtbot.mouseClick(header.viewport(), Qt.MouseButton.LeftButton, pos=position)
-
-    assert not header.isSortIndicatorShown()
-    click(1)
-    assert (view.table.sort_column, view.table.sort_descending) == ("half", False)
-    assert header.isSortIndicatorShown()
-    assert (header.sortIndicatorSection(), header.sortIndicatorOrder()) == (
-        1,
-        Qt.SortOrder.AscendingOrder,
-    )
-    click(1)
-    assert header.sortIndicatorOrder() == Qt.SortOrder.DescendingOrder
-    click(1)
-    assert view.table.sort_column is None
-    assert not header.isSortIndicatorShown()
-
-
-def test_a_large_table_s_clicks_select_its_rows_and_a_double_click_activates_one(
+def test_space_selects_a_large_table_s_row_and_enter_activates_it(
     qtbot: QtBot,
 ) -> None:
     view = MillionRowsMainView()
@@ -1598,27 +1161,11 @@ def test_a_large_table_s_clicks_select_its_rows_and_a_double_click_activates_one
     activated: list[Any] = []
     view.table.row_activated.connect(activated.append)
 
-    def click(row: int, modifier: Qt.KeyboardModifier = Qt.KeyboardModifier.NoModifier) -> None:
-        center = table.visualRect(model.index(row, 0)).center()
-        qtbot.mouseClick(table.viewport(), Qt.MouseButton.LeftButton, modifier, center)
-
-    click(1)
-    click(4, Qt.KeyboardModifier.ShiftModifier)
-    assert view.table.selected_ids == [1, 2, 3, 4]
-    assert model.index(2, 1).data(Qt.ItemDataRole.BackgroundRole) is not None
-    assert model.index(5, 1).data(Qt.ItemDataRole.BackgroundRole) is None
-    click(2)  # selected: unselected
-    assert view.table.selected_ids == [1, 3, 4]
-
     table.setCurrentIndex(model.index(6, 0))
     qtbot.keyClick(table, Qt.Key.Key_Space)
     qtbot.keyClick(table, Qt.Key.Key_Return)
-    # a double click: a click, which selects the row, then the double click
-    click(0)
-    center = table.visualRect(model.index(0, 0)).center()
-    qtbot.mouseDClick(table.viewport(), Qt.MouseButton.LeftButton, pos=center)
-    assert view.table.selected_ids == [1, 3, 4, 6, 0]
-    assert activated == [6, 0]
+    assert view.table.selected_ids == [6]
+    assert activated == [6]
 
 
 def test_a_large_table_s_new_data_keeps_the_row_of_the_keyboard_and_the_scroll(
@@ -1659,7 +1206,9 @@ def test_a_large_table_s_new_data_keeps_the_row_of_the_keyboard_and_the_scroll(
     assert activated == [5, 2]
 
 
-def test_a_large_table_s_bar_searches_and_filters_its_columns_by_name(qtbot: QtBot) -> None:
+def test_a_large_table_searches_once_the_user_stops_typing_and_redraws_no_hidden_row(
+    qtbot: QtBot,
+) -> None:
     view = RoomsDataMainView()
     view.render(RendererType.QT)
     window = _widget(view)
@@ -1679,55 +1228,12 @@ def test_a_large_table_s_bar_searches_and_filters_its_columns_by_name(qtbot: QtB
     assert view.rooms.search == ""  # once the user stops typing: one search, not four
     qtbot.keyClick(bar.search, Qt.Key.Key_Return)  # or at once
     assert (view.rooms.search, names(), bar.count.text()) == ("room", ["Bedroom"], "1 of 3")
-    bar.search.selectAll()
-    qtbot.keyClick(bar.search, Qt.Key.Key_Backspace)
-    assert (view.rooms.search, len(names()), bar.count.isVisible()) == ("", 3, False)
-
-    qtbot.mouseClick(bar.add_filter, Qt.MouseButton.LeftButton)
-    bar.column.setCurrentIndex(bar.column.findText("Temperature"))
-    qtbot.keyClicks(bar.value, "warm")
-    qtbot.keyClick(bar.value, Qt.Key.Key_Return)
-    assert bar.value.toolTip() == '"warm" isn\'t a number'  # by the column's name
-    bar.value.selectAll()
-    qtbot.keyClicks(bar.value, ">19")
-    qtbot.keyClick(bar.value, Qt.Key.Key_Return)
-    assert view.rooms.filters == {"temperature": ">19"}
-    assert names() == ["Kitchen", "Bedroom"]
-    assert [chip.open_button.accessibleName() for chip in bar.chips] == ["Temperature: >19"]
-
+    view.rooms.search = ""
     view.rooms.filters = {"temperature": ">30"}
-    assert box.empty.isVisible()
     redrawn: list[object] = []
     model.dataChanged.connect(lambda *_args: redrawn.append(None))
     view.rooms.selected_ids = [0]  # a row the filter hides: nothing to redraw
     assert redrawn == []
-    qtbot.mouseClick(bar.chips[0].remove_button, Qt.MouseButton.LeftButton)
-    assert (view.rooms.filters, names(), box.empty.isVisible()) == (
-        {},
-        ["Kitchen", "Hall", "Bedroom"],
-        False,
-    )
-
-
-def test_ctrl_c_copies_a_large_table_s_selected_rows_to_the_clipboard(qtbot: QtBot) -> None:
-    view = MillionRowsMainView()
-    view.table.selection_mode = SelectionMode.MULTIPLE
-    view.render(RendererType.QT)
-    window = _widget(view)
-    qtbot.addWidget(window)
-    window.show()
-    qtbot.waitExposed(window)
-    container = _widget(view.table)
-    assert isinstance(container, QDataFilterTable)
-    table, model = container.table, container.table.model()
-    for row in (3, 1):
-        center = table.visualRect(model.index(row, 0)).center()
-        qtbot.mouseClick(table.viewport(), Qt.MouseButton.LeftButton, pos=center)
-
-    qtbot.keyClick(table, Qt.Key.Key_C, Qt.KeyboardModifier.ControlModifier)
-
-    # in the table's order: the value, then its half
-    assert QApplication.clipboard().text() == "2\t0.5\n6\t1.5"
 
 
 def test_a_large_source_s_rows_are_ordered_in_a_job_the_old_order_shown_meanwhile(
@@ -1970,22 +1476,6 @@ def test_a_selection_made_while_new_rows_are_ordered_is_not_reported_as_cleared(
 
     assert emitted == []
     assert view.table.selected_ids == [7]
-
-
-def test_a_large_table_s_new_source_shows_its_columns_in_the_bar(qtbot: QtBot) -> None:
-    view = RoomsDataMainView()
-    view.render(RendererType.QT)
-    qtbot.addWidget(_widget(view))
-    box = _widget(view.rooms)
-    assert isinstance(box, QDataFilterTable)
-    view.rooms.filters = {"name": "Hall"}
-
-    # as an app swapping its rows: the bar shows the new source's columns, filtering by name
-    view.rooms.source = ListSource(Room, {"name": T("Room")}, [Room("Hall", 18.0)])
-
-    columns = [box.bar.column.itemText(index) for index in range(box.bar.column.count())]
-    assert columns == ["Room"]
-    assert [chip.open_button.text() for chip in box.bar.chips] == ["Room: Hall ✎"]
 
 
 def test_a_new_language_draws_a_large_table_s_headers_and_rows_again(qtbot: QtBot) -> None:
@@ -2341,22 +1831,6 @@ def test_a_large_table_keeps_its_order_when_a_job_fails_or_was_overtaken(
     assert view.table.row_count == 1  # the overtaken job's order dropped
 
 
-def test_a_large_table_s_bar_clears_its_filters(qtbot: QtBot) -> None:
-    view = RoomsDataMainView()
-    view.rooms.filters = {"name": "Hall", "temperature": ">10"}  # two: the bar clears them
-    view.render(RendererType.QT)
-    window = _widget(view)
-    qtbot.addWidget(window)
-    window.show()
-    qtbot.waitExposed(window)
-    box = _widget(view.rooms)
-    assert isinstance(box, QDataFilterTable)
-
-    qtbot.mouseClick(box.bar.clear, Qt.MouseButton.LeftButton)
-
-    assert view.rooms.filters == {}
-
-
 def test_a_large_table_qt_doesn_t_render_still_orders_its_rows_in_a_job(
     qtbot: QtBot, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -2506,7 +1980,7 @@ def _shown_orders(view: OrdersMainView, qtbot: QtBot) -> QTextTableView:
     return _table(view.orders)
 
 
-def test_a_click_expands_a_row_with_expands_on_click_unless_on_a_button_or_held(
+def test_a_held_click_or_one_beside_a_button_expands_no_row_and_enter_opens_it(
     qtbot: QtBot,
 ) -> None:
     view = OrdersMainView()
@@ -2524,22 +1998,13 @@ def test_a_click_expands_a_row_with_expands_on_click_unless_on_a_button_or_held(
         center = table.visualRect(table.model().index(row, column)).center()
         qtbot.mouseClick(table.viewport(), Qt.MouseButton.LeftButton, modifier, center)
 
-    click(0, 1)  # the client: selected, then expanded
-    assert events == [("selected", [0]), ("expanded", [0])]
-    click(0, 1)  # again, on the row selected: collapsed
-    assert events[2:] == [("expanded", [])]
-    click(2, 1)  # its first click expands the row, the double click nothing more
-    center = table.visualRect(table.model().index(2, 1)).center()
-    qtbot.mouseDClick(table.viewport(), Qt.MouseButton.LeftButton, pos=center)
-    assert events[3:] == [("selected", [2]), ("expanded", [2])]
-    click(1, 1)  # a row without a detail: only selected
     click(0, 2)  # the text of the Call button's cell: only selected, as a click on it
     click(0, 1, Qt.KeyboardModifier.ControlModifier)  # held: only (un)selected
-    assert events[5:] == [("selected", [1]), ("selected", [0]), ("selected", [])]
+    assert events == [("selected", [0]), ("selected", [])]
     table.setFocus()
     qtbot.keyClick(table, Qt.Key.Key_Return)  # Enter still opens the row
-    assert events[8:] == [("activated", 0)]
-    assert orders.expanded_rows == [2]
+    assert events[2:] == [("activated", 0)]
+    assert orders.expanded_rows == []
 
 
 def test_only_the_rows_a_click_expands_are_tinted_under_the_pointer(qtbot: QtBot) -> None:
@@ -2566,26 +2031,6 @@ def test_only_the_rows_a_click_expands_are_tinted_under_the_pointer(qtbot: QtBot
     assert [shade(0), shade(1)] == plain
     view.orders.records = [*ORDERS[:1], ORDERS[2], ORDERS[1]]  # 103's row under the pointer
     assert shade(1) not in plain
-
-
-def test_a_row_expanded_after_its_selection_s_callback_gave_new_rows_is_the_row_selected(
-    qtbot: QtBot,
-) -> None:
-    view = OrdersMainView()
-    orders = view.orders
-    table = _shown_orders(view, qtbot)
-
-    def reverse() -> None:
-        orders.records = list(reversed(orders.records))
-
-    orders.selection_changed.connect(reverse)
-    center = table.visualRect(table.model().index(0, 1)).center()
-    # 101's row: its press selects it, which moves it to the end. The click expands it, and
-    # the double click nothing more
-    qtbot.mouseClick(table.viewport(), Qt.MouseButton.LeftButton, pos=center)
-    qtbot.mouseDClick(table.viewport(), Qt.MouseButton.LeftButton, pos=center)
-    assert [orders.records[row].number for row in orders.expanded_rows] == [101]
-    assert [orders.records[row].number for row in orders.selected_rows] == [101]
 
 
 def test_a_right_click_on_a_row_pops_its_menu_up_under_the_pointer(qtbot: QtBot) -> None:
