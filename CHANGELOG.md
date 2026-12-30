@@ -217,6 +217,10 @@ backends' modules included, can change in any release without an entry here.
 - On Qt, a `ChartView` and a `HeatmapView` show their title, and the titles and units of their axes,
   as they are. A `ChartView` shows the names of its series so too. Before, "a <b> c" lost its "<b>":
   Qt took it for HTML.
+- The saved image of a chart, a pie chart or a heatmap shows a `$` in its texts as it is. Before,
+  "US$ against CA$" showed "againstCA" as a formula, and a text such as "$\frac$" raised
+  `ValueError`. The legend of the image also names a series or a slice whose name
+  starts with "_".
 - On Qt, the unit of a `ChartView`'s or a `HeatmapView`'s axis of names shows as the app gives it.
   Before, an axis with one name could show "(mkm)" for "(km)".
 - On the web, the New, Open and Save buttons of a disabled File menu show as disabled. Before, they

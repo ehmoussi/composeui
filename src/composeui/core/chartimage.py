@@ -18,7 +18,7 @@ import importlib.util
 import io
 import math
 import threading
-from typing import TYPE_CHECKING, Any, Union
+from typing import TYPE_CHECKING, Any, Literal, Union
 
 import attrs
 from typing_extensions import assert_never
@@ -213,15 +213,15 @@ def _series_figure(chart: ChartView, options: ImageOptions) -> Figure:
         sides = {False: axes, True: axes}
         if ChartView.has_y2(chart.series, chart.reference_lines):
             sides[True] = right = axes.twinx()
-            right.set_ylabel(chart.y2.label)
+            right.set_ylabel(_plain(chart.y2.label))
             right.grid(visible=False)  # the first axis' lines alone
         handles = _draw_series(sides, chart)
         labels = _draw_reference_lines(sides, chart)
         if options.show_title and chart.title:
-            axes.set_title(chart.title)
+            axes.set_title(_plain(chart.title))
         # horizontal, the x down the left side, the y along the bottom
-        axes.set_xlabel(chart.y.label if chart.horizontal else chart.x.label)
-        axes.set_ylabel(chart.x.label if chart.horizontal else chart.y.label)
+        axes.set_xlabel(_plain(chart.y.label if chart.horizontal else chart.x.label))
+        axes.set_ylabel(_plain(chart.x.label if chart.horizontal else chart.y.label))
         # the app's bounds, then the user's zoom over them
         if len(chart.categories) == 0:
             scale = _x_scale(chart)
@@ -289,9 +289,9 @@ def _heatmap_figure(heatmap: HeatmapView, options: ImageOptions) -> Figure:
             low, high = options.y_range
             axes.set_ylim(*((high, low) if grid.has_named_rows else (low, high)))
         if options.show_title and heatmap.title:
-            axes.set_title(heatmap.title)
-        axes.set_xlabel(heatmap.x.label)
-        axes.set_ylabel(heatmap.y.label)
+            axes.set_title(_plain(heatmap.title))
+        axes.set_xlabel(_plain(heatmap.x.label))
+        axes.set_ylabel(_plain(heatmap.y.label))
         span = HeatmapView.color_range(grid, scale)
         marks = ColorLegendView.marks(scale, *(span or (None, None)))
         bar = figure.colorbar(
@@ -306,7 +306,7 @@ def _heatmap_figure(heatmap: HeatmapView, options: ImageOptions) -> Figure:
         )
         bar.ax.set_xticklabels([text for _position, text in marks])
         if heatmap.legend_title != "":
-            bar.set_label(heatmap.legend_title)
+            bar.set_label(_plain(heatmap.legend_title))
         if grid.has_named_columns and len(grid.rows) > 0:  # else no cell, and no name
             _space_names(figure, axes, [str(label) for label in grid.columns])
         if heatmap.show_values:
@@ -331,16 +331,18 @@ def _space_names(figure: Figure, axes: Axes, names: Sequence[str]) -> None:
     room = max(box.width for box in boxes) + max(box.height for box in boxes) / 2
     step = ChartView.name_step(room, second - first, len(shown))
     # not `set_xticks`, which would widen the range to all the names, over the user's zoom
-    axes.set_xticklabels([name if index % step == 0 else "" for index, name in enumerate(names)])
+    axes.set_xticklabels(
+        [_plain(name) if index % step == 0 else "" for index, name in enumerate(names)]
+    )
 
 
 def _label_cells(axes: Axes, heatmap: HeatmapView) -> None:
     """Name each column and row at its cell's middle; numbers are left to matplotlib."""
     grid = heatmap.grid
     if grid.has_named_columns:
-        axes.set_xticks(range(len(grid.columns)), [str(label) for label in grid.columns])
+        axes.set_xticks(range(len(grid.columns)), [_plain(str(label)) for label in grid.columns])
     if grid.has_named_rows:
-        axes.set_yticks(range(len(grid.rows)), [str(label) for label in grid.rows])
+        axes.set_yticks(range(len(grid.rows)), [_plain(str(label)) for label in grid.rows])
     axes.tick_params(length=0)
 
 
@@ -368,7 +370,7 @@ def _write_values(
                 artist = axes.text(
                     (cell[0] + cell[2]) / 2,
                     (cell[1] + cell[3]) / 2,
-                    text,
+                    _plain(text),
                     ha="center",
                     va="center",
                     color=HeatmapView.value_ink(color, heatmap.value_color),
@@ -425,9 +427,9 @@ def _pie_figure(chart: PieChartView, options: ImageOptions) -> Figure:
             axes.add_patch(wedge)
             handles.append(wedge)
         if options.show_title and chart.title:
-            axes.set_title(chart.title)
+            axes.set_title(_plain(chart.title))
         if len(handles) > 0:
-            figure.legend(handles=handles, loc="outside right upper", frameon=False)
+            _fill_legend(figure, handles, loc="outside right upper")
     return figure
 
 
@@ -527,6 +529,9 @@ def _draw_series(sides: dict[bool, Axes], chart: ChartView) -> list[Artist | Con
             handles += _draw_line(axes, series, index, (x, y), color=color)
         else:
             assert_never(series)
+    shown = (series for series in chart.series if series.key not in chart.hidden_series)
+    for handle, series in zip(handles, shown):
+        handle.set_label(series.name)  # one without a name got one of matplotlib's own
     return handles
 
 
@@ -628,9 +633,13 @@ def _lay_out_axes(sides: dict[bool, Axes], chart: ChartView, *, x_log: bool) -> 
         sides[True].set_yscale("log")
     if len(chart.categories) > 0:
         if chart.horizontal:
-            axes.set_yticks(range(len(chart.categories)), chart.categories)
+            axes.set_yticks(
+                range(len(chart.categories)), [_plain(name) for name in chart.categories]
+            )
         else:
-            axes.set_xticks(range(len(chart.categories)), chart.categories)
+            axes.set_xticks(
+                range(len(chart.categories)), [_plain(name) for name in chart.categories]
+            )
         axes.grid(visible=False, axis="y" if chart.horizontal else "x")
     if chart.horizontal:
         axes.invert_yaxis()  # the first x at the top
@@ -673,7 +682,7 @@ def _draw_reference_lines(
             # at its top, left of it (now, after the data): the x in data, the y in the
             # axes' share
             label = axes.annotate(
-                line.label,
+                _plain(line.label),
                 (value, 1),
                 xycoords=axes.get_xaxis_transform(),
                 xytext=(-3, -3),
@@ -686,7 +695,7 @@ def _draw_reference_lines(
             axes.axhline(value, color=color, linestyle=style, linewidth=1)
             # at its right end, over it
             label = axes.annotate(
-                line.label,
+                _plain(line.label),
                 (1, value),
                 xycoords=axes.get_yaxis_transform(),
                 xytext=(-3, 2),
@@ -727,9 +736,36 @@ def _add_legend(
     if len(handles) == 0:
         return
     if is_inside and len(handles) <= _INSIDE_LEGEND_MAX:
-        axes.legend(handles=handles, frameon=False)
+        _fill_legend(axes, handles)
     else:
-        figure.legend(handles=handles, loc="outside right upper", frameon=False)
+        _fill_legend(figure, handles, loc="outside right upper")
+
+
+def _fill_legend(
+    owner: Axes | Figure,
+    handles: list[Artist | Container],
+    *,
+    loc: Literal["best", "outside right upper"] = "best",
+) -> None:
+    """Show the legend of `owner`, which names each of `handles` by its label.
+
+    One without a name is left out. matplotlib would leave out a name that starts with ``_``
+    too: the legend is made with other names, then each entry gets its own.
+    """
+    handles = [handle for handle in handles if handle.get_label() != ""]
+    if len(handles) == 0:
+        return  # some versions of matplotlib refuse a legend of nothing
+    legend = owner.legend(handles=handles, labels=["name"] * len(handles), loc=loc, frameon=False)
+    for text, handle in zip(legend.get_texts(), handles):
+        text.set_text(_plain(str(handle.get_label())))
+
+
+def _plain(text: str) -> str:
+    """Get `text` as a text that matplotlib shows as it is.
+
+    matplotlib reads what is between two ``$`` as math.
+    """
+    return text.replace("$", r"\$")
 
 
 def save_figure(figure: Figure, path: Path, options: ImageOptions = DEFAULT_OPTIONS) -> None:
