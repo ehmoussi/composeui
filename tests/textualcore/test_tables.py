@@ -504,6 +504,37 @@ async def test_a_table_s_cells_and_headers_look_as_the_view_says() -> None:
 
 
 @pytest.mark.asyncio
+async def test_a_double_click_opens_no_row_once_its_first_click_disabled_the_link() -> None:
+    view = CellWidgetsMainView()
+    variables = view.variables
+    variables.selected_rows = [0]
+    view.render(RendererType.TEXTUAL)
+    assert isinstance(view.renderer, TextualMainRenderer)
+    app = view.renderer.app
+    assert app is not None
+    assert isinstance(variables.renderer, TextualWidgetRenderer)
+    box = variables.renderer.widget
+    assert isinstance(box, ComposeFilterTable)
+    activated: list[int] = []
+    clicked: list[int] = []
+    variables.row_activated.connect(activated.append)
+
+    def disable(row: int, column: int) -> None:
+        clicked.append(row)
+        variables.cell_styles = {(row, column): CellStyle(is_enabled=False)}
+        variables.rows = [variables.rows[0], ["false", "Stress", "Output", "Started", "doc"]]
+
+    variables.cell_clicked.connect(disable)
+    async with app.run_test(size=(120, 40)) as pilot:
+        await pilot.pause()
+        link = box.table.render_line(0).text.index("Help")
+        await pilot.double_click(box.table, offset=(link, 2))
+        await pilot.pause()
+
+    assert (clicked, activated, variables.selected_rows) == ([1], [], [0])
+
+
+@pytest.mark.asyncio
 async def test_space_toggles_a_cell_s_box_and_a_double_click_clicks_a_link_once() -> None:
     view = CellWidgetsMainView()
     view.render(RendererType.TEXTUAL)

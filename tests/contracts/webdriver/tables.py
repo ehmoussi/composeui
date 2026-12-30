@@ -241,11 +241,21 @@ class WebTables(WebBase):
             await self.open_row(view, position)
             return False
         self._select_row(view, table, position, extends=False)
-        self._send(view, _posted(cell.attributes))
-        (field,) = self._table(view).rows[position].cells[column].fields
+        self._start_edit(view, table, position, cell)
+        fields = [field for row in self._table(view).rows for field in row.cells[column].fields]
+        if len(fields) == 0:
+            return False
+        (field,) = fields
         # Escape puts the text back before it leaves the field, which posts it
         self._send(view, {**_posted(field), "text": field["value"] or ""})
         return True
+
+    def _start_edit(self, view: View, table: _Table, position: int, cell: _Cell) -> None:
+        """Send a double click on a cell, with its row as `table` shows it, as `tables.js` does."""
+        cells = table.rows[position].attributes["data-cells"]
+        assert cells is not None
+        form = {**_posted(cell.attributes), "version": table.version, "cells": cells}
+        self._send(view, form)
 
     async def check_cell(self, view: View, position: int, column: int) -> None:
         (box,) = self._table(view).rows[position].cells[column].fields
@@ -303,7 +313,8 @@ class WebTables(WebBase):
         table = self._table(view)
         # the first click selects the row; the double click shows the cell's field
         self._select_row(view, table, position, extends=False)
-        self._send(view, _posted(table.rows[position].cells[column].attributes))
+        cell = table.rows[position].cells[column]
+        self._start_edit(view, table, position, cell)
         (field,) = self._table(view).rows[position].cells[column].fields
         self._send(view, {**_posted(field), "text": text})  # Enter
 

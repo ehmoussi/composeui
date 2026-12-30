@@ -13,7 +13,7 @@ from textual.widgets import DataTable, Input, Label, OptionList
 from typing_extensions import override
 
 from composeui.core._views.files import with_extension
-from composeui.core._views.tables import PLAIN_CELL, ClickAction
+from composeui.core._views.tables import PLAIN_CELL, ClickAction, reports_click
 from composeui.core.signal import Signal, SignalNoArgs
 from composeui.core.view import (
     CHECKED_TEXTS,
@@ -179,8 +179,9 @@ class ComposeTable(DataTable[Text]):
     click or Space (the cursor row's first) toggles when editable. A combobox as its text
     and an arrow, a click (or F2, without a typed column) opening a `ComposeOptionPicker`
     on it. A button as its text and the button's in brackets, and a link underlined,
-    `cell_clicked` emitting a click on either. A check-all column's header starts with
-    the box `set_checked_columns` shows, and its click emits `check_all_clicked`.
+    `cell_clicked` emitting a click on either. A click on a cell whose widget acts
+    doesn't select its row. A check-all column's header starts with the box
+    `set_checked_columns` shows, and its click emits `check_all_clicked`.
 
     `header_clicked` emits the column whose header the user clicked; the header shows
     the order `set_sort` gives (▲/▼), the table never sorting its rows itself.
@@ -256,6 +257,7 @@ class ComposeTable(DataTable[Text]):
         #: the version at a double click's first click
         self._click_version = 0
         self._first_clicked = -1  # the row of a double click's first click
+        self._first_on_widget = False  # it was on a cell's widget, and selected no row
         self._styles: dict[tuple[int, int], CellStyle] = {}
         self._row_headers: list[str] = []
         #: the style of the link cells drawn, None while none is: a new theme draws them again
@@ -479,27 +481,65 @@ class ComposeTable(DataTable[Text]):
             # the row's header, its detail's arrow: `DataTable` doesn't select the row
             self.detail_toggled.emit(row)
             return
+        column = event.style.meta.get("column", -1) - (1 if self._is_multiple else 0)
+        takes_click = self._takes_click(row, column)
+        if event.chain == 1:
+            self._first_on_widget = takes_click
+        if takes_click:
+            self._click_widget(event, row, column)
+        elif self._first_on_widget:
+            event.prevent_default()  # the widget gone since, such as a button that it disabled
+        else:
+            self._click_row(event, row, column)
+
+    def _click_row(self, event: events.Click, row: int, column: int) -> None:
+        """Select the row clicked, then edit the cell or open the row, as the click asks."""
         version = self._version
         is_second = event.chain == _DOUBLE_CLICK and (
             row == self._first_clicked or version != self._click_version
         )
         if event.chain == 1:
             self._click_version, self._first_clicked = version, row
+        is_typed = column in self._editable_columns(row=row)  # before the selection's callbacks
         self.show_cursor = True
         if self._is_multiple and event.shift:
             self.range_requested.emit(row)
         elif self._is_multiple and not is_second:
             self._toggle(row)  # once by a double click
-        column = event.style.meta.get("column", -1) - (1 if self._is_multiple else 0)
-        kind = self._kind(column, row)
-        is_enabled = self._style(row, column).is_enabled
-        if is_enabled and kind in (CellKind.BUTTON, CellKind.LINK):
-            if event.chain == 1:
-                self.cell_clicked.emit(row, column)
-        elif is_enabled and column in self._editable_columns(kind=kind, row=row):
-            self._edit_clicked(row, column, kind, event.chain)
-        else:
+        if not is_typed:
             self._open_clicked(event, row, version)
+        elif event.chain == _DOUBLE_CLICK:
+            if self._version == self._click_version:
+                self._edit(row, column)
+            else:
+                event.prevent_default()  # new rows since its first click: another row's cell
+
+    def _takes_click(self, row: int, column: int) -> bool:
+        """Tell whether a click on a cell acts on its widget, not on its row."""
+        kind = self._kind(column, row)
+        if kind is None:
+            return False
+        if reports_click(kind):
+            return self._style(row, column).is_enabled
+        return column in self._editable_columns(kind=kind, row=row)
+
+    def _click_widget(self, event: events.Click, row: int, column: int) -> None:
+        """Act on a cell's widget: a button, a link, or one that edits its cell."""
+        if self._is_multiple:
+            self.show_cursor = True  # which selects nothing here
+        else:
+            event.prevent_default()  # `DataTable`'s click would move the cursor, which selects
+        kind = self._kind(column, row)
+        if kind is CellKind.CHECK_BOX:
+            self._toggle_check(row, column)
+        elif event.chain > 1:
+            return  # a second click that came before the first one's screen opened
+        elif kind is CellKind.COMBOBOX:
+            self._pick(row, column)
+        elif kind is not None and kind.is_path:
+            self._browse(row, column)
+        else:
+            self.cell_clicked.emit(row, column)
 
     def _open_clicked(self, event: events.Click, row: int, version: int) -> None:
         """Act on the row clicked, as `click_action` says, if its rows are still those shown.
@@ -541,17 +581,6 @@ class ComposeTable(DataTable[Text]):
             return True
         self.selected_activated.emit()
         return False
-
-    def _edit_clicked(self, row: int, column: int, kind: CellKind | None, chain: int) -> None:
-        """Edit an editable cell clicked `chain` times in a row, as its widget does."""
-        if kind is CellKind.CHECK_BOX:
-            self._toggle_check(row, column)
-        elif kind is CellKind.COMBOBOX:
-            self._pick(row, column)
-        elif kind is not None and kind.is_path and chain == 1:
-            self._browse(row, column)
-        elif chain == _DOUBLE_CLICK:
-            self._edit(row, column)
 
     @override
     def check_action(self, action: str, parameters: tuple[object, ...]) -> bool | None:

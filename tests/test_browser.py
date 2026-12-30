@@ -18918,6 +18918,63 @@ def test_a_double_click_whose_first_click_gave_new_rows_opens_the_row_it_selecte
         expect(lake).to_have_attribute("aria-current", "true")
 
 
+def test_a_double_click_whose_first_click_gave_new_rows_edits_no_cell(browser: Browser) -> None:
+    app = _PlacesApp(reverses=True)
+    with _serve(app.create_starlette_app()) as url, browser.new_context(base_url=url) as context:
+        page = context.new_page()
+        page.goto("/")
+        lake = page.get_by_role("row").filter(has_text="Lake")
+        lake.get_by_text("Calm").hover()
+
+        # the first click's answer reverses the rows: the second lands on the bay's note
+        with _posted(page):
+            page.mouse.down()
+            page.mouse.up()
+        expect(page.get_by_role("row").nth(3)).to_contain_text("Lake")
+        with _posted(page):
+            page.mouse.down(click_count=2)
+            page.mouse.up(click_count=2)
+        expect(page.locator(".htmx-request")).to_have_count(0)
+        expect(page.get_by_label("Note")).to_have_count(0)
+        expect(lake).to_have_attribute("aria-current", "true")
+
+        # selected already, its rows stay: F2, then a double click, edit its own note
+        lake.focus()
+        page.keyboard.press("F2")
+        expect(lake.get_by_label("Note")).to_be_focused()
+        page.keyboard.press("Escape")
+        expect(page.get_by_label("Note")).to_have_count(0)
+        lake.get_by_text("Calm").dblclick()
+        expect(lake.get_by_label("Note")).to_be_focused()
+
+
+def test_a_double_click_edits_its_cell_once_new_rows_left_its_row_as_it_was(
+    browser: Browser,
+) -> None:
+    class CountingApp(WebApplication[EditableTableMainView]):
+        @override
+        def setup_session(self, main_view: EditableTableMainView) -> None:
+            places = main_view.places
+
+            def change_harbour(rows: list[int]) -> None:
+                places.rows = [places.rows[0], ["Harbour", f"Seen {len(rows)}"]]
+
+            places.selection_changed.connect(change_harbour)
+
+    app = CountingApp(build_main_view=EditableTableMainView).create_starlette_app()
+    with _serve(app) as url, browser.new_context(base_url=url) as context:
+        page = context.new_page()
+        page.goto("/")
+        page.get_by_text("Calm").hover()
+        with _posted(page):
+            page.mouse.down()
+            page.mouse.up()
+        expect(page.get_by_text("Seen 1")).to_be_visible()  # the new rows shown
+        page.mouse.down(click_count=2)
+        page.mouse.up(click_count=2)
+        expect(page.get_by_label("Note")).to_have_value("Calm")
+
+
 def test_enter_opens_its_row_in_a_table_selecting_several(browser: Browser) -> None:
     app = _PlacesApp(selection_mode=SelectionMode.MULTIPLE).create_starlette_app()
     with _serve(app) as url, browser.new_context(base_url=url) as context:

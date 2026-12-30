@@ -552,15 +552,18 @@ swaps that the scripts handle.
   position in a large table, then names another row. Each table's `<tbody>` carries the version of
   its rows (`data-version`), which the view counts up with each new `rows` or order, and the opening
   posts it. The server opens the row selected when the version posted is older: the selection
-  follows its row. A double click posts the version that its first click saw. Its second click
-  selects nothing: in a table that selects several rows, it would take back the selection of the
-  first, and after new rows, it lands on another row. `tables.js` stops it on `window`, before
-  `page.js`'s listener on the document posts its selection. When the table moved between the two
-  clicks, with the same rows, the second click selects the row now under the pointer, which the
-  double click opens. On a slow network, the user can click the row again, later than a double
-  click, before the first answer shows. That click posts the same index and version as the first. A
-  `TableView` ignores it if the rows are new since: the first click selected the row. A large table
-  finds the row again by its id (see the next item).
+  follows its row. The opening of a cell's field (`start_edit`) posts the version too, with a digest
+  of its row's cells (`data-cells`). The server refuses an older version, unless the row still holds
+  these cells: no field opens in another row, and a job that changes other rows stops no edit. A
+  double click posts the version that its first click saw. Its second click selects nothing: in a
+  table that selects several rows, it would take back the selection of the first, and after new
+  rows, it lands on another row. `tables.js` stops it on `window`, before `page.js`'s listener on
+  the document posts its selection. When the table moved between the two clicks, with the same rows,
+  the second click selects the row now under the pointer, which the double click opens. On a slow
+  network, the user can click the row again, later than a double click, before the first answer
+  shows. That click posts the same index and version as the first. A `TableView` ignores it if the
+  rows are new since: the first click selected the row. A large table finds the row again by its id
+  (see the next item).
 - **A click on an older order of a large table.** The page can still show the rows before a sort,
   a filter or new data, whose answer is on its way. A click posts its row's position with the
   version of the rows shown. The renderer keeps the ids of the last 16 windows of rows that it

@@ -100,6 +100,10 @@ _TEXT_CELL: Final = "max-w-80 truncate"
 #: a cell of text alone, as `_cell_html` writes it: most cells, written in one step
 _PLAIN_TEXT_CELL: Final = Html('<td class="{}">{{}}</td>').format(_TEXT_CELL)
 
+#: the attribute of a row's digest, which is hexadecimal: joined, not formatted, for each row
+_CELLS_START: Final = Markup(' data-cells="')
+_CELLS_END: Final = Markup('"')
+
 #: a badge's color by its role, the theme's (whole names: `make css` finds them here); the
 #: neutral one the text's own
 _BADGE_CLASSES: Final = {
@@ -1338,11 +1342,15 @@ class WebTableRenderer(WebFilterBarRenderer[TableViewLike]):
             """ hx-vals='{{"event": "select", "row": "{index}"}}'"""
             ' hx-swap="none"'
             # a double click, Enter, or a click then activates it (see `tables.js`)
-            ' data-activate="{index}"{on_click}{oob}>'
+            ' data-activate="{index}"{on_click}{digest}{oob}>'
             "{cells}</tr>"
         ).format(
             widget_id=self.widget_id,
             index=index,
+            # what the edit of a cell names its row by, with the rows' version
+            digest=_CELLS_START + self._row_digest(index) + _CELLS_END
+            if looks.editable
+            else Markup(),
             oob=self._oob(oob=oob),
             selected=selected,
             on_click=_click_marker(
@@ -1983,7 +1991,13 @@ class WebTableRenderer(WebFilterBarRenderer[TableViewLike]):
             return  # a cell a stale page still shows
         cell = (int(row), int(column))
         if event == "start_edit":
-            self._editing = cell
+            # new rows since the page's, or since a double click's first click, can have put
+            # another row there. The version counts no edit of the user's, which changes a row's
+            # cells; the cells tell a row that new rows left as it was
+            if form.get("version") == str(self._version) or (
+                form.get("cells") == self._row_digest(cell[0])
+            ):
+                self._editing = cell
             return
         if self._editing != cell:
             return  # a field already gone, e.g. leaving it after Enter

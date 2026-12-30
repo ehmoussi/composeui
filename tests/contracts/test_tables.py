@@ -938,6 +938,49 @@ async def test_a_double_click_types_in_an_editable_cell_rather_than_opening_its_
 
 
 @pytest.mark.asyncio
+async def test_a_double_click_edits_no_cell_once_its_selection_moved_the_rows(
+    driver: Driver,
+) -> None:
+    main_view = EditableTableMainView()
+    places = main_view.places
+
+    def put_first(rows: list[int]) -> None:
+        (row,) = rows
+        places.rows = [places.rows[row], *places.rows[:row], *places.rows[row + 1 :]]
+
+    places.selection_changed.connect(put_first)
+    async with driver.open(main_view):
+        # its note would be the lake's: the row now under the pointer
+        assert not await driver.edit_opens(places, 1, 1)
+        assert places.rows == [["Harbour"], ["Lake", "Calm"]]
+        assert await driver.selected_positions(places) == [0]
+        assert await driver.edit_opens(places, 0, 1)  # selected already: its rows stay
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("mode", list(SelectionMode))
+async def test_a_double_click_acts_on_its_cell_when_its_selection_gives_the_same_rows(
+    driver: Driver, mode: SelectionMode
+) -> None:
+    main_view = EditableTableMainView()
+    places = main_view.places
+    places.selection_mode = mode
+
+    def give_again() -> None:
+        places.rows = [list(cells) for cells in places.rows]
+
+    activated: list[int] = []
+    places.selection_changed.connect(give_again)
+    places.row_activated.connect(activated.append)
+    async with driver.open(main_view):
+        assert await driver.edit_opens(places, 0, 1)
+        assert await driver.edit_opens(places, 1, 1)
+        if mode is SelectionMode.SINGLE:  # else the web, which knows no row selected, opens none
+            await driver.open_row(places, 0)
+            assert activated == [0]
+
+
+@pytest.mark.asyncio
 async def test_a_click_and_an_edit_on_a_sorted_filtered_table_reach_their_rows(
     driver: Driver,
 ) -> None:
@@ -995,6 +1038,45 @@ async def test_a_cell_s_widget_edits_it_or_reports_its_click_opening_no_row(
         await driver.click_cell(variables, 1, 3)  # a button
         await driver.click_cell(variables, 0, 4)  # a link
         assert events[3:] == [(0, 2, "Output"), (1, 3), (0, 4)]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("mode", list(SelectionMode))
+async def test_a_click_on_a_cell_s_widget_leaves_the_selection(
+    driver: Driver, mode: SelectionMode
+) -> None:
+    main_view = CellWidgetsMainView()
+    variables = main_view.variables
+    # a plain first cell, which a click on the row selects
+    variables.headers = ["Variable", "Keep", "Role", "Distribution", "Help"]
+    variables.rows = [["Length", "", "Input", "", "doc"], ["Stress", "", "Output", "", "doc"]]
+    variables.cell_widgets = {
+        1: CellWidget.check_box(),
+        **{column: variables.cell_widgets[column] for column in (2, 3, 4)},
+    }
+    variables.editable_columns = [1, 2]
+    variables.selection_mode = mode
+    selections: list[list[int]] = []
+    clicked: list[tuple[int, int]] = []
+    variables.selection_changed.connect(selections.append)
+    variables.cell_clicked.connect(lambda row, column: clicked.append((row, column)))
+
+    async def use_widgets(row: int, picked: str) -> None:
+        await driver.check_cell(variables, row, 1)
+        await driver.pick_cell(variables, row, 2, picked)
+        await driver.click_cell(variables, row, 3)  # a button
+        await driver.click_cell(variables, row, 4)  # a link
+
+    async with driver.open(main_view):
+        await use_widgets(1, "Input")
+        assert await driver.selected_positions(variables) == []
+        await driver.click_row(variables, 0)
+        await use_widgets(1, "Output")  # of another row, then of the row selected
+        await use_widgets(0, "Output")
+        assert await driver.selected_positions(variables) == [0]
+    assert selections == [[0]]
+    assert clicked == [(1, 3), (1, 4), (1, 3), (1, 4), (0, 3), (0, 4)]
+    assert [cells[1:3] for cells in variables.rows] == [["True", "Output"], ["False", "Output"]]
 
 
 @pytest.mark.asyncio

@@ -549,6 +549,22 @@ class CellKind(enum.Enum):
         return self in (CellKind.FILE_PATH, CellKind.FOLDER_PATH, CellKind.SAVE_PATH)
 
 
+def reports_click(kind: CellKind) -> bool:
+    """Tell whether a click on a cell's widget is reported by `cell_clicked`; else it edits."""
+    if kind is CellKind.BUTTON or kind is CellKind.LINK:
+        return True
+    if (
+        kind is CellKind.CHECK_BOX
+        or kind is CellKind.COMBOBOX
+        or kind is CellKind.FILE_PATH
+        or kind is CellKind.FOLDER_PATH
+        or kind is CellKind.SAVE_PATH
+        or kind is CellKind.PATH_BY_KIND
+    ):
+        return False
+    assert_never(kind)
+
+
 #: a check box cell's text, by whether it's checked, as `str` writes a boolean
 CHECKED_TEXTS: Mapping[bool, str] = {True: "True", False: "False"}
 
@@ -1066,11 +1082,12 @@ class TableMixin:
     column and the cell's text once `rows` holds the edit, and not for an edit refused or
     answered with other rows.
 
-    A column of `cell_widgets` shows a widget in each cell (see `CellWidget`). A check box,
-    a combobox or a file path edits the cell. A button or a link emits `cell_clicked` with
-    its row and column. A check box column's header can check or uncheck every shown row
-    (`check_all`), and each change is emitted as the user's edit. To give a cell a widget
-    that its row decides, override `cell_widget`.
+    A column of `cell_widgets` shows a widget in each cell (see `CellWidget`), whose click
+    doesn't change the selection. A check box, a combobox or a file path edits the cell. A
+    button or a link emits `cell_clicked` with its row and column. A check box column's
+    header can check or uncheck every shown row (`check_all`), and each change is emitted
+    as the user's edit. To give a cell a widget that its row decides, override
+    `cell_widget`.
 
     The user sorts the rows by a column of `sortable_columns` (`sort_column`, ascending
     unless `sort_descending`). The user also searches the text of `filterable_columns`

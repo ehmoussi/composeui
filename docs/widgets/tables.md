@@ -82,6 +82,7 @@ class RunsMainView(cui.MainView):
 - **Selection.** The user selects one row by default. Read `selected_record`, or `selected_records`.
   With `selection_mode = SelectionMode.MULTIPLE`, a click adds its row, or removes it if it is
   selected. `selected_rows` holds the indexes in `rows`, and `selection_changed` emits them.
+  A click on a cell's [widget](table-cells.md), such as a button, does not change the selection.
 - **A range of rows.** With `SelectionMode.MULTIPLE`, Shift+click selects the rows shown from the
   row clicked last. If that click deselected its row, Shift+click deselects the rows instead. The
   other rows keep their state. A range emits `selection_changed` once. Shift+Space does the same up
@@ -124,6 +125,10 @@ class RunsMainView(cui.MainView):
 - **Refused edits.** When a cell does not parse, or when the validator of the record's field refuses
   its value, the table refuses the edit and says why in a
   [notification](../user-guide/main-view.md#notifications).
+- **Rows moved under a double click.** The first click of a double click selects the row. When a
+  `selection_changed` callback then gives other rows, the double click edits no cell: another row
+  can be under the pointer. To edit the cell, the user double-clicks it again, or presses F2. The
+  same rows, given again, change nothing. The web also edits the cell when only other rows changed.
 - **After an edit.** `record_edited`, and `cell_edited` on any table, emit before the table
   holds the edit, so that a callback can refuse it or assign other rows. To read the new
   records, connect `cell_edit_applied`: it emits the row, the column, and the cell's text once
