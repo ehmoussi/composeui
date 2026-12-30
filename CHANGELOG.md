@@ -204,6 +204,8 @@ backends' modules included, can change in any release without an entry here.
   category. Long ones were left out, because they passed the ends of the axis. The axis now has at
   least half a category of room at each end, as on the web. With bars too, a long first name can
   start under the left axis.
+- On Qt, the title of a `TabPage`, an `ExpanderView` or a `Frame` shows its `&`. Before, a tab
+  "R&D" showed "RD": Qt took the `&` for the mark of a shortcut's letter.
 - On Qt, a `MeshView` shows the whole mesh when its deformation grows after the user turned it.
   Before, the part that came nearer to the viewer was cut.
 - On the web, a map shows its points and its streets on both sides of the date line. Of two points

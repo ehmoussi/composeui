@@ -62,7 +62,7 @@ from composeui.qtcore.widgets.qexpander import QExpander
 from composeui.qtcore.widgets.qflowlayout import QFlowLayout
 from composeui.qtcore.widgets.qpagearea import QPageArea
 from composeui.qtcore.widgets.qpageentry import BADGE_STYLE
-from composeui.qtcore.widgets.qplaintext import plain_label
+from composeui.qtcore.widgets.qplaintext import plain_label, plain_title
 from composeui.qtcore.widgets.qsearchtree import QSearchTree
 from composeui.qtcore.widgets.qsourcetable import QDataFilterTable
 from composeui.qtcore.widgets.qsplitter import QComposeSplitter
@@ -192,7 +192,7 @@ class _QtLayoutRenderer(QtWidgetRenderer[TLayout, QWidget]):
     @staticmethod
     def _refresh_frame(_view: TLayout, widget: QWidget, frame: Frame) -> None:
         assert isinstance(widget, QGroupBox)
-        widget.setTitle(frame.title)
+        widget.setTitle(plain_title(frame.title))
         if frame.tone is not None:
             # The rules name the frame by properties, not by its type alone: a frame inside it
             # keeps its own look.
@@ -442,7 +442,7 @@ class QtExpanderRenderer(QtWidgetRenderer[ExpanderView, QExpander]):
 
     @staticmethod
     def _refresh_title(_view: ExpanderView, rendered_object: QExpander, value: str) -> None:
-        rendered_object.header.setText(value)
+        rendered_object.header.setText(plain_title(value))
 
     @staticmethod
     def _refresh_is_expanded(_view: ExpanderView, rendered_object: QExpander, value: bool) -> None:
@@ -589,7 +589,7 @@ class QtTabPageRenderer(QtWidgetRenderer[TabPage, QWidget]):
     def _refresh_title(view: TabPage, rendered_object: QWidget, value: str) -> None:
         tab = _tab_of(rendered_object)
         if tab is not None:
-            tab[0].setTabText(tab[1], value)
+            tab[0].setTabText(tab[1], plain_title(value))
             # the view holds the value once this returns
             _show_tab_badge(*tab, value, view.badge)  # screen readers read the title too
 
@@ -634,7 +634,7 @@ class QtTabsRenderer(QtWidgetRenderer[TabView, QTabWidget]):
             for tab in self._view.tabs:
                 assert isinstance(tab.renderer, QtTabPageRenderer)
                 assert tab.renderer.qt_object is not None
-                self._rendered_object.addTab(tab.renderer.qt_object, tab.title)
+                self._rendered_object.addTab(tab.renderer.qt_object, plain_title(tab.title))
                 tab.renderer.refresh()  # its tab's state, now that it has one
             # once the tabs are in: adding the first one makes it current
             self._connect(

@@ -706,14 +706,14 @@ def test_a_tab_s_badge_fits_on_its_tab_and_screen_readers_read_it_after_the_titl
     assert bar.accessibleTabName(1) == "History 3"
 
     tabs.history.badge = "12"
-    tabs.history.title = "Changes"
+    tabs.history.title = "R&D"  # its shortcut's mark is for the tab's text only
     tabs.notes.badge = "1"  # a tab not built yet
     assert fits(1)
     assert fits(2)
-    assert bar.accessibleTabName(1) == "Changes 12"
+    assert bar.accessibleTabName(1) == "R&D 12"
 
     tabs.history.badge = ""
-    assert bar.accessibleTabName(1) == "Changes"
+    assert bar.accessibleTabName(1) == "R&D"
 
 
 def test_a_tab_view_without_tabs_shows_an_empty_tab_widget(qtbot: QtBot) -> None:
