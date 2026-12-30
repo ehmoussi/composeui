@@ -21,7 +21,6 @@ from textual import events
 from textual.containers import VerticalScroll
 from textual.geometry import Region
 from textual.widgets import (
-    Button,
     Label,
     Markdown,
     Static,
@@ -113,34 +112,22 @@ async def test_long_log_message_wraps_instead_of_being_clipped() -> None:
 
 
 @pytest.mark.asyncio
-async def test_a_notification_stays_above_the_scrolling_content_until_the_user_closes_it() -> None:
+async def test_a_notification_stays_above_the_scrolling_content() -> None:
     view = PipeMainView()
     app = _app_of(view)
-    closes: list[str] = []
-    view.notification.closed.connect(lambda: closes.append(view.notification.message))
 
     async with app.run_test(size=(80, 24)) as pilot:
         await pilot.pause()
         bar = _widget(view.notification)
-        assert not bar.display  # an empty bar takes no room
-
         view.notify("Can't save to a.pipe: the disk is full.", LogType.ERROR)
         await _wait_until(pilot, lambda: bar.region.height > 0)  # laid out, late on a slow machine
 
-        assert "the disk is full" in str(bar.query_one(Static).render())
         content = app.screen.query_one(VerticalScroll)
         assert bar.region.bottom <= content.region.y
         shown_at = bar.region
         content.scroll_end(animate=False)  # after the next refresh
         await _wait_until(pilot, lambda: content.scroll_y > 0)
         assert bar.region == shown_at  # the content scrolls beneath it
-
-        assert await pilot.click(bar.query_one(Button))
-        await pilot.pause()
-
-        assert not bar.display
-        assert view.notification.message == ""
-        assert closes == [""]
 
 
 @pytest.mark.asyncio

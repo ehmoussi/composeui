@@ -25,7 +25,6 @@ from composeui.core.sqlitemodel import DatabaseModel, SqliteDatabase, SqliteTabl
 from composeui.core.view import (
     ButtonView,
     MainView,
-    PageNavigation,
     child,
     define_view,
 )
@@ -40,7 +39,7 @@ from tests.dialogs import ClearDialog
 from tests.downloading import ReportMainView
 from tests.innerpages import ResultPages, inner_pages_view
 from tests.opening import HELP_URL, OpeningMainView
-from tests.pages import PagesMainView, PagesRouter
+from tests.pages import PagesMainView
 from tests.sidebar import SidebarMainView, SideListMainView
 from tests.textualcore.support import (
     _app_of,
@@ -54,42 +53,6 @@ if TYPE_CHECKING:
     from pathlib import Path
 
     from composeui.core.jobs import Job
-
-
-@pytest.mark.asyncio
-async def test_the_toolbar_shows_one_page_at_a_time() -> None:
-    view = PagesMainView()
-    view.render(RendererType.TEXTUAL)
-    assert isinstance(view.renderer, TextualMainRenderer)
-    app = view.renderer.app
-    assert app is not None
-    name = view.router.inputs.name.renderer
-    total = view.router.results.total.renderer
-    assert isinstance(name, TextualWidgetRenderer)
-    assert isinstance(total, TextualWidgetRenderer)
-    assert name.widget is not None
-    assert total.widget is not None
-
-    async with app.run_test() as pilot:
-        await pilot.pause()
-        buttons = {str(button.label): button for button in app.query(ComposeToolbarButton)}
-        assert list(buttons) == ["Inputs", "Results"]
-        assert buttons["Inputs"].variant == "primary"
-        assert name.widget.region.height > 0
-        assert total.widget.region.height == 0
-
-        await pilot.click(buttons["Results"])
-        await pilot.pause()
-        assert view.router.current_route == "results"
-        assert total.widget.region.height > 0
-        assert name.widget.region.height == 0
-        assert buttons["Results"].variant == "primary"
-        assert buttons["Inputs"].variant == "default"
-
-        view.router.navigate("inputs")  # from app code
-        await pilot.pause()
-        assert name.widget.region.height > 0
-        assert buttons["Inputs"].variant == "primary"
 
 
 @define_view
@@ -163,57 +126,36 @@ async def test_a_sidebar_is_a_column_left_of_the_pages_whatever_the_page() -> No
 
     async with app.run_test(size=(100, 30)) as pilot:
         await pilot.pause()
-        assert str(sidebar.title.render()) == "New record"
         assert create in sidebar.walk_children()
         assert sidebar.region.right <= submit.region.x  # on the pages' left
 
         view.router.navigate("results")
         await pilot.pause()
-        assert create.region.area > 0  # still shown, beside the other page
         assert sidebar.region.right <= progress.region.x
-        view.sidebar.title = ""
-        await pilot.pause()
-        assert not sidebar.title.display  # no empty heading
 
 
 @pytest.mark.asyncio
-async def test_a_sidebar_retracts_to_a_strip_by_its_arrow_and_back() -> None:
+async def test_a_sidebar_retracted_leaves_its_room_to_the_pages() -> None:
     view = SidebarMainView()
     view.render(RendererType.TEXTUAL)
     assert isinstance(view.renderer, TextualMainRenderer)
     app = view.renderer.app
     assert app is not None
-    widgets = [
-        renderer.widget
-        for renderer in (view.sidebar.renderer, view.sidebar.create.renderer)
-        if isinstance(renderer, TextualWidgetRenderer)
-    ]
-    sidebar, create = widgets
+    sidebar = _widget(view.sidebar)
     assert isinstance(sidebar, ComposeSidebar)
-    assert isinstance(create, Button)
-    toggles: list[bool] = []
-    view.sidebar.toggled.connect(toggles.append)
 
     async with app.run_test(size=(100, 30)) as pilot:
         await pilot.pause()
         width = sidebar.region.width
-        await pilot.click(sidebar.toggle)
+        view.sidebar.is_expanded = False
         await pilot.pause()
-        assert (view.sidebar.is_expanded, toggles) == (False, [False])
-        assert create.region.area == 0
         assert sidebar.region.width < width / 4  # a strip: the pages take the room
         assert sidebar.toggle.region.area > 0  # its arrow brings it back
-        assert not sidebar.title.display
-
         sidebar.toggle.focus()
         await pilot.press("enter")
         await pilot.pause()
-        assert (view.sidebar.is_expanded, toggles) == (True, [False, True])
-        assert create.region.area > 0
-        view.sidebar.is_expanded = False  # set in code: retracted, and not reported
-        await pilot.pause()
-        assert create.region.area == 0
-        assert toggles == [False, True]
+        assert view.sidebar.is_expanded
+        assert sidebar.region.width == width
 
 
 @pytest.mark.asyncio
@@ -388,30 +330,6 @@ async def test_a_page_disabled_since_the_breadcrumb_listed_it_is_not_shown() -> 
         await pilot.press("enter", "escape")  # closed without a page picked
         await pilot.pause()
         assert router.current_path == "results/tables"
-
-
-@define_view
-class _NoEntriesPages(PagesRouter):
-    navigation = PageNavigation.NONE
-
-
-@define_view
-class _NoEntriesMainView(MainView):
-    app_title = "No entries"
-    extension = ".none"
-
-    router: _NoEntriesPages = child(_NoEntriesPages)
-
-
-@pytest.mark.asyncio
-async def test_a_router_without_navigation_shows_its_pages_and_no_entry() -> None:
-    view = _NoEntriesMainView()
-    app = _app_of(view)
-    async with app.run_test() as pilot:
-        assert len(app.query(ComposeToolbarButton)) == 0
-        view.router.navigate("results")
-        await pilot.pause()
-        assert _widget(view.router.results.total).region.height > 0
 
 
 @pytest.mark.asyncio

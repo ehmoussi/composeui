@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import re
 from typing import TYPE_CHECKING, Literal, Optional
 from urllib.parse import unquote
@@ -19,6 +20,19 @@ if TYPE_CHECKING:
 
 
 class WebContent(WebBase):
+    def notification_message(self, view: View) -> str:
+        bar = self._tree(view)
+        if "hidden" in bar.attributes:
+            return ""
+        message = bar.all_text.strip()
+        assert message != ""  # a bar that takes room holds a message
+        return message
+
+    async def close_notification(self, view: View) -> None:
+        (button,) = [part for part in self._tree(view).walk() if part.tag == "button"]
+        if "disabled" not in button.attributes:  # the browser sends nothing for one
+            self._send(view, json.loads(button.attributes["hx-vals"] or "{}"))
+
     def status_message(self, view: View) -> str:
         assert self._client is not None
         return _element(self._page(), _view_id(view)).text

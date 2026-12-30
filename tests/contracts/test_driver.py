@@ -26,13 +26,6 @@ if TYPE_CHECKING:
 #: there, not here
 VIEWS_LEFT = frozenset(
     {
-        # the main view and its parts
-        "main",
-        "notification_bar",
-        "page",
-        "sidebar",
-        # on the web, the browser alone applies the user's choice, from the header's own menu
-        "theme_menu",
         # charts, maps and meshes
         "chart",
         "color_legend",

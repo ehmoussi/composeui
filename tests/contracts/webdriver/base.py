@@ -129,6 +129,8 @@ class _Part:
     @property
     def hides_its_parts(self) -> bool:
         is_collapsed = self.tag == "details" and "open" not in self.attributes
+        # a retracted sidebar, which the style sheet hides (`app.css`)
+        is_collapsed |= "data-retracted" in self.attributes
         return is_collapsed or "hidden" in self.attributes
 
     def walk(self) -> list[_Part]:

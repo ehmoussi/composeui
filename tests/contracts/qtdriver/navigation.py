@@ -1,4 +1,4 @@
-"""The links and the pages' entries, on Qt."""
+"""The window, its sidebar, the links and the pages' entries, on Qt."""
 
 from __future__ import annotations
 
@@ -17,8 +17,9 @@ from composeui.qtcore._renderers.actions import QtActionRenderer
 from composeui.qtcore._renderers.navigation import QtRouterRenderer
 from composeui.qtcore.widgets.qpageentry import QPageEntry, QPageToolBar
 from composeui.qtcore.widgets.qpagetrail import QPageCrumb, QPageTrail
+from composeui.qtcore.widgets.qsidebar import QSidebar
 from tests.contracts.driver import check_worked
-from tests.contracts.qtdriver.base import QtBase, _drawn, _label
+from tests.contracts.qtdriver.base import QtBase, _drawn, _label, _widget
 from tests.contracts.support import main_router, main_rows
 
 if TYPE_CHECKING:
@@ -29,6 +30,18 @@ if TYPE_CHECKING:
 
 class QtNavigation(QtBase):
     _step_menu: Optional[QMenu] = None
+
+    def window_title(self) -> str:
+        assert self._main_view is not None
+        return _widget(self._main_view).windowTitle()
+
+    def sidebar_button_text(self, view: View) -> str:
+        return _sidebar(view).toggle.toolTip()
+
+    async def click_sidebar_button(self, view: View) -> None:
+        button = _sidebar(view).toggle
+        assert button.isVisible()  # Qt would click it hidden too
+        self._qtbot.mouseClick(button, Qt.MouseButton.LeftButton)
 
     async def click_link(self, view: View) -> None:
         label = _label(view)
@@ -56,7 +69,8 @@ class QtNavigation(QtBase):
         renderer = router.renderer
         assert isinstance(renderer, QtRouterRenderer)
         holder = renderer.entries
-        assert holder is not None
+        if holder is None:  # the app shows its pages itself
+            return []
         widgets: list[Optional[QWidget]]
         if isinstance(holder, QPageToolBar):
             widgets = [_page_entry(page.action) for page in router.pages]
@@ -136,6 +150,12 @@ class QtNavigation(QtBase):
         place = menu.actionGeometry(action).center()
         self._qtbot.mouseClick(menu, Qt.MouseButton.LeftButton, pos=place)
         self._qtbot.waitUntil(lambda: not menu.isVisible())
+
+
+def _sidebar(view: View) -> QSidebar:
+    sidebar = _widget(view)
+    assert isinstance(sidebar, QSidebar)
+    return sidebar
 
 
 def _entry_text(entry: QPageEntry) -> str:

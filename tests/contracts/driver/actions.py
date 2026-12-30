@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Protocol
 
 if TYPE_CHECKING:
-    from composeui.core.view import ButtonVariant, Ribbon, View
+    from composeui.core.view import ButtonVariant, ColorScheme, Ribbon, ThemeMenu, View
 
 
 #: the keys of the views that these actions work
@@ -20,6 +20,7 @@ VIEWS = frozenset(
         "ribbon_group",
         "ribbon_tab",
         "separator",
+        "theme_menu",
         "toolbar",
     }
 )
@@ -58,6 +59,14 @@ class ActionsDriver(Protocol):
 
     async def pick_entry(self, view: View, text: str) -> None:
         """Pick the entry `text` of `view` (`entries`), one that can be picked."""
+        ...
+
+    async def pick_scheme(self, view: ThemeMenu, scheme: ColorScheme) -> bool:
+        """Pick the theme of `scheme`, light or dark, where the backend offers it.
+
+        In `view` on Qt, in the command palette on Textual, in the header on the web. Returns
+        whether the app hears of it: on the web, the browser alone keeps the choice.
+        """
         ...
 
     def ribbon_tabs(self, view: Ribbon) -> list[str]:

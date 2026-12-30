@@ -1,7 +1,8 @@
-"""The links and the pages' entries, on the web."""
+"""The window, its sidebar, the links and the pages' entries, on the web."""
 
 from __future__ import annotations
 
+import html
 import json
 import re
 from html.parser import HTMLParser
@@ -20,6 +21,22 @@ if TYPE_CHECKING:
 
 
 class WebNavigation(WebBase):
+    def window_title(self) -> str:
+        assert self._main_view is not None
+        check_worked(self._main_view)
+        found = re.search(r"<title>(.*?)</title>", self._page())
+        assert found is not None
+        return html.unescape(found[1])
+
+    def sidebar_button_text(self, view: View) -> str:
+        return self._sidebar_button(view)["title"] or ""
+
+    async def click_sidebar_button(self, view: View) -> None:
+        # as `page.js` does: the browser retracts the sidebar, then posts how it is now
+        is_expanded = self._sidebar_button(view)["aria-expanded"] == "true"
+        values = json.loads(self._sidebar_button(view)["hx-vals"] or "{}")
+        self._send(view, {**values, "expanded": "false" if is_expanded else "true"})
+
     async def click_link(self, view: View) -> None:
         assert self._client is not None
         link = _element(self._page(), _view_id(view))
@@ -85,6 +102,10 @@ class WebNavigation(WebBase):
         ((action, entry),) = [each for each in entries if each[1] is not None]
         assert entry is not None
         self._send(action, json.loads(entry.descendants[0][1]["hx-vals"] or "{}"))
+
+    def _sidebar_button(self, view: View) -> dict[str, Optional[str]]:
+        """Read the attributes of the header's button of a sidebar."""
+        return _element(self._page(), f"{_view_id(view)}-toggle").attributes
 
     @staticmethod
     def _steps(page: str) -> list[tuple[str, Optional[dict[str, str]], list[str]]]:

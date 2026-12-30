@@ -17,6 +17,7 @@ from composeui.core.view import (
     DrawingView,
     ImageView,
     LabelView,
+    LogType,
     LogView,
     MainView,
     MetricView,
@@ -39,6 +40,47 @@ _PLAIN_TEXT = "<b>R&D</b> [b]& more"
 @define_view
 class _LogMainView(MainView):
     log: LogView = Factory(LogView)
+
+
+@pytest.mark.asyncio
+async def test_a_notification_shows_until_the_user_closes_it_and_then_takes_no_room(
+    driver: Driver,
+) -> None:
+    main_view = MainView()
+    notification = main_view.notification
+    closes: list[str] = []
+    notification.closed.connect(lambda: closes.append(notification.message))
+    async with driver.open(main_view):
+        assert driver.notification_message(notification) == ""
+        async with driver.by_code():
+            main_view.notify(_PLAIN_TEXT, LogType.WARNING)
+        assert driver.notification_message(notification) == _PLAIN_TEXT
+        async with driver.by_code():
+            main_view.notify("Can't open b.txt", LogType.ERROR)
+        assert driver.notification_message(notification) == "Can't open b.txt"
+
+        await driver.close_notification(notification)
+        assert driver.notification_message(notification) == ""
+        assert closes == [""]  # once, after the message is gone
+
+        async with driver.by_code():
+            main_view.notify("Can't open b.txt", LogType.ERROR)  # the same message again
+        assert driver.notification_message(notification) == "Can't open b.txt"
+        async with driver.by_code():
+            main_view.clear_notification()
+        assert driver.notification_message(notification) == ""
+        assert closes == [""]  # the user didn't close it
+
+
+@pytest.mark.asyncio
+async def test_a_disabled_notification_keeps_its_message(driver: Driver) -> None:
+    main_view = MainView()
+    async with driver.open(main_view):
+        async with driver.by_code():
+            main_view.notify("Can't open b.txt", LogType.ERROR)
+            main_view.notification.is_enabled = False
+        await driver.close_notification(main_view.notification)
+        assert driver.notification_message(main_view.notification) == "Can't open b.txt"
 
 
 @pytest.mark.asyncio

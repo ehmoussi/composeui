@@ -10,7 +10,17 @@ if TYPE_CHECKING:
 
 #: the keys of the views that these actions work
 VIEWS = frozenset(
-    {"expander", "grid", "horizontal", "list", "splitter", "tab_page", "tabs", "vertical"}
+    {
+        "expander",
+        "grid",
+        "horizontal",
+        "list",
+        "page",
+        "splitter",
+        "tab_page",
+        "tabs",
+        "vertical",
+    }
 )
 
 
@@ -19,8 +29,8 @@ class ContainersDriver(Protocol):
         """Read the labels that show in `view`, a container, from top to bottom.
 
         Each line holds the labels side by side, from left to right. It leaves out what the
-        user doesn't see, such as the views of a tab not shown. Each label is one line of text,
-        and each view side by side with others holds one label.
+        user doesn't see, such as the views of a tab or of a page not shown. Each label is one
+        line of text, and each view side by side with others holds one label.
         """
         ...
 

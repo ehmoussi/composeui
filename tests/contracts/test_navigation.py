@@ -1,4 +1,4 @@
-"""The rules of the links that every backend follows: a link, a breadcrumb, a link cell."""
+"""The rules of the window, its sidebar, its pages, their entries and the links, on each backend."""
 
 from __future__ import annotations
 
@@ -6,6 +6,16 @@ from typing import TYPE_CHECKING
 
 import pytest
 
+from composeui.core.view import (
+    LabelView,
+    MainView,
+    PageNavigation,
+    PageView,
+    Router,
+    SidebarView,
+    child,
+    define_view,
+)
 from tests.addressed import EventsMainView
 from tests.innerpages import (
     EmptyPages,
@@ -22,7 +32,6 @@ from tests.links import LinksMainView
 from tests.sidebar import SidebarMainView, SideListMainView
 
 if TYPE_CHECKING:
-    from composeui.core.view import Router
     from tests.contracts.driver import Driver
 
 
@@ -66,6 +75,137 @@ async def test_a_breadcrumb_links_each_crumb_but_the_page_shown(driver: Driver) 
 
         await driver.click_crumb(router.run.crumbs, "Runs")
         assert (router.current_route, router.current_query) == ("runs", {})
+
+
+@define_view
+class _StatePage(PageView):
+    route = "state"
+    page_title = "State"
+
+    label: LabelView = child(LabelView, text="Running")
+
+
+@define_view
+class _LogPage(PageView):
+    route = "log"
+    page_title = "Log"
+
+    label: LabelView = child(LabelView, text="No error")
+
+
+@define_view
+class _RunPages(Router):
+    state: _StatePage = child(_StatePage)
+    log: _LogPage = child(_LogPage)
+
+
+@define_view
+class _RunPagesAlone(_RunPages):
+    navigation = PageNavigation.NONE
+
+
+@define_view
+class _NewRunSidebar(SidebarView):
+    label: LabelView = child(LabelView, text="A run takes an hour")
+
+
+@define_view
+class _RunsMainView(MainView):
+    app_title = "R&D <runs>"
+
+    sidebar: _NewRunSidebar = child(_NewRunSidebar, title="New run")
+    router: _RunPages = child(_RunPages)
+
+
+@define_view
+class _RunsAloneMainView(MainView):
+    router: _RunPagesAlone = child(_RunPagesAlone)
+
+
+@pytest.mark.asyncio
+async def test_the_window_shows_the_app_s_title_as_it_is(driver: Driver) -> None:
+    async with driver.open(_RunsMainView()):
+        assert driver.window_title() == "R&D <runs>"
+
+
+@pytest.mark.asyncio
+async def test_one_page_shows_at_a_time_beside_the_sidebar(driver: Driver) -> None:
+    main_view = _RunsMainView()
+    router = main_view.router
+    sidebar = [["New run"], ["A run takes an hour"]]
+    async with driver.open(main_view):
+        assert driver.page_entries(router) == ["> State", "Log"]
+        assert driver.shown_lines(router.state) == [["Running"]]
+        assert driver.shown_lines(router.log) == []
+        assert driver.shown_lines(main_view.sidebar) == sidebar
+
+        async with driver.by_code():
+            router.log.label.text = "2 errors"  # before the page is ever shown
+        await driver.click_page_entry(router, "Log")
+        assert driver.page_entries(router) == ["State", "> Log"]
+        assert driver.shown_lines(router.state) == []
+        assert driver.shown_lines(router.log) == [["2 errors"]]
+        assert driver.shown_lines(main_view.sidebar) == sidebar
+
+        await driver.click_page_entry(router, "Log")  # the page shown: it stays
+        assert driver.page_entries(router) == ["State", "> Log"]
+
+        async with driver.by_code():
+            router.navigate("state")
+        assert driver.page_entries(router) == ["> State", "Log"]
+        assert driver.shown_lines(router.state) == [["Running"]]
+        assert driver.shown_lines(router.log) == []
+
+        async with driver.by_code():
+            router.state.is_visible = False
+        assert driver.shown_lines(router.state) == []
+
+
+@pytest.mark.asyncio
+async def test_a_router_without_navigation_shows_its_pages_and_no_entry(driver: Driver) -> None:
+    main_view = _RunsAloneMainView()
+    router = main_view.router
+    async with driver.open(main_view):
+        assert driver.page_entries(router) == []
+        assert driver.shown_lines(router.state) == [["Running"]]
+        async with driver.by_code():
+            router.navigate("log")
+        assert driver.shown_lines(router.state) == []
+        assert driver.shown_lines(router.log) == [["No error"]]
+
+
+@pytest.mark.asyncio
+async def test_a_sidebar_is_retracted_and_expanded_by_its_button(driver: Driver) -> None:
+    main_view = _RunsMainView()
+    sidebar = main_view.sidebar
+    toggles: list[tuple[bool, bool]] = []
+    sidebar.toggled.connect(lambda value: toggles.append((value, sidebar.is_expanded)))
+    async with driver.open(main_view):
+        assert driver.sidebar_button_text(sidebar) == "Sidebar"
+        await driver.click_sidebar_button(sidebar)
+        assert toggles == [(False, False)]
+        assert driver.shown_lines(sidebar) == []
+        async with driver.by_code():
+            sidebar.title = "New job"  # none while retracted
+            sidebar.toggle_text = "R&D"
+        assert driver.shown_lines(sidebar) == []
+        assert driver.sidebar_button_text(sidebar) == "R&D"
+
+        await driver.click_sidebar_button(sidebar)
+        assert toggles == [(False, False), (True, True)]
+        assert driver.shown_lines(sidebar) == [["New job"], ["A run takes an hour"]]
+
+        async with driver.by_code():
+            sidebar.is_expanded = False
+        assert driver.shown_lines(sidebar) == []
+        async with driver.by_code():
+            sidebar.is_expanded = True
+            sidebar.title = ""
+        assert driver.shown_lines(sidebar) == [["A run takes an hour"]]  # no empty heading
+        assert len(toggles) == 2  # set by the code: not reported
+        async with driver.by_code():
+            sidebar.is_visible = False
+        assert driver.shown_lines(sidebar) == []
 
 
 @pytest.mark.asyncio

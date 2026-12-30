@@ -11,6 +11,7 @@ from composeui.core.view import (
     ActionView,
     ButtonVariant,
     ButtonView,
+    ColorScheme,
     HorizontalView,
     MainView,
     Menu,
@@ -23,6 +24,7 @@ from tests.contracts.driver.actions import SEPARATOR
 from tests.menubutton import MenuButtonMainView
 from tests.pipeform import PipeMainView
 from tests.ribbon import RibbonMainView
+from tests.themes import ThemeMenuMainView
 from tests.toolbar import ToolBarMainView
 
 if TYPE_CHECKING:
@@ -461,3 +463,18 @@ async def test_a_ribbon_action_s_shortcut_works_whatever_tab_shows_while_its_hol
             run.is_enabled = True
         await driver.press_shortcut("Ctrl+r")
         assert view.last.text == ""
+
+
+@pytest.mark.asyncio
+async def test_the_theme_menu_takes_the_theme_that_the_user_picks(driver: Driver) -> None:
+    """On the web, the header offers the themes, and the app hears nothing of the one picked."""
+    main_view = ThemeMenuMainView()
+    menu = main_view.theme_menu
+    async with driver.open(main_view):
+        is_heard = await driver.pick_scheme(menu, ColorScheme.LIGHT)
+        assert menu.scheme is (ColorScheme.LIGHT if is_heard else ColorScheme.SYSTEM)
+        assert menu.light.is_checked is is_heard
+
+        await driver.pick_scheme(menu, ColorScheme.DARK)
+        assert menu.scheme is (ColorScheme.DARK if is_heard else ColorScheme.SYSTEM)
+        assert [menu.light.is_checked, menu.dark.is_checked] == [False, is_heard]
