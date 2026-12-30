@@ -73,25 +73,14 @@ async def test_a_file_upload_gives_the_user_s_file_from_the_picker_without_a_cop
     app = view.renderer.app
     assert app is not None
     dataset = view.form.dataset
-    uploads: list[UploadedFile] = []
-    dataset.uploaded.connect(uploads.append)
 
     async with app.run_test(size=(80, 40)) as pilot:
         widget = _field_widget(dataset.renderer)
         assert isinstance(widget, ComposeFileUpload)
         await pilot.pause()
-        assert str(widget.name_label.render()) == "No file chosen"
-
-        # cancelled, then picked
         widget.button.press()
         await pilot.pause()
         assert [type(s).__name__ for s in app.screen_stack] == ["Screen", "FileOpen"]
-        await pilot.press("escape")
-        await pilot.pause()
-        assert (len(app.screen_stack), uploads) == (1, [])
-
-        widget.button.press()
-        await pilot.pause()
         # the picker focuses its list as it mounts: on a slow runner, after a pause
         await AwaitMount(app.screen, [app.screen])
         file_input = app.screen.query_one(Input)
@@ -101,13 +90,8 @@ async def test_a_file_upload_gives_the_user_s_file_from_the_picker_without_a_cop
         await pilot.press("enter")
         for _ in range(4):
             await pilot.pause()
-        assert uploads == [UploadedFile("flows.csv", 3, "text/csv", path)]
-        assert str(widget.name_label.render()) == "flows.csv"
+        assert dataset.file == UploadedFile("flows.csv", 3, "text/csv", path)
         assert app.focused is widget.button
-        dataset.empty_text = "Nothing yet"
-        assert str(widget.name_label.render()) == "flows.csv"
-        dataset.clear()
-        assert str(widget.name_label.render()) == "Nothing yet"
 
 
 def _row_text(navigation: DirectoryNavigation, name: str) -> str:
@@ -295,7 +279,6 @@ async def test_a_file_upload_with_multiple_gives_the_files_marked_in_the_picker(
 
         expected = tuple(UploadedFile.of_path(tmp_path / n) for n in ("roads.dbf", "roads.shp"))
         assert picker.given == [expected]
-        assert str(picker.widget.name_label.render()) == "2 files"
         assert picker.pilot.app.focused is picker.widget.button
 
 

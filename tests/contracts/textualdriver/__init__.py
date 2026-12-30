@@ -8,6 +8,7 @@ from tests.contracts.textualdriver.containers import TextualContainers
 from tests.contracts.textualdriver.content import TextualContent
 from tests.contracts.textualdriver.controls import TextualControls
 from tests.contracts.textualdriver.dialogs import TextualDialogs
+from tests.contracts.textualdriver.files import TextualFiles
 from tests.contracts.textualdriver.inputs import TextualInputs
 from tests.contracts.textualdriver.navigation import TextualNavigation
 from tests.contracts.textualdriver.tables import TextualTables
@@ -23,5 +24,6 @@ class TextualDriver(
     TextualNavigation,
     TextualDialogs,
     TextualActions,
+    TextualFiles,
 ):
     """Works the views of every family."""

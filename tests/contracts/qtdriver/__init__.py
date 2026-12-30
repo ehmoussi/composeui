@@ -8,6 +8,7 @@ from tests.contracts.qtdriver.containers import QtContainers
 from tests.contracts.qtdriver.content import QtContent
 from tests.contracts.qtdriver.controls import QtControls
 from tests.contracts.qtdriver.dialogs import QtDialogs
+from tests.contracts.qtdriver.files import QtFiles
 from tests.contracts.qtdriver.inputs import QtInputs
 from tests.contracts.qtdriver.navigation import QtNavigation
 from tests.contracts.qtdriver.tables import QtTables
@@ -23,5 +24,6 @@ class QtDriver(
     QtNavigation,
     QtDialogs,
     QtActions,
+    QtFiles,
 ):
     """Works the views of every family."""

@@ -39,17 +39,14 @@ def test_a_file_upload_with_multiple_gives_the_files_picked_together_in_qt_s_dia
     widget = _field_widget(shapes)
     assert isinstance(widget, QFileUpload)
     qtbot.addWidget(widget)
-    given: list[tuple[UploadedFile, ...]] = []
-    shapes.files_uploaded.connect(given.append)
     paths = [tmp_path / "roads.shp", tmp_path / "roads.dbf"]
     for path in paths:
         path.write_bytes(b"1")
     filters: list[str] = []
-    answer: list[str] = []
 
     def ask(*args: object) -> tuple[list[str], str]:
         filters.append(str(args[3]))
-        return answer, ""
+        return [str(path) for path in paths], ""
 
     def ask_one(*_args: object) -> tuple[str, str]:
         msg = "the dialog that picks one file"
@@ -57,19 +54,9 @@ def test_a_file_upload_with_multiple_gives_the_files_picked_together_in_qt_s_dia
 
     monkeypatch.setattr(QFileDialog, "getOpenFileNames", staticmethod(ask))
     monkeypatch.setattr(QFileDialog, "getOpenFileName", staticmethod(ask_one))
-    qtbot.mouseClick(widget.button, Qt.MouseButton.LeftButton)  # cancelled
-    assert (filters, given) == (["Shapefile (*.shp *.shx *.dbf)"], [])
-
-    answer = [str(path) for path in paths]
     qtbot.mouseClick(widget.button, Qt.MouseButton.LeftButton)
-    assert given == [tuple(UploadedFile.of_path(path) for path in paths)]
-    assert widget.name.text() == "2 files"
-    answer = [str(paths[1])]
-    qtbot.mouseClick(widget.button, Qt.MouseButton.LeftButton)
-    assert (shapes.files, widget.name.text()) == ((UploadedFile.of_path(paths[1]),), "roads.dbf")
-    shapes.files_text = "{count} shapefile parts"
-    shapes.take_files(UploadedFile.of_path(path) for path in paths)
-    assert widget.name.text() == "2 shapefile parts"
+    assert filters == ["Shapefile (*.shp *.shx *.dbf)"]
+    assert shapes.files == tuple(UploadedFile.of_path(path) for path in paths)  # no copy
 
 
 def _drop(widget: QFileUpload, urls: list[QUrl], *, drop: bool = True) -> bool:
@@ -149,35 +136,23 @@ def test_a_file_upload_gives_the_user_s_file_from_qt_s_dialog_without_a_copy(
     widget = _field_widget(dataset)
     assert isinstance(widget, QFileUpload)
     qtbot.addWidget(widget)
-    uploads: list[UploadedFile] = []
-    dataset.uploaded.connect(uploads.append)
-    assert (widget.button.text(), widget.name.text()) == ("Choose a file", "No file chosen")
+    assert widget.button.text() == "Choose a file"
+    path = tmp_path / "flows.csv"
+    path.write_text("1,2", encoding="utf-8")
     filters: list[str] = []
-    answer = ("", "")
 
     def ask(*args: object) -> tuple[str, str]:
         filters.append(str(args[3]))
-        return answer
+        return str(path), "CSV (*.csv)"
 
     monkeypatch.setattr(QFileDialog, "getOpenFileName", staticmethod(ask))
-    qtbot.mouseClick(widget.button, Qt.MouseButton.LeftButton)  # cancelled
-    assert (filters, uploads) == (["CSV (*.csv)"], [])
-
-    path = tmp_path / "flows.csv"
-    path.write_text("1,2", encoding="utf-8")
-    answer = (str(path), "CSV (*.csv)")
     qtbot.mouseClick(widget.button, Qt.MouseButton.LeftButton)
-    assert uploads == [UploadedFile("flows.csv", 3, "text/csv", path)]
-    assert dataset.file == uploads[0]
-    assert widget.name.text() == "flows.csv"
+    assert filters == ["CSV (*.csv)"]
+    assert dataset.file == UploadedFile("flows.csv", 3, "text/csv", path)
     assert widget.name.textFormat() == Qt.TextFormat.PlainText  # a name may look like HTML
-    dataset.empty_text = "Nothing yet"
-    assert widget.name.text() == "flows.csv"
 
-    # the user's own file stays
-    dataset.empty_text = "No file chosen"
     dataset.clear()
-    assert (widget.name.text(), path.exists()) == ("No file chosen", True)
+    assert path.exists()  # the user's own file stays
 
 
 def test_a_file_path_is_typed_or_picked_in_qt_s_dialog_and_reloaded(

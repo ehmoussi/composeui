@@ -41,9 +41,6 @@ VIEWS_LEFT = frozenset(
         "form_dialog",
         "form_label",
         "group_form",
-        # files
-        "download",
-        "file_upload",
         # content
         "console",
         "drawing",

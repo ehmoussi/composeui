@@ -17,8 +17,6 @@ from textual.widgets import (
     Input,
     ProgressBar,
 )
-from textual_fspicker import FileSave
-from textual_fspicker.parts import DirectoryNavigation
 
 from composeui.core.application import _add_reference_to_signals
 from composeui.core.model import DatabaseVersionError
@@ -28,7 +26,6 @@ from composeui.core.view import (
     ButtonView,
     MainView,
     PageNavigation,
-    StreamContent,
     child,
     define_view,
 )
@@ -49,7 +46,6 @@ from tests.textualcore.support import (
     _app_of,
     _click_laid_out,
     _names,
-    _wait_for_screen,
     _wait_until,
     _widget,
 )
@@ -272,22 +268,9 @@ async def test_an_app_s_files_are_saved_where_the_user_picks_one_dialog_at_a_tim
         await pilot.pause()
         assert asked() == []
         saved = view.status_bar.message
-        files = _names(tmp_path)  # the second cancelled
 
-        view.report = StreamContent(lambda sink: sink.write(b"streamed"))  # written in a job
-        # clicked again: once it takes a click
-        await _click_laid_out(pilot, _widget(view.export))
-        await _wait_for_screen(pilot, FileSave, DirectoryNavigation)
-        app.screen.dismiss(tmp_path / "b.csv")
-        for _ in range(100):  # until the job's outcome reaches the status bar
-            if view.status_bar.message == "Saved b.csv.":
-                break
-            await pilot.pause(0.05)
-
-    assert files == ["a.csv"]
+    assert _names(tmp_path) == ["a.csv"]  # the second cancelled
     assert saved == "Saved a.csv."
-    assert view.status_bar.message == "Saved b.csv."
-    assert (tmp_path / "b.csv").read_bytes() == b"streamed"
 
 
 @pytest.mark.parametrize("is_web", [False, True])

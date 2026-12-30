@@ -29,6 +29,11 @@ def status_groups(main_view: MainView) -> list[StatusZones]:
     return [view for view in main_view.children_views if isinstance(view, StatusZones)]
 
 
+def are_jobs_over(main_view: MainView) -> bool:
+    """Tell whether every job of `main_view` ended, its outcome given to the app."""
+    return not main_view.jobs.is_running and not main_view.jobs.has_workers
+
+
 def check_entries_worked(view: View) -> None:
     """Note that a test works `view`, a menu, a toolbar or a ribbon's tab, and its entries."""
     check_worked(view)  # a menu has no widget on Textual, to find it by

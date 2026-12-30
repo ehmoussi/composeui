@@ -26,6 +26,8 @@ from tests.contracts.driver.controls import VIEWS as CONTROLS
 from tests.contracts.driver.controls import ControlsDriver
 from tests.contracts.driver.dialogs import VIEWS as DIALOGS
 from tests.contracts.driver.dialogs import DialogsDriver
+from tests.contracts.driver.files import VIEWS as FILES
+from tests.contracts.driver.files import FilesDriver
 from tests.contracts.driver.inputs import VIEWS as INPUTS
 from tests.contracts.driver.inputs import InputsDriver
 from tests.contracts.driver.navigation import VIEWS as NAVIGATION
@@ -38,7 +40,16 @@ if TYPE_CHECKING:
 
 #: the keys of the views that the actions of a family work
 WORKED_VIEWS = (
-    INPUTS | CONTROLS | CHOICES | TABLES | CONTAINERS | CONTENT | NAVIGATION | DIALOGS | ACTIONS
+    INPUTS
+    | CONTROLS
+    | CHOICES
+    | TABLES
+    | CONTAINERS
+    | CONTENT
+    | NAVIGATION
+    | DIALOGS
+    | ACTIONS
+    | FILES
 )
 
 #: the keys of the views that the test running has worked, for its note (`worked_views.py`)
@@ -56,6 +67,7 @@ class Driver(
     NavigationDriver,
     DialogsDriver,
     ActionsDriver,
+    FilesDriver,
     Protocol,
 ):
     """Shows a main view on one backend and works its views as the user does."""
