@@ -38,7 +38,7 @@ from tests.maps import (
 )
 
 if TYPE_CHECKING:
-    from collections.abc import Generator
+    from collections.abc import Generator, Iterator
     from pathlib import Path
 
     from pytestqt.qtbot import QtBot
@@ -598,6 +598,18 @@ def test_an_unloaded_qml_map_reports_a_deployment_error(qtbot: QtBot) -> None:
         _ = widget.root
 
 
+@pytest.fixture
+def _destroyed_map() -> Iterator[None]:
+    """Destroy the test's map once `qtbot` closed it, before the next test.
+
+    `qtbot` deletes it later, once an event loop runs, which the next tests may never do. The map
+    would then ask the server for the tiles left, now stopped, for about 30 s: Qt's warning fails
+    the test that runs by then.
+    """
+    yield
+    QApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
+
+
 @contextmanager
 def _tile_server(color: str, asked: list[str] | None = None) -> Generator[TileServer, None, None]:
     """Serve tiles of one color on this machine; add the paths asked for to `asked`."""
@@ -635,6 +647,7 @@ def _tile_server(color: str, asked: list[str] | None = None) -> Generator[TileSe
             thread.join()
 
 
+@pytest.mark.usefixtures("_destroyed_map")
 def test_a_map_shows_the_tiles_of_its_server_not_those_kept_of_another(
     qtbot: QtBot, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -661,6 +674,7 @@ def test_a_map_shows_the_tiles_of_its_server_not_those_kept_of_another(
         qtbot.waitUntil(lambda: shows("#0000ff"), timeout=20_000)
 
 
+@pytest.mark.usefixtures("_destroyed_map")
 def test_a_map_shows_the_countries_when_its_tile_server_does_not_answer(
     qtbot: QtBot, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
