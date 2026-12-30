@@ -216,10 +216,10 @@ backends' modules included, can change in any release without an entry here.
   `ActionView` still gives it its keys. A text "&File" shows its `&` too, and makes no Alt+F.
 - On the web, the New, Open and Save buttons of a disabled File menu show as disabled. Before, they
   looked enabled, and a click on one did nothing.
-- On Textual, the shortcuts of the actions of a disabled `Menu`, and of a disabled or hidden
-  `ToolBar`, do nothing, as on Qt and the web. Before, such a shortcut ran its action. The entries
-  of a table's disabled `row_menu` can't be picked either. Ctrl+Q quits the app as before, also
-  while its File menu is disabled.
+- On Textual, the shortcuts of the actions of a disabled `Menu` do nothing, as on Qt and the web.
+  Nor do those of a `ToolBar` that is disabled or hidden, or in a container that is. Before, such a
+  shortcut ran its action. The entries of a table's disabled `row_menu` can't be picked either.
+  Ctrl+Q quits the app as before, also while its File menu is disabled.
 - On Qt and Textual, a hidden form row or `LogView` no longer shows its message. Before, a check
   that failed while the row was hidden showed the message alone, without its field.
 - On Qt, a `MeshView` shows the whole mesh when its deformation grows after the user turned it.

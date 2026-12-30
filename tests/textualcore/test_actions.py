@@ -27,9 +27,12 @@ from composeui.core.application import _add_reference_to_signals
 from composeui.core.registry import RendererType
 from composeui.core.view import (
     ActionView,
+    FormDialogView,
     MainView,
     Menu,
     TextEditorView,
+    ToolBar,
+    child,
     define_view,
 )
 from composeui.textualcore._renderers.navigation import TextualMainRenderer
@@ -587,6 +590,35 @@ async def test_the_footer_shows_the_action_of_a_shared_key_as_its_menu_is_disabl
         await pilot.pause(0.1)
         view.first.is_enabled = True
         await _wait_until(pilot, lambda: shows("Start"))
+
+
+@define_view
+class _RunBar(ToolBar):
+    run: ActionView = child(ActionView, text="Run", shortcut="Ctrl+y")
+
+
+@define_view
+class _BarDialog(FormDialogView):
+    bar: _RunBar = child(_RunBar)
+
+
+@define_view
+class _BarDialogMainView(MainView):
+    dialog: _BarDialog = child(_BarDialog, title="Runs")
+
+
+@pytest.mark.asyncio
+async def test_a_toolbar_disabled_in_a_closed_dialog_keeps_its_shortcut_off() -> None:
+    view = _BarDialogMainView()
+    ran: list[None] = []
+    view.dialog.bar.run.triggered.connect(lambda: ran.append(None))
+    app = _app_of(view)
+    async with app.run_test() as pilot:
+        await pilot.pause()
+        view.dialog.bar.is_enabled = False  # its widget, not mounted, doesn't follow it
+        await pilot.press("ctrl+y")
+        await pilot.pause()
+        assert ran == []
 
 
 @pytest.mark.asyncio

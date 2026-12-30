@@ -112,14 +112,16 @@ class TextualActionRenderer(_TextualNoopRenderer[ActionView]):
         #: set by the toolbar showing the action (`TextualToolBarRenderer`, or
         #: `TextualRouterRenderer` for a page's action): its button
         self.button: ComposeToolbarButton | None = None
-        #: set by the widget listing the action, a menu button or a table with a row menu:
-        #: the action's key and entry work only while it shows them, as on Qt and the web
-        self.menu_button: Widget | None = None
+        #: set by the widget listing the action, such as a toolbar, a menu button or a table with
+        #: a row menu: the action's key and entry work only while it shows them, as on Qt and the
+        #: web
+        self.shown_by: Widget | None = None
         #: set by the table whose row menu lists the action: no key binding, as on Qt and
         #: the web, else its key would act on the row of the menu opened last
         self.is_row_entry = False
         #: set by its menu, toolbar or ribbon: the menu, the toolbar or the ribbon's group,
-        #: whose state stops the action, its key too (a ribbon's tab is its `menu_button`)
+        #: whose state stops the action, its key too. A menu and a group have no widget, and a
+        #: toolbar's doesn't follow it in a closed dialog (a ribbon's tab is its `shown_by`)
         self.holders: tuple[View, ...] = ()
         self._refresh_dispatcher.update(
             {
@@ -158,9 +160,9 @@ class TextualActionRenderer(_TextualNoopRenderer[ActionView]):
     def takes_input(self) -> bool:
         """Whether the user may trigger the action: shown and enabled.
 
-        As its menu, its toolbar or its ribbon group, if any, and its menu button (or its
-        table), if any. A list opened earlier can still offer an entry hidden since, as its
-        key can.
+        As its menu, its toolbar or its ribbon group, if any, and the widget listing it, if any,
+        with the containers around that widget. A list opened earlier can still offer an entry
+        hidden since, as its key can.
         """
         if not all(
             # a menu's `is_visible` tells that it is popped up, which Textual never does
@@ -168,9 +170,9 @@ class TextualActionRenderer(_TextualNoopRenderer[ActionView]):
             for view in (self._view, *self.holders)
         ):
             return False
-        button = self.menu_button
-        return button is None or (
-            not button.is_disabled and all(node.display for node in button.ancestors_with_self)
+        widget = self.shown_by
+        return widget is None or (
+            not widget.is_disabled and all(node.display for node in widget.ancestors_with_self)
         )
 
     def _refresh_label(
@@ -352,7 +354,7 @@ class TextualMenuButtonRenderer(TextualWidgetRenderer[MenuButtonView, ComposeBut
             button.clicked.connect(self._open)
             for child_view in self._view.children_views:
                 if isinstance(child_view.renderer, TextualActionRenderer):
-                    child_view.renderer.menu_button = button
+                    child_view.renderer.shown_by = button
 
     def _open(self) -> None:
         """List the shown entries under the button, as they are now."""
@@ -437,7 +439,9 @@ class TextualToolBarRenderer(TextualWidgetRenderer[ToolBar, ComposeToolbar]):
                     button.triggered.connect(functools.partial(self._trigger, child_view))
                     child_view.renderer.button = button
                     widgets.append(button)
-            self._rendered_object = ComposeToolbar(*widgets)
+            self._rendered_object = bar = ComposeToolbar(*widgets)
+            for action in _actions_of(self._view):
+                action.shown_by = bar
 
     def _trigger(self, action_view: ActionView) -> None:
         app = self._get_app()
@@ -748,7 +752,7 @@ class TextualRibbonTabRenderer(TextualWidgetRenderer[RibbonTab, ComposeToolbarBu
             button.triggered.connect(self._open_clicked)
             for group in self._view.children_views:
                 for action in _actions_of(group):
-                    action.menu_button = button
+                    action.shown_by = button
                     action.holders = (group,)
 
     def _open_clicked(self) -> None:
