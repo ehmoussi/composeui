@@ -24,6 +24,7 @@ from textual_fspicker.parts import DirectoryNavigation
 from typing_extensions import override
 
 from composeui.core.application import _add_reference_to_signals
+from composeui.core.reactivity import set_value
 from composeui.core.registry import RendererType
 from composeui.core.view import (
     ActionView,
@@ -590,6 +591,59 @@ async def test_the_footer_shows_the_action_of_a_shared_key_as_its_menu_is_disabl
         await pilot.pause(0.1)
         view.first.is_enabled = True
         await _wait_until(pilot, lambda: shows("Start"))
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("part", ["menu", "action"])
+async def test_the_footer_follows_a_shared_key_that_a_thread_disables(
+    monkeypatch: pytest.MonkeyPatch, part: str
+) -> None:
+    view = _TwoMenusMainView()
+    view.second.run.text = "Resume"
+    disabled = view.first if part == "menu" else view.first.run
+    view.first.stop.shortcut = view.second.stop.shortcut = None
+    app = _app_of(view)
+    is_shown, stores = threading.Event(), threading.Event()
+
+    def store_late(changed: object, name: str, value: Any) -> None:
+        if changed is disabled:
+            is_shown.set()  # its renderer heard the value, which the view doesn't hold yet
+            assert stores.wait(30)
+        set_value(changed, name, value)
+
+    def shows(label: str) -> bool:
+        return [key.description for key in app.query(FooterKey) if key.key == "ctrl+y"] == [label]
+
+    async with app.run_test() as pilot:
+        await _wait_until(pilot, lambda: shows("Start"))
+        # the footer laid out, else that layout shows the change too
+        await pilot.pause(0.1)
+        monkeypatch.setattr("composeui.core._views.base.set_value", store_late)
+        thread = threading.Thread(target=setattr, args=(disabled, "is_enabled", False), daemon=True)
+        thread.start()
+        try:
+            await _wait_until(pilot, is_shown.is_set)
+            await pilot.pause(0.1)  # what the app was told by then is done
+            assert shows("Start")
+        finally:
+            stores.set()
+        await _wait_until(pilot, lambda: shows("Resume"))
+        await _wait_until(pilot, lambda: not thread.is_alive())
+
+
+@pytest.mark.asyncio
+async def test_the_footer_follows_an_action_disabled_between_the_render_and_the_start() -> None:
+    view = _TwoMenusMainView()
+    view.second.run.text = "Resume"
+    view.first.stop.shortcut = view.second.stop.shortcut = None
+    app = _app_of(view)
+    view.first.run.is_enabled = False  # rendered, the app not running yet
+
+    def footer() -> list[str]:
+        return [key.description for key in app.query(FooterKey) if key.key == "ctrl+y"]
+
+    async with app.run_test() as pilot:
+        await _wait_until(pilot, lambda: footer() == ["Resume"])
 
 
 @define_view
