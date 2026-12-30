@@ -731,6 +731,28 @@ async def test_a_click_selects_then_opens_its_row_with_activates_on_click_and_op
 
 
 @pytest.mark.asyncio
+async def test_a_click_opens_its_row_when_its_selection_gives_the_same_rows(
+    driver: Driver,
+) -> None:
+    main_view = EditableTableMainView()
+    places = main_view.places
+    places.editable_columns = []
+    places.activates_on_click = True
+    activated: list[int] = []
+
+    def give_again(_rows: list[int]) -> None:
+        places.rows = [list(cells) for cells in places.rows]
+
+    places.selection_changed.connect(give_again)
+    places.row_activated.connect(activated.append)
+    async with driver.open(main_view):
+        await driver.click_row(places, 1)
+        assert (activated, await driver.selected_positions(places)) == ([1], [1])
+        await driver.click_row(places, 0)
+        assert (activated, await driver.selected_positions(places)) == ([1, 0], [0])
+
+
+@pytest.mark.asyncio
 @_KINDS
 async def test_a_click_opens_a_row_with_activates_on_click_unless_it_extends(
     driver: Driver, kind: str

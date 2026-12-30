@@ -244,6 +244,10 @@ backends' modules included, can change in any release without an entry here.
   but left it not selected.
 - On Textual and the web, a double click on an editable cell no longer edits another row's cell when
   the first click's `selection_changed` callback moves the rows. It now edits nothing, as on Qt.
+- On Qt, a click opens or expands its row, in a table with `activates_on_click` or
+  `expands_on_click`, also when the `selection_changed` callback gives the same rows again. Before,
+  it only selected the row. A click also opens its row once when the `row_activated` callback gives
+  new rows. Before, it could open it twice.
 - On Qt, a double click on a button or a link in a table's cell no longer opens its row, as on
   Textual and the web. A double click on another cell edits it, or opens its row, also when the
   first click's `selection_changed` callback gives the same rows again. Before, it did nothing the

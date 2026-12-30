@@ -898,7 +898,7 @@ class QTextTableView(QTableView):
         #: the rows' version at the press, and whether a click there opens its row: new
         #: rows from the press's selection make Qt drop the click, and its double click
         self._press_version = 0
-        self._press_opens = False
+        self._press_row = -1
         #: the cell pressed, invalid once Qt's model is reset, also with the same rows
         self._press_cell = QPersistentModelIndex()
         #: the current cell before a press on a widget, given back at the release
@@ -987,8 +987,9 @@ class QTextTableView(QTableView):
     def mousePressEvent(self, event: QMouseEvent) -> None:
         self._press_version = self._model.version
         place = event.position().toPoint()
-        self._press_opens = self._opens(self.indexAt(place))
-        self._press_cell = QPersistentModelIndex(self.indexAt(place))
+        pressed = self.indexAt(place)
+        self._press_row = pressed.row() if self._opens(pressed) else -1
+        self._press_cell = QPersistentModelIndex(pressed)
         self._is_on_widget = self._presses_widget(event)
         if (
             self._is_on_widget
@@ -1009,18 +1010,23 @@ class QTextTableView(QTableView):
     @override
     def mouseReleaseEvent(self, event: QMouseEvent) -> None:
         self._give_back_current()  # before the widget acts: its callback can change the rows
+        # the same rows given by the selection's callback: Qt, its model reset, won't emit
+        # `clicked`, though the row is still under the pointer
+        has_new_rows = self._model.version != self._press_version
+        is_reset = not has_new_rows and not self._press_cell.isValid()
         super().mouseReleaseEvent(event)
-        if (
-            self._press_opens
-            and self._model.version != self._press_version
-            and event.button() == Qt.MouseButton.LeftButton
-            and not _is_held()
-        ):
+        if self._press_row < 0 or event.button() != Qt.MouseButton.LeftButton or _is_held():
+            pass
+        elif is_reset:
+            index = self.indexAt(event.position().toPoint())
+            if index.row() == self._press_row:
+                self._activate_clicked(index)
+        elif has_new_rows:
             if self._click_action is ClickAction.ACTIVATE:
                 self.selected_activated.emit()
             elif self._click_action is ClickAction.EXPAND:
                 self.selected_toggled.emit()
-        self._press_opens = False  # once: not again at a double click's release
+        self._press_row = -1  # once: not again at a double click's release
 
     def _give_back_current(self) -> None:
         """Make the cell from before a press on a widget current again: the keys act on its row.
