@@ -13,6 +13,7 @@ from hypothesis import settings
 
 from composeui.core.application import ALLOWED_HOSTS_VARIABLE
 from composeui.core.registry import _entry_points
+from tests.contracts.worked_views import WorkedViews
 from tests.slow_runner import LATENESS, make_late
 
 if TYPE_CHECKING:
@@ -46,6 +47,8 @@ def pytest_configure(config: pytest.Config) -> None:
     lateness = config.getoption("--slow-runner")
     if lateness is not None:
         make_late(lateness, _SLOW_RUNNER)
+    if not hasattr(config, "workerinput"):  # the process that pytest-xdist's workers report to
+        config.pluginmanager.register(WorkedViews())
     if importlib.util.find_spec("polars") is not None:
         from examples.earthquakes import application, dashboard  # noqa: PLC0415 (with Polars)
 

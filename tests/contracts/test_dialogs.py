@@ -20,7 +20,7 @@ from composeui.core.view import (
 )
 
 if TYPE_CHECKING:
-    from tests.contracts.support import Driver
+    from tests.contracts.driver import Driver
 
 
 @define_view

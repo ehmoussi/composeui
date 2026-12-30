@@ -92,7 +92,12 @@ Qt and Textual widgets, and how a package outside ComposeUI adds a widget.
    `test_label_renderer_pushes_view_state_to_the_widget`
    in [`tests/qtcore/test_content.py`](../../tests/qtcore/test_content.py) checks that changing
    the view updates the widget. A rule that every backend follows, such as "a field reports the
-   user's text, not the text code sets", goes once in `tests/contracts/` instead.
+   user's text, not the text code sets", goes once in `tests/contracts/` instead. For a new view,
+   add an action that works it to the module of its family in `tests/contracts/driver/`, its key
+   to that module's `VIEWS`, and the action to each backend's driver.
+   `tests/contracts/test_driver.py` fails for a view in no `VIEWS`. A run of all the shared tests
+   fails for a view in a `VIEWS` that no test works (`tests/contracts/worked_views.py`).
+   A new family needs a module in each package, and its class among the bases of the drivers.
 4. Document the widget in its page of [Widgets](../widgets.md), or of the
    [user guide](../user-guide.md) when a page there owns its topic: the form and its basic fields,
    a layout, a part of the main view, the language or theme menu.
@@ -554,8 +559,12 @@ agreement opens the policy of the whole page, not of the widget alone.
    `test_every_backend_registers_the_same_renderer_keys_except_graphical_views` in
    `tests/test_renderer_registry.py`. Register each supported view; Textual omits maps and
    meshes. Then add tests for its renderers and its application, and a driver for the tests of
-   `tests/contracts/`: a module beside `qtdriver.py`, and a branch for it in the `driver`
-   fixture of `tests/contracts/conftest.py`, with its name in `params`. See
+   `tests/contracts/`: a package beside `qtdriver/`, with the same modules, one per family of
+   views, and a branch for it in the `driver` fixture of `tests/contracts/conftest.py`, with its
+   name in `params`. The driver has every action of `Driver` (`tests/contracts/driver/`). Its `open`
+   first calls `skip_unless_shown`, which skips the test when the backend lacks a view that the
+   test adds to the main view: an action that works only such views can raise
+   `NotImplementedError`. See
    [Where a test goes](development.md#where-a-test-goes).
 5. Add the backend and its extra to the "Backends" table of the
    [user guide](../user-guide/running-the-app.md#backends). In each section of the user guide and

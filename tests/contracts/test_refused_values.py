@@ -31,7 +31,7 @@ from tests.memory import memory_mb, memory_text
 if TYPE_CHECKING:
     from pathlib import Path
 
-    from tests.contracts.support import Driver
+    from tests.contracts.driver import Driver
 
 _JUNE = datetime.date(2026, 6, 1)
 
