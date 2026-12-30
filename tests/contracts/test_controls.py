@@ -15,6 +15,7 @@ from composeui.core.view import (
     RangeSliderView,
     SliderView,
     SwitchView,
+    child,
     define_view,
 )
 
@@ -63,6 +64,23 @@ async def test_a_check_box_reports_the_user_s_toggles_not_the_code_s(
         async with driver.by_code():
             insulated.is_checked = False  # once the user checked it
         assert (driver.is_checked(insulated), toggled) == (False, [False, True])
+
+
+@define_view
+class _ShownMainView(MainView):
+    archived: CheckBoxView = child(CheckBoxView, text="R&D")
+    live: SwitchView = child(SwitchView, text="R&D")
+
+
+@pytest.mark.asyncio
+async def test_a_check_box_shows_its_text_as_the_app_wrote_it(driver: Driver) -> None:
+    view = _ShownMainView()
+    async with driver.open(view):
+        for box in (view.archived, view.live):
+            assert driver.check_box_text(box) == "R&D"
+            async with driver.by_code():
+                box.text = "Loads & results"
+            assert driver.check_box_text(box) == "Loads & results"
 
 
 def _set_workers(view: _ControlsMainView) -> None:

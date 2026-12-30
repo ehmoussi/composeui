@@ -405,6 +405,10 @@ files, and delete `js/vendor/`.
   JavaScript, the order of events between the main thread and a job, and the life of a widget
   still need their tests.
 - In `qtcore`, import Qt from `qtpy`, never from `PySide6` or `PyQt*`.
+- In `qtcore`, give a button, a check box, a menu, an action, a tab or a group box its text through
+  `plain_title` (`qtcore/widgets/qplaintext.py`). Else Qt takes the `&` of "R&D" for the mark of a
+  shortcut's letter, and shows "RD". A label (`plain_label`), a tooltip (`plain_tool_tip`) and an
+  accessible name need no `plain_title`.
 - In a Qt renderer, connect a widget's signal to a method of the renderer with
   `self._connect(widget.toggled, self._update_checked)`, and to a view's signal with
   `self._relay(self._view.toggled, widget.toggled)`. Both helpers build a `QtSlot`

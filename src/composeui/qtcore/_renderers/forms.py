@@ -19,6 +19,7 @@ from composeui.core.view import (
 )
 from composeui.qtcore.qtrenderer import QtWidgetRenderer
 from composeui.qtcore.widgets.qformlabel import QFormLabel
+from composeui.qtcore.widgets.qplaintext import plain_title
 
 
 class QtFormLabelRenderer(QtWidgetRenderer[FormRowView, QFormLabel]):
@@ -167,7 +168,7 @@ class QtGroupFormRenderer(QtFormRenderer):
     @staticmethod
     def _refresh_title(_view: FormView, rendered_object: QWidget, value: str) -> None:
         assert isinstance(rendered_object, QGroupBox)
-        rendered_object.setTitle(value)
+        rendered_object.setTitle(plain_title(value))
 
 
 #: the widgets of the form rows shown outside a form, by their rows' renderers: built once,

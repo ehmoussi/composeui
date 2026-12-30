@@ -21,6 +21,7 @@ from qtpy.QtWidgets import (
 from typing_extensions import override
 
 from composeui.qtcore.widgets.qflowlayout import QFlowLayout
+from composeui.qtcore.widgets.qplaintext import plain_title
 
 if TYPE_CHECKING:
     from qtpy.QtCore import QPoint
@@ -142,7 +143,7 @@ class QCheckList(QWidget):
             box.deleteLater()
         self.boxes = []
         for index, (_key, label) in enumerate(self._rows):
-            box = _RowCheckBox(label)
+            box = _RowCheckBox(plain_title(label))
             self._group.addButton(box, index)
             self._add_box(box)
             self.boxes.append(box)

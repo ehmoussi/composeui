@@ -9,6 +9,8 @@ from qtpy.QtGui import QPainter, QPalette
 from qtpy.QtWidgets import QCheckBox, QStyle, QStyleOptionFocusRect
 from typing_extensions import override
 
+from composeui.qtcore.widgets.qplaintext import TITLE_FLAGS
+
 if TYPE_CHECKING:
     from qtpy.QtCore import QPoint
     from qtpy.QtGui import QPaintEvent
@@ -33,7 +35,8 @@ class QSwitch(QCheckBox):
     def sizeHint(self) -> QSize:
         metrics = self.fontMetrics()
         height = metrics.height()
-        width = 2 * height + self._spacing() + metrics.horizontalAdvance(self.text())
+        text = metrics.size(Qt.TextFlag.TextShowMnemonic, self.text())
+        width = 2 * height + self._spacing() + text.width()
         # a little room for the focus frame around it
         return QSize(width + 2, height + 4)
 
@@ -68,7 +71,7 @@ class QSwitch(QCheckBox):
         self.style().drawItemText(
             painter,
             QRect(start, 0, self.width() - start, self.height()),
-            Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
+            TITLE_FLAGS,
             palette,
             self.isEnabled(),
             self.text(),

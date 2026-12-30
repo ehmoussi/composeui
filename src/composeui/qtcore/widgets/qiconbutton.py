@@ -9,7 +9,7 @@ from qtpy.QtGui import QIcon, QPainter, QPalette, QPixmap
 from qtpy.QtWidgets import QPushButton
 from typing_extensions import override
 
-from composeui.qtcore.widgets.qplaintext import plain_tool_tip
+from composeui.qtcore.widgets.qplaintext import plain_title, plain_tool_tip
 
 if TYPE_CHECKING:
     from qtpy.QtGui import QColor
@@ -70,7 +70,7 @@ class QIconButton(QPushButton):
 
     def _show_label(self) -> None:
         alone = self._icon_only and not self.icon().isNull()
-        self.setText("" if alone else self._text)
+        self.setText("" if alone else plain_title(self._text))
         self.setToolTip(plain_tool_tip(self._tool_tip or (self._text if alone else "")))
         # the text's own without one
         self.setAccessibleName(self._text if alone else "")

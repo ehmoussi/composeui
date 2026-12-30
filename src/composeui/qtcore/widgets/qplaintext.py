@@ -1,9 +1,9 @@
 """View text that Qt shows as it is, never read as HTML nor as a shortcut.
 
 A `QLabel` and a tooltip guess their text's format: a text that looks like HTML, such as
-`<b>x</b>`, would show as rich text, its tags hidden and its links clickable. The title of a tab,
-a group box or an expander takes a `&` for the mark of a shortcut's letter: `R&D` would show as
-`RD`.
+`<b>x</b>`, would show as rich text, its tags hidden and its links clickable. A button, a
+check box, a menu, an action, a tab and a group box take a `&` for the mark of a shortcut's letter:
+`R&D` would show as `RD`. A label, a tooltip, an accessible name and a list's item take none.
 """
 
 from __future__ import annotations
@@ -12,6 +12,11 @@ import html
 
 from qtpy.QtCore import Qt
 from qtpy.QtWidgets import QLabel
+
+#: how a widget that paints its own text draws a `plain_title`, at the left: each ``&&`` as ``&``
+TITLE_FLAGS = (
+    Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter | Qt.TextFlag.TextShowMnemonic
+)
 
 
 def plain_label() -> QLabel:
@@ -22,7 +27,11 @@ def plain_label() -> QLabel:
 
 
 def plain_title(text: str) -> str:
-    """Get `text` as a title that shows each ``&``, on a tab, a group box or an expander."""
+    """Get `text` as a title that shows each ``&``, on a button, a tab, a menu or a group box.
+
+    Qt takes a single ``&`` there for the mark of a shortcut's letter, and draws ``&&`` as one
+    ``&``. The widget's own ``text()`` then holds the ``&&``.
+    """
     return text.replace("&", "&&")
 
 

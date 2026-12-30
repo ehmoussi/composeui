@@ -221,6 +221,35 @@ async def test_a_drop_down_list_with_a_search_reports_each_opening_by_the_user(
         assert openings == ["wall", "wall 1"]
 
 
+_TEAMS = {"Sales": 1, "R&D": 2, "Q&A": 3}
+
+
+def _team() -> RadioGroupView[int]:
+    team = RadioGroupView[int](values=_TEAMS)
+    team.value = 1
+    return team
+
+
+@define_view
+class _TeamMainView(MainView):
+    team: RadioGroupView[int] = Factory(_team)
+    teams: CheckListView[int] = Factory(lambda: CheckListView[int](values=_TEAMS))
+
+
+@pytest.mark.asyncio
+async def test_a_choice_s_label_shows_as_the_app_wrote_it_and_gives_its_value(
+    driver: Driver,
+) -> None:
+    view = _TeamMainView()
+    async with driver.open(view):
+        await driver.pick(view.team, "R&D")
+        assert (view.team.value, driver.chosen(view.team)) == (2, "R&D")
+
+        await driver.check(view.teams, "Q&A")
+        assert view.teams.selected == [3]
+        assert driver.checks(view.teams) == [("Sales", False), ("R&D", False), ("Q&A", True)]
+
+
 def _checks(field: Any, chosen: list[object]) -> list[tuple[str, bool]]:
     return [(label, value in chosen) for label, value in field.values.items()]
 

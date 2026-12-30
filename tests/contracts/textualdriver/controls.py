@@ -25,6 +25,9 @@ class TextualControls(TextualBase):
     def is_checked(self, view: View) -> bool:
         return _checkbox(view).value
 
+    def check_box_text(self, view: View) -> str:
+        return str(_checkbox(view).label)
+
     async def slide(self, view: View, end: Literal["start", "end"]) -> None:
         await self._focus(_slider(view))
         await self._press("home" if end == "start" else "end")

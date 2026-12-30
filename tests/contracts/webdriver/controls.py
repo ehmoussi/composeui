@@ -25,6 +25,10 @@ class WebControls(WebBase):
         (box,) = self._inputs(view)
         return "checked" in box
 
+    def check_box_text(self, view: View) -> str:
+        assert self._client is not None
+        return _element(self._page(), _view_id(view)).text
+
     async def slide(self, view: View, end: Literal["start", "end"]) -> None:
         inputs = self._inputs(view)
         # a range's inputs post both positions: the low one moves to the start, the high one

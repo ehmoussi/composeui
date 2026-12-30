@@ -83,7 +83,8 @@ async def test_a_content_dialog_shows_cancel_again_once_a_confirmation(driver: D
         async with driver.by_code():
             dialog.open()
             dialog.kind = DialogKind.CONFIRM
-        assert sorted(driver.dialog_buttons(dialog)) == ["Cancel", "Close"]
+            dialog.accept_text = "Save & close"
+        assert sorted(driver.dialog_buttons(dialog)) == ["Cancel", "Save & close"]
 
         await driver.press_escape(dialog)  # a confirmation's Escape rejects it
         assert not dialog.is_visible

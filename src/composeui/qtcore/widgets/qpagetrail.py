@@ -17,6 +17,8 @@ from qtpy.QtWidgets import (
 )
 from typing_extensions import override
 
+from composeui.qtcore.widgets.qplaintext import plain_title
+
 if TYPE_CHECKING:
     from collections.abc import Iterable
 
@@ -86,7 +88,7 @@ class QPageCrumb(QToolButton):
         for action, badge in pages:
             # an action of its own: a menu shows no badge but in its text, after a tab, where a
             # shortcut would be
-            text = f"{action.text()}\t{badge}" if badge else action.text()
+            text = f"{action.text()}\t{plain_title(badge)}" if badge else action.text()
             item = QAction(action.icon(), text, self.list_menu)
             item.setCheckable(True)
             self._listed.addAction(item)

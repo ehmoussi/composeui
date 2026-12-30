@@ -10,7 +10,7 @@ from qtpy.QtWidgets import QLineEdit, QStyle
 from typing_extensions import override
 
 from composeui.core.view import SEARCH_DELAY_MS
-from composeui.qtcore.widgets.qplaintext import plain_tool_tip
+from composeui.qtcore.widgets.qplaintext import plain_title, plain_tool_tip
 
 if TYPE_CHECKING:
     from qtpy.QtGui import QKeyEvent
@@ -49,7 +49,7 @@ class QSearchEdit(QLineEdit):
         # Qt's own action, by its name: a version naming it otherwise leaves it unnamed
         action = self.findChild(QAction, "_q_qlineeditclearaction")
         if action is not None:  # pragma: no branch
-            action.setText(text)
+            action.setText(plain_title(text))
             action.setToolTip(plain_tool_tip(text))
 
     def _search_typed(self, text: str) -> None:

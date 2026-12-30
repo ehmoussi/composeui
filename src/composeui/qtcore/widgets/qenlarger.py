@@ -22,6 +22,7 @@ from typing_extensions import override
 
 from composeui.qtcore.widgets.qcapped import place_in_row
 from composeui.qtcore.widgets.qleastheight import QLeastHeight
+from composeui.qtcore.widgets.qplaintext import plain_title
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -210,7 +211,7 @@ class QEnlarger(QObject):
             else QStyle.StandardPixmap.SP_TitleBarMaxButton
         )
         self.button.setIcon(self.button.style().standardIcon(icon))
-        self.button.setText(text)
+        self.button.setText(plain_title(text))
         self.button.setToolTip(text)
         self.button.setAccessibleName(text)
         self._place_over()

@@ -20,7 +20,7 @@ from qtpy.QtWidgets import (
 )
 from typing_extensions import override
 
-from composeui.qtcore.widgets.qplaintext import plain_label
+from composeui.qtcore.widgets.qplaintext import TITLE_FLAGS, plain_label
 
 if TYPE_CHECKING:
     from qtpy.QtGui import QAction, QPaintEvent
@@ -58,7 +58,7 @@ class _RowButton(QToolButton):
             area = QRect(area).adjusted(size.width() + margin, 0, 0, 0)
         painter.drawItemText(
             area,
-            Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
+            TITLE_FLAGS,
             self.palette(),
             self.isEnabled(),
             text,
@@ -131,7 +131,9 @@ class QPageEntry(QWidget):
             BADGE_STYLE.format(radius=self._badge.fontMetrics().height() // 2)
         )
         self._badge.setVisible(badge != "")
-        self.button.setAccessibleName(f"{self._action.text()} {badge}" if badge else "")
+        # a name takes no mark: the action's text before its `plain_title`
+        title = self._action.text().replace("&&", "&")
+        self.button.setAccessibleName(f"{title} {badge}" if badge else "")
 
 
 class QPageToolBar(QToolBar):

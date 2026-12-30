@@ -20,6 +20,7 @@ from composeui.core.view import (
 from composeui.qtcore.qtrenderer import QtWidgetRenderer
 from composeui.qtcore.theme import set_danger_style
 from composeui.qtcore.widgets.qiconbutton import QIconButton
+from composeui.qtcore.widgets.qplaintext import plain_title
 from composeui.qtcore.widgets.qrangeslider import QRangeSlider
 from composeui.qtcore.widgets.qswitch import QSwitch
 from composeui.qtcore.widgets.qvalueslider import QValueSlider
@@ -244,7 +245,7 @@ class QtCheckBoxRenderer(QtWidgetRenderer[CheckBoxViewLike, QCheckBox]):
 
     @staticmethod
     def _refresh_text(_view: CheckBoxViewLike, rendered_object: QCheckBox, value: str) -> None:
-        rendered_object.setText(value)
+        rendered_object.setText(plain_title(value))
 
     @staticmethod
     def _refresh_is_checked(

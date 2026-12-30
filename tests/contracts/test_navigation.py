@@ -116,8 +116,9 @@ async def test_a_page_s_badge_shows_after_its_title_before_the_page_is_ever_show
 
         async with driver.by_code():
             router.results.badge = ""
+            router.results.title = "R&D"
         entries = [entry for entry in driver.page_entries(router) if not entry.startswith("[")]
-        assert entries == ["> Inputs", "Results"]
+        assert entries == ["> Inputs", "R&D"]
 
 
 _TRAIL = [["Results", "Charts ▾", "Pressure ▾"]]
@@ -210,26 +211,26 @@ async def test_a_title_of_the_breadcrumb_lists_the_pages_beside_it(driver: Drive
         )
 
         async with driver.by_code():
-            inner.tables.badge = "3"
-            inner.charts.title = "Curves"
+            inner.tables.badge = "3 & 1 new"
+            inner.charts.title = "Loads & curves"
             inner.charts.pages.pressure.action.is_enabled = False
-        assert driver.inner_rows() == [["Results", "Curves ▾", "Flow ▾"]]
+        assert driver.inner_rows() == [["Results", "Loads & curves ▾", "Flow ▾"]]
         assert await driver.click_step("Flow") == ["Pressure (off)", "> Flow"]
         await driver.pick_step_page("Flow")  # the page shown: it stays
         assert router.current_path == "results/charts/flow"
         assert await driver.click_step("Flow") == ["Pressure (off)", "> Flow"]
         await driver.pick_step_page("Flow")
-        assert await driver.click_step("Curves") == ["Tables 3", "> Curves"]
+        assert await driver.click_step("Loads & curves") == ["Tables 3 & 1 new", "> Loads & curves"]
         await driver.pick_step_page("Tables")
         assert (router.current_path, router.current_query) == ("results/tables", {"run": "42"})
 
         async with driver.by_code():
             router.navigate("results/charts/flow", {"run": "7"})
             inner.tables.action.is_visible = False
-        assert await driver.click_step("Curves") == ["> Curves"]
-        await driver.pick_step_page("Curves")
+        assert await driver.click_step("Loads & curves") == ["> Loads & curves"]
+        await driver.pick_step_page("Loads & curves")
         assert router.current_path.startswith("results/charts/")
-        assert driver.inner_rows()[0][:2] == ["Results", "Curves ▾"]
+        assert driver.inner_rows()[0][:2] == ["Results", "Loads & curves ▾"]
 
 
 @pytest.mark.asyncio

@@ -11,7 +11,7 @@ from qtpy.QtWidgets import (
 
 from composeui.qtcore.widgets.qrangeslider import QRangeSlider
 from composeui.qtcore.widgets.qvalueslider import QValueSlider
-from tests.contracts.qtdriver.base import QtBase, _widget
+from tests.contracts.qtdriver.base import QtBase, _drawn, _widget
 
 if TYPE_CHECKING:
     from composeui.core.view import View
@@ -26,6 +26,9 @@ class QtControls(QtBase):
 
     def is_checked(self, view: View) -> bool:
         return _button(view).isChecked()
+
+    def check_box_text(self, view: View) -> str:
+        return _drawn(_button(view).text())
 
     async def slide(self, view: View, end: Literal["start", "end"]) -> None:
         slider = _slider(view)

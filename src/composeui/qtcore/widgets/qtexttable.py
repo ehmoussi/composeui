@@ -62,7 +62,7 @@ from composeui.core.view import (
 )
 from composeui.qtcore.theme import theme_color
 from composeui.qtcore.widgets.qmarkicon import QMarkAnimation, mark_icon, running_frame
-from composeui.qtcore.widgets.qplaintext import plain_tool_tip
+from composeui.qtcore.widgets.qplaintext import plain_title, plain_tool_tip
 from composeui.qtcore.widgets.qrowhover import QRowHover
 
 if TYPE_CHECKING:
@@ -405,7 +405,7 @@ class QCellDelegate(QStyledItemDelegate):
         style.drawControl(QStyle.ControlElement.CE_ItemViewItem, item, painter, view)
         button = QStyleOptionButton()
         button.rect = button_rect
-        button.text = button_text
+        button.text = plain_title(button_text)
         button.palette = option.palette
         button.fontMetrics = option.fontMetrics
         button.state = QStyle.StateFlag.State_Raised

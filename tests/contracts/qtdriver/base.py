@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from contextlib import asynccontextmanager
 from typing import TYPE_CHECKING, Literal, Optional, TypeVar
 
@@ -94,6 +95,11 @@ def _label(view: View) -> QLabel:
     label = _widget(view)
     assert isinstance(label, QLabel)
     return label
+
+
+def _drawn(text: str) -> str:
+    """Get `text` as Qt draws it: it takes a ``&`` for the mark of a shortcut's letter."""
+    return re.sub("&(.?)", r"\1", text)
 
 
 def _widget(view: View) -> QWidget:
