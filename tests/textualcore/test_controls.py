@@ -17,9 +17,6 @@ from textual.widgets import (
 )
 
 from composeui.core.registry import RendererType
-from composeui.core.view import (
-    ButtonVariant,
-)
 from composeui.textualcore._renderers.navigation import TextualMainRenderer
 from composeui.textualcore.textualrenderer import TextualWidgetRenderer
 from composeui.textualcore.widgets import composeslider
@@ -279,7 +276,7 @@ async def test_the_progress_bar_follows_its_view() -> None:
 
 
 @pytest.mark.asyncio
-async def test_pressing_the_button_runs_what_its_view_connects() -> None:
+async def test_a_button_with_an_icon_alone_shows_its_text() -> None:
     view = PagesMainView()
     view.render(RendererType.TEXTUAL)
     assert isinstance(view.renderer, TextualMainRenderer)
@@ -292,25 +289,11 @@ async def test_pressing_the_button_runs_what_its_view_connects() -> None:
 
     async with app.run_test() as pilot:
         await pilot.pause()
-        assert str(button.label) == "Submit"
-        inputs.name.text = "Ada"
-
-        await pilot.click(button)
-        await pilot.pause()
-
-        assert view.router.results.total.text == "Submitted: Ada"
-        inputs.submit.text = "Send"
-        await pilot.pause()
-        assert str(button.label) == "Send"
-        assert button.variant == "primary"
-        inputs.submit.variant = ButtonVariant.DANGER
-        await pilot.pause()
-        assert button.variant == "error"
-        # a terminal shows no image: an icon alone leaves the text naming the button
+        # a terminal shows no image
         inputs.submit.icon = "plus.svg"
         inputs.submit.icon_only = True
         await pilot.pause()
-        assert str(button.label) == "Send"
+        assert str(button.label) == "Submit"
 
 
 @pytest.mark.asyncio

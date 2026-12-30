@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from tests.contracts.textualdriver.actions import TextualActions
 from tests.contracts.textualdriver.choices import TextualChoices
 from tests.contracts.textualdriver.containers import TextualContainers
 from tests.contracts.textualdriver.content import TextualContent
@@ -21,5 +22,6 @@ class TextualDriver(
     TextualContent,
     TextualNavigation,
     TextualDialogs,
+    TextualActions,
 ):
     """Works the views of every family."""

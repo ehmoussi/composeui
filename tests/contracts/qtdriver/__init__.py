@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from tests.contracts.qtdriver.actions import QtActions
 from tests.contracts.qtdriver.choices import QtChoices
 from tests.contracts.qtdriver.containers import QtContainers
 from tests.contracts.qtdriver.content import QtContent
@@ -13,6 +14,14 @@ from tests.contracts.qtdriver.tables import QtTables
 
 
 class QtDriver(
-    QtInputs, QtControls, QtChoices, QtTables, QtContainers, QtContent, QtNavigation, QtDialogs
+    QtInputs,
+    QtControls,
+    QtChoices,
+    QtTables,
+    QtContainers,
+    QtContent,
+    QtNavigation,
+    QtDialogs,
+    QtActions,
 ):
     """Works the views of every family."""

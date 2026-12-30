@@ -9,7 +9,6 @@ from qtpy.QtCore import Qt
 from qtpy.QtGui import (
     QAction,
     QColor,
-    QKeySequence,
     QPixmap,
 )
 from qtpy.QtWidgets import (
@@ -19,7 +18,6 @@ from qtpy.QtWidgets import (
     QLineEdit,
     QMainWindow,
     QMenu,
-    QPushButton,
     QTabWidget,
     QToolBar,
     QToolButton,
@@ -28,14 +26,10 @@ from qtpy.QtWidgets import (
 from composeui.core.application import _add_reference_to_signals
 from composeui.core.registry import RendererType
 from composeui.core.renderer import MainRenderer
-from composeui.core.view import (
-    ActionView,
-)
 from composeui.qtcore._renderers.actions import QtActionRenderer
 from composeui.qtcore.qtrenderer import QtWidgetRenderer
 from composeui.qtcore.widgets.qpageentry import QPageEntry
 from tests.markdown import HelpMainView, HelpViewerMainView
-from tests.menubutton import MenuButtonMainView
 from tests.pages import (
     InputsPage,
 )
@@ -121,47 +115,6 @@ def test_menu_renderer_builds_a_real_qmenu_with_actions_and_shortcuts(qtbot: QtB
     assert any(a.isSeparator() for a in file_menu.actions())
 
 
-def test_a_menu_button_pops_up_its_actions_and_runs_the_one_picked(qtbot: QtBot) -> None:
-    view = MenuButtonMainView()
-    view.render(RendererType.QT)
-    qtbot.addWidget(_widget(view))
-    button = _widget(view.actions.more)
-    assert isinstance(button, QPushButton)
-    menu = button.menu()
-    assert isinstance(menu, QMenu)
-
-    assert button.text() == "More"
-    assert [a.text() for a in menu.actions()] == ["Reload", "Preview", "", "Wrap"]
-    reload, _preview, separator, _wrap = menu.actions()
-    assert separator.isSeparator()
-
-    reload.trigger()
-
-    assert view.last.text == "Reloaded"
-
-
-def test_a_checkable_action_and_its_qaction_toggle_together(qtbot: QtBot) -> None:
-    window = QMainWindow()
-    qtbot.addWidget(window)
-    action = ActionView(text="Wrap", is_checkable=True)
-    action.render(RendererType.QT)
-    assert isinstance(action.renderer, QtActionRenderer)
-    action.renderer.set_parent_rendered_object(window)
-    action.renderer.render()
-    qaction = action.renderer.qt_object
-    assert isinstance(qaction, QAction)
-
-    qaction.trigger()  # `QAction` checks itself before emitting `triggered`
-
-    assert action.is_checked is True
-    assert qaction.isChecked() is True
-
-    qaction.trigger()
-
-    assert action.is_checked is False
-    assert qaction.isChecked() is False
-
-
 def test_open_file_action_runs_the_native_dialog_and_loads_state(
     qtbot: QtBot,
     tmp_path: Path,
@@ -242,24 +195,8 @@ def test_a_toolbar_docks_its_actions_beside_the_pages(qtbot: QtBot) -> None:
     toolbar, pages = window.findChildren(QToolBar)
     assert window.toolBarArea(toolbar) == Qt.ToolBarArea.TopToolBarArea
     assert toolbar.windowTitle() == "Edit"
-    assert [(action.text(), action.isSeparator()) for action in toolbar.actions()] == [
-        ("Open", False),
-        ("", True),
-        ("Run", False),
-        ("Wrap", False),
-    ]
     entries = pages.findChildren(QPageEntry)
     assert [entry.button.text() for entry in entries] == ["Inputs", "Results"]
-    _, _, run, wrap = toolbar.actions()
-
-    qtbot.mouseClick(toolbar.widgetForAction(run), Qt.MouseButton.LeftButton)
-    assert view.router.results.total.text == "Ran"
-    qtbot.mouseClick(toolbar.widgetForAction(wrap), Qt.MouseButton.LeftButton)
-    assert view.toolbar.wrap.is_checked
-    view.toolbar.wrap.is_checked = False
-    assert not wrap.isChecked()
-    view.toolbar.is_enabled = False
-    assert not toolbar.widgetForAction(run).isEnabled()
 
 
 def _ribbon_window(qtbot: QtBot) -> tuple[RibbonMainView, QMainWindow]:
@@ -289,8 +226,6 @@ def test_a_ribbon_shows_its_tabs_of_groups_of_large_buttons(qtbot: QtBot) -> Non
     # alone on its row, between the toolbars on each side of it
     assert bars["Undo"].geometry().bottom() < ribbon.y()
     assert ribbon.geometry().bottom() < bars["Manual"].y()
-    titles = [tabs.tabText(index) for index in range(tabs.count())]
-    assert titles == ["Project", "Compute", "Export"]
     project = tabs.widget(0)
     assert project is not None
     titles = [label.text() for label in project.findChildren(QLabel)]
@@ -310,88 +245,15 @@ def test_a_ribbon_shows_its_tabs_of_groups_of_large_buttons(qtbot: QtBot) -> Non
         buttons["Mesh"].mapTo(project, buttons["Mesh"].rect().topLeft()).x()
     )
 
-    qtbot.mouseClick(buttons["Check"], Qt.MouseButton.LeftButton)
-    assert view.last.text == "Checked"
-    view.ribbon.project.study.check.is_visible = False
-    assert not buttons["Check"].isVisible()
-    view.ribbon.project.study.check.is_visible = True
-    assert buttons["Check"].isVisible()
-    tabs.setCurrentIndex(1)
-    qtbot.mouseClick(buttons["Results"], Qt.MouseButton.LeftButton)
-    assert view.ribbon.compute.run.results.is_checked
-    assert buttons["Results"].isChecked()
-
-    view.ribbon.compute.title = "Solve"
     view.ribbon.project.geometry.title = "Shapes"
     view.ribbon.compute.tooltip = "Run the solver"
-    assert tabs.tabText(1) == "Solve"
     assert tabs.tabToolTip(1) == "Run the solver"
     assert [label.text() for label in project.findChildren(QLabel)] == ["Study", "Shapes"]
-    view.ribbon.compute.is_visible = False
-    assert not tabs.isTabVisible(1)
-
-
-def test_a_disabled_or_hidden_part_of_a_ribbon_looks_so(qtbot: QtBot) -> None:
-    view, window = _ribbon_window(qtbot)
-    (tabs,) = window.findChildren(QTabWidget)
-    tabs.setCurrentIndex(1)
-    page = tabs.widget(1)
-    assert page is not None
-    (title,) = page.findChildren(QLabel)
-
-    compute = view.ribbon.compute
-    compute.is_enabled = False
-    assert not tabs.isTabEnabled(1)
-    compute.is_enabled = True
-    tabs.setCurrentIndex(1)  # Qt showed another tab
-    for holder, widget in ((compute.run, title), (view.ribbon, tabs)):
-        holder.is_enabled = False
-        assert not widget.isEnabled()
-        holder.is_enabled = True
-        assert widget.isEnabled()
-        holder.is_visible = False
-        assert not widget.isVisible()
-        holder.is_visible = True
-        assert widget.isVisible()
-
-
-def _press(qtbot: QtBot, window: QMainWindow, keys: str) -> None:
-    qtbot.keySequence(window, QKeySequence(keys))
-
-
-def test_a_ribbon_action_s_shortcut_works_whatever_tab_shows_while_its_holders_let_it(
-    qtbot: QtBot,
-) -> None:
-    view, window = _ribbon_window(qtbot)
-    with qtbot.waitActive(window):  # the window's keys, which Qt sends to the active window
-        window.activateWindow()
-    (tabs,) = window.findChildren(QTabWidget)
-    assert tabs.currentIndex() == 0  # Project: Run's tab not shown
-
-    _press(qtbot, window, "Ctrl+R")
-    assert view.last.text == "Ran"
-
-    compute = view.ribbon.compute
-    for holder in (compute.run, compute, view.ribbon):
-        view.last.text = ""
-        holder.is_enabled = False
-        _press(qtbot, window, "Ctrl+R")
-        assert view.last.text == ""
-        assert not _ribbon_buttons(window)["Run"].isEnabled()
-        holder.is_enabled = True
-        holder.is_visible = False
-        _press(qtbot, window, "Ctrl+R")
-        assert view.last.text == ""
-        holder.is_visible = True
-        _press(qtbot, window, "Ctrl+R")
-        assert view.last.text == "Ran"
-    # the action's own state, with its holders': each must let it
-    view.last.text = ""
-    compute.run.is_enabled = False
-    compute.run.run.is_enabled = False
-    compute.run.is_enabled = True
-    _press(qtbot, window, "Ctrl+R")
-    assert view.last.text == ""
+    # a group's title goes with its buttons, and looks disabled as they do
+    view.ribbon.project.geometry.is_enabled = False
+    assert (study.isEnabled(), geometry.isEnabled()) == (True, False)
+    view.ribbon.project.geometry.is_visible = False
+    assert (study.isVisible(), geometry.isVisible()) == (True, False)
 
 
 def test_an_action_without_a_qaction_ignores_changes_until_rendered(qtbot: QtBot) -> None:

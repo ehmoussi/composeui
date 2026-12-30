@@ -13,6 +13,8 @@ import pytest
 from composeui.core._views.base import view_fields
 from composeui.core.registry import has_renderer
 from composeui.core.view import MainView
+from tests.contracts.driver.actions import VIEWS as ACTIONS
+from tests.contracts.driver.actions import ActionsDriver
 from tests.contracts.driver.base import BaseDriver
 from tests.contracts.driver.choices import VIEWS as CHOICES
 from tests.contracts.driver.choices import ChoicesDriver
@@ -35,7 +37,9 @@ if TYPE_CHECKING:
     from composeui.core.registry import RendererType
 
 #: the keys of the views that the actions of a family work
-WORKED_VIEWS = INPUTS | CONTROLS | CHOICES | TABLES | CONTAINERS | CONTENT | NAVIGATION | DIALOGS
+WORKED_VIEWS = (
+    INPUTS | CONTROLS | CHOICES | TABLES | CONTAINERS | CONTENT | NAVIGATION | DIALOGS | ACTIONS
+)
 
 #: the keys of the views that the test running has worked, for its note (`worked_views.py`)
 worked_now: set[str] = set()
@@ -51,6 +55,7 @@ class Driver(
     ContentDriver,
     NavigationDriver,
     DialogsDriver,
+    ActionsDriver,
     Protocol,
 ):
     """Shows a main view on one backend and works its views as the user does."""

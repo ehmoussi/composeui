@@ -19,6 +19,7 @@ from composeui.textualcore._renderers.navigation import (
 )
 from composeui.textualcore.textualrenderer import TextualWidgetRenderer
 from tests.contracts.driver import check_worked, skip_unless_shown
+from tests.textualcore.support import _click_laid_out
 from tests.textualcore.support import _widget as _any_widget
 
 if TYPE_CHECKING:
@@ -112,6 +113,14 @@ class TextualBase:
         # pause waits for the messages already posted to each widget.
         self._pilot.app.screen.set_focus(widget)
         await self._pilot.pause()
+
+    async def _click(self, widget: Widget) -> None:
+        """Click `widget`, once it takes a click, maybe disabled, and wait for what that does."""
+        assert self._pilot is not None
+        await _click_laid_out(self._pilot, widget)
+        # it comes in messages: a list opened is laid out after them
+        async with self.by_code():
+            pass
 
     async def _press(self, *keys: str) -> None:
         assert self._pilot is not None

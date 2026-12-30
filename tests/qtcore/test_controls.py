@@ -380,7 +380,7 @@ def test_the_progress_bar_follows_its_view(qtbot: QtBot) -> None:
     assert (bar.minimum(), bar.maximum()) == (0, 0)  # Qt's busy bar
 
 
-def test_clicking_the_button_runs_what_its_view_connects(qtbot: QtBot) -> None:
+def test_a_button_is_as_wide_as_its_text_not_its_page(qtbot: QtBot) -> None:
     view = PagesMainView()
     view.render(RendererType.QT)
     assert isinstance(view.renderer, QtWidgetRenderer)
@@ -392,23 +392,7 @@ def test_clicking_the_button_runs_what_its_view_connects(qtbot: QtBot) -> None:
     assert isinstance(inputs.submit.renderer, QtWidgetRenderer)
     button = inputs.submit.renderer.qt_object
     assert isinstance(button, QPushButton)
-    assert button.text() == "Submit"
-    # as wide as its text, not the page's whole width
     assert button.width() < window.width() / 2
-    inputs.name.text = "Ada"
-
-    qtbot.mouseClick(button, Qt.MouseButton.LeftButton)
-
-    assert view.router.results.total.text == "Submitted: Ada"
-    inputs.submit.text = "Send"
-    assert button.text() == "Send"
-    # the main action stands out; a destroying one is red
-    assert button.isDefault()
-    inputs.submit.variant = ButtonVariant.DANGER
-    assert not button.isDefault()
-    assert "red" in button.styleSheet()
-    inputs.submit.variant = ButtonVariant.SECONDARY
-    assert (button.isDefault(), button.styleSheet()) == (False, "")
 
 
 def _shown_button(qtbot: QtBot, view: PagesMainView) -> QPushButton:

@@ -38,7 +38,6 @@ from composeui.textualcore.widgets.composedialog import ComposeDialog
 from composeui.textualcore.widgets.composefooter import ComposeFooter
 from composeui.textualcore.widgets.composemenubutton import ComposeMenuPopup, ComposeRibbonPopup
 from composeui.textualcore.widgets.composetoolbar import ComposeToolbar, ComposeToolbarButton
-from tests.dialogs import DialogsMainView
 from tests.markdown import HelpMainView, HelpViewerMainView
 from tests.menubutton import MenuButtonMainView
 from tests.pipeform import PipeMainView
@@ -102,39 +101,6 @@ async def test_menu_actions_become_key_bindings_shown_in_the_footer() -> None:
         await pilot.press("ctrl+n")
         await pilot.pause()
         assert len(app.screen_stack) == 1
-
-
-@define_view
-class _WrapMainView(MainView):
-    app_title = "Wrap"
-    extension = ".wrap"
-
-    wrap: ActionView = Factory(
-        lambda: ActionView(text="Wrap", shortcut="Ctrl+e", is_checkable=True)
-    )
-
-
-@pytest.mark.asyncio
-async def test_a_checkable_action_shows_its_check_mark_in_the_footer() -> None:
-    view = _WrapMainView()
-    view.render(RendererType.TEXTUAL)
-    assert isinstance(view.renderer, TextualMainRenderer)
-    app = view.renderer.app
-    assert app is not None
-
-    def descriptions() -> list[str]:
-        bindings = app.screen.active_bindings.values()
-        return [b.binding.description for b in bindings if "Wrap" in b.binding.description]
-
-    async with app.run_test() as pilot:
-        await pilot.pause()
-        assert descriptions() == ["Wrap"]
-
-        await pilot.press("ctrl+e")
-        await pilot.pause()
-
-        assert view.wrap.is_checked is True
-        assert descriptions() == ["✓ Wrap"]
 
 
 @pytest.mark.asyncio
@@ -322,19 +288,9 @@ async def test_a_toolbar_shows_its_actions_above_the_pages_toolbar() -> None:
         # docked at the top together, not over each other
         assert toolbar.region.y == 0
         assert pages.region.y == toolbar.region.bottom
-        buttons = {str(button.label): button for button in toolbar.query(ComposeToolbarButton)}
-        assert list(buttons) == ["Open", "Run", "Wrap"]
-
-        await pilot.click(buttons["Run"])
-        await pilot.pause()
-        assert view.router.results.total.text == "Ran"
-        await pilot.click(buttons["Wrap"])
-        await pilot.pause()
-        assert view.toolbar.wrap.is_checked
-        assert buttons["Wrap"].variant == "primary"
 
         # the picker blocks its caller: run from the app's own thread, it would never show
-        await pilot.click(buttons["Open"])
+        await pilot.click(toolbar.query(ComposeToolbarButton).first())
         # pushed by the action's worker thread
         await _wait_for_screen(pilot, FileSystemPickerScreen, DirectoryNavigation)
         assert [type(s).__name__ for s in app.screen_stack] == ["Screen", "FileOpen"]
@@ -358,22 +314,14 @@ async def _open_menu(pilot: Pilot[Any], button: Widget) -> ComposeMenuPopup:
 
 
 @pytest.mark.asyncio
-async def test_a_menu_button_lists_its_shown_actions_under_it_and_runs_the_one_picked() -> None:
+async def test_a_menu_button_s_list_opens_under_it_and_closes_without_a_pick() -> None:
     view = MenuButtonMainView()
     more = view.actions.more
-    more.reload.is_enabled = False
-    more.preview.text = "Preview [/draft]"  # shown as it is, not read as Textual's markup
-    more.wrap.is_visible = False
     app = _app_of(view)
 
     async with app.run_test() as pilot:
         button = _widget(more)
         popup = await _open_menu(pilot, button)
-        options = [popup.options.get_option_at_index(i) for i in range(2)]
-        assert [(str(o.prompt), o.disabled) for o in options] == [
-            ("Reload", True),
-            ("Preview [/draft]", False),
-        ]
         assert popup.options.region.y == button.region.bottom  # under the button
 
         await pilot.click(popup.options, offset=(2, 2))  # Preview, under the border and Reload
@@ -442,9 +390,8 @@ async def _ribbon_list_closed(pilot: Pilot[Any]) -> None:
 
 
 @pytest.mark.asyncio
-async def test_a_ribbon_shows_each_tab_as_a_button_listing_its_actions() -> None:
+async def test_a_ribbon_s_tab_lists_its_actions_under_its_button() -> None:
     view = RibbonMainView()
-    ribbon = view.ribbon
     app = _app_of(view)
 
     async with app.run_test() as pilot:
@@ -463,32 +410,6 @@ async def test_a_ribbon_shows_each_tab_as_a_button_listing_its_actions() -> None
         await pilot.click(popup.options, offset=(2, 4))
         await _ribbon_list_closed(pilot)
         assert view.last.text == "Meshed"
-
-        # neither a hidden action nor a hidden group's actions
-        for hidden in (ribbon.project.geometry.mesh, ribbon.project.geometry):
-            hidden.is_visible = False
-            await _click_laid_out(pilot, buttons["Project ▾"])
-            assert await _ribbon_list(pilot) == ["New", "Check"]
-            await pilot.press("escape")
-            await _ribbon_list_closed(pilot)
-            hidden.is_visible = True
-
-        # an entry enabled with its action and its group
-        for disabled in (ribbon.project.geometry.mesh, ribbon.project.geometry):
-            disabled.is_enabled = False
-            await _click_laid_out(pilot, buttons["Project ▾"])
-            await _ribbon_list(pilot)
-            popup = app.screen
-            assert isinstance(popup, ComposeRibbonPopup)
-            options = [popup.options.get_option_at_index(index) for index in range(3)]
-            assert [option.disabled for option in options] == [False, False, True]
-            await pilot.press("escape")
-            await _ribbon_list_closed(pilot)
-            disabled.is_enabled = True
-
-        ribbon.compute.title = "Solve"
-        await pilot.pause()
-        assert str(buttons["Compute ▾"].label) == "Solve ▾"
 
 
 @pytest.mark.asyncio
@@ -590,28 +511,6 @@ async def test_a_ribbon_s_open_list_refuses_an_action_stopped_since() -> None:
                 await _ribbon_list_closed(pilot)
                 assert view.last.text == ""
                 setattr(holder, field, True)
-
-
-@pytest.mark.asyncio
-async def test_a_ribbon_action_s_key_works_only_while_its_group_and_tab_let_it() -> None:
-    view = RibbonMainView()
-    compute = view.ribbon.compute
-    app = _app_of(view)
-
-    async with app.run_test() as pilot:
-        await pilot.pause()
-        for holder in (compute.run, compute, view.ribbon):
-            holder.is_enabled = False
-            await pilot.press("ctrl+r")
-            await pilot.pause()
-            holder.is_enabled = True
-            holder.is_visible = False
-            await pilot.press("ctrl+r")
-            await pilot.pause()
-            assert view.last.text == ""
-            holder.is_visible = True
-        await pilot.press("ctrl+r")
-        await _wait_until(pilot, lambda: view.last.text == "Ran")
 
 
 @define_view
@@ -790,28 +689,6 @@ async def test_the_next_app_of_a_process_has_its_own_keys_only() -> None:
 
 
 @pytest.mark.asyncio
-async def test_a_menu_button_s_entry_keys_work_only_while_it_is_enabled_and_shown() -> None:
-    view = MenuButtonMainView()
-    more = view.actions.more
-    app = _app_of(view)
-
-    async with app.run_test() as pilot:
-        await pilot.pause()
-        more.is_enabled = False
-        await pilot.press("ctrl+r")
-        await pilot.pause()
-        more.is_enabled = True
-        more.is_visible = False
-        await pilot.press("ctrl+r")
-        await pilot.pause()
-        assert view.last.text == ""
-        more.is_visible = True
-        await pilot.press("ctrl+r")
-        await pilot.pause()
-        assert view.last.text == "Reloaded"
-
-
-@pytest.mark.asyncio
 async def test_the_language_menu_shortcut_relabels_the_widgets() -> None:
     view = PipeMainView()
     view.render(RendererType.TEXTUAL)
@@ -830,39 +707,6 @@ async def test_the_language_menu_shortcut_relabels_the_widgets() -> None:
         assert isinstance(main_pipe, TextualWidgetRenderer)
         assert main_pipe.widget is not None
         assert main_pipe.widget.border_title == "Conduite principale"
-
-
-@pytest.mark.asyncio
-async def test_an_action_s_shortcut_icon_and_data_change_while_the_app_runs() -> None:
-    view = DialogsMainView()
-    clear = view.edit_menu.clear  # Ctrl+L opens the confirmation
-    view.render(RendererType.TEXTUAL)
-    assert isinstance(view.renderer, TextualMainRenderer)
-    app = view.renderer.app
-    assert app is not None
-
-    async def opens(key: str) -> bool:
-        await pilot.press(key)
-        await pilot.pause()
-        is_open = isinstance(app.screen, ComposeDialog)
-        if is_open:
-            await pilot.press("escape")
-            await pilot.pause()
-        return is_open
-
-    async with app.run_test() as pilot:
-        await pilot.pause()
-        clear.icon = "clear.svg"  # nothing shows it, nor the data
-        clear.data = "names"
-        clear.shortcut = "Ctrl+k"
-        await pilot.pause()
-        assert [await opens("ctrl+l"), await opens("ctrl+k")] == [False, True]
-        clear.shortcut = None
-        await pilot.pause()
-        assert not await opens("ctrl+k")
-        clear.shortcut = "Ctrl+j"  # an action bound to no key at first gets one
-        await pilot.pause()
-        assert await opens("ctrl+j")
 
 
 @pytest.mark.asyncio
@@ -903,32 +747,6 @@ class _TwinShortcutsMainView(MainView):
 
     first: ActionView = Factory(lambda: ActionView(text="First", shortcut="Ctrl+e"))
     second: ActionView = Factory(lambda: ActionView(text="Second", shortcut="Ctrl+e"))
-
-
-@pytest.mark.asyncio
-async def test_the_shortcuts_of_disabled_actions_do_nothing_until_they_are_enabled() -> None:
-    view = _TwinShortcutsMainView()
-    view.second.shortcut = "Ctrl+y"
-    app = _app_of(view)
-    triggered: list[str] = []
-    view.first.triggered.connect(lambda: triggered.append("custom"))
-    view.file_menu.new.triggered.connect(lambda: triggered.append("new"))
-    view.file_menu.open_file.triggered.connect(lambda: triggered.append("open"))
-
-    async with app.run_test() as pilot:
-        await pilot.pause()
-        for action in (view.first, view.file_menu.new, view.file_menu.open_file):
-            action.is_enabled = False
-        await pilot.pause()
-        await pilot.press("ctrl+e", "ctrl+n", "ctrl+o")
-        await app.workers.wait_for_complete()
-        await pilot.pause()
-        assert triggered == []
-
-        view.first.is_enabled = True
-        await pilot.press("ctrl+e")
-        await pilot.pause()
-        assert triggered == ["custom"]
 
 
 @pytest.mark.asyncio
