@@ -6,9 +6,10 @@ from typing import TYPE_CHECKING, Any, Literal, Optional
 
 from composeui.core._views.navigation import entries_place
 from composeui.core.view import PageNavigation, Router, StatusZones
+from tests.contracts.driver import check_worked
 
 if TYPE_CHECKING:
-    from composeui.core.view import MainView
+    from composeui.core.view import MainView, View
 
 
 def main_router(main_view: Optional[MainView]) -> Router:
@@ -28,8 +29,15 @@ def status_groups(main_view: MainView) -> list[StatusZones]:
     return [view for view in main_view.children_views if isinstance(view, StatusZones)]
 
 
+def check_entries_worked(view: View) -> None:
+    """Note that a test works `view`, a menu, a toolbar or a ribbon's tab, and its entries."""
+    check_worked(view)  # a menu has no widget on Textual, to find it by
+    for child in view.children_views:
+        check_entries_worked(child)  # a ribbon's group: its own
+
+
 class _RowPart:
-    def __init__(self, row: Any, name: Literal["field", "log"]) -> None:
+    def __init__(self, row: Any, name: Literal["field", "label", "log"]) -> None:
         self._row = row
         self._name = name
 
@@ -39,10 +47,10 @@ class _RowPart:
 
     def _renderer_keys(self) -> tuple[str]:
         """Get the part's own key: to read a row's message isn't to work its field."""
-        field, log, _label = self._row._renderer_keys()  # noqa: SLF001 (its own)
-        return (field if self._name == "field" else log,)
+        field, log, label = self._row._renderer_keys()  # noqa: SLF001 (its own)
+        return ({"field": field, "label": label, "log": log}[self._name],)
 
 
-def row_part(row: Any, name: Literal["field", "log"]) -> Any:
+def row_part(row: Any, name: Literal["field", "label", "log"]) -> Any:
     """Get the part `name` of a form row, as a view that a driver works alone."""
     return _RowPart(row, name)

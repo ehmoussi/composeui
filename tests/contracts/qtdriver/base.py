@@ -78,17 +78,23 @@ class QtBase:
         assert isinstance(label, QtWidgetRenderer)
         widget = label.qt_object
         assert isinstance(widget, QFormLabel)
-        return None if widget.isHidden() else str(widget.text_label.text())
+        return str(widget.text_label.text()) if widget.isVisible() else None
 
     def _focus(self, widget: TWidget) -> TWidget:
-        # offscreen, a pop-up's activation can come once it's closed, and leaves it active
-        window = widget.window()
-        if QApplication.activeWindow() is not window:
-            with self._qtbot.waitActive(window):
-                window.activateWindow()
+        self._activate(widget.window())
         widget.setFocus()
         self._qtbot.waitUntil(widget.hasFocus)
         return widget
+
+    def _activate(self, window: QWidget) -> None:
+        """Make `window` the active one, which gets the keys."""
+        # offscreen, a pop-up's activation can come once it's closed, and leaves it active: take
+        # it now. `waitActive` takes a window whose pop-up is active as active
+        QCoreApplication.processEvents()
+        # a pop-up open gets the keys without being the active window
+        if window not in (QApplication.activeWindow(), QApplication.activePopupWidget()):
+            window.activateWindow()
+            self._qtbot.waitUntil(lambda: QApplication.activeWindow() is window)
 
 
 def _label(view: View) -> QLabel:

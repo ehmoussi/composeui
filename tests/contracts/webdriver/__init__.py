@@ -5,12 +5,14 @@ loses the focus after a change, with the values of its box (`hx-vals`, a date ra
 and a text area's line breaks as the form encodes them, CRLF. A check box posts on
 `change`, and a slider its value, or a range its two positions, on `input` and `change`.
 A radio button or a drop-down list posts its choice's key on `change`, a choice's box
-its key and its state, the search field its text, a tree's button its node's path. What the
-page's scripts do is for `tests/test_browser.py`.
+its key and its state, the search field its text, a tree's button its node's path. A button, an
+entry of a menu and a dialog's answer post the values that they hold (`hx-vals`) on a click. What
+the page's scripts do is for `tests/test_browser.py`.
 """
 
 from __future__ import annotations
 
+from tests.contracts.webdriver.actions import WebActions
 from tests.contracts.webdriver.choices import WebChoices
 from tests.contracts.webdriver.containers import WebContainers
 from tests.contracts.webdriver.content import WebContent
@@ -30,5 +32,6 @@ class WebDriver(
     WebContent,
     WebNavigation,
     WebDialogs,
+    WebActions,
 ):
     """Works the views of every family."""

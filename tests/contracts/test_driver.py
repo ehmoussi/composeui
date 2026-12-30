@@ -28,22 +28,13 @@ VIEWS_LEFT = frozenset(
     {
         # the main view and its parts
         "main",
-        "menu",
         "notification_bar",
         "page",
         "sidebar",
-        "toolbar",
+        # on the web, the browser alone applies the user's choice, from the header's own menu
         "theme_menu",
         # actions
-        "action",
-        "button",
         "dialog_button",
-        "menu_button",
-        "ribbon",
-        "ribbon_group",
-        "ribbon_tab",
-        # the line between two groups of entries of a menu or a toolbar
-        "separator",
         # forms and dialogs
         "dialog",
         "form",
