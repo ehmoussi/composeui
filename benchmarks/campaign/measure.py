@@ -189,10 +189,22 @@ class Subject:
         self.wait_for_count(len(select(self.campaign, {**self.base, **limits})))
 
     def settle(self) -> None:
-        """Wait until the whole page is still."""
+        """Wait until the page is still.
+
+        Beside pages that work, the text that counts the decisions of the campaign can change all
+        the time: wait only for what the gestures use, which shows none of the others' runs.
+        """
+        boxes = [(0, 0, 1440, 900)]
+        if self.base == OWN:
+            boxes = [*self.boxes.values(), self.slider_box()]
         with Film(self.app, self.port) as camera:
-            is_calm = camera.wait_for_calm([(0, 0, 1440, 900)], self.calm)
+            is_calm = camera.wait_for_calm(boxes, self.calm)
         expect(is_calm, "the page does not stop changing")
+
+    def slider_box(self) -> Box:
+        """Get the box around the two handles of the filter that is dragged."""
+        (x0, y), (x1, _) = self.ends(T)
+        return round(x0) - REACH, round(y) - REACH, round(x1) + REACH, round(y) + REACH
 
     def reset(self) -> None:
         self.app.click("Reset filters")
@@ -462,7 +474,12 @@ class Subject:
         header.click()
         self.app.leave_charts()
         first = str(self.runs[0])
-        wait_until(lambda: self.app.rows()[0][0] == first, lambda: "not sorted by run", LOAD)
+        wait_until(
+            # a busy page can draw its rows again: it shows none for a moment
+            lambda: (rows := self.app.rows()) and rows[0][0] == first,
+            lambda: "not sorted by run",
+            LOAD,
+        )
         return found
 
     def measure_scrolls(self, times: int) -> list[float | None]:
@@ -476,9 +493,10 @@ class Subject:
         assert box is not None
         for share in (0.5, 0.4, 0.6, 0.55)[:times]:
             box.evaluate(SCROLL, 0)
-            wait_until(lambda: self.app.rows()[:1], lambda: "no rows at the top", LOAD)
             wait_until(
-                lambda: self.app.rows()[0][0] == str(runs[0]), lambda: "not at the top", LOAD
+                lambda: (rows := self.app.rows()) and rows[0][0] == str(runs[0]),
+                lambda: "not at the top",
+                LOAD,
             )
             self.settle()
 
