@@ -65,39 +65,6 @@ if TYPE_CHECKING:
     from composeui.core.view import ChartView
 
 
-@pytest.mark.asyncio
-async def test_the_chart_draws_its_titles_and_series() -> None:
-    view = PipeChartMainView()
-    view.render(RendererType.TEXTUAL)
-    assert isinstance(view.renderer, TextualMainRenderer)
-    app = view.renderer.app
-    assert app is not None
-    assert isinstance(view.chart.renderer, TextualWidgetRenderer)
-    chart = view.chart.renderer.widget
-    assert isinstance(chart, ComposeChart)
-
-    async with app.run_test(size=(120, 60)) as pilot:
-        await pilot.pause()
-        view.add_curve()
-        view.chart.series = [
-            *view.chart.series,
-            Series.line("Measured", [0.5, 1, 1.5], [1, math.nan, 3]),
-        ]
-        await pilot.pause()
-        text = chart.render().plain  # type: ignore[union-attr]
-        assert "Pressure Drop" in text
-        assert "Flow Rate (L/s)" in text
-        assert "Pressure Drop (kPa)" in text
-        assert "D = 50 mm" in text
-        assert "Measured" in text
-        view.chart.x = attrs.evolve(view.chart.x, unit="m3/h")
-        view.chart.series = []
-        await pilot.pause()
-        text = chart.render().plain  # type: ignore[union-attr]
-        assert "Flow Rate (m3/h)" in text
-        assert "D = 50 mm" not in text
-
-
 class _PlotMonitor(Protocol):
     marker: list[list[str]]
     label: list[str | None]
@@ -1204,27 +1171,20 @@ async def test_a_color_legend_colors_a_row_of_cells_with_round_ticks_under_it() 
 
     async with app.run_test(size=(60, 30)) as pilot:
         await pilot.pause()
-        assert str(temperature.title.render()) == "Temperature (K)"
-        assert not stress.title.display  # no title
         bar, ticks = temperature.bar.render().split()
         assert len(bar) == temperature.bar.size.width
         assert (_background(bar.spans[0].style), _background(bar.spans[-1].style)) == (
             "#440154",
             "#fde725",
         )
-        assert ticks.plain.split() == ["0", "2", "4", "6", "8", "10"]
         assert ticks.plain.startswith("0")  # under the bar's first cell
         assert ticks.plain.rstrip().endswith("10")  # and its last
         assert stress.bar.size.height == 1  # no range yet: no ticks
 
         view.legends.stress.low = -2
         view.legends.stress.high = 2
-        view.legends.stress.title = "Stress (MPa)"
         await _wait_until(pilot, lambda: stress.bar.size.height == 2)  # the ticks' line
-        assert stress.title.display
-        assert stress.bar.render().split()[1].plain.split() == ["-2", "-1", "0", "1", "2"]
         view.legends.stress.value_format = "{:.1f}"
-        assert stress.bar.render().split()[1].plain.split() == ["-2.0", "-1.0", "0.0", "1.0", "2.0"]
         view.legends.stress.high = 0  # a new range keeps the format
         assert stress.bar.render().split()[1].plain.split()[-1] == "0.0"
         view.legends.stress.high = 2
@@ -1269,7 +1229,7 @@ def _square_color(chart: ComposePieChart) -> str:
 
 
 @pytest.mark.asyncio
-async def test_the_pie_chart_draws_its_slices_in_half_cells_and_lists_them() -> None:
+async def test_the_pie_chart_draws_its_slices_in_half_cells() -> None:
     view = PiesMainView()
     app = _app_of(view)
     expenses, votes = _widget(view.pies.expenses), _widget(view.pies.votes)
@@ -1280,15 +1240,8 @@ async def test_the_pie_chart_draws_its_slices_in_half_cells_and_lists_them() -> 
         await pilot.pause()
         is_dark = app.current_theme.dark
         rent, other = series_color(0, is_dark=is_dark), REST_COLORS[is_dark]
-        assert str(expenses.title.render()) == "Expenses"
         # round: twice as many columns as rows, the center between rows 5 and 6
         assert (expenses.pie.size.width, expenses.pie.size.height) == (24, 12)
-        assert expenses.legend.render().plain.split("\n") == [
-            "■ Rent: 500 (50%)",
-            "■ Food: 250 (25%)",
-            "■ Transport: 100 (10%)",
-            "■ Other: 150 (15%)",
-        ]
         assert _cell(expenses.pie, 20, 6) == ("▀", rent, rent)  # right of the center
         assert _cell(expenses.pie, 12, 6) == (" ", None, None)  # the hole
         assert _cell(expenses.pie, 10, 1) == ("▀", other, other)  # left of the top
@@ -1308,14 +1261,12 @@ async def test_the_pie_chart_draws_its_slices_in_half_cells_and_lists_them() -> 
         assert _cell(expenses.pie, 20, 6) == ("▀", rent, rent)
         assert _square_color(expenses) == rent
 
-        view.pies.expenses.title = ""
         view.pies.expenses.hole = 0
         view.pies.expenses.max_slices = None
         view.pies.expenses.other_text = "Rest"
         view.pies.votes.height = None
         # the new layout, which can wait for the footer, longer than a pause
         await _wait_until(pilot, lambda: votes.pie.size.height == 12)
-        assert not expenses.title.display
         assert _cell(expenses.pie, 12, 6)[0] != " "  # no hole
         assert len(expenses.legend.render().plain.split("\n")) == 5
         view.pies.expenses.slices = []
@@ -1378,7 +1329,7 @@ def _written_values(heatmap: ComposeHeatmap) -> list[str]:
 
 
 @pytest.mark.asyncio
-async def test_a_heatmap_colors_its_cells_writes_the_values_that_fit_and_its_legend() -> None:
+async def test_a_heatmap_colors_its_cells_and_writes_the_values_that_fit() -> None:
     view = HeatmapsMainView()
     view.render(RendererType.TEXTUAL)
     app = _app_of(view)
@@ -1406,15 +1357,6 @@ async def test_a_heatmap_colors_its_cells_writes_the_values_that_fit_and_its_leg
         assert _written_values(pickups) == [
             "10", "20", "30", "40", "50", "70", "80", "0", "5", "15", "100",
         ]  # fmt: skip
-        assert str(pickups.legend.title.render()) == "Pickups"
-        assert [text for _, text in pickups.legend.bar.marks] == [
-            "0",
-            "20",
-            "40",
-            "60",
-            "80",
-            "100",
-        ]
         # numbers: the first row at the bottom, each cell as wide as its share of the axis
         sweep_lines = _heatmap_lines(sweep)
         named = [line.plain.split()[0] for line in sweep_lines if line.plain[:2] in ("10", "20")]
@@ -1427,7 +1369,6 @@ async def test_a_heatmap_colors_its_cells_writes_the_values_that_fit_and_its_leg
 
         view.heatmaps.pickups.value_color = "#ff0000"
         view.heatmaps.pickups.value_format = "{:.0f} trips in all of the days"
-        view.heatmaps.pickups.legend_title = "Trips"
         await pilot.pause()
 
         assert _written_values(pickups) == []  # none fits its cell now
@@ -1438,7 +1379,6 @@ async def test_a_heatmap_colors_its_cells_writes_the_values_that_fit_and_its_leg
         assert isinstance(span.style, Style)
         assert span.style.color is not None
         assert span.style.color.get_truecolor().hex == "#ff0000"
-        assert str(pickups.legend.title.render()) == "Trips"
 
 
 @pytest.mark.asyncio

@@ -16,6 +16,8 @@ from composeui.core.view import MainView
 from tests.contracts.driver.actions import VIEWS as ACTIONS
 from tests.contracts.driver.actions import ActionsDriver
 from tests.contracts.driver.base import BaseDriver
+from tests.contracts.driver.charts import VIEWS as CHARTS
+from tests.contracts.driver.charts import ChartsDriver
 from tests.contracts.driver.choices import VIEWS as CHOICES
 from tests.contracts.driver.choices import ChoicesDriver
 from tests.contracts.driver.containers import VIEWS as CONTAINERS
@@ -30,6 +32,8 @@ from tests.contracts.driver.files import VIEWS as FILES
 from tests.contracts.driver.files import FilesDriver
 from tests.contracts.driver.forms import VIEWS as FORMS
 from tests.contracts.driver.forms import FormsDriver
+from tests.contracts.driver.graphics import VIEWS as GRAPHICS
+from tests.contracts.driver.graphics import GraphicsDriver
 from tests.contracts.driver.inputs import VIEWS as INPUTS
 from tests.contracts.driver.inputs import InputsDriver
 from tests.contracts.driver.navigation import VIEWS as NAVIGATION
@@ -53,6 +57,8 @@ WORKED_VIEWS = (
     | ACTIONS
     | FILES
     | FORMS
+    | CHARTS
+    | GRAPHICS
 )
 
 #: the keys of the views that the test running has worked, for its note (`worked_views.py`)
@@ -72,6 +78,8 @@ class Driver(
     ActionsDriver,
     FilesDriver,
     FormsDriver,
+    ChartsDriver,
+    GraphicsDriver,
     Protocol,
 ):
     """Shows a main view on one backend and works its views as the user does."""

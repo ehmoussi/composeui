@@ -394,10 +394,9 @@ labels:
 - A new view gets an action in each driver's module of its family, such as `qtdriver/tables.py`,
   its key in the `VIEWS` of `driver/tables.py`, and a shared test
   (`tests/contracts/test_driver.py`).
-- The rule that a view's signals report the user's changes only is moving into
-  `tests/contracts/`, a family at a time. Families moved: inputs, controls, choices,
-  containers, tables, actions, files, forms, dialogs. For a view in a moved family, test the rule
-  there, not in each backend's folder.
+- In `tests/contracts/`, test for every view the rule that a view's signals report the user's
+  changes only, and what the user reads: a title, a name, a legend. What a drawing paints stays in
+  each backend's folder.
 - A test of an optional backend skips without its extra: `pytest.importorskip(...)` on a
   module only the extra installs, or `collect_ignore_glob` in `tests/conftest.py` for a
   folder. CI's `without-extras` job checks it.

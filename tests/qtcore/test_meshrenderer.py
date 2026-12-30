@@ -167,15 +167,9 @@ def test_a_mesh_view_shows_its_description_where_vtk_cannot_draw(
     assert isinstance(widget, QMeshDescription)
     qtbot.addWidget(widget)
     assert "Qt shows the mesh view's description" in caplog.text
-    assert widget.title.text() == "Beam"
-    assert widget.description.text() == "Two cubes side by side"
     view.mesh.mesh = _two_cubes()
     view.mesh.shown_groups = ["left"]
     view.mesh.camera = MeshCamera(position=(1, 1, 5), focal_point=(1, 1, 0), view_up=(0, 1, 0))
-    view.mesh.title = ""
-    view.mesh.description = "The left cube"
-    assert widget.title.isHidden()
-    assert widget.description.text() == "The left cube"
     view.mesh.renderer.render()  # again, as a page shown again does: the same widget
     assert view.mesh.renderer.qt_object is widget
 
