@@ -31,8 +31,8 @@ from composeui.core.view import (
 if TYPE_CHECKING:
     from tests.contracts.driver import Driver
 
-#: a text that a toolkit could take for its own markup
-_PLAIN = "Fan [b]"
+#: a text that a toolkit could take for its own markup: HTML's, Textual's, a shortcut's letter
+_PLAIN = "R&D <b>fan</b> [b]"
 
 
 @define_view
@@ -90,11 +90,11 @@ async def test_a_chart_shows_its_texts_as_they_are(driver: Driver) -> None:
     async with driver.open(view):
         async with driver.by_code():
             view.fan.title = _PLAIN
-            view.fan.x = Axis(_PLAIN, unit="s")
-            view.fan.y = Axis("Load")
+            view.fan.x = Axis(_PLAIN, unit="<i>")
+            view.fan.y = Axis("a < b")
             view.fan.series = [Series.line(_PLAIN, [0, 2, 4], [0, 20, 40])]
         assert driver.figure_title(view.fan) == _PLAIN
-        assert driver.axis_titles(view.fan) == (f"{_PLAIN} (s)", "Load")
+        assert driver.axis_titles(view.fan) == (f"{_PLAIN} (<i>)", "a < b")
         assert driver.series_shown(view.fan) == [_PLAIN]
 
 

@@ -214,6 +214,9 @@ backends' modules included, can change in any release without an entry here.
   `GroupFormView`. Before, a button "R&D" showed "RD": Qt took the `&` for the mark of a shortcut's
   letter, and on Windows and Linux Alt+D clicked the button, or a switch. The `shortcut` of an
   `ActionView` still gives it its keys. A text "&File" shows its `&` too, and makes no Alt+F.
+- On Qt, a `ChartView` and a `HeatmapView` show their title, and the titles and units of their axes,
+  as they are. A `ChartView` shows the names of its series so too. Before, "a <b> c" lost its "<b>":
+  Qt took it for HTML.
 - On the web, the New, Open and Save buttons of a disabled File menu show as disabled. Before, they
   looked enabled, and a click on one did nothing.
 - On Textual, the shortcuts of the actions of a disabled `Menu` do nothing, as on Qt and the web.

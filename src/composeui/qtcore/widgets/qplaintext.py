@@ -4,6 +4,7 @@ A `QLabel` and a tooltip guess their text's format: a text that looks like HTML,
 `<b>x</b>`, would show as rich text, its tags hidden and its links clickable. A button, a
 check box, a menu, an action, a tab and a group box take a `&` for the mark of a shortcut's letter:
 `R&D` would show as `RD`. A label, a tooltip, an accessible name and a list's item take none.
+A label of a pyqtgraph plot, such as its title, always reads HTML: `plain_html` escapes its text.
 """
 
 from __future__ import annotations
@@ -35,6 +36,14 @@ def plain_title(text: str) -> str:
     return text.replace("&", "&&")
 
 
+def plain_html(text: str) -> str:
+    """Get `text` as HTML that shows it as it is, for a label that only takes HTML.
+
+    The titles, the axes' titles and the legend's names of a plot of pyqtgraph are such labels.
+    """
+    return html.escape(text, quote=False)
+
+
 def plain_tool_tip(text: str) -> str:
     """Get `text` as a tooltip that shows it as it is.
 
@@ -42,4 +51,4 @@ def plain_tool_tip(text: str) -> str:
     """
     if "<" not in text:
         return text  # no tag: Qt shows it as plain text
-    return "<p>{}</p>".format(html.escape(text, quote=False).replace("\n", "<br>"))
+    return "<p>{}</p>".format(plain_html(text).replace("\n", "<br>"))
