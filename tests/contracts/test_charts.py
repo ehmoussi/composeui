@@ -99,6 +99,18 @@ async def test_a_chart_shows_its_texts_as_they_are(driver: Driver) -> None:
 
 
 @pytest.mark.asyncio
+async def test_an_axis_of_large_or_small_numbers_shows_its_unit_as_it_is(driver: Driver) -> None:
+    """5,000 m² isn't 5 km²."""
+    view = _FanMainView()
+    async with driver.open(view):
+        async with driver.by_code():
+            view.fan.x = Axis("Area", unit="m²")
+            view.fan.y = Axis("Time", unit="s")
+            view.fan.series = [Series.line("Run", [0, 5000], [0, 0.004])]
+        assert driver.axis_titles(view.fan) == ("Area (m²)", "Time (s)")
+
+
+@pytest.mark.asyncio
 async def test_an_axis_of_names_shows_its_unit_as_it_is(driver: Driver) -> None:
     """A single name too, at 0: its place isn't a small number of kilometers."""
     view = _FanMainView()

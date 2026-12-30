@@ -1278,14 +1278,56 @@ def test_the_columns_names_of_a_heatmap_are_spaced_but_not_its_rows(qtbot: QtBot
     qtbot.waitUntil(lambda: _axis_texts(left) == stations)
 
 
+def _number_gaps(axis: pg.AxisItem) -> tuple[set[float], bool]:
+    """Get the steps between the numbers that an axis writes, and whether none touch."""
+    labels = sorted(_axis_labels(axis), key=lambda label: label[0].left())
+    numbers = [float(text.replace(",", "")) for _rect, text in labels]
+    are_apart = all(
+        before.right() < after.left() for (before, _), (after, _) in zip(labels, labels[1:])
+    )
+    return {after - before for before, after in zip(numbers, numbers[1:])}, are_apart
+
+
+def test_the_long_numbers_along_the_bottom_are_spaced(qtbot: QtBot) -> None:
+    """In the unit that the app gives, a number can be long: 800,000,000,000 J, not 800 GJ."""
+    view, chart = _rendered_chart(qtbot)
+    bottom = _plot_item(chart).getAxis("bottom")
+    chart.setFixedWidth(440)
+    view.chart.x = Axis("Energy", unit="J")
+    view.chart.series = [Series.line("Load", [0, 9e11], [1, 2])]
+
+    def are_spaced() -> bool:
+        steps, are_apart = _number_gaps(bottom)
+        spacing, _numbers = bottom.tickValues(*bottom.range, bottom.size().width())[0]
+        return are_apart and len(steps) == 1 and min(steps) > spacing  # one in 2 or more
+
+    qtbot.waitUntil(are_spaced)
+    assert "0" in _axis_texts(bottom)
+    # short numbers keep each of theirs, those of the second level of ticks too
+    few = len(_axis_texts(bottom))
+    view.chart.series = [Series.line("Load", [0, 4], [1, 2])]
+    qtbot.waitUntil(lambda: len(_axis_texts(bottom)) > few and _number_gaps(bottom)[1])
+
+
+def test_a_heatmap_s_large_numbers_are_told_apart(qtbot: QtBot) -> None:
+    """Pyqtgraph writes 6 digits: 1e+06 at each tick."""
+    view, _pickups, sweep = _rendered_heatmaps(qtbot)
+    view.heatmaps.sweep.x = Axis("Frequency", unit="Hz")
+    frequencies = [1_000_000.0 + index for index in range(5)]
+    view.heatmaps.sweep.grid = HeatmapGrid([[1, 2, 3, 4, 5]] * 2, columns=frequencies, rows=[0, 1])
+    bottom = sweep.plot.getAxis("bottom")
+    qtbot.waitUntil(lambda: "1,000,001" in _axis_texts(bottom))
+    assert len(set(_axis_texts(bottom))) == len(_axis_texts(bottom))
+
+
 def test_a_number_axis_has_round_ticks_written_as_on_the_web(qtbot: QtBot) -> None:
     view, chart = _rendered_chart(qtbot)
     plot = _plot_item(chart)
     left, bottom = plot.getAxis("left"), plot.getAxis("bottom")
-    # in the unit that pyqtgraph scales the title's into: 4 TkPa, not 4e12
+    # in the unit of the axis' title, which pyqtgraph would scale: 4e12 kPa, not 4 TkPa
     view.chart.series = [Series.line("Pressure", [0, 1], [0, 4e12])]
-    qtbot.waitUntil(lambda: "(TkPa)" in left.labelString())
-    assert max(float(text) for text in _axis_texts(left)) == 4
+    qtbot.waitUntil(lambda: "4e12" in _axis_texts(left))
+    assert "(kPa)" in left.labelString()
 
     view.chart.series = [Series.line("Residual", [0, 0.5, 1], [1.2, 1e-8, 1.25])]
     view.chart.y = attrs.evolve(view.chart.y, scale=Scale.LOG)
@@ -1296,10 +1338,15 @@ def test_a_number_axis_has_round_ticks_written_as_on_the_web(qtbot: QtBot) -> No
     assert "1" in _axis_texts(bottom)
     assert "1.0" not in _axis_texts(bottom)
 
-    # numbers in the unit of the axis' title, which pyqtgraph scales: 100 kkPa, not 100,000
     view.chart.series = [Series.line("Pressure", [0, 1], [10, 1e5])]
-    qtbot.waitUntil(lambda: "(kkPa)" in left.labelString())
-    assert max(float(text) for text in _axis_texts(left)) == 100
+    qtbot.waitUntil(lambda: "100,000" in _axis_texts(left))  # not 100 kkPa
+    assert "(kPa)" in left.labelString()
+
+    # without a unit, no factor beside the title of a log axis, such as (x1e+09)
+    view.chart.y = Axis("Pressure", scale=Scale.LOG)
+    view.chart.series = [Series.line("Pressure", [0, 1], [10, 1e9])]
+    qtbot.waitUntil(lambda: "100,000,000" in _axis_texts(left))
+    assert "(x" not in left.labelString()
 
     def is_narrow() -> bool:
         # round numbers in the range: pyqtgraph's own, between its 1 and 2, would be none
@@ -1318,7 +1365,7 @@ def test_every_axis_of_numbers_writes_them_alike(qtbot: QtBot) -> None:
     plot = _plot_item(chart)
     left, bottom, right = (plot.getAxis(side) for side in ("left", "bottom", "right"))
     chart.window().resize(900, 2000)  # room for pyqtgraph's second level of ticks
-    # titles without a unit, which pyqtgraph would scale
+    # titles without a unit: pyqtgraph would write a factor for larger numbers
     view.chart.x = Axis("Run")
     view.chart.y = Axis()
     view.chart.y2 = Axis("Decay", scale=Scale.LOG)
@@ -1331,8 +1378,9 @@ def test_every_axis_of_numbers_writes_them_alike(qtbot: QtBot) -> None:
     # pyqtgraph asks for each level's texts apart: 1e-4 by its own largest, 0.0009
     qtbot.waitUntil(lambda: "0.0001" in _axis_texts(left))
     assert not any("e" in text for text in _axis_texts(left))
-    # each digit, in the title's factor of 1e-9: the log and back wrote 90.0000000000001
-    assert set(_axis_texts(right)) == {"20", "30", "40", "50", "60", "70", "80", "90", "100"}
+    # each digit, and no factor in the title: the log and back wrote 9.00000000000001e-8
+    assert set(_axis_texts(right)) == {*(f"{digit}e-8" for digit in range(2, 10)), "1e-7"}
+    assert "(x" not in right.labelString()
 
     # numbers again after times: 1, not pyqtgraph's own 1.0 (with the axis' scale of 1)
     view.chart.x = Axis("Time", scale=Scale.TIME)
