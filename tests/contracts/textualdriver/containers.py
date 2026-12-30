@@ -1,4 +1,4 @@
-"""The tabs, expanders, splitters and layouts, on Textual."""
+"""The tabs, expanders, splitters, lists and layouts, on Textual."""
 
 from __future__ import annotations
 

@@ -24,7 +24,6 @@ from qtpy.QtWidgets import (
     QWidget,
 )
 
-from composeui.core.application import _add_reference_to_signals
 from composeui.core.registry import RendererType
 from composeui.core.theme import Palette, Theme
 from composeui.core.view import (
@@ -66,7 +65,7 @@ from tests.horizontal import (
     ManyButtonsMainView,
     ManyStartButtons,
 )
-from tests.listview import PIPES, Pipe, PipeExpander, PipesMainView
+from tests.listview import PIPES, Pipe, PipesMainView
 from tests.markdown import HelpMainView
 from tests.pages import (
     ColumnsMainView,
@@ -617,45 +616,20 @@ def test_a_row_puts_a_view_shorter_than_it_at_its_middle_or_bottom(qtbot: QtBot)
             assert note.left() == 0
 
 
-def test_a_list_view_shows_a_view_per_record_as_the_records_change(qtbot: QtBot) -> None:
+def test_a_list_view_keeps_its_records_widgets_and_the_window_s_height(
+    qtbot: QtBot,
+) -> None:
     view = PipesMainView()
-    view.status_bar.timeout = 0
-    _add_reference_to_signals(view, None)
-    view.pipes.items = PIPES[:1]  # before rendering, as at startup
+    view.pipes.items = PIPES
     view.render(RendererType.QT)
     window = _widget(view)
     qtbot.addWidget(window)
     window.show()
-    scroll = _widget(view.pipes)
-    assert isinstance(scroll, QScrollArea)
-    column = scroll.widget()
-    layout = None if column is None else column.layout()
-    assert layout is not None
 
-    def shown() -> list[str]:
-        titles = []
-        for index in range(layout.count()):
-            item = layout.itemAt(index)
-            expander = None if item is None else item.widget()
-            if isinstance(expander, QExpander):  # not the stretch under them
-                titles.append(expander.header.text())
-        return titles
-
-    assert shown() == ["Main line"]
-    main_line = _widget(view.pipes.item_views[0])
-    view.pipes.items = [Pipe("Feed", 1), *PIPES]  # built since: rendered as they come
-    assert shown() == ["Feed", "Main line", "Return"]
-    assert _widget(view.pipes.item_views[1]) is main_line  # the record's own widget
-
-    feed = view.pipes.item_views[0]
-    assert isinstance(feed, PipeExpander)
-    qtbot.mouseClick(_widget(feed.delete), Qt.MouseButton.LeftButton)
-    assert shown() == ["Main line", "Return"]
-    assert view.status_bar.message == "Deleted Feed"
-
-    # the list scrolls within itself: many records leave the window's height alone
     height = window.minimumSizeHint().height()
-    view.pipes.items = [Pipe(f"Pipe {number}", 1) for number in range(40)]
+    first = _widget(view.pipes.item_views[0])
+    view.pipes.items = [*PIPES, *(Pipe(f"Pipe {number}", 1) for number in range(40))]
+    assert _widget(view.pipes.item_views[0]) is first  # kept, not built again
     assert window.minimumSizeHint().height() == height
 
 

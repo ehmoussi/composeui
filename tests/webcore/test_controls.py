@@ -238,7 +238,7 @@ def test_checking_the_box_on_the_server_swaps_it_checked(pipe_main_view: PipeMai
     assert _selected(_swapped(render_dirty(dirty), field.widget_id)) == ["on"]
 
 
-def test_the_progress_bar_swaps_in_its_count_and_its_unknown_length(
+def test_the_progress_bar_swaps_in_its_count(
     pages_views: list[PagesMainView], pages_client: TestClient
 ) -> None:
     page = pages_client.get("/results").text
@@ -258,12 +258,6 @@ def test_the_progress_bar_swaps_in_its_count_and_its_unknown_length(
     )
     bar = _swapped(response.text, bar_id)
     assert (bar.attributes["value"], bar.attributes["max"]) == ("100", "100")  # clamped
-
-    progress.maximum = None
-    bar = _element(pages_client.get(f"/_composeui/widget/{bar_id}").text, bar_id)
-    # no value: the browser's own bar for a task of unknown length
-    assert "value" not in bar.attributes
-    assert "max" not in bar.attributes
 
 
 def test_a_button_shows_its_icon_before_its_text_or_alone_named_by_its_text(

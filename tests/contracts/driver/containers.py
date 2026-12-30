@@ -1,4 +1,4 @@
-"""The tabs, expanders, splitters and layouts: what a driver does to them, as the user does."""
+"""The tabs, expanders, splitters, lists and layouts: what a driver does, as the user does."""
 
 from __future__ import annotations
 
@@ -9,7 +9,9 @@ if TYPE_CHECKING:
 
 
 #: the keys of the views that these actions work
-VIEWS = frozenset({"expander", "grid", "horizontal", "splitter", "tab_page", "tabs", "vertical"})
+VIEWS = frozenset(
+    {"expander", "grid", "horizontal", "list", "splitter", "tab_page", "tabs", "vertical"}
+)
 
 
 class ContainersDriver(Protocol):

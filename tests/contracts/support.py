@@ -59,3 +59,29 @@ class _RowPart:
 def row_part(row: Any, name: Literal["field", "label", "log"]) -> Any:
     """Get the part `name` of a form row, as a view that a driver works alone."""
     return _RowPart(row, name)
+
+
+def color_name(red: int, green: int, blue: int) -> Literal["green", "red", "gray"]:
+    """Name a color by the part that stands out: green, red, or gray for neither."""
+    if green > max(red, blue) + 20:
+        return "green"
+    return "red" if red > max(green, blue) + 20 else "gray"
+
+
+def look_of(
+    color: Optional[str],
+    background: Optional[str],
+    *,
+    is_bold: bool,
+    is_italic: bool,
+    is_underlined: bool,
+) -> str:
+    """Write a text's look, such as "#cd3131 on #0dbc79 bold"; "" for a plain one."""
+    styles = {"bold": is_bold, "italic": is_italic, "underline": is_underlined}
+    return " ".join(
+        [
+            *([] if color is None else [color]),
+            *([] if background is None else [f"on {background}"]),
+            *(name for name, is_set in styles.items() if is_set),
+        ]
+    )

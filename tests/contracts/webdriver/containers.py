@@ -1,4 +1,4 @@
-"""The tabs, expanders, splitters and layouts, on the web.
+"""The tabs, expanders, splitters, lists and layouts, on the web.
 
 A client without a browser lays nothing out. The driver reads where the views go from what the
 page tells the browser: the classes of a wide page's rows and columns, and the shares and the
@@ -9,18 +9,15 @@ from __future__ import annotations
 
 import json
 import re
-from html.parser import HTMLParser
 from itertools import groupby
 from typing import TYPE_CHECKING, Optional
 
-import attrs
-from typing_extensions import override
-
 from tests.contracts.driver import check_worked
-from tests.contracts.webdriver.base import WebBase, _view_id
+from tests.contracts.webdriver.base import WebBase
 
 if TYPE_CHECKING:
     from composeui.core.view import ExpanderView, SplitterView, TabView, View
+    from tests.contracts.webdriver.base import _Part
 
 #: the pixels of a splitter's panes, side by side or one above the other
 _PANES_LENGTH = 1000
@@ -85,17 +82,6 @@ class WebContainers(WebBase):
         )
         self._send(view, {"event": "resize", "lengths": ",".join(map(str, lengths))})
 
-    def _tree(self, view: View) -> _Part:
-        """Read the element of `view` in the page."""
-        root = self._read(view).root
-        assert root is not None
-        return root
-
-    def _read(self, view: View) -> _TreeReader:
-        reader = _TreeReader(_view_id(view))
-        reader.feed(self._page())
-        return reader
-
     def _tab_buttons(self, view: TabView) -> list[_Part]:
         return [part for part in self._tree(view).walk() if part.attributes.get("role") == "tab"]
 
@@ -108,73 +94,6 @@ class WebContainers(WebBase):
             else int(_style(pane, r"--share: (\d+) 1 0%")[0])
             for pane in panes
         ]
-
-
-@attrs.define
-class _Part:
-    """An element of the page, with its own text and the elements in it."""
-
-    tag: str
-    attributes: dict[str, Optional[str]]
-    text: str = ""
-    children: list[_Part] = attrs.Factory(list)
-    all_text: str = ""  # with the text of the elements in it
-
-    @property
-    def classes(self) -> set[str]:
-        return set((self.attributes.get("class") or "").split())
-
-    @property
-    def hides_its_parts(self) -> bool:
-        is_collapsed = self.tag == "details" and "open" not in self.attributes
-        return is_collapsed or "hidden" in self.attributes
-
-    def walk(self) -> list[_Part]:
-        """Get the elements in it, at any depth, in the order of the page."""
-        return [part for child in self.children for part in (child, *child.walk())]
-
-
-class _TreeReader(HTMLParser):
-    """Read the element of an id, with those in it."""
-
-    _VOID = frozenset({"input", "img", "br", "hr", "meta", "link", "source"})
-
-    def __init__(self, element_id: str) -> None:
-        super().__init__()
-        self._element_id = element_id
-        self._around: list[_Part] = []  # the elements open around it
-        self._open: list[_Part] = []  # the elements open, from it
-        self.root: Optional[_Part] = None
-        self.is_in_hidden = False  # whether an element around it hides it
-
-    @override
-    def handle_starttag(self, tag: str, attrs: list[tuple[str, Optional[str]]]) -> None:
-        part = _Part(tag, dict(attrs))
-        if self._open:
-            self._open[-1].children.append(part)
-        elif self.root is None and part.attributes.get("id") == self._element_id:
-            self.root = part
-            self.is_in_hidden = any(around.hides_its_parts for around in self._around)
-        else:
-            if tag not in self._VOID and self.root is None:
-                self._around.append(part)
-            return
-        if tag not in self._VOID:
-            self._open.append(part)
-
-    @override
-    def handle_endtag(self, tag: str) -> None:
-        if self._open:
-            self._open.pop()
-        elif self._around and self.root is None:
-            self._around.pop()
-
-    @override
-    def handle_data(self, data: str) -> None:
-        if self._open:
-            self._open[-1].text += data
-        for part in self._open:
-            part.all_text += data
 
 
 def _lines(part: _Part) -> list[list[str]]:

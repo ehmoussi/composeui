@@ -644,64 +644,36 @@ def test_a_console_s_link_downloads_its_text() -> None:
     assert untagged.status_code == 404
 
 
-def _badge(stat: _Element) -> tuple[str, ...] | None:
-    """Get the classes of a stat's badge, None without one."""
+def _badge(stat: _Element) -> tuple[str, ...]:
+    """Get the classes of a stat's badge, none without one."""
     for tag, attributes in stat.descendants:
-        if tag == "span" and "badge" in (attributes.get("class") or "").split():
-            return tuple((attributes.get("class") or "").split())
-    return None
+        classes = tuple((attributes.get("class") or "").split())
+        if tag == "span" and "badge" in classes:
+            return classes
+    return ()
 
 
-def test_a_metric_is_a_stat_with_its_change_as_a_badge_colored_by_its_better_way(
+def test_a_metric_is_a_stat_with_its_text_escaped_and_is_swapped_once_changed(
     jobs: tuple[TestClient, JobsMainView],
 ) -> None:
     client, view = jobs
-    running, failed = view.summary.running, view.summary.failed
-    running_id, failed_id = _widget_id(running.renderer), _widget_id(failed.renderer)
-    page = client.get("/").text
-    stat = _element(page, running_id)
+    running = view.summary.running
+    running_id = _widget_id(running.renderer)
+    stat = _element(client.get("/").text, running_id)
     assert "stat" in (stat.attributes.get("class") or "").split()
-    assert "↑ 2 since yesterday" in stat.text
-    badge = _badge(stat)
-    assert badge is not None
-    assert "badge-success" in badge
-    assert _badge(_element(page, failed_id)) is None  # no change given
+    assert "badge-success" in _badge(stat)
 
-    running.delta = -2
-    failed.label = "<Failed>"
-    failed.delta = 0
+    running.label = "<Running>"
     stat = _element(client.get(f"/_composeui/widget/{running_id}").text, running_id)
-    assert "↓ 2 since yesterday" in stat.text
-    badge = _badge(stat)
-    assert badge is not None
-    assert "badge-error" in badge
-    stat = _element(client.get(f"/_composeui/widget/{failed_id}").text, failed_id)
-    assert "<Failed>" in stat.text  # escaped, shown as text
-    badge = _badge(stat)
-    assert badge is not None
-    assert "badge-success" not in badge
-    assert "badge-error" not in badge
+    assert "<Running>" in stat.text
 
     with collect_dirty() as dirty:
         running.delta_format = ".1f"
         stat = _swapped(render_dirty(dirty), running_id)
-    assert "↓ 2.0 since yesterday" in stat.text
-    running.delta = -1 / 3
-    running.delta_text = ""
-    stat = _element(client.get(f"/_composeui/widget/{running_id}").text, running_id)
-    assert "↓ 0.3" in stat.text
-
-    # fewer jobs running is better: the fall turns green
+    assert "↑ 2.0 since yesterday" in stat.text
     with collect_dirty() as dirty:
         running.better = Better.LOWER
-        badge = _badge(_swapped(render_dirty(dirty), running_id))
-    assert badge is not None
-    assert "badge-success" in badge
-    running.better = Better.NEITHER
-    badge = _badge(_element(client.get(f"/_composeui/widget/{running_id}").text, running_id))
-    assert badge is not None
-    assert "badge-success" not in badge
-    assert "badge-error" not in badge
+        assert "badge-error" in _badge(_swapped(render_dirty(dirty), running_id))
 
 
 @define_view

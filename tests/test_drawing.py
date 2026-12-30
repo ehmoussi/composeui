@@ -690,19 +690,6 @@ def test_qt_colors_a_text_by_its_role_unless_it_has_a_color(
     assert _mean_ink(widget)[3] < body
 
 
-def test_qt_describes_the_drawing_to_a_screen_reader(
-    qt_drawing: tuple[DrawingView, QDrawing],
-) -> None:
-    view, widget = qt_drawing
-
-    view.shapes = [TextShape((0, 0), "F = 25 kN")]
-    assert widget.accessibleDescription() == "F = 25 kN"
-
-    view.description = "A beam"
-    assert widget.accessibleDescription() == "A beam"
-    assert widget.toolTip() == "A beam"
-
-
 def test_qt_shows_a_description_with_tags_as_it_is_in_its_tooltip(
     qt_drawing: tuple[DrawingView, QDrawing],
 ) -> None:

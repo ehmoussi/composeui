@@ -1,4 +1,4 @@
-"""The tabs, expanders, splitters and layouts, on Qt."""
+"""The tabs, expanders, splitters, lists and layouts, on Qt."""
 
 from __future__ import annotations
 

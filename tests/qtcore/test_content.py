@@ -4,10 +4,8 @@ from __future__ import annotations
 
 import io
 import threading
-from pathlib import Path
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, cast
 
-import numpy as np
 import pytest
 from PIL import Image
 from qtpy.QtCore import QSize, Qt
@@ -35,7 +33,6 @@ from composeui.core.reactivity import start_reactions
 from composeui.core.registry import RendererType
 from composeui.core.reload import load_reloaded_state, save_reloaded_state
 from composeui.core.view import (
-    Better,
     ImageView,
     LabelView,
     LogType,
@@ -47,13 +44,9 @@ from composeui.qtcore.widgets.qconsole import QConsoleBox
 from composeui.qtcore.widgets.qimagelabel import QImageLabel
 from composeui.qtcore.widgets.qmetric import QMetric
 from tests.console import (
-    FIVES,
     MAX_LINES,
-    ColoredRunMainView,
     EnlargeRunMainView,
-    FilteredRunMainView,
     RunMainView,
-    is_step_of_five,
 )
 from tests.markdown import CAPPED_HELP_HEIGHT, HelpMainView, LongHelpMainView
 from tests.metrics import JobsMainView
@@ -63,21 +56,12 @@ from tests.pipeform import PipeMainView
 from tests.statuszones import ZonesMainView
 
 if TYPE_CHECKING:
+    from pathlib import Path
+
     from pytestqt.qtbot import QtBot
 
 
 from tests.qtcore.support import _widget
-
-
-def test_label_renderer_pushes_view_state_to_the_widget(qtbot: QtBot) -> None:
-    view = LabelView()
-    view.render(RendererType.QT)
-    assert isinstance(view.renderer, QtWidgetRenderer)
-    widget = view.renderer.qt_object
-    assert isinstance(widget, QLabel)
-
-    view.text = "hello"
-    assert widget.text() == "hello"
 
 
 def test_a_label_s_role_sets_its_look_and_body_takes_it_back(qtbot: QtBot) -> None:
@@ -127,35 +111,15 @@ def test_a_label_s_role_scales_an_app_font_set_in_pixels(qtbot: QtBot) -> None:
         QApplication.setFont(app_font)
 
 
-def _blocks(browser: QTextBrowser) -> list[tuple[str, int, bool]]:
-    """Each paragraph of `browser`: its text, its heading level and whether it's listed."""
-    blocks = []
-    block = browser.document().firstBlock()
-    while block.isValid():
-        blocks.append(
-            (block.text(), block.blockFormat().headingLevel(), block.textList() is not None)
-        )
-        block = block.next()
-    return blocks
-
-
-def test_markdown_renderer_shows_the_text_formatted(qtbot: QtBot) -> None:
+def test_a_markdown_view_is_read_only_and_opens_its_links_in_the_browser(qtbot: QtBot) -> None:
     view = HelpMainView()
     view.render(RendererType.QT)
-    renderer = view.help.renderer
-    assert isinstance(renderer, QtWidgetRenderer)
-    browser = renderer.qt_object
+    qtbot.addWidget(_widget(view))
+    browser = _widget(view.help)
     assert isinstance(browser, QTextBrowser)
+
     assert browser.isReadOnly()
     assert browser.openExternalLinks()
-    assert _blocks(browser) == [
-        ("Help", 1, False),
-        ("Open a study", 0, True),
-        ("Run it", 0, True),
-    ]
-
-    view.help.text = "## Results\n\nAll [done](https://example.com)."
-    assert _blocks(browser) == [("Results", 2, False), ("All done.", 0, False)]
 
 
 def test_a_console_adds_its_lines_scrolled_to_its_end_unless_the_user_scrolled_up(
@@ -447,40 +411,7 @@ def test_a_console_shows_a_line_marked_across_its_width_and_stops_following_its_
     assert marked() == [("Step 115", True, "#2563eb")]
 
 
-def test_a_console_shows_its_ansi_colors_and_drops_them_when_asked(qtbot: QtBot) -> None:
-    view = ColoredRunMainView()
-    view.render(RendererType.QT)
-    qtbot.addWidget(_widget(view))
-    box = _widget(view.output)
-    assert isinstance(box, QConsoleBox)
-    document = box.text.document()
-
-    def look(line: int, column: int) -> tuple[str, str, bool]:
-        """Get a character's color, background and weight: bold or not."""
-        block = document.findBlockByNumber(line)
-        cursor = QTextCursor(block)
-        cursor.setPosition(block.position() + column + 1)  # the format before the cursor
-        text_format = cursor.charFormat()
-        background = text_format.background()
-        return (
-            text_format.foreground().color().name(),
-            background.color().name() if background.style() != Qt.BrushStyle.NoBrush else "",
-            text_format.fontWeight() == QFont.Weight.Bold,
-        )
-
-    assert box.text.toPlainText() == "ERROR <x> bg\ngreen"
-    plain = look(0, 4)  # "R", after the reset
-    assert look(0, 0) == ("#cd3131", "", True)
-    assert look(0, 10)[1] == "#0dbc79"
-    assert look(1, 0)[0] == "#0dbc79"
-    view.more.clicked.emit()  # the green line ends, a plain one comes
-    assert (look(1, 6)[0], look(2, 0)) == ("#2472c8", plain)  # blue
-
-    view.output.ansi_colors = False
-    assert [look(line, 0) for line in range(3)] == [plain] * 3
-
-
-def test_a_console_s_copy_button_copies_its_whole_text(qtbot: QtBot) -> None:
+def test_a_console_s_copy_button_copies_the_lines_it_shows(qtbot: QtBot) -> None:
     view = RunMainView()
     view.render(RendererType.QT)
     qtbot.addWidget(_widget(view))
@@ -490,57 +421,15 @@ def test_a_console_s_copy_button_copies_its_whole_text(qtbot: QtBot) -> None:
     assert box.copy.text() == "Copy all"
 
     qtbot.mouseClick(box.copy, Qt.MouseButton.LeftButton)
-
     assert QApplication.clipboard().text() == "Ready <ok>\nProgress 50%"
 
-
-def test_a_console_shows_the_lines_its_filter_shows_and_marks_them_once_shown(
-    qtbot: QtBot,
-) -> None:
-    view = FilteredRunMainView()
-    view.render(RendererType.QT)
-    qtbot.addWidget(_widget(view))
-    box = _widget(view.output)
-    assert isinstance(box, QConsoleBox)
-    console = box.text
-
-    def marked() -> list[str]:
-        """Get the lines marked."""
-        # PySide's stubs type this field as `...`
-        return [
-            cast("QTextCursor", mark.cursor).block().text() for mark in console.extraSelections()
-        ]
-
-    view.run.clicked.emit()  # Ready, Step 1 to Step 30, then Progress 100%, hidden
-    assert console.toPlainText() == "\n".join([*FIVES, ""])
-    view.show_hidden.clicked.emit()
-    assert marked() == []
-    # Step 5 and Step 10 go with the oldest lines, the next run's steps of five come
-    view.run.clicked.emit()
-    fives = [f"Step {step}" for step in range(15, 61, 5)]
-    assert console.toPlainText() == "\n".join([*fives, ""])
+    view.output.line_filter = lambda line: line.startswith("Progress")
     qtbot.mouseClick(box.copy, Qt.MouseButton.LeftButton)
-    assert QApplication.clipboard().text() == "\n".join([*fives, ""])
-
-    view.all_lines.clicked.emit()
-    assert console.toPlainText() == view.output.text
-    assert marked() == ["Step 24"]
-
-    # the line being written, marked, then hidden as it ends: the next line isn't marked
-    view.output.line_filter = is_step_of_five
-    view.output.append("\nStep 65")
-    view.output.show_line(view.output.line_count)
-    assert marked() == ["Step 65"]
-    view.output.append(" failed\nStep 70\n")
-    assert console.toPlainText().endswith("Step 60\nStep 70\n")
-    assert marked() == []
-    view.output.max_lines = 3  # Progress 100%, Step 65 failed and Step 70 kept
-    assert console.toPlainText() == "Step 70\n"
+    assert QApplication.clipboard().text() == "Progress 50%"
 
 
-@pytest.mark.parametrize("picked", ["run.log", ""])
-def test_a_console_s_save_button_saves_its_text_where_the_user_picks(
-    qtbot: QtBot, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, picked: str
+def test_a_console_s_save_button_asks_where_and_saves_nothing_once_canceled(
+    qtbot: QtBot, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     view = RunMainView()
     view.render(RendererType.QT)
@@ -551,18 +440,17 @@ def test_a_console_s_save_button_saves_its_text_where_the_user_picks(
 
     def get_save_file_name(_parent: QWidget, caption: str, name: str) -> tuple[str, str]:
         asked.append((caption, name))
-        return (str(tmp_path / picked) if picked else ""), ""
+        return "", ""
 
     monkeypatch.setattr(QFileDialog, "getSaveFileName", get_save_file_name)
+    monkeypatch.chdir(tmp_path)  # where a file without a folder would go
     assert box.save.text() == "Save output…"
 
     qtbot.mouseClick(box.save, Qt.MouseButton.LeftButton)
 
     assert asked == [("Save output", "output.txt")]
-    if picked:
-        assert (tmp_path / picked).read_text(encoding="utf-8") == "Ready <ok>\n"
-    else:  # cancelled
-        assert list(tmp_path.iterdir()) == []
+    assert list(tmp_path.iterdir()) == []
+    assert view.status_bar.message == ""
 
 
 def test_status_bar_renderer_shows_a_message_on_the_widget(qtbot: QtBot) -> None:
@@ -694,56 +582,14 @@ def test_a_system_notification_goes_to_the_desktop_only_while_the_app_is_behind(
     assert not tray.isVisible()
 
 
-def test_a_metric_shows_its_value_large_and_its_change_as_a_badge_colored_by_its_better_way(
-    qtbot: QtBot,
-) -> None:
+def test_a_metric_shows_its_value_larger_than_its_label(qtbot: QtBot) -> None:
     view = JobsMainView()
-    view.summary.running.delta_format = ".1f"
     view.render(RendererType.QT)
-    window = _widget(view)
-    qtbot.addWidget(window)
-    running, failed = _widget(view.summary.running), _widget(view.summary.failed)
+    qtbot.addWidget(_widget(view))
+    running = _widget(view.summary.running)
     assert isinstance(running, QMetric)
-    assert isinstance(failed, QMetric)
-    assert (running.label.text(), running.value.text()) == ("Running", "3")
+
     assert running.value.font().pointSizeF() > running.label.font().pointSizeF()
-    assert running.badge.text() == "↑ 2.0 since yesterday"
-    assert not failed.badge.isVisibleTo(window)  # no change given
-
-    window.show()
-    rise = running.badge.palette().color(running.badge.foregroundRole())
-    view.summary.running.delta = -2
-    running.badge.ensurePolished()
-    fall = running.badge.palette().color(running.badge.foregroundRole())
-    assert running.badge.text() == "↓ 2.0 since yesterday"
-    assert rise != fall
-    view.summary.running.delta_format = ".2f"
-    assert running.badge.text() == "↓ 2.00 since yesterday"
-    view.summary.running.delta_text = ""
-    assert running.badge.text() == "↓ 2.00"
-    view.summary.failed.delta_format = ".1f"
-    assert not failed.badge.isVisibleTo(window)
-    view.summary.failed.delta = 1
-    assert failed.badge.isVisibleTo(window)
-    assert failed.badge.text() == "↑ 1.0"
-    fall_from_pandas: Any = np.float64(-1.5)  # numpy 2.0's stubs don't make it a float
-    view.summary.failed.delta = fall_from_pandas
-    assert failed.badge.text() == "↓ 1.5"
-
-    # fewer jobs running is better: the fall turns green, the color of a rise
-    view.summary.running.better = Better.LOWER
-    running.badge.ensurePolished()
-    assert running.badge.palette().color(running.badge.foregroundRole()) == rise
-    # its next changes keep the way: a rise turns red
-    view.summary.running.delta = 2
-    view.summary.running.delta_text = "today"
-    view.summary.running.delta_format = ".1f"
-    running.badge.ensurePolished()
-    assert running.badge.text() == "↑ 2.0 today"
-    assert running.badge.palette().color(running.badge.foregroundRole()) == fall
-    view.summary.running.better = Better.NEITHER
-    running.badge.ensurePolished()
-    assert running.badge.palette().color(running.badge.foregroundRole()) not in (rise, fall)
 
 
 def _png(size: tuple[int, int], color: str = "red") -> bytes:
@@ -794,17 +640,12 @@ def test_an_image_grows_to_the_height_it_is_given_and_back(qtbot: QtBot) -> None
     assert label.minimumHeight() == 0
 
 
-@pytest.mark.parametrize(
-    "image", [None, b"not an image", Path("missing.png")], ids=["none", "unreadable", "no file"]
-)
-def test_an_image_it_cannot_draw_shows_its_description(
-    qtbot: QtBot, image: Path | bytes | None
+def test_an_image_it_cannot_draw_is_sized_and_named_by_its_description(
+    qtbot: QtBot,
 ) -> None:
-    label = _image_label(qtbot, ImageView(image=image, description="A <b>curve"))
+    label = _image_label(qtbot, ImageView(image=b"not an image", description="A <b>curve"))
 
-    assert label.text() == "A <b>curve"
     assert label.accessibleName() == "A <b>curve"
-    assert label.textFormat() == Qt.TextFormat.PlainText
     assert label.sizeHint().width() > 1  # the text's size, not an image's
     assert label.minimumSizeHint().width() > 1
     assert label.heightForWidth(200) > 0

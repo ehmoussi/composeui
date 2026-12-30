@@ -15,7 +15,6 @@ from qtpy.QtWidgets import (
     QApplication,
     QCheckBox,
     QMainWindow,
-    QProgressBar,
     QPushButton,
     QSlider,
     QStyle,
@@ -354,30 +353,6 @@ def test_a_click_on_the_switch_s_text_turns_it_on(qtbot: QtBot) -> None:
     qtbot.mouseClick(switch, Qt.MouseButton.LeftButton, pos=text_end)
 
     assert (live.is_checked, toggled) == (True, [True])
-
-
-def test_the_progress_bar_follows_its_view(qtbot: QtBot) -> None:
-    view = PagesMainView()
-    view.render(RendererType.QT)
-    assert isinstance(view.renderer, QtWidgetRenderer)
-    window = view.renderer.qt_object
-    assert isinstance(window, QMainWindow)
-    qtbot.addWidget(window)
-    view.router.navigate("results")
-    progress = view.router.results.progress
-    assert isinstance(progress.renderer, QtWidgetRenderer)
-    bar = progress.renderer.qt_object
-    assert isinstance(bar, QProgressBar)
-    assert (bar.value(), bar.maximum()) == (0, 100)
-
-    progress.value = 40
-    assert bar.value() == 40
-    progress.maximum = 200
-    assert (bar.value(), bar.maximum()) == (40, 200)
-    progress.value = 250  # Qt ignores a value out of range: the bar would stay at 40
-    assert bar.value() == 200
-    progress.maximum = None
-    assert (bar.minimum(), bar.maximum()) == (0, 0)  # Qt's busy bar
 
 
 def test_a_button_is_as_wide_as_its_text_not_its_page(qtbot: QtBot) -> None:
