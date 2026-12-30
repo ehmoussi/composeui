@@ -30,7 +30,7 @@ if TYPE_CHECKING:
     from pathlib import Path
 
     from tests.colorscales import Sample
-    from tests.contracts.support import Driver
+    from tests.contracts.driver import Driver
 
 #: viridis's ends and middle, with the text that reads on each
 _DARK_BLUE = ("#440154", "#ffffff")

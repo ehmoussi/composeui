@@ -1,0 +1,102 @@
+"""What every family needs, on Qt."""
+
+from __future__ import annotations
+
+from contextlib import asynccontextmanager
+from typing import TYPE_CHECKING, Literal, Optional, TypeVar
+
+from qtpy.QtCore import QCoreApplication
+from qtpy.QtWidgets import (
+    QApplication,
+    QLabel,
+    QWidget,
+)
+
+from composeui.core.application import _add_reference_to_signals
+from composeui.core.registry import RendererType
+from composeui.core.renderer import RendererContainer
+from composeui.qtcore.qtrenderer import QtWidgetRenderer
+from composeui.qtcore.widgets.qformlabel import QFormLabel
+from tests.contracts.driver import check_worked, skip_unless_shown
+from tests.qtcore.support import _widget as _any_widget
+
+if TYPE_CHECKING:
+    from collections.abc import AsyncGenerator, Callable
+
+    from pytestqt.qtbot import QtBot
+
+    from composeui.core.view import MainView, View
+
+
+TWidget = TypeVar("TWidget", bound=QWidget)
+
+
+class QtBase:
+    backend = RendererType.QT
+
+    def __init__(self, qtbot: QtBot) -> None:
+        self._qtbot = qtbot
+        self._window: Optional[QWidget] = None
+        self._main_view: Optional[MainView] = None
+
+    @asynccontextmanager
+    async def open(self, main_view: MainView) -> AsyncGenerator[None, None]:
+        skip_unless_shown(main_view, self.backend)
+        _add_reference_to_signals(main_view, None)  # as an app does
+        main_view.render(RendererType.QT)
+        self._main_view = main_view
+        self._window = window = _any_widget(main_view)
+        self._qtbot.addWidget(window)
+        window.show()
+        # active, for a field to take the focus and lose it
+        with self._qtbot.waitActive(window):
+            window.activateWindow()
+        yield
+
+    @asynccontextmanager
+    async def by_code(self) -> AsyncGenerator[None, None]:
+        yield
+        QCoreApplication.processEvents()
+
+    async def wait_until(self, condition: Callable[[], bool]) -> None:
+        self._qtbot.waitUntil(condition, timeout=10_000)
+
+    def tooltip(self, view: View, *, part: Literal["field", "label", "log"] = "field") -> str:
+        renderer = view.renderer
+        if isinstance(renderer, RendererContainer):
+            renderer = renderer.get_renderer(part)
+        assert isinstance(renderer, QtWidgetRenderer)
+        widget = renderer.qt_object  # an action's `QAction`, which its toolbar button shows
+        assert widget is not None
+        return str(widget.toolTip())
+
+    def row_label(self, view: View) -> Optional[str]:
+        renderer = view.renderer
+        assert isinstance(renderer, RendererContainer)  # a form row's
+        label = renderer.get_renderer("label")
+        assert isinstance(label, QtWidgetRenderer)
+        widget = label.qt_object
+        assert isinstance(widget, QFormLabel)
+        return None if widget.isHidden() else str(widget.text_label.text())
+
+    def _focus(self, widget: TWidget) -> TWidget:
+        # offscreen, a pop-up's activation can come once it's closed, and leaves it active
+        window = widget.window()
+        if QApplication.activeWindow() is not window:
+            with self._qtbot.waitActive(window):
+                window.activateWindow()
+        widget.setFocus()
+        self._qtbot.waitUntil(widget.hasFocus)
+        return widget
+
+
+def _label(view: View) -> QLabel:
+    label = _widget(view)
+    assert isinstance(label, QLabel)
+    return label
+
+
+def _widget(view: View) -> QWidget:
+    """Find the widget of a view that the drivers work."""
+    check_worked(view)
+    return _any_widget(view)

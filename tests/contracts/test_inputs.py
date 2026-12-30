@@ -31,7 +31,7 @@ from tests.ranges import FIRST_DAY, LAST_DAY
 if TYPE_CHECKING:
     from collections.abc import Callable
 
-    from tests.contracts.support import Driver
+    from tests.contracts.driver import Driver
 
 
 @define_view

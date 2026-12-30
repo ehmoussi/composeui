@@ -23,7 +23,7 @@ from tests.sidebar import SidebarMainView, SideListMainView
 
 if TYPE_CHECKING:
     from composeui.core.view import Router
-    from tests.contracts.support import Driver
+    from tests.contracts.driver import Driver
 
 
 @pytest.mark.asyncio

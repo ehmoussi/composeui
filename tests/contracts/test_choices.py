@@ -22,7 +22,7 @@ from composeui.core.view import (
 from tests.buildings import SITE
 
 if TYPE_CHECKING:
-    from tests.contracts.support import Driver
+    from tests.contracts.driver import Driver
 
 
 class _Edge(enum.Enum):

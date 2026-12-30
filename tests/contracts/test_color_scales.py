@@ -19,7 +19,7 @@ from composeui.core.view import (
 from tests.contracts.support import row_part
 
 if TYPE_CHECKING:
-    from tests.contracts.support import Driver
+    from tests.contracts.driver import Driver
 
 
 @define_view

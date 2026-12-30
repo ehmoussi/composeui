@@ -387,6 +387,9 @@ labels:
   fixture runs each test on each backend, through a driver per backend that works the real
   widgets. A rule that one backend alone can break, such as an order of a toolkit's events,
   stays in that backend's folder.
+- A new view gets an action in each driver's module of its family, such as `qtdriver/tables.py`,
+  its key in the `VIEWS` of `driver/tables.py`, and a shared test
+  (`tests/contracts/test_driver.py`).
 - The rule that a view's signals report the user's changes only is moving into
   `tests/contracts/`, a family at a time. Families moved: inputs, controls, choices. For a view
   in a moved family, test the rule there, not in each backend's folder.

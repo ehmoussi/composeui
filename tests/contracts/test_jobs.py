@@ -13,7 +13,7 @@ from composeui.core.view import InputView, MainView, child, define_view
 
 if TYPE_CHECKING:
     from composeui.core.jobs import Job
-    from tests.contracts.support import Driver
+    from tests.contracts.driver import Driver
 
 
 class _Runs(SqliteTable):

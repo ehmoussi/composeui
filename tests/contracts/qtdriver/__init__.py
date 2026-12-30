@@ -1,0 +1,15 @@
+"""The Qt driver: keys and clicks on the real widgets, in an active window."""
+
+from __future__ import annotations
+
+from tests.contracts.qtdriver.choices import QtChoices
+from tests.contracts.qtdriver.content import QtContent
+from tests.contracts.qtdriver.controls import QtControls
+from tests.contracts.qtdriver.dialogs import QtDialogs
+from tests.contracts.qtdriver.inputs import QtInputs
+from tests.contracts.qtdriver.navigation import QtNavigation
+from tests.contracts.qtdriver.tables import QtTables
+
+
+class QtDriver(QtInputs, QtControls, QtChoices, QtTables, QtContent, QtNavigation, QtDialogs):
+    """Works the views of every family."""

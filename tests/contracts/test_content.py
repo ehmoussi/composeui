@@ -11,7 +11,7 @@ from composeui.core.view import LogView, MainView, define_view
 from tests.statuszones import ZonesMainView
 
 if TYPE_CHECKING:
-    from tests.contracts.support import Driver
+    from tests.contracts.driver import Driver
 
 
 @define_view

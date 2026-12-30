@@ -21,7 +21,7 @@ from composeui.core.view import (
 if TYPE_CHECKING:
     from collections.abc import Callable
 
-    from tests.contracts.support import Driver
+    from tests.contracts.driver import Driver
 
 
 @define_view
