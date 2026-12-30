@@ -12,6 +12,7 @@ import re
 from itertools import groupby
 from typing import TYPE_CHECKING, Optional
 
+from composeui.core.view import PageView
 from tests.contracts.driver import check_worked
 from tests.contracts.webdriver.base import WebBase
 
@@ -26,6 +27,8 @@ _PANES_LENGTH = 1000
 class WebContainers(WebBase):
     def shown_lines(self, view: View) -> list[list[str]]:
         reader = self._read(view)
+        if reader.root is None and isinstance(view, PageView):  # not shown: not sent
+            return []
         assert reader.root is not None
         return [] if reader.is_in_hidden else _lines(reader.root)
 
@@ -101,6 +104,8 @@ def _lines(part: _Part) -> list[list[str]]:
     if part.hides_its_parts:
         return []
     if part.attributes.get("data-cui") == "label":
+        return [[part.text]]
+    if part.tag == "h2":  # a sidebar's title
         return [[part.text]]
     if "data-columns" in part.attributes:  # a grid
         cells = [(_style(cell, r"--area: (\d+) / (\d+)"), _lines(cell)) for cell in part.children]

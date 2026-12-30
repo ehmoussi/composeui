@@ -1,4 +1,4 @@
-"""The links and the pages' entries, on Textual."""
+"""The window, its sidebar, the links and the pages' entries, on Textual."""
 
 from __future__ import annotations
 
@@ -15,6 +15,7 @@ from composeui.textualcore._renderers.navigation import (
 )
 from composeui.textualcore.widgets.composelink import ComposeBreadcrumb, ComposeLink
 from composeui.textualcore.widgets.composemenubutton import ComposeMenuPopup
+from composeui.textualcore.widgets.composesidebar import ComposeSidebar
 from composeui.textualcore.widgets.composetoolbar import (
     ComposeToolbar,
     ComposeToolbarButton,
@@ -29,6 +30,18 @@ if TYPE_CHECKING:
 
 
 class TextualNavigation(TextualBase):
+    def window_title(self) -> str:
+        assert self._pilot is not None
+        assert self._main_view is not None
+        check_worked(self._main_view)
+        return self._pilot.app.title
+
+    def sidebar_button_text(self, view: View) -> str:
+        return str(_sidebar(view).toggle.tooltip)
+
+    async def click_sidebar_button(self, view: View) -> None:
+        await self._click(_sidebar(view).toggle)
+
     async def click_link(self, view: View) -> None:
         link = _widget(view)
         assert isinstance(link, ComposeLink)
@@ -51,7 +64,8 @@ class TextualNavigation(TextualBase):
         renderer = router.renderer
         assert isinstance(renderer, TextualRouterRenderer)
         holder = renderer.entries
-        assert holder is not None
+        if holder is None:  # the app shows its pages itself
+            return []
         entries: list[str] = []
         for widget in holder.children:
             if not widget.display:
@@ -128,3 +142,9 @@ class TextualNavigation(TextualBase):
         (link,) = [part for part in breadcrumb.query(ComposeLink) if str(part.render()) == text]
         await self._pilot.click(link)
         await self._pilot.pause()
+
+
+def _sidebar(view: View) -> ComposeSidebar:
+    sidebar = _widget(view)
+    assert isinstance(sidebar, ComposeSidebar)
+    return sidebar

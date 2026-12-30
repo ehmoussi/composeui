@@ -19,7 +19,7 @@ from tests.contracts.support import check_entries_worked
 from tests.contracts.textualdriver.base import TextualBase, _widget
 
 if TYPE_CHECKING:
-    from composeui.core.view import Ribbon, View
+    from composeui.core.view import ColorScheme, Ribbon, ThemeMenu, View
 
 #: the mark of a button that opens a list
 _LIST_MARK = " ▾"
@@ -101,6 +101,15 @@ class TextualActions(TextualBase):
         await self.wait_until(lambda: self._popup() is None)
         async with self.by_code():
             pass
+
+    async def pick_scheme(self, view: ThemeMenu, scheme: ColorScheme) -> bool:
+        assert self._pilot is not None
+        check_worked(view)
+        # as the command palette does
+        self._pilot.app.theme = f"textual-{scheme.value}"
+        async with self.by_code():
+            pass
+        return True
 
     def ribbon_tabs(self, view: Ribbon) -> list[str]:
         bar = _widget(view)

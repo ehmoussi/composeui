@@ -20,6 +20,7 @@ VIEWS = frozenset(
         "log",
         "markdown",
         "metric",
+        "notification_bar",
         "progress_bar",
         "status_bar",
         "status_zones",
@@ -28,6 +29,14 @@ VIEWS = frozenset(
 
 
 class ContentDriver(Protocol):
+    def notification_message(self, view: View) -> str:
+        """Read the message that `view`, a notification bar, shows; "" when it takes no room."""
+        ...
+
+    async def close_notification(self, view: View) -> None:
+        """Click the button that closes the message of `view`, maybe a disabled one."""
+        ...
+
     def status_message(self, view: View) -> str:
         """Read the message that `view`, a status bar, shows; "" for none."""
         ...

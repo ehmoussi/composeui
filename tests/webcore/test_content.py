@@ -304,7 +304,7 @@ def test_a_message_timed_out_while_its_session_is_built_clears_once_the_session_
     assert firings.isdisjoint(main_view.copy_threads.threads)
 
 
-def test_a_notification_shows_above_the_card_and_a_close_closes_only_the_message_shown(
+def test_a_notification_shows_above_the_card_and_a_late_close_keeps_the_next_message(
     client: TestClient, main_view: HelloMainView
 ) -> None:
     renderer = main_view.notification.renderer
@@ -316,9 +316,7 @@ def test_a_notification_shows_above_the_card_and_a_close_closes_only_the_message
 
     page = client.get("/").text
     shown = _element(page, bar_id)
-    assert "hidden" not in shown.attributes
     assert shown.attributes["role"] == "alert"
-    assert shown.text == "Can't save to a.txt: the disk is full."
     assert page.index(bar_id) < page.index('data-cui="card"')  # above the page's content
     replaced = json.loads(_element(page, f"{bar_id}-close").attributes["hx-vals"] or "")
     # meanwhile, a job's callback shows another message, which this page hasn't shown yet
@@ -330,14 +328,6 @@ def test_a_notification_shows_above_the_card_and_a_close_closes_only_the_message
     assert closes == []
     for number in ("x", "\u00b2", "9" * 5000):
         assert client.post(url, data={"event": "close", "number": number}).status_code == 400
-
-    page = client.get("/").text
-    current = json.loads(_element(page, f"{bar_id}-close").attributes["hx-vals"] or "")
-    response = client.post(url, data=current)
-
-    assert "hidden" in _swapped(response.text, bar_id).attributes
-    assert closes == [""]  # once, after the message is gone
-    assert main_view.notification.message == ""
 
 
 def test_an_information_makes_the_notification_fetch_itself_after_its_timeout(
@@ -396,16 +386,6 @@ def test_a_system_notification_is_named_to_the_page_which_reports_the_permission
     assert main_view.system_notifications == NotificationPermission.GRANTED
     assert bar()["data-permission"] == "granted"  # what the page compares its own with
     main_view.clear_notification()
-
-
-def test_a_disabled_notification_shows_its_close_button_disabled(main_view: HelloMainView) -> None:
-    renderer = main_view.notification.renderer
-    assert isinstance(renderer, WebNotificationBarRenderer)
-    main_view.notify("Can't save", LogType.ERROR)
-
-    main_view.notification.is_enabled = False  # the server then refuses a close
-
-    assert "disabled" in _element(renderer.to_html(), f"{renderer.widget_id}-close").attributes
 
 
 def test_a_console_sends_only_its_new_lines_then_the_line_being_written() -> None:

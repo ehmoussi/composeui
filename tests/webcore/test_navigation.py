@@ -28,7 +28,6 @@ from composeui.core.view import (
     Crumb,
     LabelView,
     MainView,
-    PageNavigation,
     PageView,
     Router,
     TableView,
@@ -65,7 +64,7 @@ from tests.innerpages import (
     inner_pages_view,
 )
 from tests.links import LinksMainView, RunFile
-from tests.pages import InputsPage, PagesMainView, PagesRouter
+from tests.pages import InputsPage, PagesMainView
 from tests.sidebar import SidebarMainView, SideListMainView
 
 if TYPE_CHECKING:
@@ -1111,26 +1110,4 @@ def test_the_entries_of_a_page_freed_work_again_once_it_shows_again() -> None:
     page = _show_pages(session, "results/charts")
     assert _element(page, entry_id).attributes["href"] == "/results/charts/flow"
     assert _path_of(session.handle_event(entry_id, "triggered", {})) == "/results/charts/flow"
-    session.close()
-
-
-@define_view
-class _NoEntriesPages(PagesRouter):
-    navigation = PageNavigation.NONE
-
-
-@define_view
-class _NoEntriesMainView(MainView):
-    app_title = "No entries"
-    extension = ".none"
-
-    router: _NoEntriesPages = child(_NoEntriesPages)
-
-
-def test_a_router_without_navigation_shows_its_pages_and_no_entry() -> None:
-    main_view = _NoEntriesMainView()
-    session = WebSession(main_view)
-    page = _show_pages(session, "results")
-    assert _shown_routes(page) == ["results"]
-    assert _find(page, _widget_id(main_view.router.results.action.renderer)) is None
     session.close()

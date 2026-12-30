@@ -18,7 +18,6 @@ from qtpy.QtWidgets import (
     QApplication,
     QDockWidget,
     QFileDialog,
-    QLabel,
     QMainWindow,
     QMessageBox,
     QPushButton,
@@ -47,7 +46,6 @@ from composeui.core.view import (
     ButtonView,
     InputView,
     MainView,
-    PageNavigation,
     Router,
     SourceColumn,
     SourceTableView,
@@ -59,7 +57,7 @@ from composeui.qtcore._renderers.actions import QtActionRenderer
 from composeui.qtcore._renderers.navigation import QtMainRenderer, QtMainWindow
 from composeui.qtcore.qtapplication import _telling_outdated
 from composeui.qtcore.qtrenderer import QtWidgetRenderer
-from composeui.qtcore.widgets.qpageentry import QPageEntry, QPageToolBar
+from composeui.qtcore.widgets.qpageentry import QPageEntry
 from composeui.qtcore.widgets.qpagetrail import QPageCrumb
 from composeui.qtcore.widgets.qsidebar import QSidebar
 from tests.downloading import ReportMainView
@@ -68,7 +66,6 @@ from tests.markdown import HelpMainView
 from tests.opening import HELP_URL, OpeningMainView
 from tests.pages import (
     PagesMainView,
-    PagesRouter,
 )
 from tests.pipeform import PipeMainView
 from tests.sidebar import SidebarMainView, SideListMainView
@@ -168,7 +165,6 @@ def test_main_renderer_builds_the_window_from_view_state(qtbot: QtBot) -> None:
     window = view.renderer.qt_object
     assert isinstance(window, QMainWindow)
 
-    assert window.windowTitle() == "Pipe Form"
     assert window.minimumWidth() == 720
     assert window.minimumHeight() == 480
     assert isinstance(window.statusBar(), QStatusBar)
@@ -220,7 +216,7 @@ def test_a_page_s_entry_in_the_toolbar_shows_as_the_toolbar_s_own_buttons(
     ]
 
 
-def test_the_toolbar_shows_one_page_at_a_time(qtbot: QtBot) -> None:
+def test_a_page_is_built_once_when_it_first_shows_without_a_window_of_its_own(qtbot: QtBot) -> None:
     view = PagesMainView()
     view.render(RendererType.QT)
     assert isinstance(view.renderer, QtWidgetRenderer)
@@ -231,13 +227,7 @@ def test_the_toolbar_shows_one_page_at_a_time(qtbot: QtBot) -> None:
     toolbar = window.findChild(QToolBar)
     assert isinstance(toolbar, QToolBar)
     entries = {entry.button.text(): entry for entry in toolbar.findChildren(QPageEntry)}
-    assert list(entries) == ["Inputs", "Results"]
-    actions = {text: entry.button.defaultAction() for text, entry in entries.items()}
-    name = _widget(view.router.inputs.name)
-    assert name.isVisible()
-    # a page is built the first time it's shown, from its views as they are then
     assert view.router.results.total.renderer is None
-    view.router.results.total.text = "Total: 3"
 
     results_button = entries["Results"].button
     windows = _WindowsShown()
@@ -247,26 +237,13 @@ def test_the_toolbar_shows_one_page_at_a_time(qtbot: QtBot) -> None:
     qtbot.mouseClick(results_button, Qt.MouseButton.LeftButton)
     app.removeEventFilter(windows)
     assert windows.shown == []  # none of its widgets flashes as a window, as it's built
-    assert view.router.current_route == "results"
     total = _widget(view.router.results.total)
-    assert isinstance(total, QLabel)
-    assert total.text() == "Total: 3"
     assert total.isVisible()  # at once, not at the event loop's next turn
     assert total.window() is window  # in the window, not a window of its own
-    assert not name.isVisible()
-    # clicking the shown page's entry again leaves it checked, the other unchecked
-    qtbot.mouseClick(results_button, Qt.MouseButton.LeftButton)
-    assert actions["Results"].isChecked()
-    assert not actions["Inputs"].isChecked()
 
-    view.router.navigate("inputs")  # from app code
-    assert name.isVisible()
-    assert actions["Inputs"].isChecked()
-    assert not actions["Results"].isChecked()
+    view.router.navigate("inputs")
     view.router.navigate("results")
     assert _widget(view.router.results.total) is total  # built once
-    view.router.results.is_visible = False
-    assert not total.isVisible()
 
 
 def _press(qtbot: QtBot, window: QWidget, key: QKeySequence.StandardKey) -> None:
@@ -296,7 +273,7 @@ def test_back_and_forward_keys_show_again_the_pages_shown_before(qtbot: QtBot) -
     assert _widget(view.router.results.total).isVisible()
 
 
-def test_a_sidebar_is_docked_left_of_the_pages_whatever_the_page(qtbot: QtBot) -> None:
+def test_a_sidebar_is_docked_left_of_the_pages(qtbot: QtBot) -> None:
     view = SidebarMainView()
     view.render(RendererType.QT)
     window = _widget(view)
@@ -311,18 +288,13 @@ def test_a_sidebar_is_docked_left_of_the_pages_whatever_the_page(qtbot: QtBot) -
     assert dock.isAncestorOf(create)
     window.resize(900, 500)
     window.show()
-    assert dock.title.text() == "New record"
     assert dock.geometry().right() < window.centralWidget().geometry().left()
 
-    view.router.navigate("results")
-    assert create.isVisible()  # still beside the other page
     right = dock.toggle.geometry().right()
     view.sidebar.title = ""
     assert not dock.title.isVisible()  # no empty heading
     QApplication.sendPostedEvents(None, QEvent.Type.LayoutRequest)  # the header laid out again
     assert dock.toggle.geometry().right() == right  # still on the right, not in the middle
-    view.sidebar.is_visible = False
-    assert not dock.isVisible()
 
 
 def test_an_entry_of_a_side_list_draws_its_icon_then_its_text_from_the_left(
@@ -401,31 +373,23 @@ def test_a_page_s_key_shows_it_also_while_the_sidebar_listing_it_is_retracted(
     assert view.router.current_route == "inputs"
 
 
-def test_a_sidebar_retracts_to_a_strip_by_its_button_and_back(qtbot: QtBot) -> None:
+def test_a_sidebar_retracted_leaves_its_room_to_the_pages(qtbot: QtBot) -> None:
     view = SidebarMainView()
     view.render(RendererType.QT)
     window = _widget(view)
     qtbot.addWidget(window)
     dock = _widget(view.sidebar)
     assert isinstance(dock, QSidebar)
-    create = _widget(view.sidebar.create)
-    toggles: list[bool] = []
-    view.sidebar.toggled.connect(toggles.append)
     window.resize(900, 500)
     window.show()
     qtbot.waitExposed(window)
     width = dock.width()
-    assert dock.toggle.toolTip() == "Sidebar"
 
-    qtbot.mouseClick(dock.toggle, Qt.MouseButton.LeftButton)
-    assert (view.sidebar.is_expanded, toggles) == (False, [False])
-    assert not create.isVisible()
+    view.sidebar.is_expanded = False
     assert dock.toggle.isVisible()  # the strip's button brings it back
     qtbot.waitUntil(lambda: dock.width() < width / 4)  # the pages take the room
 
-    view.sidebar.is_expanded = True  # set in code: expanded, and not reported
-    assert create.isVisible()
-    assert toggles == [False]
+    view.sidebar.is_expanded = True
     qtbot.waitUntil(lambda: dock.width() == width)  # its width before
 
 
@@ -821,30 +785,6 @@ def test_a_page_inside_a_page_is_built_the_first_time_it_shows(qtbot: QtBot) -> 
     assert charts.renderer is None
     view.router.navigate("results/charts")
     assert charts.renderer is not None
-
-
-@define_view
-class _NoEntriesPages(PagesRouter):
-    navigation = PageNavigation.NONE
-
-
-@define_view
-class _NoEntriesMainView(MainView):
-    app_title = "No entries"
-    extension = ".none"
-
-    router: _NoEntriesPages = child(_NoEntriesPages)
-
-
-def test_a_router_without_navigation_shows_its_pages_and_no_entry(qtbot: QtBot) -> None:
-    view = _NoEntriesMainView()
-    view.render(RendererType.QT)
-    window = _qt_widget(view)
-    qtbot.addWidget(window)
-    window.show()
-    assert window.findChildren(QPageToolBar) == []
-    view.router.navigate("results")
-    assert _widget(view.router.results.total).isVisible()
 
 
 def test_the_views_of_a_page_inside_a_page_line_up_with_those_around_it(qtbot: QtBot) -> None:

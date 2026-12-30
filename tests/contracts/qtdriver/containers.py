@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING, Optional
 from qtpy.QtCore import QCoreApplication, QPoint, Qt
 from qtpy.QtWidgets import QGroupBox, QLabel, QSplitter, QTabBar, QTabWidget
 
+from composeui.core.view import PageView
 from composeui.qtcore.widgets.qexpander import QExpander
 from tests.contracts.driver import check_worked
 from tests.contracts.qtdriver.base import QtBase, _drawn, _widget
@@ -19,6 +20,9 @@ if TYPE_CHECKING:
 
 class QtContainers(QtBase):
     def shown_lines(self, view: View) -> list[list[str]]:
+        if isinstance(view, PageView) and view.renderer is None:  # built as it is first shown
+            check_worked(view)
+            return []
         container = _widget(view)
         QCoreApplication.processEvents()  # the layouts place what changed just now
         lines: defaultdict[int, list[tuple[int, str]]] = defaultdict(list)

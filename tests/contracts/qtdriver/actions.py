@@ -17,6 +17,7 @@ from qtpy.QtWidgets import (
     QWidget,
 )
 
+from composeui.core._views.actions import scheme_text
 from composeui.core.view import ButtonVariant
 from tests.contracts.driver import check_worked
 from tests.contracts.driver.actions import SEPARATOR
@@ -26,7 +27,7 @@ from tests.contracts.support import check_entries_worked
 if TYPE_CHECKING:
     from qtpy.QtGui import QAction
 
-    from composeui.core.view import Ribbon, View
+    from composeui.core.view import ColorScheme, Ribbon, ThemeMenu, View
 
 
 class QtActions(QtBase):
@@ -77,6 +78,10 @@ class QtActions(QtBase):
         place = menu.actionGeometry(action).center()
         self._qtbot.mouseClick(menu, Qt.MouseButton.LeftButton, pos=place)
         self._qtbot.waitUntil(lambda: not menu.isVisible())
+
+    async def pick_scheme(self, view: ThemeMenu, scheme: ColorScheme) -> bool:
+        await self.pick_entry(view, scheme_text(scheme))
+        return True
 
     def ribbon_tabs(self, view: Ribbon) -> list[str]:
         tabs = _widget(view).findChild(QTabWidget)

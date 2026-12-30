@@ -13,6 +13,7 @@ from qtpy.QtWidgets import (
     QProgressBar,
     QStatusBar,
     QTextBrowser,
+    QToolButton,
 )
 
 from composeui.qtcore.widgets.qconsole import QConsoleBox
@@ -31,6 +32,20 @@ if TYPE_CHECKING:
 
 
 class QtContent(QtBase):
+    def notification_message(self, view: View) -> str:
+        bar = _widget(view)
+        if not bar.isVisible():
+            return ""
+        label = bar.findChild(QLabel)
+        assert isinstance(label, QLabel)
+        assert label.text() != ""  # a bar that takes room holds a message
+        return label.text()
+
+    async def close_notification(self, view: View) -> None:
+        button = _widget(view).findChild(QToolButton)
+        assert isinstance(button, QToolButton)
+        self._qtbot.mouseClick(button, Qt.MouseButton.LeftButton)
+
     def status_message(self, view: View) -> str:
         bar = _widget(view)
         assert isinstance(bar, QStatusBar)

@@ -1,4 +1,4 @@
-"""The links and the pages' entries: what a driver does to them, as the user does."""
+"""The window, its sidebar, the links and the pages' entries: what a driver does to them."""
 
 from __future__ import annotations
 
@@ -9,10 +9,22 @@ if TYPE_CHECKING:
 
 
 #: the keys of the views that these actions work
-VIEWS = frozenset({"breadcrumb", "link", "router"})
+VIEWS = frozenset({"breadcrumb", "link", "main", "router", "sidebar"})
 
 
 class NavigationDriver(Protocol):
+    def window_title(self) -> str:
+        """Read the title of the app, on its window, its browser's tab or its terminal's app."""
+        ...
+
+    def sidebar_button_text(self, view: View) -> str:
+        """Read the tooltip of the button that retracts `view`, a sidebar, and expands it."""
+        ...
+
+    async def click_sidebar_button(self, view: View) -> None:
+        """Click the button that retracts `view`, a sidebar, or expands it."""
+        ...
+
     async def click_link(self, view: View) -> None:
         """Click `view`'s link, as a plain click: no key held."""
         ...

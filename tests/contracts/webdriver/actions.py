@@ -5,13 +5,15 @@ from __future__ import annotations
 import json
 from typing import TYPE_CHECKING
 
+from composeui.core._views.actions import scheme_text
 from composeui.core.view import ButtonVariant
+from tests.contracts.driver import check_worked
 from tests.contracts.driver.actions import SEPARATOR
 from tests.contracts.support import check_entries_worked
 from tests.contracts.webdriver.base import WebBase, _Part, _TreeReader, _view_id
 
 if TYPE_CHECKING:
-    from composeui.core.view import Ribbon, View
+    from composeui.core.view import ColorScheme, Ribbon, ThemeMenu, View
 
 
 class WebActions(WebBase):
@@ -49,6 +51,19 @@ class WebActions(WebBase):
         ]
         (control,) = [part for part in [entry, *entry.walk()] if "hx-post" in part.attributes]
         self._click(control)
+
+    async def pick_scheme(self, view: ThemeMenu, scheme: ColorScheme) -> bool:
+        check_worked(view)
+        reader = _TreeReader("app")
+        reader.feed(self._page())
+        assert reader.root is not None
+        (option,) = [
+            part
+            for part in _shown_parts(reader.root)
+            if "data-theme-option" in part.attributes and part.all_text == scheme_text(scheme)
+        ]
+        assert "hx-post" not in option.attributes
+        return False
 
     def ribbon_tabs(self, view: Ribbon) -> list[str]:
         tabs = [tab for tab in view.children_views if "hidden" not in self._element(tab).attributes]

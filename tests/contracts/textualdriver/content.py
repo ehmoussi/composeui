@@ -5,10 +5,12 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Literal, Optional
 
 from textual.widgets import (
+    Button,
     Input,
     Label,
     Markdown,
     ProgressBar,
+    Static,
 )
 from textual.widgets.markdown import MarkdownBlock
 from textual_fspicker import FileSave
@@ -32,6 +34,17 @@ if TYPE_CHECKING:
 
 
 class TextualContent(TextualBase):
+    def notification_message(self, view: View) -> str:
+        bar = _widget(view)
+        if bar.region.area == 0:
+            return ""
+        message = str(bar.query_one(".-message", Static).render())
+        assert message != ""  # a bar that takes room holds a message
+        return message
+
+    async def close_notification(self, view: View) -> None:
+        await self._click(_widget(view).query_one(Button))
+
     def status_message(self, view: View) -> str:
         bar = _widget(view)
         assert isinstance(bar, ComposeStatusBar)
