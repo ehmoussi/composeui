@@ -4,9 +4,12 @@ from __future__ import annotations
 
 import contextlib
 import datetime
+import html
 import math
+import re
 import struct
 import threading
+import warnings
 from typing import TYPE_CHECKING, Any, cast
 
 import attrs
@@ -25,6 +28,7 @@ from composeui.core.chartimage import (
     REFERENCE_LINE_COLOR,
     REST_COLOR,
     SERIES_COLORS,
+    ChartLike,
     ImageOptions,
     chart_figure,
     chart_image_bytes,
@@ -41,6 +45,7 @@ from composeui.core.view import (
     HeatmapView,
     LineSeries,
     LineStyle,
+    PieChartView,
     ReferenceLine,
     Scale,
     Series,
@@ -509,6 +514,62 @@ def test_vector_images_keep_their_text_as_text(tmp_path: Path) -> None:
     assert pdf.startswith(b"%PDF")
     assert b"/FontFile2" in pdf  # TrueType embedded, not outlines
     assert dict(mpl.rcParams) == defaults  # its settings were its own
+
+
+def test_an_image_shows_the_app_s_texts_as_they_are() -> None:
+    """Not as math between two ``$``, nor left out of the legend for its first ``_``."""
+    chart = ChartView(
+        title="US$ against CA$",
+        x=Axis("Price ($)", unit="$"),
+        y=Axis(r"$\frac$"),
+        y2=Axis("$y2$"),
+        series=[
+            Series.line("_raw $a$", [0, 1], [0, 1]),
+            Series.line("", [0, 1], [1, 2]),  # without a name
+            Series.line("Right", [0, 1], [1, 2], on_y2=True),
+        ],
+        reference_lines=[
+            ReferenceLine(1, label="$limit$"),
+            ReferenceLine(0.5, label="$start$", vertical=True),
+        ],
+    )
+    texts = _svg_texts(chart)
+    assert {chart.title, "Price ($) ($)", r"$\frac$", "$y2$", "$limit$", "$start$"} <= texts
+    assert {"_raw $a$", "Right"} <= texts
+    assert not any(text.startswith("_child") for text in texts)
+
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")  # matplotlib's, for a legend of nothing
+        unnamed = chart_figure(ChartView(series=[Series.line("", [0, 1], [0, 1])]))
+    assert unnamed.axes[0].get_legend() is None
+
+    bars = Series.bars("_b", [1, 2])
+    assert {"$a$", "_c", "_b"} <= _svg_texts(ChartView(categories=["$a$", "_c"], series=[bars]))
+    alone = ChartView(categories=["$a$"], series=[Series.bars("One", [1])])
+    assert "$a$" in _svg_texts(alone)
+    lying = ChartView(categories=["$a$", "_c"], series=[bars], horizontal=True)
+    assert {"$a$", "_c", "_b"} <= _svg_texts(lying)
+
+    pie = PieChartView(title="$pie$", slices=[Slice("_a $b$", 1), Slice("c", 1)])
+    assert {"$pie$", "_a $b$: 1 (50%)"} <= _svg_texts(pie)
+
+    heatmap = HeatmapView(
+        title="$map$",
+        x=Axis("$x$"),
+        y=Axis("$y$"),
+        grid=HeatmapGrid([[0], [2]], columns=["$a$"], rows=["$r$", "b"]),
+        value_format="${:.0f}$",
+        show_values=True,
+        legend_title="$l$",
+    )
+    shown = {"$map$", "$x$", "$y$", "$a$", "$r$", "$0$", "$2$", "$l$"}
+    assert shown <= _svg_texts(heatmap)
+
+
+def _svg_texts(chart: ChartLike) -> set[str]:
+    """Get the texts that the image of `chart` shows: one read as math is in several pieces."""
+    svg = chart_image_bytes(chart, "svg", ImageOptions(show_title=True)).decode()
+    return {html.unescape(text) for text in re.findall(r"<text[^>]*>([^<]*)</text>", svg)}
 
 
 def test_overlapping_exports_keep_their_settings_and_restore_the_global_ones() -> None:
