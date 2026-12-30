@@ -255,6 +255,7 @@ class ComposeTable(DataTable[Text]):
         self._version = 0
         #: the version at a double click's first click
         self._click_version = 0
+        self._first_clicked = -1  # the row of a double click's first click
         self._styles: dict[tuple[int, int], CellStyle] = {}
         self._row_headers: list[str] = []
         #: the style of the link cells drawn, None while none is: a new theme draws them again
@@ -479,13 +480,16 @@ class ComposeTable(DataTable[Text]):
             self.detail_toggled.emit(row)
             return
         version = self._version
+        is_second = event.chain == _DOUBLE_CLICK and (
+            row == self._first_clicked or version != self._click_version
+        )
         if event.chain == 1:
-            self._click_version = version
+            self._click_version, self._first_clicked = version, row
         self.show_cursor = True
         if self._is_multiple and event.shift:
             self.range_requested.emit(row)
-        elif self._is_multiple:
-            self._toggle(row)
+        elif self._is_multiple and not is_second:
+            self._toggle(row)  # once by a double click
         column = event.style.meta.get("column", -1) - (1 if self._is_multiple else 0)
         kind = self._kind(column, row)
         is_enabled = self._style(row, column).is_enabled

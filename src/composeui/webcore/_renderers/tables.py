@@ -684,7 +684,7 @@ class WebTableRenderer(WebFilterBarRenderer[TableViewLike]):
     `tables.js`), edits it. The table comes back with a field in the cell, named by its
     header, its text selected. Enter or leaving the field posts the text, Escape puts the
     old text back first; either way the cell is text again. The page keeps the text the
-    user is typing through a swap of the table, e.g. answering the double click's clicks.
+    user is typing through a swap of the table, e.g. answering the double click's first click.
 
     A column of `cell_widgets` holds a widget in each cell: a check box or a select,
     posting its change. Its row alone comes back, with the digest of its new cells and its
@@ -1894,8 +1894,8 @@ class WebTableRenderer(WebFilterBarRenderer[TableViewLike]):
     def _select(self, form: Mapping[str, str]) -> None:
         clicked = form.get("version", str(self._version)), form.get("row", "")
         if clicked == self._last_clicked and clicked[0] != str(self._version):
-            # the second click of a double click, once the first one's callbacks gave new rows:
-            # the first one selected the row, which has another index now
+            # the row clicked again before the page showed the new rows that the first click's
+            # callbacks gave: that click selected the row, which has another index now
             return
         self._last_clicked = clicked
         row = self._posted_row(form)

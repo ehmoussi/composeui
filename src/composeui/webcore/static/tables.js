@@ -23,28 +23,42 @@
       activateRow(/** @type {Element} */ (event.target), "click");
     }
   });
-  /* the rows' version as the first click of a double click saw them: when its selection's
-     answer gives new rows before the second click, that click lands on another row. It
-     selects nothing then (stopped before `page.js`'s listener, on the document), and the
-     double click posts the first click's version: the server opens the row selected. */
-  /** @type {{body: string, version: string | undefined} | null} */
+  /* the second click of a double click on a row selects nothing (stopped before `page.js`'s
+     listener, on the document): in a table that selects several rows, it would take back the
+     first one's selection. It selects another row that came under the pointer, such as when
+     the table moved down: the double click opens that one. A click while the rows are new
+     since the first click selects nothing either: it lands on another row. The double click
+     posts the rows' version as its first click saw them: when the answer to that click gives
+     new rows, the server opens the row selected. */
+  /** @type {{body: string, version: string | undefined, row: string | undefined} | null} */
   var firstClick = null;
   window.addEventListener("click", function (event) {
-    var row = rowOf(/** @type {Element} */ (event.target));
+    var row = selectedBy(/** @type {Element} */ (event.target));
+    if (event.detail === 1) firstClick = null; // an older one, when this click selects no row
     if (row === null) return;
     var body = /** @type {HTMLElement} */ (row.parentElement);
-    if (event.detail === 1) firstClick = {body: body.id, version: body.dataset.version};
-    else if (firstVersion(body) !== body.dataset.version) event.stopPropagation();
+    if (event.detail === 1) {
+      firstClick = {body: body.id, version: body.dataset.version, row: row.dataset.activate};
+    } else if (firstVersion(body) !== body.dataset.version || (event.detail === 2 &&
+        firstClick?.body === body.id && firstClick.row === row.dataset.activate)) {
+      event.stopPropagation();
+    }
   }, true);
   /** @param {HTMLElement} body @returns {string | undefined} */
   function firstVersion(body) {
     return firstClick !== null && firstClick.body === body.id
       ? firstClick.version : body.dataset.version;
   }
+  /* the row that a click on `target` selects, null for none: a cell that edits selects its
+     row too, but its double click opens the cell's field, not the row (`rowOf`) */
+  /** @param {Element} target @returns {HTMLElement | null} */
+  function selectedBy(target) {
+    if (target.closest("input,select,button,a,[data-own-events]") !== null) return null;
+    return /** @type {HTMLElement | null} */ (target.closest("tr[data-activate]"));
+  }
   /** @param {Element} target @returns {HTMLElement | null} */
   function rowOf(target) {
-    if (target.closest("input,select,button,a,[data-edit],[data-own-events]") !== null) return null;
-    return /** @type {HTMLElement | null} */ (target.closest("tr[data-activate]"));
+    return target.closest("[data-edit]") === null ? selectedBy(target) : null;
   }
   /** @param {Element} target @param {"key" | "click" | "dblclick"} how */
   function activateRow(target, how) {
@@ -214,7 +228,7 @@
     }
   });
   /* the field keeps the text the user is typing through a swap of its table (e.g. the
-     answer to the double click's own clicks, selecting the row, arriving after a key):
+     answer to the double click's first click, selecting the row, arriving after a key):
      the server only gets the text at the end, so its copy of the table has the old. */
   document.addEventListener("input", function (event) {
     var target = /** @type {HTMLElement} */ (event.target);

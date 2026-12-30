@@ -17,6 +17,7 @@ from textual.app import App
 from textual.binding import Binding
 from textual.containers import VerticalScroll
 from textual.coordinate import Coordinate
+from textual.events import Click
 from textual.render import measure
 from textual.screen import ModalScreen
 from textual.widgets import (
@@ -537,6 +538,47 @@ async def test_selecting_every_row_of_a_table_takes_a_time_that_grows_with_its_r
 
         # each row's check looking itself up in the selected rows grows with their square
         assert growth(select_all, 4000) < 6
+
+
+@pytest.mark.asyncio
+async def test_a_double_click_s_second_click_on_another_row_selects_the_row_that_it_opens() -> None:
+    view = EditableTableMainView()
+    places = view.places
+    places.selection_mode = SelectionMode.MULTIPLE
+    app = _app_of(view)
+    opened: list[int] = []
+    places.row_activated.connect(opened.append)
+
+    async with app.run_test(size=(120, 40)) as pilot:
+        await pilot.pause()
+        table = app.query_one(ComposeTable)
+        await pilot.click(table, offset=(2, 2))  # the harbour's row
+        # the lake's row comes under the pointer, as when the table moves down: the second click
+        # of the double click is on it
+        x, y = 2, 1
+        screen_x, screen_y = table.region.x + x, table.region.y + y
+        style = app.screen.get_style_at(screen_x, screen_y)
+        table.post_message(
+            Click(
+                table,
+                x=x,
+                y=y,
+                delta_x=0,
+                delta_y=0,
+                button=1,
+                shift=False,
+                meta=False,
+                ctrl=False,
+                screen_x=screen_x,
+                screen_y=screen_y,
+                style=style,
+                chain=2,
+            )
+        )
+        await pilot.pause()
+
+        assert opened == [0]
+        assert places.selected_rows == [0, 1]
 
 
 @pytest.mark.asyncio
