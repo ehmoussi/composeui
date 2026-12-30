@@ -104,7 +104,7 @@ class QtTables(QtBase):
         if menu is None:
             return []
         return [
-            (_drawn(action.text()), action.isEnabled())
+            (_drawn(action.text()), menu.isEnabled() and action.isEnabled())
             for action in menu.actions()
             if action.isVisible() and not action.isSeparator()
         ]

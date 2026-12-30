@@ -440,7 +440,7 @@ class TextualTableRenderer(TextualWidgetRenderer[TableViewLike, ComposeFilterTab
                 _action_label(
                     text=child.text, is_checkable=child.is_checkable, is_checked=child.is_checked
                 ),
-                child.is_enabled,
+                child.is_enabled and menu.is_enabled,
             )
             for child in shown
         ]

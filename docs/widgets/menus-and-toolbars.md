@@ -40,6 +40,7 @@ class AppMainView(cui.MainView):
 - `triggered` emits when the user picks the entry, or presses its `shortcut`.
 - The shortcut of a hidden or disabled entry does nothing. Two entries can share a shortcut
   when only one of them is shown and enabled at a time, such as Run and Stop: it runs that one.
+- While the menu is disabled, its entries are disabled too, their shortcuts included.
 - A checkable entry (`is_checkable`) changes `is_checked` before `triggered` emits, so the
   callbacks see the new state.
 
@@ -48,7 +49,8 @@ drop-down list in the page header. Browsers keep the Ctrl shortcuts, so a shortc
 and a letter or a digit becomes Alt+Shift: Ctrl+l becomes Alt+Shift+L. The web has no
 equivalent for other shortcuts, such as Ctrl+Shift+s. Textual has no menu bar: an
 entry with a `shortcut` is a key binding, which the footer lists. On Textual, the user
-cannot reach an entry without a shortcut.
+cannot reach an entry without a shortcut. Ctrl+Q quits the app even while its File menu is
+disabled.
 
 On the web, a shortcut follows the letter that the user's keyboard types. On macOS, it follows the
 position of the key on a QWERTY keyboard, because Option changes the letter typed. On a French Mac,
@@ -142,7 +144,8 @@ class AppMainView(cui.MainView):
 
 - A click on an entry triggers its action.
 - A checkable entry shows as pressed while it is checked.
-- When code disables the toolbar, its entries are disabled too.
+- While the toolbar is disabled or hidden, its entries are disabled too, their shortcuts
+  included.
 
 Qt docks the toolbar as a `QToolBar`. Textual shows a row of buttons at the top, above the buttons
 of a [router](organizing-the-window.md#pages). The web puts its buttons in the page header, before

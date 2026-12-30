@@ -563,6 +563,32 @@ async def test_a_key_that_two_actions_share_runs_the_one_shown_and_enabled(field
         assert ran == ["Start", "Stop"]
 
 
+@define_view
+class _TwoMenusMainView(MainView):
+    first: _RunMenu = Factory(_RunMenu)
+    second: _RunMenu = Factory(_RunMenu)
+
+
+@pytest.mark.asyncio
+async def test_the_footer_shows_the_action_of_a_shared_key_as_its_menu_is_disabled() -> None:
+    view = _TwoMenusMainView()
+    view.second.run.text = "Resume"
+    app = _app_of(view)
+
+    def shows(label: str) -> bool:
+        return [key.description for key in app.query(FooterKey) if key.key == "ctrl+y"] == [label]
+
+    async with app.run_test() as pilot:
+        await _wait_until(pilot, lambda: shows("Start"))
+        # the footer laid out, else that layout shows the change too
+        await pilot.pause(0.1)
+        view.first.is_enabled = False
+        await _wait_until(pilot, lambda: shows("Resume"))
+        await pilot.pause(0.1)
+        view.first.is_enabled = True
+        await _wait_until(pilot, lambda: shows("Start"))
+
+
 @pytest.mark.asyncio
 async def test_the_footer_shows_the_action_of_a_shared_key_as_its_ribbon_s_parts_change() -> None:
     view = RibbonMainView()
@@ -784,6 +810,46 @@ async def test_ctrl_q_quits_through_the_exit_action() -> None:
         await pilot.pause()
 
     assert exits == [None]
+    assert app.return_code == 0
+
+
+@pytest.mark.asyncio
+async def test_ctrl_q_quits_an_app_whose_file_menu_is_disabled() -> None:
+    view = PipeMainView()
+    _add_reference_to_signals(view, None)
+    app = _app_of(view)
+    exits: list[bool] = []
+    view.file_menu.exit_app.triggered.connect(lambda: exits.append(True))
+
+    async with app.run_test() as pilot:
+        await pilot.pause()
+        view.file_menu.is_enabled = False
+        view._mark_saved()  # noqa: SLF001 (else it asks about the change)
+        await pilot.press("ctrl+q")
+        await pilot.pause()
+
+    assert app.return_code == 0
+    assert exits == [True]
+
+
+@pytest.mark.asyncio
+async def test_ctrl_q_does_nothing_while_the_exit_action_is_disabled() -> None:
+    view = PipeMainView()
+    _add_reference_to_signals(view, None)
+    app = _app_of(view)
+
+    async with app.run_test() as pilot:
+        await pilot.pause()
+        view.file_menu.exit_app.is_enabled = False
+        view._mark_saved()  # noqa: SLF001 (else it asks about the change)
+        await pilot.press("ctrl+q")
+        await pilot.pause()
+        assert app.return_code is None
+        view.file_menu.exit_app.is_enabled = True
+        view._mark_saved()  # noqa: SLF001 (as above)
+        await pilot.press("ctrl+q")
+        await pilot.pause()
+
     assert app.return_code == 0
 
 
