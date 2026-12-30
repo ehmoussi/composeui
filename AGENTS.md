@@ -569,8 +569,10 @@ document owns what, and the checks.
   previous one merges, rebased on `origin/main` and checked again.
 - Of two pull requests that conflict, the one with the lower number goes first. Rebase yours on
   the other's branch at once, and open it as a draft on `main`. Rebase it again when that branch
-  changes. Once the other merges, rebase only your commits on `origin/main`, push, and take yours
-  out of draft.
+  changes. Once the other merges, rebase only your commits on `origin/main` and push, but only when
+  needed: yours conflicts with `main`, its CI isn't green, or `main` got something else that its CI
+  didn't test. A needless push runs the whole CI again. If the other closes without a merge, always
+  rebase: yours would bring its commits. Then take yours out of draft.
 - When the wait gets too long, ask the user what to do.
 - The title is the commit's subject, or for several commits, one subject that covers them.
   The body says what was wrong or missing, what changes, and which tests cover it, commit by
