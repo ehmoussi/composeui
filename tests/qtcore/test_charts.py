@@ -70,7 +70,7 @@ from tests.growth import growth
 from tests.heatmaps import PICKUPS, SWEEP, HeatmapsMainView
 from tests.piecharts import PiesMainView
 from tests.pipechart import PipeChartMainView
-from tests.qtcore.support import _widget
+from tests.qtcore.support import _drag, _plot_item, _view_box, _widget
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable
@@ -126,43 +126,22 @@ def _drawn_names(chart: QChart) -> list[str]:
     return [label.text for sample, label in _legend_entries(chart) if sample.item.isVisible()]
 
 
-def _plot_item(chart: pg.PlotWidget) -> pg.PlotItem:
-    plot = chart.getPlotItem()
-    assert isinstance(plot, pg.PlotItem)
-    return plot
-
-
 def _chart_scene(chart: pg.PlotWidget) -> pg.GraphicsScene:
     scene = chart.scene()
     assert isinstance(scene, pg.GraphicsScene)
     return scene
 
 
-def _view_box(chart: pg.PlotWidget) -> pg.ViewBox:
-    view_box = _plot_item(chart).getViewBox()
-    assert isinstance(view_box, pg.ViewBox)
-    return view_box
-
-
-def test_the_chart_shows_its_titles_units_and_series(qtbot: QtBot) -> None:
+def test_the_chart_draws_each_series_by_its_own_x_with_a_gap_for_a_missing_value(
+    qtbot: QtBot,
+) -> None:
     view, chart = _rendered_chart(qtbot)
     plot = _plot_item(chart)
-    assert plot.titleLabel.text == "Pressure Drop"
-    assert plot.getAxis("bottom").labelText == "Flow Rate"
-    assert plot.getAxis("bottom").labelUnits == "L/s"
-    assert plot.getAxis("left").labelUnits == "kPa"
-    view.chart.x = attrs.evolve(view.chart.x, unit="m3/h")
-    view.chart.y = attrs.evolve(view.chart.y, title="Drop")
-    assert plot.getAxis("bottom").labelUnits == "m3/h"
-    assert plot.getAxis("bottom").labelText == "Flow Rate"
-    assert plot.getAxis("left").labelText == "Drop"
-
     view.chart.series = [
         Series.line("Pressure", [0, 1, 2, 3], [1, math.nan, 3, 4]),
         Series.line("Temperature", [0, 0.5], [2, 2]),  # an x of its own
     ]
 
-    assert chart.legend_names() == ["Pressure", "Temperature"]
     pressure, temperature = plot.listDataItems()
     x, y = pressure.getData()
     assert list(x) == [0, 1, 2, 3]
@@ -170,7 +149,6 @@ def test_the_chart_shows_its_titles_units_and_series(qtbot: QtBot) -> None:
     assert pressure.opts["connect"] == "finite"
     assert len(temperature.getData()[0]) == 2
     view.chart.series = view.chart.series[1:]
-    assert chart.legend_names() == ["Temperature"]
     assert len(plot.listDataItems()) == 1
 
 
@@ -1933,37 +1911,6 @@ def test_the_user_s_way_back_from_a_zoom_fits_the_whole_data_again(qtbot: QtBot,
     qtbot.waitUntil(lambda: box.viewRange()[0][1] >= 6 and box.viewRange()[1][1] >= 60)
 
 
-#: the pause before each move of the mouse, in ms
-_MOVE_DELAY = 30
-
-
-def _drag(
-    plot: pg.PlotWidget, start: QPointF, end: QPointF, *, rest: Callable[[], None] | None = None
-) -> None:
-    """Drag the mouse over a plot, from a point of its view to another; `rest` before the release.
-
-    Through the window, as the system does: the application then knows the buttons held.
-    """
-    for _ in range(2):
-        plot.grab()  # painted, an axis takes the width of its ticks' texts, which moves the plot
-        QApplication.processEvents()
-    window = plot.window().windowHandle()
-    box = _view_box(plot)
-    first, last = (
-        plot.viewport().mapTo(plot.window(), plot.mapFromScene(box.mapViewToScene(point)))
-        for point in (start, end)
-    )
-    left, none = Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier
-    QTest.mousePress(window, left, none, first)
-    for part in (0.5, 1):
-        # pyqtgraph skips a move too soon after another (its `mouseRateLimit`)
-        QTest.qWait(_MOVE_DELAY)
-        QTest.mouseMove(window, first + (last - first) * part)
-    if rest is not None:
-        rest()
-    QTest.mouseRelease(window, left, none, last)
-
-
 def test_the_user_s_drag_reaches_the_view_once_as_its_region(qtbot: QtBot) -> None:
     view, chart = _rendered_chart(qtbot)
     view.chart.series = [Series.line("Load", [0, 1, 2, 3], [0, 10, 20, 30])]
@@ -2218,7 +2165,7 @@ def test_the_hover_leaves_out_what_isn_t_drawn_there(qtbot: QtBot) -> None:
     assert chart.hover_text().splitlines()[1:] == ["Heating: 20 kWh"]
 
 
-def test_a_color_legend_paints_its_scale_under_its_title_with_round_ticks(qtbot: QtBot) -> None:
+def test_a_color_legend_paints_its_scale(qtbot: QtBot) -> None:
     view = ColorsMainView()
     view.render(RendererType.QT)
     window = _widget(view)
@@ -2227,10 +2174,6 @@ def test_a_color_legend_paints_its_scale_under_its_title_with_round_ticks(qtbot:
     temperature, stress = _widget(view.legends.temperature), _widget(view.legends.stress)
     assert isinstance(temperature, QColorLegend)
     assert isinstance(stress, QColorLegend)
-    assert temperature.title.text() == "Temperature (K)"
-    assert not stress.title.isVisibleTo(window)  # no title
-    assert [text for _, text in temperature.bar.marks] == ["0", "2", "4", "6", "8", "10"]
-    assert stress.bar.marks == []  # no range yet
     image = temperature.bar.grab().toImage()
     bar = temperature.bar.bar_rect()
     left, right, middle = bar.left() + 1, bar.right() - 2, round(bar.center().y())
@@ -2241,13 +2184,9 @@ def test_a_color_legend_paints_its_scale_under_its_title_with_round_ticks(qtbot:
 
     view.legends.stress.low = -2
     view.legends.stress.high = 2
-    view.legends.stress.title = "Stress (MPa)"
-    assert [text for _, text in stress.bar.marks] == ["-2", "-1", "0", "1", "2"]
     assert stress.bar.marks[2][0] == 0.5  # the middle's gray, in the middle
-    assert stress.title.isVisibleTo(window)
     qtbot.waitUntil(lambda: stress.bar.height() > no_ticks)  # room for the ticks' texts
     view.legends.stress.value_format = "{:.1f}"
-    assert [text for _, text in stress.bar.marks] == ["-2.0", "-1.0", "0.0", "1.0", "2.0"]
     view.legends.stress.high = 0  # a new range keeps the format
     assert [text for _, text in stress.bar.marks][-1] == "0.0"
 
@@ -2303,20 +2242,11 @@ def _color_at(area: QPieArea, turn: float, radius: float) -> str:
     return str(area.grab().toImage().pixelColor(_at(area, turn, radius)).name())
 
 
-def test_the_pie_chart_paints_its_slices_in_the_theme_s_colors_and_lists_them(
-    qtbot: QtBot,
-) -> None:
+def test_the_pie_chart_paints_its_slices_in_the_theme_s_colors(qtbot: QtBot) -> None:
     view = _rendered_pies(qtbot)
     expenses = _pie(view.pies.expenses)
     area = expenses.area
 
-    assert (expenses.title.text(), expenses.title.isVisible()) == ("Expenses", True)
-    assert area.legend_texts() == [
-        "Rent: 500 (50%)",
-        "Food: 250 (25%)",
-        "Transport: 100 (10%)",
-        "Other: 150 (15%)",
-    ]
     # clockwise from the top, each in the middle of its ring
     colors = [_color_at(area, turn, 0.75) for turn in (0.25, 0.6, 0.8, 0.95)]
     assert colors == [*SERIES_COLORS[False][:3], REST_COLORS[False]]
@@ -2338,8 +2268,6 @@ def test_the_pie_chart_paints_its_slices_in_the_theme_s_colors_and_lists_them(
     view.pies.expenses.hole = 0
     view.pies.expenses.max_slices = None
     view.pies.expenses.other_text = "Rest"
-    view.pies.expenses.title = ""
-    assert expenses.title.isHidden()
     assert len(area.legend_texts()) == 5
     assert _color_at(area, 0.25, 0.2) == SERIES_COLORS[True][0]  # no hole
     view.pies.expenses.slices = []
@@ -2467,7 +2395,7 @@ def _cell_pixels(heatmap: QHeatmap, x: float, y: float) -> list[QColor]:
     ]
 
 
-def test_a_heatmap_paints_its_cells_writes_the_values_and_shows_its_legend(qtbot: QtBot) -> None:
+def test_a_heatmap_paints_its_cells_and_writes_the_values(qtbot: QtBot) -> None:
     view, pickups, sweep = _rendered_heatmaps(qtbot)
     colors = HeatmapView.cell_colors(PICKUPS, view.heatmaps.pickups.color_scale)
     # the cells of Mon, at the top, and of Wed: names, each at its index
@@ -2486,15 +2414,12 @@ def test_a_heatmap_paints_its_cells_writes_the_values_and_shows_its_legend(qtbot
     # values not shown: each cell in its color alone
     sweep_colors = HeatmapView.cell_colors(SWEEP, view.heatmaps.sweep.color_scale)
     assert all(_near(pixel, str(sweep_colors[0][1])) for pixel in _cell_pixels(sweep, 2, 10))
-    assert pickups.legend.title.text() == "Pickups"
-    assert [text for _, text in pickups.legend.bar.marks] == ["0", "20", "40", "60", "80", "100"]
     # the first row of numbers at the bottom
     assert sweep.plot.mapFromScene(_cell_scene_point(sweep, 1, 10)).y() > (
         sweep.plot.mapFromScene(_cell_scene_point(sweep, 1, 20)).y()
     )
 
     view.heatmaps.pickups.value_color = "#ff0000"
-    view.heatmaps.pickups.legend_title = "Trips"
 
     qtbot.waitUntil(lambda: any(_is_red(pixel) for pixel in _cell_pixels(pickups, 3, 2)))
 
@@ -2502,7 +2427,6 @@ def test_a_heatmap_paints_its_cells_writes_the_values_and_shows_its_legend(qtbot
 
     # wider than its cell: not written
     qtbot.waitUntil(lambda: not any(_is_red(pixel) for pixel in _cell_pixels(pickups, 3, 2)))
-    assert pickups.legend.title.text() == "Trips"
 
 
 def _is_red(color: QColor) -> bool:

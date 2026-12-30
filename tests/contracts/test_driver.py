@@ -21,26 +21,10 @@ from tests.contracts.worked_views import views_not_worked
 if TYPE_CHECKING:
     from tests.contracts.driver import Driver
 
-#: the keys of the views that no family's action works: a shared test can only show them and read
-#: their tooltip. Once an action works one, move it to the `VIEWS` of its family; a new view goes
-#: there, not here
-VIEWS_LEFT = frozenset(
-    {
-        # charts, maps and meshes
-        "chart",
-        "color_legend",
-        "heatmap",
-        "map",
-        "mesh",
-        "pie_chart",
-    }
-)
 
-
-def test_every_view_is_worked_or_listed_as_left() -> None:
+def test_every_view_is_worked() -> None:
     renderers = pytest.importorskip("composeui.qtcore.renderers")  # Qt shows every view
-    assert WORKED_VIEWS.isdisjoint(VIEWS_LEFT), "take the views worked out of `VIEWS_LEFT`"
-    assert set(renderers.RENDERERS) == WORKED_VIEWS | VIEWS_LEFT, (
+    assert set(renderers.RENDERERS) == WORKED_VIEWS, (
         "give a new view an action of the drivers and a shared test (tests/contracts/driver)"
     )
 

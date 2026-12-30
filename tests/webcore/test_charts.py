@@ -1343,7 +1343,6 @@ def test_a_color_legend_is_a_gradient_of_its_scale_with_round_ticks_under_it() -
         temperature_id = _widget_id(view.legends.temperature.renderer)
         stress_id = _widget_id(view.legends.stress.renderer)
         legend = _element(page, temperature_id)
-        assert "Temperature (K)" in legend.text
         (bar,) = [attrs for _, attrs in legend.descendants if "data-color-bar" in attrs]
         assert bar.get("role") == "img"
         assert bar.get("aria-label") == "Temperature (K), 0 to 10"
@@ -1389,7 +1388,7 @@ def _pie_html(main_view: PiesMainView, name: str) -> tuple[str, str]:
     return renderer.to_html(), renderer.widget_id
 
 
-def test_the_pie_chart_is_an_svg_of_its_slices_in_the_series_colors_and_a_legend() -> None:
+def test_the_pie_chart_is_an_svg_of_its_slices_in_the_series_colors() -> None:
     main_view = PiesMainView()
     main_view.render(RendererType.WEB)
 
@@ -1423,10 +1422,6 @@ def test_the_pie_chart_is_an_svg_of_its_slices_in_the_series_colors_and_a_legend
         "Other: 150 (15%)",
     ]
     assert re.findall(r"<title>(.*?)</title>", html) == shown  # on hover
-    legend = [attributes for tag, attributes in figure.descendants if tag == "li"]
-    assert len(legend) == 4
-    for text in shown:
-        assert text in figure.text
     (svg,) = [
         attributes
         for tag, attributes in figure.descendants
@@ -1436,7 +1431,6 @@ def test_the_pie_chart_is_an_svg_of_its_slices_in_the_series_colors_and_a_legend
         "Expenses: Rent 500 (50%), Food 250 (25%), Transport 100 (10%), Other 150 (15%)"
     )
     assert "width: 18rem; height: 18rem" in (svg["style"] or "")
-    assert "Expenses" in figure.text
 
     votes, votes_id = _pie_html(main_view, "votes")
     styles = {

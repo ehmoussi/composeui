@@ -4,10 +4,12 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+import pyqtgraph as pg
 from qtpy.QtCore import QEvent, QPoint, QPointF, Qt
 from qtpy.QtGui import (
     QMouseEvent,
 )
+from qtpy.QtTest import QTest
 from qtpy.QtWidgets import (
     QAbstractButton,
     QApplication,
@@ -25,6 +27,8 @@ from tests.dialogs import DialogsMainView
 from tests.latepages import LatePagesMainView
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
+
     from pytestqt.qtbot import QtBot
 
     from composeui.core.view import View
@@ -114,3 +118,46 @@ def _qt_widget(view: View) -> QWidget:
     widget = view.renderer.qt_object
     assert isinstance(widget, QWidget)
     return widget
+
+
+def _plot_item(chart: pg.PlotWidget) -> pg.PlotItem:
+    plot = chart.getPlotItem()
+    assert isinstance(plot, pg.PlotItem)
+    return plot
+
+
+def _view_box(chart: pg.PlotWidget) -> pg.ViewBox:
+    view_box = _plot_item(chart).getViewBox()
+    assert isinstance(view_box, pg.ViewBox)
+    return view_box
+
+
+#: the pause before each move of the mouse, in ms
+_MOVE_DELAY = 30
+
+
+def _drag(
+    plot: pg.PlotWidget, start: QPointF, end: QPointF, *, rest: Callable[[], None] | None = None
+) -> None:
+    """Drag the mouse over a plot, from a point of its view to another; `rest` before the release.
+
+    Through the window, as the system does: the application then knows the buttons held.
+    """
+    for _ in range(2):
+        plot.grab()  # painted, an axis takes the width of its ticks' texts, which moves the plot
+        QApplication.processEvents()
+    window = plot.window().windowHandle()
+    box = _view_box(plot)
+    first, last = (
+        plot.viewport().mapTo(plot.window(), plot.mapFromScene(box.mapViewToScene(point)))
+        for point in (start, end)
+    )
+    left, none = Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier
+    QTest.mousePress(window, left, none, first)
+    for part in (0.5, 1):
+        # pyqtgraph skips a move too soon after another (its `mouseRateLimit`)
+        QTest.qWait(_MOVE_DELAY)
+        QTest.mouseMove(window, first + (last - first) * part)
+    if rest is not None:
+        rest()
+    QTest.mouseRelease(window, left, none, last)

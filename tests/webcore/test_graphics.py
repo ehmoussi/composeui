@@ -86,7 +86,7 @@ if TYPE_CHECKING:
     from tests.beam import BeamMainView
 
 
-def test_map_http_updates_events_and_tile_attribution() -> None:
+def test_map_http_updates_the_viewport_and_shows_the_tile_attribution() -> None:
     view = MapMainView()
     app = WebApplication(build_main_view=lambda: view)
     with _Browser(app.create_starlette_app()) as client:
@@ -113,11 +113,6 @@ def test_map_http_updates_events_and_tile_attribution() -> None:
         assert view.map.zoom == 12
         assert "Zoom 12" in response.text
         assert _find(response.text, widget) is None
-        response = client.post(
-            f"/_composeui/widget/{widget}",
-            data={"event": "click", "latitude": "48.86", "longitude": "2.35"},
-        )
-        assert "Clicked 48.86, 2.35" in response.text
         view.map.background = OPEN_STREET_MAP
         response = client.get("/")
         assert "© OpenStreetMap contributors" in response.text
