@@ -464,6 +464,7 @@ class QtLogRenderer(QtWidgetRenderer[LogViewLike, QLabel]):
         super().__init__(view)
         self._refresh_dispatcher.update(
             {
+                "is_visible": self._refresh_log_visible,
                 "log_message": self._refresh_log_message,
                 "log_type": self._refresh_log_type,
                 # read by `run_validator`; its message shows through `log_message`
@@ -481,9 +482,12 @@ class QtLogRenderer(QtWidgetRenderer[LogViewLike, QLabel]):
             self._rendered_object.setWordWrap(True)
             self.refresh()
 
-    @staticmethod
-    def _refresh_log_message(_view: LogViewLike, rendered_object: QLabel, value: str) -> None:
-        rendered_object.setVisible(value != "")
+    def _refresh_log_visible(self, view: LogViewLike, rendered_object: QLabel, value: bool) -> None:
+        # empty, it takes no room
+        self._refresh_visible(view, rendered_object, value=value and view.log_message != "")
+
+    def _refresh_log_message(self, view: LogViewLike, rendered_object: QLabel, value: str) -> None:
+        self._refresh_visible(view, rendered_object, value=view.is_visible and value != "")
         rendered_object.setText(value)
 
     @staticmethod

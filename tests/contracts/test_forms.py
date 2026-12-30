@@ -70,6 +70,31 @@ async def test_a_form_shows_its_rows_and_its_other_views_in_their_order(driver: 
 
 
 @pytest.mark.asyncio
+async def test_a_hidden_row_shows_no_message_until_it_shows_again(driver: Driver) -> None:
+    view = NoteMainView()
+    form = view.form
+    form.author.text = "Ada"
+    async with driver.open(view):
+        async with driver.by_code():
+            form.note.is_visible = False
+        async with driver.by_code():
+            form.note.log_message = "Too short"  # e.g. a check that another row's change runs
+        assert driver.form_texts(form) == ["Author", "Ada"]
+
+        async with driver.by_code():
+            form.note.is_visible = True
+        assert driver.form_texts(form) == ["Too short", "Author", "Ada"]
+
+        # without a message, it leaves no room for one
+        async with driver.by_code():
+            form.note.log_message = ""
+            form.note.is_visible = False
+        async with driver.by_code():
+            form.note.is_visible = True
+        assert driver.form_texts(form) == ["Author", "Ada"]
+
+
+@pytest.mark.asyncio
 async def test_a_group_of_rows_has_a_frame_with_its_title(driver: Driver) -> None:
     view = _PipeMainView()
     async with driver.open(view):

@@ -408,6 +408,7 @@ class TextualLogRenderer(TextualWidgetRenderer[LogViewLike, ComposeLabel]):
         super().__init__(view)
         self._refresh_dispatcher.update(
             {
+                "is_visible": self._refresh_log_visible,
                 "log_message": self._refresh_log_message,
                 "log_type": self._refresh_log_type,
                 # read by `run_validator`; its message shows through `log_message`
@@ -427,9 +428,16 @@ class TextualLogRenderer(TextualWidgetRenderer[LogViewLike, ComposeLabel]):
             # terminal width and get clipped instead of wrapping.
             self._rendered_object.styles.width = "1fr"
 
-    @staticmethod
-    def _refresh_log_message(_view: LogViewLike, rendered_object: ComposeLabel, value: str) -> None:
-        rendered_object.display = value != ""
+    def _refresh_log_visible(
+        self, view: LogViewLike, rendered_object: ComposeLabel, value: bool
+    ) -> None:
+        # empty, it takes no room
+        self._refresh_visible(view, rendered_object, value=value and view.log_message != "")
+
+    def _refresh_log_message(
+        self, view: LogViewLike, rendered_object: ComposeLabel, value: str
+    ) -> None:
+        self._refresh_visible(view, rendered_object, value=view.is_visible and value != "")
         rendered_object.update(value)
 
     @staticmethod
