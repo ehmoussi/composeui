@@ -16,6 +16,8 @@ from composeui.core.view import MainView
 from tests.contracts.driver.base import BaseDriver
 from tests.contracts.driver.choices import VIEWS as CHOICES
 from tests.contracts.driver.choices import ChoicesDriver
+from tests.contracts.driver.containers import VIEWS as CONTAINERS
+from tests.contracts.driver.containers import ContainersDriver
 from tests.contracts.driver.content import VIEWS as CONTENT
 from tests.contracts.driver.content import ContentDriver
 from tests.contracts.driver.controls import VIEWS as CONTROLS
@@ -33,7 +35,7 @@ if TYPE_CHECKING:
     from composeui.core.registry import RendererType
 
 #: the keys of the views that the actions of a family work
-WORKED_VIEWS = INPUTS | CONTROLS | CHOICES | TABLES | CONTENT | NAVIGATION | DIALOGS
+WORKED_VIEWS = INPUTS | CONTROLS | CHOICES | TABLES | CONTAINERS | CONTENT | NAVIGATION | DIALOGS
 
 #: the keys of the views that the test running has worked, for its note (`worked_views.py`)
 worked_now: set[str] = set()
@@ -45,6 +47,7 @@ class Driver(
     ControlsDriver,
     ChoicesDriver,
     TablesDriver,
+    ContainersDriver,
     ContentDriver,
     NavigationDriver,
     DialogsDriver,

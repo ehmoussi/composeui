@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from tests.contracts.textualdriver.choices import TextualChoices
+from tests.contracts.textualdriver.containers import TextualContainers
 from tests.contracts.textualdriver.content import TextualContent
 from tests.contracts.textualdriver.controls import TextualControls
 from tests.contracts.textualdriver.dialogs import TextualDialogs
@@ -16,6 +17,7 @@ class TextualDriver(
     TextualControls,
     TextualChoices,
     TextualTables,
+    TextualContainers,
     TextualContent,
     TextualNavigation,
     TextualDialogs,

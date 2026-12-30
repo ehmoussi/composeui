@@ -313,6 +313,12 @@ def test_a_splitter_shares_its_width_as_its_sizes_and_takes_the_widths_posted() 
         handle_event(renderer, "resize", {"lengths": widths})
     assert (splitter.sizes, len(resizes)) == ([38, 12, 50], 1)
 
+    with collect_dirty() as dirty:  # set in code: sent
+        splitter.sizes = [50, 12, 38]
+        root = _swapped(render_dirty(dirty), renderer.widget_id)
+    panes = [a for _, a in root.descendants if "data-pane" in a]
+    assert [pane["style"] for pane in panes] == [f"--share: {size} 1 0%" for size in (50, 12, 38)]
+
     splitter.settings.is_visible = False  # its share kept, out of the others'
     handle_event(renderer, "resize", {"lengths": "300,0,100"})
     assert splitter.sizes == [75, 12, 25]
@@ -377,6 +383,13 @@ def test_an_expander_is_a_details_posting_its_toggles_never_swapped_back() -> No
     handle_event(expander, "toggle", {"open": "true"})  # the server's state posted back
     assert toggles == [True]
     assert "open" in _element(expander.to_html(), expander.widget_id).attributes
+
+    with collect_dirty() as dirty:  # set in code: sent
+        record.is_expanded = False
+        assert "open" not in _swapped(render_dirty(dirty), expander.widget_id).attributes
+    with collect_dirty() as dirty:
+        record.title = "Pipe B"
+        assert "Pipe B" in _swapped(render_dirty(dirty), expander.widget_id).text
 
     record.is_enabled = False
     descendants = _element(expander.to_html(), expander.widget_id).descendants

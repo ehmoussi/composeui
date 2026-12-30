@@ -93,8 +93,8 @@ A test's place says which code it protects. Some places have rules of their own.
   its key in the `VIEWS` of `driver/tables.py`, and a shared test
   (`tests/contracts/test_driver.py`).
 - The rule that a view's signals report the user's changes only is moving into
-  `tests/contracts/`, a family at a time. Families moved: inputs, controls, choices. For a view
-  in a moved family, test the rule there, not in each backend's folder.
+  `tests/contracts/`, a family at a time. Families moved: inputs, controls, choices,
+  containers. For a view in a moved family, test the rule there, not in each backend's folder.
 - A test of an optional backend skips without its extra: `pytest.importorskip(...)` on a
   module that only the extra installs, or `collect_ignore_glob` in `tests/conftest.py` for a
   folder, as for `tests/qtcore/`. The `without-extras` CI job checks it.

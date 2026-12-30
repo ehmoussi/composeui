@@ -14,7 +14,6 @@ from textual.color import Color
 from textual.containers import VerticalScroll
 from textual.widget import Widget
 from textual.widgets import (
-    Button,
     Label,
     TabPane,
 )
@@ -88,7 +87,7 @@ from tests.textualcore.support import (
 
 
 @pytest.mark.asyncio
-async def test_layout_frames_enclose_their_widgets_and_show_the_translated_title() -> None:
+async def test_a_layout_s_frame_is_round_and_encloses_its_widgets() -> None:
     view = FramedMainView()
     view.render(RendererType.TEXTUAL)
     app = _app_of(view)
@@ -97,13 +96,9 @@ async def test_layout_frames_enclose_their_widgets_and_show_the_translated_title
         row, grid, column = (_widget(layout) for layout in (view.row, view.grid, view.column))
         for widget in (row, grid, column):
             assert widget.styles.border.top[0] == "round"
-        assert row.border_title == "Shape"
         assert _widget(view.row.narrow).region.x > row.region.x
         assert _widget(view.grid.first).region.x > grid.region.x
         assert _widget(view.column.table).region.x > column.region.x
-
-        view.set_language("fr")
-        assert row.border_title == "Forme"
 
 
 @pytest.mark.parametrize(
@@ -429,221 +424,83 @@ async def test_a_list_view_shows_a_view_per_record_as_the_records_change() -> No
 
 
 @pytest.mark.asyncio
-async def test_a_tab_view_shows_the_tab_the_user_picks() -> None:
-    view = TabsMainView()
-    view.render(RendererType.TEXTUAL)
-    assert isinstance(view.renderer, TextualMainRenderer)
-    app = view.renderer.app
-    assert app is not None
-    tabs = view.tabs
-    assert isinstance(tabs.renderer, TextualWidgetRenderer)
-    tabbed = tabs.renderer.widget
-    assert isinstance(tabbed, ComposeTabbedContent)
-    panes = []
-    for tab in tabs.tabs:
-        assert isinstance(tab.renderer, TextualWidgetRenderer)
-        pane = tab.renderer.widget
-        assert isinstance(pane, TabPane)
-        panes.append(pane)
-    details, history, notes = panes
-    assert isinstance(history, TabPane)
-    assert isinstance(notes, TabPane)
-    picks: list[int] = []
-    tabs.current_changed.connect(picks.append)
-
-    async with app.run_test(size=(80, 24)) as pilot:
-        await pilot.pause()
-        assert [str(tabbed.get_tab(pane).label) for pane in panes] == [
-            "Details",
-            "History",
-            "Notes",
-        ]
-        assert tabbed.active_pane is details
-
-        await pilot.click(tabbed.get_tab(history))
-        await pilot.pause()
-        assert (tabs.current_index, picks) == (1, [1])
-        assert tabbed.active_pane is history
-
-        tabs.current_index = 0  # set in code: shown, and not reported
-        await pilot.pause()
-        assert (tabbed.active_pane, picks) == (details, [1])
-        tabs.history.title = "Changes"
-        tabs.notes.is_enabled = False
-        tabs.notes.is_visible = False
-        await pilot.pause()
-        assert str(tabbed.get_tab(history).label) == "Changes"
-        assert tabbed.get_tab(notes).disabled
-        assert not tabbed.get_tab(notes).display
-
-
-@pytest.mark.asyncio
-async def test_an_expander_shows_its_views_while_expanded_by_its_title() -> None:
+async def test_enter_on_a_nested_expander_s_title_toggles_that_expander_only() -> None:
     view = RecordMainView()
-    view.render(RendererType.TEXTUAL)
-    assert isinstance(view.renderer, TextualMainRenderer)
-    app = view.renderer.app
-    assert app is not None
+    app = _app_of(view)
     record, history = view.record, view.record.history
+    record.is_expanded = True
     toggles: list[bool] = []
     history_toggles: list[bool] = []
     record.toggled.connect(toggles.append)
     history.toggled.connect(history_toggles.append)
-    widgets = [
-        renderer.widget
-        for renderer in (record.renderer, history.renderer, record.buttons.edit.renderer)
-        if isinstance(renderer, TextualWidgetRenderer)
-    ]
-    expander, history_expander, edit = widgets
-    assert isinstance(expander, ComposeCollapsible)
-    assert isinstance(history_expander, ComposeCollapsible)
-    assert isinstance(edit, Button)
 
     async with app.run_test(size=(80, 30)) as pilot:
         await pilot.pause()
-        assert expander.title == "Pipe A"
-        assert edit.region.area == 0  # collapsed: not laid out
-
-        await pilot.click(expander.query_one(CollapsibleTitle))
-        await pilot.pause()
-        assert (record.is_expanded, toggles) == (True, [True])
-        assert edit.region.area > 0
-        # the nested expander's toggle is its own
-        history_expander.query_one(CollapsibleTitle).focus()
+        _widget(history).query_one(CollapsibleTitle).focus()
         await pilot.press("enter")
         await pilot.pause()
-        assert (history.is_expanded, history_toggles, toggles) == (True, [True], [True])
-        await pilot.press("enter")  # and back
+        assert (history.is_expanded, history_toggles) == (True, [True])
+        await pilot.press("enter")
         await pilot.pause()
         assert (history.is_expanded, history_toggles) == (False, [True, False])
-        await pilot.press("enter")
-        await pilot.pause()
-
-        record.is_expanded = False  # set in code: collapsed, and not reported
-        await pilot.pause()
-        assert edit.region.area == 0
-        assert toggles == [True]
+        assert (record.is_expanded, toggles) == (True, [])
 
 
 @pytest.mark.asyncio
-async def test_a_splitter_shares_its_width_as_its_sizes_and_takes_the_users_drags() -> None:
+async def test_a_splitter_s_borders_are_as_tall_as_its_panes_and_move_by_the_arrow_keys() -> None:
     view = SplitterMainView()
-    view.render(RendererType.TEXTUAL)
-    assert isinstance(view.renderer, TextualMainRenderer)
-    app = view.renderer.app
-    assert app is not None
+    app = _app_of(view)
     splitter = view.splitter
-    assert isinstance(splitter.renderer, TextualWidgetRenderer)
-    widget = splitter.renderer.widget
+    widget = _widget(splitter)
     assert isinstance(widget, ComposeSplitter)
+    resizes: list[list[int]] = []
+    splitter.resized.connect(resizes.append)
 
     async with app.run_test(size=(84, 20)) as pilot:
         await pilot.pause()
-        study, settings, result = widget.pane_lengths()
-        assert study == pytest.approx(settings, abs=1)  # rounded to cells
-        assert result == pytest.approx(2 * study, abs=2)
-        resizes: list[list[int]] = []
-        splitter.resized.connect(resizes.append)
+        result = widget.pane_lengths()[2]
         first, second = widget.query(SplitterHandle)
-        # the borders as tall as the panes, not the screen
-        assert first.region.height == widget.region.height == 1
+        assert first.region.height == widget.region.height == 1  # not the screen's height
 
-        # on the screen: the handle follows the mouse
-        dragged_to = (first.region.x + 6, first.region.y)
-        await pilot.mouse_down(first)
-        await pilot.hover(None, offset=dragged_to)
-        await pilot.mouse_up(None, offset=dragged_to)
-        await pilot.pause()
-        widths = widget.pane_lengths()
-        assert widths == [study + 6, settings - 6, result]
-        assert splitter.sizes == [round(100 * width / sum(widths)) for width in widths]
-        assert resizes == [splitter.sizes]  # once dropped
-        await pilot.click(second)  # a click: nothing moves, nothing reported
-        assert len(resizes) == 1
-        second.focus()  # the arrow keys move a focused border
+        second.focus()
         # Both keys can arrive before the next layout, especially on Windows.
         with app.batch_update():
             await pilot.press("left", "left")
         await pilot.pause()
         assert widget.pane_lengths()[2] == result + 2
-        assert len(resizes) == 3
+        assert len(resizes) == 2
 
-        splitter.sizes = [1, 1, 1]  # set in code: shared alike, and not reported
+        splitter.settings.is_visible = False
         await pilot.pause()
-        assert len(resizes) == 3
-        study, settings, result = widget.pane_lengths()
-        assert study == pytest.approx(settings, abs=1)
-        assert study == pytest.approx(result, abs=1)
-        splitter.settings.is_visible = False  # its width to the others, its share kept
-        await pilot.pause()
-        assert widget.pane_lengths()[1] == 0
         assert (first.display, second.display) == (False, True)
         study, _, result = widget.pane_lengths()
         await pilot.press("right")  # the study's border, now
         await pilot.pause()
         assert widget.pane_lengths() == [study + 1, 0, result - 1]
-        assert splitter.sizes == [
-            round(100 * (study + 1) / (study + result)),
-            1,
-            round(100 * (result - 1) / (study + result)),
-        ]
 
 
 @pytest.mark.asyncio
-async def test_a_splitter_keeps_its_panes_through_a_language_switch() -> None:
-    view = SplitterMainView()
-    view.render(RendererType.TEXTUAL)
-    assert isinstance(view.renderer, TextualMainRenderer)
-    app = view.renderer.app
-    assert app is not None
-
-    async with app.run_test(size=(84, 20)) as pilot:
-        await pilot.pause()
-        view.set_language("fr")  # its borders' name is the web's only
-        await pilot.pause()
-
-        assert view.splitter.border_text == "Redimensionner les volets"
-        assert isinstance(view.splitter.renderer, TextualWidgetRenderer)
-        widget = view.splitter.renderer.widget
-        assert isinstance(widget, ComposeSplitter)
-        assert len(widget.pane_lengths()) == 3
-
-
-@pytest.mark.asyncio
-async def test_a_vertical_splitter_shares_its_rows_and_moves_its_border_up_and_down() -> None:
+async def test_a_vertical_splitter_is_24_rows_tall_and_moves_by_the_up_and_down_keys() -> None:
     view = VerticalSplitterMainView()
-    view.render(RendererType.TEXTUAL)
-    assert isinstance(view.renderer, TextualMainRenderer)
-    app = view.renderer.app
-    assert app is not None
-    splitter = view.splitter
-    assert isinstance(splitter.renderer, TextualWidgetRenderer)
-    widget = splitter.renderer.widget
+    app = _app_of(view)
+    widget = _widget(view.splitter)
     assert isinstance(widget, ComposeSplitter)
 
     async with app.run_test(size=(60, 40)) as pilot:
         await pilot.pause()
         chart, table = widget.pane_lengths()
         assert chart + table + 1 == widget.region.height == 24  # and the border's row
-        assert chart == pytest.approx(2 * table, abs=1)
         handle = widget.query_one(SplitterHandle)
         assert (handle.region.width, handle.region.height) == (widget.region.width, 1)
 
-        dragged_to = (handle.region.x + 5, handle.region.y + 4)
-        await pilot.mouse_down(handle, offset=(5, 0))
-        await pilot.hover(None, offset=dragged_to)
-        await pilot.mouse_up(None, offset=dragged_to)
-        await pilot.pause()
-        assert widget.pane_lengths() == [chart + 4, table - 4]
         handle.focus()
         await pilot.press("left", "right")  # across the border: nothing moves
         await pilot.press("up")
         await pilot.pause()
-        assert widget.pane_lengths() == [chart + 3, table - 3]
-        assert splitter.sizes == [
-            round(100 * (chart + 3) / (chart + table)),
-            round(100 * (table - 3) / (chart + table)),
-        ]
+        assert widget.pane_lengths() == [chart - 1, table + 1]
+        await pilot.press("down")
+        await pilot.pause()
+        assert widget.pane_lengths() == [chart, table]
 
 
 @pytest.mark.asyncio
@@ -751,23 +608,6 @@ async def test_a_list_s_records_set_before_the_app_runs_show_once_it_does() -> N
 
 
 @pytest.mark.asyncio
-async def test_tabs_start_on_the_tab_their_view_says_unreported() -> None:
-    view = TabsMainView()
-    view.tabs.current_index = 1  # e.g. by the app's setup, before rendering
-    picks: list[int] = []
-    view.tabs.current_changed.connect(picks.append)
-    app = _app_of(view)
-    tabbed = _widget(view.tabs)
-    assert isinstance(tabbed, ComposeTabbedContent)
-
-    async with app.run_test(size=(80, 24)) as pilot:
-        await pilot.pause()
-
-        assert tabbed.active_pane is _widget(view.tabs.history)
-        assert (view.tabs.current_index, picks) == (1, [])
-
-
-@pytest.mark.asyncio
 async def test_tabs_changed_before_the_app_runs_show_so_once_it_does() -> None:
     view = TabsMainView()
     app = _app_of(view)
@@ -788,35 +628,21 @@ async def test_tabs_changed_before_the_app_runs_show_so_once_it_does() -> None:
 
 
 @pytest.mark.asyncio
-async def test_a_tab_shows_its_badge_after_its_title_in_reverse_colors() -> None:
+async def test_a_tab_s_badge_is_in_reverse_colors() -> None:
     view = TabsMainView()
-    tabs = view.tabs
-    tabs.history.badge = "3"  # before the app runs
     app = _app_of(view)
-    tabbed = _widget(tabs)
+    tabbed = _widget(view.tabs)
     assert isinstance(tabbed, ComposeTabbedContent)
-    history, notes = _widget(tabs.history), _widget(tabs.notes)
+    history = _widget(view.tabs.history)
     assert isinstance(history, TabPane)
-    assert isinstance(notes, TabPane)
-
-    def label(pane: TabPane) -> tuple[str, list[tuple[str, object]]]:
-        content = tabbed.get_tab(pane).label
-        return content.plain, [(content.plain[s.start : s.end], s.style) for s in content.spans]
 
     async with app.run_test(size=(80, 24)) as pilot:
         await pilot.pause()
-        assert label(history) == ("History  3 ", [(" 3 ", "reverse")])
-
-        tabs.history.badge = "12"
-        tabs.history.title = "Changes"
-        tabs.notes.badge = "1"  # a tab not shown yet
+        view.tabs.history.badge = "12"
         await pilot.pause()
-        assert label(history) == ("Changes  12 ", [(" 12 ", "reverse")])
-        assert label(notes) == ("Notes  1 ", [(" 1 ", "reverse")])
-
-        tabs.history.badge = ""
-        await pilot.pause()
-        assert label(history) == ("Changes", [])
+        content = tabbed.get_tab(history).label
+        spans = [(content.plain[span.start : span.end], span.style) for span in content.spans]
+        assert (content.plain, spans) == ("History  12 ", [(" 12 ", "reverse")])
 
 
 @pytest.mark.asyncio
