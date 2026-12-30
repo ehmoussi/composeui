@@ -99,6 +99,18 @@ async def test_a_chart_shows_its_texts_as_they_are(driver: Driver) -> None:
 
 
 @pytest.mark.asyncio
+async def test_an_axis_of_names_shows_its_unit_as_it_is(driver: Driver) -> None:
+    """A single name too, at 0: its place isn't a small number of kilometers."""
+    view = _FanMainView()
+    async with driver.open(view):
+        async with driver.by_code():
+            view.fan.categories = ["Near"]
+            view.fan.x = Axis("Distance", unit="km")
+            view.fan.series = [Series.bars("Trips", [3])]
+        assert driver.axis_titles(view.fan) == ("Distance (km)", "Pressure (kPa)")
+
+
+@pytest.mark.asyncio
 async def test_a_horizontal_chart_keeps_the_titles_and_the_values_of_its_axes(
     driver: Driver,
 ) -> None:
@@ -225,9 +237,7 @@ async def test_a_heatmap_shows_its_titles_and_the_values_of_its_colors(driver: D
         async with driver.by_code():
             view.trips.title = view.trips.legend_title = _PLAIN
             view.trips.x = Axis(_PLAIN)
-            view.trips.grid = HeatmapGrid(
-                [[0, 5, 10]] * 2, columns=["a", "b", "c"], rows=["Mon", "Tue"]
-            )
+            view.trips.grid = HeatmapGrid([[0, 5, 10]], columns=["a", "b", "c"], rows=["Mon"])
         assert driver.figure_title(view.trips) == _PLAIN
         assert driver.axis_titles(view.trips) == (_PLAIN, "Distance (km)")
         assert driver.color_legend(view.trips) == [_PLAIN, "0", "2", "4", "6", "8", "10"]
