@@ -35,8 +35,8 @@ from tests.tabs import TabsMainView
 if TYPE_CHECKING:
     from tests.contracts.driver import Driver
 
-#: a title that a toolkit can read as markup
-_PLAIN_TITLE = "<b>Results</b> [b]and more"
+#: a title that a toolkit can read as markup or as a shortcut's letter
+_PLAIN_TITLE = "<b>R&D</b> [b]& more"
 
 
 @pytest.mark.asyncio
