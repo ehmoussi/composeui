@@ -507,7 +507,7 @@ def test_a_row_opened_on_a_page_older_than_its_selection_s_new_rows_is_the_row_s
 
 
 @pytest.mark.parametrize("mode", list(SelectionMode))
-def test_a_double_click_on_a_row_selects_no_other_row_once_its_first_click_moved_it(
+def test_a_row_clicked_again_before_its_page_shows_it_moved_selects_no_other_row(
     tables: tuple[TestClient, HorizontalMainView], mode: SelectionMode
 ) -> None:
     client, view = tables
@@ -523,8 +523,9 @@ def test_a_double_click_on_a_row_selects_no_other_row_once_its_first_click_moved
 
     table.selection_changed.connect(reverse)
     version = _version(client.get("/").text, f"{table_id}-body")
-    # both clicks leave before the first one's answer shows the new rows
-    for event in ("select", "select", "activate_row"):
+    # a double click, whose second click posts nothing, then a third click, all before an
+    # answer shows the new rows
+    for event in ("select", "activate_row", "select"):
         client.post(
             f"/_composeui/widget/{table_id}", data={"event": event, "row": "0", "version": version}
         )

@@ -18934,6 +18934,43 @@ def test_enter_opens_its_row_in_a_table_selecting_several(browser: Browser) -> N
         expect(harbour).to_have_attribute("aria-selected", "true")
 
 
+def test_a_double_click_selects_its_row_once_in_a_table_selecting_several(
+    browser: Browser,
+) -> None:
+    app = _PlacesApp(selection_mode=SelectionMode.MULTIPLE).create_starlette_app()
+    with _serve(app) as url, browser.new_context(base_url=url) as context:
+        page = context.new_page()
+        page.goto("/")
+        lake, harbour = (
+            page.get_by_role("row").filter(has_text=name) for name in ("Lake", "Harbour")
+        )
+        # the server answers in order: a selection that the second click posted would be handled
+        # once the row is open, or the note's field shown
+        lake.get_by_text("Lake").dblclick()
+        expect(page.locator("footer")).to_have_text("Opened Lake (1)")
+        expect(lake).to_have_attribute("aria-selected", "true")
+        harbour.get_by_role("gridcell").nth(1).dblclick()
+        expect(harbour.get_by_label("Note")).to_be_focused()
+        expect(harbour).to_have_attribute("aria-selected", "true")
+
+
+def test_a_double_click_s_second_click_on_another_row_selects_the_row_that_it_opens(
+    browser: Browser,
+) -> None:
+    app = _PlacesApp(selection_mode=SelectionMode.MULTIPLE).create_starlette_app()
+    with _serve(app) as url, browser.new_context(base_url=url) as context:
+        page = context.new_page()
+        page.goto("/")
+        page.get_by_text("Lake").click()
+        # as when the table moves under the pointer between the two clicks
+        page.get_by_text("Harbour").hover()
+        page.mouse.down(click_count=2)
+        page.mouse.up(click_count=2)
+
+        expect(page.locator("footer")).to_have_text("Opened Harbour (1)")
+        expect(page.locator("tr[aria-selected=true]")).to_have_count(2)
+
+
 @pytest.mark.parametrize("is_large", [False, True])
 def test_shift_selects_a_range_of_rows_by_click_and_by_key_and_no_text(
     browser: Browser, *, is_large: bool
@@ -21244,8 +21281,8 @@ def test_a_double_click_opens_a_row_once_although_an_answer_draws_it_during_the_
             page, held, lambda: expect(page.locator("tr[aria-current=true]")).to_be_visible()
         )
         page.get_by_role("button", name="Keep, 0 kept").click()  # leaves after any other
-        # the second click of the double click selects again, and only a plain row opens at it
-        _wait_for_held(page, held, 4)
+        # the second click of the double click selects nothing, and only a plain row opens at it
+        _wait_for_held(page, held, 3)
 
         events = [json.dumps(route.request.post_data_json) for route in held]
         assert sum("activate_row" in event for event in events) == 1

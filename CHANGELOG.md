@@ -233,6 +233,10 @@ backends' modules included, can change in any release without an entry here.
   unsaved changes were lost.
 - On the web, a field that the server drew again just after the user selected its whole text lost
   the selection: "3" typed over "345" gave "3345". The new text now replaces the old one.
+- In a table that selects several rows, a double click now selects or deselects its row once, as a
+  click does, on the web and in a `TableView` on Textual, as on Qt. Before, its second click undid
+  the first: a double click on a row that was not selected opened it, or showed its cell's field,
+  but left it not selected.
 - On the web, a table's search keeps the text that the user types while the table's rows change,
   such as in a table of measures that the app updates each second. Before, each change of the rows
   erased the keys typed in the last 300 ms.
