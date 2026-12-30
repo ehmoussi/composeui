@@ -317,6 +317,7 @@ print(form.gap.log_message)  # Leave at least 0.5 mm for the air
   message shows while that check gives none.
 - **An empty field** is not refused: add a check for a required one.
 - **A hidden or disabled row** doesn't make the form fail, as the user can't change its value.
+  A hidden row doesn't show its message either.
 - **Outside a form row,** such as in an `IntInputView`, the field shows as invalid without a
   message. Use the row view, such as `FormIntInputView`, to say why.
 - **In a study.** A study saves the value, not the message. A value out of the limits shows its

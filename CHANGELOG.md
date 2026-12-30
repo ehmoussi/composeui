@@ -220,6 +220,8 @@ backends' modules included, can change in any release without an entry here.
   `ToolBar`, do nothing, as on Qt and the web. Before, such a shortcut ran its action. The entries
   of a table's disabled `row_menu` can't be picked either. Ctrl+Q quits the app as before, also
   while its File menu is disabled.
+- On Qt and Textual, a hidden form row or `LogView` no longer shows its message. Before, a check
+  that failed while the row was hidden showed the message alone, without its field.
 - On Qt, a `MeshView` shows the whole mesh when its deformation grows after the user turned it.
   Before, the part that came nearer to the viewer was cut.
 - On the web, a map shows its points and its streets on both sides of the date line. Of two points
