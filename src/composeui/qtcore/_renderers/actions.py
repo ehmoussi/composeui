@@ -39,6 +39,7 @@ from composeui.core.view import (
 from composeui.qtcore._renderers.controls import show_variant
 from composeui.qtcore.qtrenderer import QtWidgetRenderer
 from composeui.qtcore.theme import choose_scheme
+from composeui.qtcore.widgets.qactionmenu import QActionMenu
 from composeui.qtcore.widgets.qplaintext import plain_title, plain_tool_tip
 
 if TYPE_CHECKING:
@@ -226,7 +227,7 @@ class QtMenuRenderer(QtWidgetRenderer[Menu, QMenu]):
     @override
     def render(self) -> None:
         if self._rendered_object is None and self._parent_rendered_object is not None:
-            self._rendered_object = QMenu(self._parent_rendered_object)
+            self._rendered_object = QActionMenu(self._parent_rendered_object)
             for child_view in self._view.children_views:
                 if isinstance(child_view, (ActionView, SeparatorAction)) and isinstance(
                     child_view.renderer, (QtActionRenderer, QtSeparatorRenderer)
@@ -272,7 +273,7 @@ class QtMenuButtonRenderer(QtWidgetRenderer[MenuButtonView, QPushButton]):
     def render(self) -> None:
         if self._rendered_object is None:
             self._rendered_object = button = QPushButton()
-            menu = QMenu(button)
+            menu = QActionMenu(button)
             entries = [
                 child_view.renderer
                 for child_view in self._view.children_views

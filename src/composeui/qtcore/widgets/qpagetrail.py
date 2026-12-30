@@ -17,6 +17,7 @@ from qtpy.QtWidgets import (
 )
 from typing_extensions import override
 
+from composeui.qtcore.widgets.qactionmenu import QActionMenu
 from composeui.qtcore.widgets.qplaintext import plain_title
 
 if TYPE_CHECKING:
@@ -45,7 +46,7 @@ class QPageCrumb(QToolButton):
         #: filled as it opens (`list_pages`); None for a crumb without a list
         self.list_menu: QMenu | None = None
         if has_list:
-            self.list_menu = QMenu(self)
+            self.list_menu = QActionMenu(self)
             # one page shows at a time: a style draws round marks, not check boxes
             self._listed = QActionGroup(self.list_menu)
             self.setMenu(self.list_menu)

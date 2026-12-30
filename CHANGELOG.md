@@ -225,6 +225,8 @@ backends' modules included, can change in any release without an entry here.
 - On Textual, when two actions share a shortcut, the footer names the action that the shortcut
   runs. Before, once a job or an opened study disabled the other action, or its menu, the footer
   could still name that action.
+- On Qt, Escape closes the menu of a table's row while its `row_menu` is disabled, and the menu of a
+  `MenuButtonView` disabled while it is open. Before, only a click outside closed them.
 - On Qt, a `MeshView` shows the whole mesh when its deformation grows after the user turned it.
   Before, the part that came nearer to the viewer was cut.
 - On the web, a map shows its points and its streets on both sides of the date line. Of two points
