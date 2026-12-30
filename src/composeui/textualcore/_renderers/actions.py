@@ -118,8 +118,8 @@ class TextualActionRenderer(_TextualNoopRenderer[ActionView]):
         #: set by the table whose row menu lists the action: no key binding, as on Qt and
         #: the web, else its key would act on the row of the menu opened last
         self.is_row_entry = False
-        #: set by its ribbon: its group, whose hidden or disabled state stops it, its key
-        #: too (its tab is its `menu_button`)
+        #: set by its menu, toolbar or ribbon: the menu, the toolbar or the ribbon's group,
+        #: whose state stops the action, its key too (a ribbon's tab is its `menu_button`)
         self.holders: tuple[View, ...] = ()
         self._refresh_dispatcher.update(
             {
@@ -158,10 +158,15 @@ class TextualActionRenderer(_TextualNoopRenderer[ActionView]):
     def takes_input(self) -> bool:
         """Whether the user may trigger the action: shown and enabled.
 
-        As its ribbon group, if any, and its menu button (or its table), if any. A list
-        opened earlier can still offer an entry hidden since, as its key can.
+        As its menu, its toolbar or its ribbon group, if any, and its menu button (or its
+        table), if any. A list opened earlier can still offer an entry hidden since, as its
+        key can.
         """
-        if not all(view.is_visible and view.is_enabled for view in (self._view, *self.holders)):
+        if not all(
+            # a menu's `is_visible` tells that it is popped up, which Textual never does
+            view.is_enabled and (view.is_visible or isinstance(view, Menu))
+            for view in (self._view, *self.holders)
+        ):
             return False
         button = self.menu_button
         return button is None or (
@@ -270,7 +275,13 @@ class TextualMenuRenderer(_TextualNoopRenderer[Menu]):
     def __init__(self, view: Menu) -> None:
         super().__init__(view)
         # nowhere to show it: its actions are key bindings
-        self._refresh_dispatcher.update({"title": self._noop})
+        self._refresh_dispatcher.update({"title": self._noop, "is_enabled": _refresh_keys_of})
+
+    @override
+    def render(self) -> None:
+        super().render()
+        for action in _actions_of(self._view):
+            action.holders = (self._view,)
 
 
 class TextualThemeMenuRenderer(TextualMenuRenderer):
@@ -394,11 +405,27 @@ class TextualToolBarRenderer(TextualWidgetRenderer[ToolBar, ComposeToolbar]):
 
     def __init__(self, view: ToolBar) -> None:
         super().__init__(view)
-        self._refresh_dispatcher.update({"title": self._noop})
+        self._refresh_dispatcher.update(
+            {
+                "title": self._noop,
+                "is_visible": self._refresh_bar_visible,
+                "is_enabled": self._refresh_bar_enabled,
+            }
+        )
+
+    def _refresh_bar_visible(self, view: ToolBar, bar: ComposeToolbar, value: bool) -> None:
+        self._refresh_visible(view, bar, value)
+        _refresh_keys_of(view)
+
+    def _refresh_bar_enabled(self, view: ToolBar, bar: ComposeToolbar, value: bool) -> None:
+        self._refresh_enabled(view, bar, value)
+        _refresh_keys_of(view)
 
     @override
     def render(self) -> None:
         if self._rendered_object is None:
+            for action in _actions_of(self._view):
+                action.holders = (self._view,)
             widgets: list[Widget] = []
             for child_view in self._view.children_views:
                 if isinstance(child_view, SeparatorAction):
@@ -551,7 +578,10 @@ class _ComposeUIApp(OrderedKeysApp, SharedKeysApp):
     async def action_quit(self) -> None:
         """Quit as the Exit action does, as Textual's Ctrl+Q has priority over its key."""
         if self._view.has_file_menu:
-            self.trigger(self._view.file_menu.exit_app)  # what the app connected to it too
+            exit_app = self._view.file_menu.exit_app
+            # a terminal has no other way to quit: a disabled File menu doesn't stop it
+            if exit_app.is_enabled and exit_app.is_visible:
+                exit_app.triggered.emit()  # what the app connected to it too
         else:
             self._view.ask_discard_changes(self._view.close)  # its jobs canceled, as by Exit
 
@@ -693,15 +723,10 @@ class TextualRibbonGroupRenderer(_TextualNoopRenderer[RibbonGroup]):
         self._refresh_dispatcher.update(
             {
                 "title": self._noop,
-                "is_visible": self._refresh_keys,
-                "is_enabled": self._refresh_keys,
+                "is_visible": _refresh_keys_of,
+                "is_enabled": _refresh_keys_of,
             }
         )
-
-    @staticmethod
-    def _refresh_keys(view: RibbonGroup, _rendered_object: RibbonGroup, _value: bool) -> None:
-        for action in _actions_of(view):
-            action.refresh_key()
 
 
 class TextualRibbonTabRenderer(TextualWidgetRenderer[RibbonTab, ComposeToolbarButton]):
@@ -796,13 +821,19 @@ class TextualRibbonTabRenderer(TextualWidgetRenderer[RibbonTab, ComposeToolbarBu
         rendered_object.label = Content(f"{value} ▾")
 
 
-def _actions_of(group: View) -> list[TextualActionRenderer]:
-    """Get the renderers of a ribbon group's actions."""
+def _actions_of(holder: View) -> list[TextualActionRenderer]:
+    """Get the renderers of the actions of a menu, a toolbar or a ribbon's group."""
     return [
         action.renderer
-        for action in group.children_views
+        for action in holder.children_views
         if isinstance(action.renderer, TextualActionRenderer)
     ]
+
+
+def _refresh_keys_of(holder: View, *_change: object) -> None:
+    """Show in the footer the actions that have the keys of `holder`'s actions now."""
+    for action in _actions_of(holder):
+        action.refresh_key()
 
 
 class TextualRibbonRenderer(TextualWidgetRenderer[Ribbon, ComposeToolbar]):

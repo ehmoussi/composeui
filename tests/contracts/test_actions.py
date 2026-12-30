@@ -196,6 +196,23 @@ async def test_a_checkable_action_reports_the_user_s_pick_not_the_code_s_check(
 
 
 @pytest.mark.asyncio
+async def test_a_disabled_menu_stops_its_actions(driver: Driver) -> None:
+    view = _MenuMainView()
+    menu = view.view_menu
+    refreshed = _count(menu.refresh.triggered)
+
+    async with driver.open(view):
+        async with driver.by_code():
+            menu.is_enabled = False
+        await driver.press_shortcut("Ctrl+r")
+        assert refreshed == []
+        async with driver.by_code():
+            menu.is_enabled = True
+        await driver.press_shortcut("Ctrl+r")
+        assert len(refreshed) == 1
+
+
+@pytest.mark.asyncio
 async def test_the_language_menu_checks_the_language_that_the_user_picks(driver: Driver) -> None:
     view = PipeMainView()
 
@@ -282,6 +299,32 @@ async def test_a_toolbar_shows_its_actions_and_runs_the_one_clicked(driver: Driv
             toolbar.run.is_enabled = True
             toolbar.wrap.is_visible = False
         assert await driver.entries(toolbar) == ["Open a study", SEPARATOR, "Run"]
+
+
+@pytest.mark.asyncio
+async def test_a_disabled_toolbar_disables_its_actions_and_a_hidden_one_shows_none(
+    driver: Driver,
+) -> None:
+    view = ToolBarMainView()
+    toolbar = view.toolbar
+    total = view.router.results.total
+
+    async with driver.open(view):
+        async with driver.by_code():
+            toolbar.is_enabled = False
+        assert await driver.entries(toolbar) == ["Open (off)", SEPARATOR, "Run (off)", "Wrap (off)"]
+        await driver.press_shortcut("Ctrl+r")
+        assert total.text == "Total: 0"
+        async with driver.by_code():
+            toolbar.is_enabled = True
+            toolbar.is_visible = False
+        assert await driver.entries(toolbar) == []
+        await driver.press_shortcut("Ctrl+r")
+        assert total.text == "Total: 0"
+        async with driver.by_code():
+            toolbar.is_visible = True
+        await driver.press_shortcut("Ctrl+r")
+        assert total.text == "Ran"
 
 
 @pytest.mark.asyncio

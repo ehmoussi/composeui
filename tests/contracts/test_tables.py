@@ -160,6 +160,19 @@ async def test_a_row_s_menu_shows_its_entries_as_its_callbacks_set_them_for_the_
 
 
 @pytest.mark.asyncio
+async def test_a_disabled_row_menu_lists_its_entries_disabled(driver: Driver) -> None:
+    main_view = OrderMenusMainView()
+    orders = main_view.orders
+    assert orders.row_menu is not None
+    async with driver.open(main_view):
+        async with driver.by_code():
+            orders.row_menu.is_enabled = False
+        await driver.open_row_menu(orders, 0)
+        entries = [("Open", False), ("Clear the parts", False)]
+        assert driver.menu_entries(orders) == entries
+
+
+@pytest.mark.asyncio
 async def test_a_link_cell_shows_the_page_of_its_row(driver: Driver) -> None:
     main_view = LinksMainView()
     router = main_view.router
