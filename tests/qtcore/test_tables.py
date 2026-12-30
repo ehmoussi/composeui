@@ -472,6 +472,49 @@ def test_a_double_click_on_a_link_clicks_it_once_and_leaves_the_rows(
     assert (clicked, activated, variables.selected_rows) == ([1], [], [0])
 
 
+def test_a_click_released_on_another_row_opens_none_when_its_selection_gives_the_same_rows(
+    qtbot: QtBot,
+) -> None:
+    view = EditableTableMainView()
+    places = view.places
+    places.editable_columns = []
+    places.activates_on_click = True
+    view.render(RendererType.QT)
+    qtbot.addWidget(_widget(view))
+    table = _table(places)
+    activated: list[int] = []
+
+    def give_again(_rows: list[int]) -> None:
+        places.rows = [list(cells) for cells in places.rows]
+
+    places.selection_changed.connect(give_again)
+    places.row_activated.connect(activated.append)
+    first, second = (table.visualRect(table.model().index(row, 0)).center() for row in (0, 1))
+    qtbot.mousePress(table.viewport(), Qt.MouseButton.LeftButton, pos=second)
+    qtbot.mouseRelease(table.viewport(), Qt.MouseButton.LeftButton, pos=first)
+    assert (places.selected_rows, activated) == ([1], [])
+
+
+def test_a_click_opens_its_row_once_when_opening_it_gives_new_rows(qtbot: QtBot) -> None:
+    view = EditableTableMainView()
+    places = view.places
+    places.editable_columns = []
+    places.activates_on_click = True
+    view.render(RendererType.QT)
+    qtbot.addWidget(_widget(view))
+    table = _table(places)
+    activated: list[int] = []
+
+    def open_row(row: int) -> None:
+        activated.append(row)
+        places.rows = [["Harbour", f"Seen {len(activated)}"], places.rows[1]]
+
+    places.row_activated.connect(open_row)
+    second = table.visualRect(table.model().index(1, 0)).center()
+    qtbot.mouseClick(table.viewport(), Qt.MouseButton.LeftButton, pos=second)
+    assert (activated, places.selected_rows) == ([1], [1])
+
+
 def test_the_keys_act_on_the_row_selected_after_a_click_on_another_row_s_button(
     qtbot: QtBot,
 ) -> None:
