@@ -18,6 +18,7 @@ from tests.contracts.webdriver.content import WebContent
 from tests.contracts.webdriver.controls import WebControls
 from tests.contracts.webdriver.dialogs import WebDialogs
 from tests.contracts.webdriver.files import WebFiles
+from tests.contracts.webdriver.forms import WebForms
 from tests.contracts.webdriver.inputs import WebInputs
 from tests.contracts.webdriver.navigation import WebNavigation
 from tests.contracts.webdriver.tables import WebTables
@@ -33,5 +34,6 @@ class WebDriver(
     WebNavigation,
     WebDialogs,
     WebFiles,
+    WebForms,
 ):
     """Works the views of every family."""

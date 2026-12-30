@@ -28,6 +28,8 @@ from tests.contracts.driver.dialogs import VIEWS as DIALOGS
 from tests.contracts.driver.dialogs import DialogsDriver
 from tests.contracts.driver.files import VIEWS as FILES
 from tests.contracts.driver.files import FilesDriver
+from tests.contracts.driver.forms import VIEWS as FORMS
+from tests.contracts.driver.forms import FormsDriver
 from tests.contracts.driver.inputs import VIEWS as INPUTS
 from tests.contracts.driver.inputs import InputsDriver
 from tests.contracts.driver.navigation import VIEWS as NAVIGATION
@@ -50,6 +52,7 @@ WORKED_VIEWS = (
     | DIALOGS
     | ACTIONS
     | FILES
+    | FORMS
 )
 
 #: the keys of the views that the test running has worked, for its note (`worked_views.py`)
@@ -68,6 +71,7 @@ class Driver(
     DialogsDriver,
     ActionsDriver,
     FilesDriver,
+    FormsDriver,
     Protocol,
 ):
     """Shows a main view on one backend and works its views as the user does."""

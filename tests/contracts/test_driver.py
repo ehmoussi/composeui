@@ -35,12 +35,9 @@ VIEWS_LEFT = frozenset(
         "theme_menu",
         # actions
         "dialog_button",
-        # forms and dialogs
+        # dialogs
         "dialog",
-        "form",
         "form_dialog",
-        "form_label",
-        "group_form",
         # content
         "console",
         "drawing",
