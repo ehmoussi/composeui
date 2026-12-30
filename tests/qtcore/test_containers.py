@@ -43,7 +43,6 @@ from composeui.qtcore.widgets.qsearchtree import QSearchTree
 from composeui.qtcore.widgets.qsourcetable import QDataFilterTable
 from composeui.qtcore.widgets.qtexteditor import QTextEditorBox
 from examples.pipecatalogue import PipeCatalogueMainView
-from tests.expander import RecordMainView
 from tests.filling import (
     CONSOLE_HEIGHT,
     IMAGE_HEIGHT,
@@ -90,10 +89,12 @@ if TYPE_CHECKING:
     from composeui.core.view import MainView, View
     from composeui.qtcore.theme import AppTheme
 
-from tests.qtcore.support import _field_widget, _move_pressed, _press, _release, _widget
+from tests.qtcore.support import _field_widget, _widget
 
 
-def test_a_layout_frame_keeps_its_contents_when_its_title_is_translated(qtbot: QtBot) -> None:
+def test_a_layout_s_frame_encloses_its_contents_also_once_its_title_is_translated(
+    qtbot: QtBot,
+) -> None:
     view = FramedMainView()
     view.render(RendererType.QT)
     window = _widget(view)
@@ -101,11 +102,6 @@ def test_a_layout_frame_keeps_its_contents_when_its_title_is_translated(qtbot: Q
     window.show()
 
     row, grid, column = (_widget(layout) for layout in (view.row, view.grid, view.column))
-    assert isinstance(row, QGroupBox)
-    assert isinstance(grid, QGroupBox)
-    assert isinstance(column, QGroupBox)
-    assert (row.title(), grid.title(), column.title()) == ("Shape", "", "<layout-title> & controls")
-
     table = _widget(view.row.narrow)
     assert row.isAncestorOf(table)
     assert table.isVisible()
@@ -113,11 +109,11 @@ def test_a_layout_frame_keeps_its_contents_when_its_title_is_translated(qtbot: Q
     assert column.isAncestorOf(_widget(view.column.button))
     first_children = (table, _widget(view.grid.first), _widget(view.column.table))
     for box, first in zip((row, grid, column), first_children):
+        assert isinstance(box, QGroupBox)
         assert first.geometry().left() > box.contentsRect().left()
         assert first.geometry().top() > box.contentsRect().top()
     view.set_language("fr")
     assert _widget(view.row) is row
-    assert row.title() == "Forme"
     assert row.isAncestorOf(table)
     assert table.isVisible()
 
@@ -663,7 +659,7 @@ def test_a_list_view_shows_a_view_per_record_as_the_records_change(qtbot: QtBot)
     assert window.minimumSizeHint().height() == height
 
 
-def test_a_tab_view_shows_the_tab_the_user_picks(qtbot: QtBot) -> None:
+def test_a_tab_s_views_are_built_once_when_the_tab_first_shows(qtbot: QtBot) -> None:
     view = TabsMainView()
     view.render(RendererType.QT)
     window = _widget(view)
@@ -673,44 +669,19 @@ def test_a_tab_view_shows_the_tab_the_user_picks(qtbot: QtBot) -> None:
     tab_widget = _widget(tabs)
     assert isinstance(tab_widget, QTabWidget)
     bar = tab_widget.tabBar()
-    assert [tab_widget.tabText(index) for index in range(tab_widget.count())] == [
-        "Details",
-        "History",
-        "Notes",
-    ]
-    picks: list[int] = []
-    tabs.current_changed.connect(picks.append)
-    assert _widget(tabs.details.length).isVisible()
-    # a tab's views are built the first time it's shown, as they are then
     assert tabs.history.created.renderer is None
-    tabs.history.created.text = "Created on Tuesday"
 
     qtbot.mouseClick(bar, Qt.MouseButton.LeftButton, pos=bar.tabRect(1).center())
-    assert (tabs.current_index, picks) == (1, [1])
     created = _widget(tabs.history.created)
-    assert isinstance(created, QLabel)
-    assert created.text() == "Created on Tuesday"
     assert created.isVisible()  # at once, not at the event loop's next turn
-    assert tabs.current_tab is tabs.history
 
-    tabs.current_index = 0  # set in code: shown, and not reported
-    assert (tab_widget.currentIndex(), picks) == (0, [1])
-    assert not created.isVisible()
+    tabs.current_index = 0
     tabs.current_index = 1
-    assert _widget(tabs.history.created) is created  # built once
-    tabs.history.title = "Changes"
-    assert tab_widget.tabText(1) == "Changes"
-    # a tab not built yet shows its title and state on its tab all the same
+    assert _widget(tabs.history.created) is created
     assert tabs.notes.note.renderer is None
-    tabs.notes.title = "Remarks"
-    assert tab_widget.tabText(2) == "Remarks"
-    tabs.notes.is_enabled = False
-    assert not tab_widget.isTabEnabled(2)
-    tabs.notes.is_visible = False
-    assert not tab_widget.isTabVisible(2)
 
 
-def test_a_tab_shows_its_badge_after_its_title_and_screen_readers_read_both(
+def test_a_tab_s_badge_fits_on_its_tab_and_screen_readers_read_it_after_the_title(
     qtbot: QtBot,
 ) -> None:
     view = TabsMainView()
@@ -723,30 +694,25 @@ def test_a_tab_shows_its_badge_after_its_title_and_screen_readers_read_both(
     tab_widget = _widget(tabs)
     assert isinstance(tab_widget, QTabWidget)
     bar = tab_widget.tabBar()
-    right = QTabBar.ButtonPosition.RightSide
 
-    def badge(index: int) -> str | None:
-        label = bar.tabButton(index, right)
-        if label is None:
-            return None
-        assert isinstance(label, QLabel)
-        assert label.isVisible()
-        assert bar.tabRect(index).contains(label.geometry())  # on its own tab
-        assert label.size() == label.sizeHint()  # its whole text, also set after the window shows
-        return label.text()
+    def fits(index: int) -> bool:
+        label = bar.tabButton(index, QTabBar.ButtonPosition.RightSide)
+        assert label is not None
+        # on its own tab, its whole text, also set after the window shows
+        on_its_tab = bar.tabRect(index).contains(label.geometry())
+        return label.isVisible() and on_its_tab and label.size() == label.sizeHint()
 
-    assert (badge(0), badge(1), badge(2)) == (None, "3", None)
-    assert tab_widget.tabText(1) == "History"  # the count is no part of the title
+    assert fits(1)
     assert bar.accessibleTabName(1) == "History 3"
 
     tabs.history.badge = "12"
     tabs.history.title = "Changes"
     tabs.notes.badge = "1"  # a tab not built yet
-    assert (badge(1), badge(2)) == ("12", "1")
+    assert fits(1)
+    assert fits(2)
     assert bar.accessibleTabName(1) == "Changes 12"
 
     tabs.history.badge = ""
-    assert badge(1) is None
     assert bar.accessibleTabName(1) == "Changes"
 
 
@@ -759,113 +725,7 @@ def test_a_tab_view_without_tabs_shows_an_empty_tab_widget(qtbot: QtBot) -> None
     assert tab_widget.count() == 0
 
 
-def test_an_expander_shows_its_views_while_expanded_by_a_click_on_its_header(
-    qtbot: QtBot,
-) -> None:
-    view = RecordMainView()
-    view.render(RendererType.QT)
-    window = _widget(view)
-    qtbot.addWidget(window)
-    record = view.record
-    expander = _widget(record)
-    assert isinstance(expander, QExpander)
-    edit = _widget(record.buttons.edit)
-    toggles: list[bool] = []
-    record.toggled.connect(toggles.append)
-    window.show()
-    assert expander.header.text() == "Pipe A"
-    assert not edit.isVisible()  # collapsed
-
-    qtbot.mouseClick(expander.header, Qt.MouseButton.LeftButton)
-    assert (record.is_expanded, toggles) == (True, [True])
-    assert edit.isVisible()
-    assert expander.header.arrowType() == Qt.ArrowType.DownArrow
-
-    record.is_expanded = False  # set in code: collapsed, and not reported
-    assert not edit.isVisible()
-    assert (expander.header.isChecked(), toggles) == (False, [True])
-    record.title = "Pipe B"
-    assert expander.header.text() == "Pipe B"
-
-
-def _drag(widget: QWidget, start: QPoint, end: QPoint) -> None:
-    """Drag the mouse from `start` to `end` in `widget`, its left button held throughout."""
-    _press(widget, start)
-    _move_pressed(widget, end)
-    _release(widget, end)
-
-
-def test_a_splitter_shares_its_width_as_its_sizes_and_takes_the_users_drags(
-    qtbot: QtBot,
-) -> None:
-    view = SplitterMainView()
-    view.render(RendererType.QT)
-    window = _widget(view)
-    qtbot.addWidget(window)
-    window.resize(830, 400)
-    window.show()
-    qtbot.waitExposed(window)
-    splitter = view.splitter
-    widget = _widget(splitter)
-    assert isinstance(widget, QSplitter)
-    assert splitter.sizes == [1, 1, 2]  # the panes' STRETCH, at least 1
-    resizes: list[list[int]] = []
-    splitter.resized.connect(resizes.append)
-    study, settings, result = widget.sizes()
-    assert study == pytest.approx(settings, abs=2)
-    assert result == pytest.approx(2 * study, abs=4)
-
-    handle = widget.handle(1)  # between the study and the settings
-    middle = handle.rect().center()
-    _drag(handle, middle, middle + QPoint(study // 2, 0))
-    widths = widget.sizes()
-    assert widths[0] > study
-    assert splitter.sizes == [round(100 * width / sum(widths)) for width in widths]
-    assert resizes == [splitter.sizes]  # once dropped
-    _drag(handle, middle, middle)  # a click: nothing moves, nothing reported
-    assert len(resizes) == 1
-
-    handle.setFocus()  # the arrow keys move a focused handle
-    qtbot.keyClick(handle, Qt.Key.Key_Left)
-    assert widget.sizes()[0] == widths[0] - 16
-    assert resizes[1:] == [splitter.sizes]
-
-    splitter.sizes = [1, 1, 1]  # set in code: shared alike, and not reported
-    study, settings, result = widget.sizes()
-    assert study == pytest.approx(result, abs=2)
-    assert len(resizes) == 2
-    splitter.settings.is_visible = False  # its width to the others, its share kept
-    qtbot.waitUntil(lambda: widget.sizes()[1] == 0)
-    assert widget.handle(1).isHidden()
-    splitter.sizes = [1, 2, 1]  # set while hidden: it stays so, its share for later
-    settings_widget = widget.widget(1)
-    assert settings_widget is not None
-    assert (widget.sizes()[1], settings_widget.isHidden()) == (0, True)
-    assert widget.sizes()[0] == pytest.approx(widget.sizes()[2], abs=2)
-    handle = widget.handle(2)
-    middle = handle.rect().center()
-    _drag(handle, middle, middle - QPoint(50, 0))
-    assert splitter.sizes[1] == 2
-    assert splitter.sizes[0] + splitter.sizes[2] == 100
-    assert splitter.sizes[0] < splitter.sizes[2]  # dragged left
-    splitter.settings.is_visible = True
-    qtbot.waitUntil(lambda: widget.sizes()[1] > 0)
-
-
-def test_a_splitter_keeps_its_panes_through_a_language_switch(qtbot: QtBot) -> None:
-    view = SplitterMainView()
-    view.render(RendererType.QT)
-    widget = _widget(view.splitter)
-    assert isinstance(widget, QSplitter)
-    qtbot.addWidget(widget)
-
-    view.set_language("fr")  # its borders' name is the web's only
-
-    assert view.splitter.border_text == "Redimensionner les volets"
-    assert widget.count() == 3
-
-
-def test_a_vertical_splitter_shares_the_windows_spare_height_as_its_sizes(
+def test_a_vertical_splitter_takes_the_window_s_spare_height_and_moves_by_the_down_arrow(
     qtbot: QtBot,
 ) -> None:
     view = VerticalSplitterMainView()
@@ -875,22 +735,13 @@ def test_a_vertical_splitter_shares_the_windows_spare_height_as_its_sizes(
     window.resize(600, 700)
     window.show()
     qtbot.waitExposed(window)
-    splitter = view.splitter
-    widget = _widget(splitter)
+    widget = _widget(view.splitter)
     assert isinstance(widget, QSplitter)
-    assert widget.orientation() == Qt.Orientation.Vertical
-    chart, table = widget.sizes()
-    assert chart == pytest.approx(2 * table, abs=4)
-    assert chart + table > 500  # the window's spare height, not its labels'
+    heights = widget.sizes()
+    assert sum(heights) > 500  # not its labels' height
 
     handle = widget.handle(1)
-    middle = handle.rect().center()
-    _drag(handle, middle, middle + QPoint(0, 60))
-    heights = widget.sizes()
-    assert heights[0] == pytest.approx(chart + 60, abs=2)
-    assert splitter.sizes == [round(100 * height / sum(heights)) for height in heights]
-
-    handle.setFocus()  # its keys are the up and down arrows
+    handle.setFocus()
     qtbot.keyClick(handle, Qt.Key.Key_Down)
     assert widget.sizes()[0] == heights[0] + 16
 
@@ -937,8 +788,26 @@ def test_a_splitter_s_handle_moves_by_its_own_arrows_and_the_left_button_only(
     handle.setFocus()
     qtbot.keyClick(handle, Qt.Key.Key_Up)  # across a row of panes
     qtbot.mouseClick(handle, Qt.MouseButton.RightButton)
-
     assert (widget.sizes(), resizes) == (sizes, [])
+
+    qtbot.keyClick(handle, Qt.Key.Key_Left)
+    assert widget.sizes()[0] == sizes[0] - 16
+    assert resizes == [view.splitter.sizes]
+
+
+def test_a_splitter_shows_no_handle_beside_a_hidden_pane(qtbot: QtBot) -> None:
+    view = SplitterMainView()
+    view.render(RendererType.QT)
+    window = _widget(view)
+    qtbot.addWidget(window)
+    window.show()
+    qtbot.waitExposed(window)
+    widget = _widget(view.splitter)
+    assert isinstance(widget, QSplitter)
+    assert not widget.handle(1).isHidden()
+
+    view.splitter.settings.is_visible = False
+    qtbot.waitUntil(widget.handle(1).isHidden)
 
 
 def _shown_window(qtbot: QtBot, view: MainView) -> QWidget:

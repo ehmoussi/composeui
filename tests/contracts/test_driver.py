@@ -42,15 +42,8 @@ VIEWS_LEFT = frozenset(
         "ribbon",
         "ribbon_group",
         "ribbon_tab",
-        # containers
-        "expander",
-        "grid",
-        "horizontal",
+        # the line between two groups of entries of a menu or a toolbar
         "separator",
-        "splitter",
-        "tab_page",
-        "tabs",
-        "vertical",
         # forms and dialogs
         "dialog",
         "form",
