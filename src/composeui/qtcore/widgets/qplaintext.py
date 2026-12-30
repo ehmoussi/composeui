@@ -10,6 +10,7 @@ A label of a pyqtgraph plot, such as its title, always reads HTML: `plain_html` 
 from __future__ import annotations
 
 import html
+import re
 
 from qtpy.QtCore import Qt
 from qtpy.QtWidgets import QLabel
@@ -41,7 +42,9 @@ def plain_html(text: str) -> str:
 
     The titles, the axes' titles and the legend's names of a plot of pyqtgraph are such labels.
     """
-    return html.escape(text, quote=False)
+    # HTML shows one space for several, and none at an end
+    spaced = re.sub(r"^ +| +$| {2,}", lambda run: "\u00a0" * len(run[0]), text)
+    return html.escape(spaced, quote=False)
 
 
 def plain_tool_tip(text: str) -> str:

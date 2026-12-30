@@ -216,7 +216,7 @@ backends' modules included, can change in any release without an entry here.
   `ActionView` still gives it its keys. A text "&File" shows its `&` too, and makes no Alt+F.
 - On Qt, a `ChartView` and a `HeatmapView` show their title, and the titles and units of their axes,
   as they are. A `ChartView` shows the names of its series so too. Before, "a <b> c" lost its "<b>":
-  Qt took it for HTML.
+  Qt took it for HTML. Several spaces in a row showed as one.
 - The saved image of a chart, a pie chart or a heatmap shows a `$` in its texts as it is. Before,
   "US$ against CA$" showed "againstCA" as a formula, and a text such as "$\frac$" raised
   `ValueError`. The legend of the image also names a series or a slice whose name

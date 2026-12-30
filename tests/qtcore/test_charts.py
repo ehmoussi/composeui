@@ -132,6 +132,13 @@ def _chart_scene(chart: pg.PlotWidget) -> pg.GraphicsScene:
     return scene
 
 
+def test_a_chart_s_title_keeps_the_spaces_that_html_would_drop(qtbot: QtBot) -> None:
+    view, chart = _rendered_chart(qtbot)
+    view.chart.title = "  Fan  2   <b>  "
+    title = _plot_item(chart).titleLabel.item
+    assert title.toPlainText() == "  Fan  2   <b>  "
+
+
 def test_the_chart_draws_each_series_by_its_own_x_with_a_gap_for_a_missing_value(
     qtbot: QtBot,
 ) -> None:
