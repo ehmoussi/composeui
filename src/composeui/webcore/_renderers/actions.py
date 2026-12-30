@@ -401,7 +401,7 @@ class WebActionRenderer(WebRenderer[ActionView]):
             root_attributes=self._root_attributes(oob=oob), style=style
         )
         label = Html('{}<span class="toolbar-label">{}</span>').format(icon, text)
-        if not view.is_enabled:
+        if not self.is_enabled:  # its menu too
             return Html('<button {} type="button" disabled>{}</button>').format(attributes, label)
         key = Html(' data-shortcut="{}"').format(shortcut[1]) if shortcut else ""
         return self._active_html(attributes, label, key)
