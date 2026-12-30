@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import gc
-import json
 import sys
 import weakref
 from typing import TYPE_CHECKING
@@ -18,7 +17,6 @@ pytest.importorskip("httpx2" if sys.version_info >= (3, 11) else "httpx")
 from composeui.core.registry import RendererType
 from composeui.core.view import (
     ContentDialogView,
-    DialogKind,
     DialogView,
     InputView,
     MainView,
@@ -874,41 +872,6 @@ def test_disabling_a_page_disables_its_dialog_drawn_apart_from_it(
     # a stale page's answer is ignored, as a disabled dialog's own
     client.post(f"/_composeui/widget/{dialog_id}", data={"event": "accept"})
     assert dialog.is_visible
-
-
-@pytest.mark.parametrize(
-    ("kind", "is_destructive", "focused", "accept_class"),
-    [
-        (DialogKind.CONFIRM, True, "reject", "btn-error"),
-        (DialogKind.CONFIRM, False, "accept", "btn-primary"),
-        (DialogKind.MESSAGE, True, "accept", "btn-primary"),  # its only button
-    ],
-)
-def test_a_destructive_confirmation_focuses_its_rejecting_button_on_the_web(
-    notes: tuple[TestClient, _NoteMainView],
-    kind: DialogKind,
-    *,
-    is_destructive: bool,
-    focused: str,
-    accept_class: str,
-) -> None:
-    """Enter presses the focused button: a destructive confirmation's mustn't accept."""
-    client, main_view = notes
-    dialog = main_view.pages.note.note
-    dialog.kind = kind
-    dialog.is_destructive = is_destructive
-    dialog.open()
-
-    element = _element(client.get("/inputs").text, _widget_id(dialog.renderer))
-    buttons = {
-        json.loads(attributes["hx-vals"] or "")["event"]: attributes
-        for tag, attributes in element.descendants
-        if tag == "button"
-    }
-    assert [event for event, attributes in buttons.items() if "autofocus" in attributes] == [
-        focused
-    ]
-    assert accept_class in (buttons["accept"]["class"] or "").split()
 
 
 @pytest.mark.parametrize("question", ["replace_file", "discard_changes"])

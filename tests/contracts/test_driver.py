@@ -33,11 +33,6 @@ VIEWS_LEFT = frozenset(
         "sidebar",
         # on the web, the browser alone applies the user's choice, from the header's own menu
         "theme_menu",
-        # actions
-        "dialog_button",
-        # dialogs
-        "dialog",
-        "form_dialog",
         # content
         "console",
         "drawing",
