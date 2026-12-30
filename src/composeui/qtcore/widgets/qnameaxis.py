@@ -33,8 +33,22 @@ class NameAxis(pg.AxisItem):  # type: ignore[misc,no-any-unimported]
     def set_names(self, names: Sequence[str]) -> None:
         """Show `names`, or numbers without any."""
         self.prepareGeometryChange()  # its room depends on them: Qt clears the old one
-        self._names = names
+        had_names, self._names = len(self._names) > 0, names
         self.setTicks(None)  # draws the axis again
+        if had_names != (len(names) > 0):
+            self.updateAutoSIPrefix()
+
+    @override
+    def updateAutoSIPrefix(self) -> None:
+        """Write the unit in the multiple that suits the numbers, or as it is with names.
+
+        pyqtgraph would pick it by the names' indexes: "(mkm)" for a single one, at 0.
+        """
+        if len(self._names) == 0:
+            super().updateAutoSIPrefix()
+            return
+        self.autoSIPrefixScale, self.labelUnitPrefix = 1.0, ""
+        self._updateLabel()
 
     @override
     def boundingRect(self) -> QRectF:
