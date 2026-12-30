@@ -132,6 +132,13 @@ class Renderer(Generic[TView, TObject], metaclass=_RendererMeta):
         """Check if the attribute has an associated refresh function."""
         return attr_name in self._shared_handlers
 
+    def follow_use(self) -> None:
+        """Follow a new `is_visible` or `is_enabled` of the view, which holds it now.
+
+        For what reads the views again: `refresh_attribute` shows a value before the view
+        holds it, and the main thread can read the view between the two.
+        """
+
     def is_updating_state(self) -> bool:
         return self._is_updating_state
 
@@ -252,6 +259,10 @@ class RendererContainer(Generic[TView]):
     def __init__(self, view: TView, renderers: Mapping[str, Renderer[TView, Any]]) -> None:
         self._view = view
         self._renderers = dict(renderers)
+
+    def follow_use(self) -> None:
+        for renderer in self._renderers.values():
+            renderer.follow_use()
 
     def is_updating_state(self) -> bool:
         return any(r.is_updating_state() for r in self._renderers.values())

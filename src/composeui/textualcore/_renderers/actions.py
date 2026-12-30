@@ -217,7 +217,6 @@ class TextualActionRenderer(_TextualNoopRenderer[ActionView]):
             _call_on_app_thread(_app_of(button), lambda: setattr(button, "display", value))
         if self.entry_changed is not None:
             self.entry_changed("is_visible", value)
-        self.refresh_key()
 
     def _refresh_section(self, _view: ActionView, _rendered_object: ActionView, value: str) -> None:
         # the toolbar shows no section
@@ -230,6 +229,9 @@ class TextualActionRenderer(_TextualNoopRenderer[ActionView]):
         if self.button is not None:
             button = self.button
             _call_on_app_thread(_app_of(button), lambda: setattr(button, "disabled", not value))
+
+    @override
+    def follow_use(self) -> None:
         self.refresh_key()
 
     def refresh_key(self) -> None:
@@ -277,13 +279,17 @@ class TextualMenuRenderer(_TextualNoopRenderer[Menu]):
     def __init__(self, view: Menu) -> None:
         super().__init__(view)
         # nowhere to show it: its actions are key bindings
-        self._refresh_dispatcher.update({"title": self._noop, "is_enabled": _refresh_keys_of})
+        self._refresh_dispatcher.update({"title": self._noop})
 
     @override
     def render(self) -> None:
         super().render()
         for action in _actions_of(self._view):
             action.holders = (self._view,)
+
+    @override
+    def follow_use(self) -> None:
+        _refresh_keys_of(self._view)
 
 
 class TextualThemeMenuRenderer(TextualMenuRenderer):
@@ -407,21 +413,11 @@ class TextualToolBarRenderer(TextualWidgetRenderer[ToolBar, ComposeToolbar]):
 
     def __init__(self, view: ToolBar) -> None:
         super().__init__(view)
-        self._refresh_dispatcher.update(
-            {
-                "title": self._noop,
-                "is_visible": self._refresh_bar_visible,
-                "is_enabled": self._refresh_bar_enabled,
-            }
-        )
+        self._refresh_dispatcher.update({"title": self._noop})
 
-    def _refresh_bar_visible(self, view: ToolBar, bar: ComposeToolbar, value: bool) -> None:
-        self._refresh_visible(view, bar, value)
-        _refresh_keys_of(view)
-
-    def _refresh_bar_enabled(self, view: ToolBar, bar: ComposeToolbar, value: bool) -> None:
-        self._refresh_enabled(view, bar, value)
-        _refresh_keys_of(view)
+    @override
+    def follow_use(self) -> None:
+        _refresh_keys_of(self._view)
 
     @override
     def render(self) -> None:
@@ -634,7 +630,7 @@ class _ComposeUIApp(OrderedKeysApp, SharedKeysApp):
 
     @override
     def refresh_shared_keys(self) -> None:
-        # later: a view stores a new value after its renderer showed it
+        # later: the footer is made again once for the changes that the same code makes
         self.call_later(self._show_shared_keys)
 
     def _show_shared_keys(self) -> None:
@@ -724,13 +720,11 @@ class TextualRibbonGroupRenderer(_TextualNoopRenderer[RibbonGroup]):
 
     def __init__(self, view: RibbonGroup) -> None:
         super().__init__(view)
-        self._refresh_dispatcher.update(
-            {
-                "title": self._noop,
-                "is_visible": _refresh_keys_of,
-                "is_enabled": _refresh_keys_of,
-            }
-        )
+        self._refresh_dispatcher.update({"title": self._noop})
+
+    @override
+    def follow_use(self) -> None:
+        _refresh_keys_of(self._view)
 
 
 class TextualRibbonTabRenderer(TextualWidgetRenderer[RibbonTab, ComposeToolbarButton]):
@@ -834,7 +828,7 @@ def _actions_of(holder: View) -> list[TextualActionRenderer]:
     ]
 
 
-def _refresh_keys_of(holder: View, *_change: object) -> None:
+def _refresh_keys_of(holder: View) -> None:
     """Show in the footer the actions that have the keys of `holder`'s actions now."""
     for action in _actions_of(holder):
         action.refresh_key()

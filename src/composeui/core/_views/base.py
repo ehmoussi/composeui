@@ -204,10 +204,12 @@ def notify_renderer(instance: View, attribute: Any, value: Any) -> Any:
 
 
 def _follow_use(view: View, attribute: attrs.Attribute[Any], value: Any) -> Any:
-    """Tell a view, and those in it, that the user can use it or no longer; the last hook."""
+    """Tell a view, those in it and its renderer that the user can use it or not; the last hook."""
     if attribute.name in ("is_visible", "is_enabled") and getattr(view, attribute.name) != value:
         set_value(view, attribute.name, value)
         view._change_use(is_usable=view.is_visible and view.is_enabled)  # noqa: SLF001 (the hook of its field)
+        if view.renderer is not None:
+            view.renderer.follow_use()
     return value
 
 
