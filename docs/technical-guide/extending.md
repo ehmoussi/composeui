@@ -91,14 +91,14 @@ Qt and Textual widgets, and how a package outside ComposeUI adds a widget.
 3. Add tests for each backend that exercise the real rendered widgets. Put them in the module
    of the widget's family in `tests/qtcore/`, `tests/textualcore/` and `tests/webcore/`. See
    [Where a test goes](development.md#where-a-test-goes). For example,
-   `test_label_renderer_pushes_view_state_to_the_widget`
-   in [`tests/qtcore/test_content.py`](../../tests/qtcore/test_content.py) checks that changing
-   the view updates the widget. A rule that every backend follows, such as "a field reports the
-   user's text, not the text code sets", goes once in `tests/contracts/` instead. For a new view,
-   add an action that works it to the module of its family in `tests/contracts/driver/`, its key
-   to that module's `VIEWS`, and the action to each backend's driver.
-   `tests/contracts/test_driver.py` fails for a view in no `VIEWS`. A run of all the shared tests
-   fails for a view in a `VIEWS` that no test works (`tests/contracts/worked_views.py`).
+   `test_a_label_s_role_sets_its_look_and_body_takes_it_back` in
+   [`tests/qtcore/test_content.py`](../../tests/qtcore/test_content.py) checks that changing a
+   label's `role` changes the widget's font and color. A rule that every backend follows, such as "a
+   field reports the user's text, not the text code sets", goes once in `tests/contracts/` instead.
+   For a new view, add an action that works it to the module of its family in
+   `tests/contracts/driver/`, its key to that module's `VIEWS`, and the action to each backend's
+   driver. `tests/contracts/test_driver.py` fails for a view in no `VIEWS`. A run of all the shared
+   tests fails for a view in a `VIEWS` that no test works (`tests/contracts/worked_views.py`).
    A new family needs a module in each package, and its class among the bases of the drivers.
 4. Document the widget in its page of [Widgets](../widgets.md), or of the
    [user guide](../user-guide.md) when a page there owns its topic: the form and its basic fields,

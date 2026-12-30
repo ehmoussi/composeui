@@ -6,8 +6,7 @@ from typing import TYPE_CHECKING, Optional
 
 from composeui.core.view import LogType
 from tests.contracts.support import row_part
-from tests.contracts.webdriver.base import WebBase, _view_id
-from tests.contracts.webdriver.containers import _Part, _TreeReader
+from tests.contracts.webdriver.base import WebBase, _Part, _TreeReader, _view_id
 from tests.webcore.support import _element
 
 if TYPE_CHECKING:

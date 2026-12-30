@@ -33,15 +33,6 @@ VIEWS_LEFT = frozenset(
         "sidebar",
         # on the web, the browser alone applies the user's choice, from the header's own menu
         "theme_menu",
-        # content
-        "console",
-        "drawing",
-        "image",
-        "label",
-        "list",
-        "markdown",
-        "metric",
-        "progress_bar",
         # charts, maps and meshes
         "chart",
         "color_legend",

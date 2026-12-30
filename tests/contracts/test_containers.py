@@ -1,4 +1,4 @@
-"""The rules of the tabs, expanders, splitters and layouts on every backend."""
+"""The rules of the tabs, expanders, splitters, lists and layouts on every backend."""
 
 from __future__ import annotations
 
@@ -7,15 +7,18 @@ from typing import TYPE_CHECKING, Union
 
 import attrs
 import pytest
+from typing_extensions import override
 
 from composeui.core.view import (
     STRETCH,
     Align,
+    CheckBoxView,
     ExpanderView,
     Frame,
     GridView,
     HorizontalView,
     LabelView,
+    ListView,
     MainView,
     T,
     TabPage,
@@ -26,6 +29,7 @@ from composeui.core.view import (
     grid_cell,
 )
 from tests.expander import RecordMainView
+from tests.listview import PIPES, Pipe, PipesMainView
 from tests.splitter import (
     SplitterMainView,
     VerticalSplitterMainView,
@@ -477,3 +481,81 @@ async def test_a_disabled_layout_disables_the_views_in_it_at_any_depth(driver: D
         await driver.click_tab(study.tabs, "Second")
         await driver.click_expander(study.notes)
         assert (study.tabs.current_index, study.notes.is_expanded) == (1, True)
+
+
+@define_view
+class _TaskRow(HorizontalView):
+    name: LabelView = child(LabelView)
+    done: CheckBoxView = child(CheckBoxView, text="Done")
+
+
+@define_view
+class _TaskList(ListView[str]):
+    """Tasks, each with a box that the user checks to take it off the list."""
+
+    @override
+    def build_item(self, item: str) -> _TaskRow:
+        row = _TaskRow()
+        row.name.text = item
+        row.done.toggled.connect(lambda: self._take_off(item))
+        return row
+
+    def _take_off(self, name: str) -> None:
+        self.items = [item for item in self.items if item != name]
+
+
+@define_view
+class _TasksMainView(MainView):
+    tasks: _TaskList = child(_TaskList)
+
+
+@pytest.mark.asyncio
+async def test_a_list_shows_a_view_per_record_in_order_as_the_records_change(
+    driver: Driver,
+) -> None:
+    view = _TasksMainView()
+    tasks = view.tasks
+    tasks.items = ["Weld"]  # before the window shows, as at startup
+
+    async with driver.open(view):
+        assert driver.shown_lines(tasks) == [["Weld"]]
+
+        async with driver.by_code():
+            tasks.items = ["Cut", "Weld", "Paint"]
+        assert driver.shown_lines(tasks) == [["Cut"], ["Weld"], ["Paint"]]
+        async with driver.by_code():
+            tasks.items = ["Paint", "Weld", "Cut"]
+        assert driver.shown_lines(tasks) == [["Paint"], ["Weld"], ["Cut"]]
+
+        # the user works a view built since the window shows
+        paint = tasks.item_views[0]
+        assert isinstance(paint, _TaskRow)
+        await driver.toggle(paint.done)
+        assert driver.shown_lines(tasks) == [["Weld"], ["Cut"]]
+
+        async with driver.by_code():
+            tasks.items = []
+        assert driver.shown_lines(tasks) == []
+        async with driver.by_code():
+            tasks.items = ["Paint"]
+        assert driver.shown_lines(tasks) == [["Paint"]]
+
+
+@pytest.mark.asyncio
+async def test_a_record_changed_in_a_list_shows_it_in_the_view_that_the_user_opened(
+    driver: Driver,
+) -> None:
+    view = PipesMainView()
+    pipes = view.pipes
+    pipes.items = PIPES
+
+    async with driver.open(view):
+        main_line = pipes.item_views[0]
+        assert isinstance(main_line, ExpanderView)
+        await driver.click_expander(main_line)
+        assert driver.shown_lines(pipes) == [["Length: 12 m"]]
+
+        async with driver.by_code():
+            pipes.items = [Pipe("Feed", 1), Pipe("Main line", 15), Pipe("Return", 3)]
+        assert driver.expander_title(main_line) == ("Main line", True)
+        assert driver.shown_lines(pipes) == [["Length: 15 m"]]

@@ -13,7 +13,6 @@ from rich.text import Text
 from textual.widgets import (
     Button,
     Checkbox,
-    ProgressBar,
 )
 
 from composeui.core.registry import RendererType
@@ -246,33 +245,6 @@ async def test_the_switch_s_knob_moves_to_the_right_when_it_turns_on() -> None:
         live.is_checked = False
         await pilot.pause()
         assert knob() == off
-
-
-@pytest.mark.asyncio
-async def test_the_progress_bar_follows_its_view() -> None:
-    view = PagesMainView()
-    view.render(RendererType.TEXTUAL)
-    assert isinstance(view.renderer, TextualMainRenderer)
-    app = view.renderer.app
-    assert app is not None
-    progress = view.router.results.progress
-    assert isinstance(progress.renderer, TextualWidgetRenderer)
-    bar = progress.renderer.widget
-    assert isinstance(bar, ProgressBar)
-
-    async with app.run_test() as pilot:
-        await pilot.pause()
-        assert (bar.progress, bar.total) == (0, 100)
-        progress.value = 40
-        progress.maximum = 200
-        await pilot.pause()
-        assert (bar.progress, bar.total) == (40, 200)
-        progress.value = 250
-        await pilot.pause()
-        assert bar.progress == 200  # full, not past its end
-        progress.maximum = None
-        await pilot.pause()
-        assert bar.percentage is None  # Textual's bar for a task of unknown length
 
 
 @pytest.mark.asyncio

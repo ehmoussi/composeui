@@ -6,8 +6,7 @@ import json
 from typing import TYPE_CHECKING, Optional
 
 from tests.contracts.webdriver.actions import WebActions
-from tests.contracts.webdriver.base import _view_id
-from tests.contracts.webdriver.containers import _Part, _TreeReader
+from tests.contracts.webdriver.base import _Part, _TreeReader, _view_id
 
 if TYPE_CHECKING:
     from composeui.core.view import DialogView, OkCancelDialogView, View

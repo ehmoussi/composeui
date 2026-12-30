@@ -7,7 +7,6 @@ import pytest
 pytest.importorskip("textual")
 pytest.importorskip("textual_fspicker")
 
-import asyncio
 import io
 import os
 import sys
@@ -16,7 +15,6 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 import attrs
-import numpy as np
 from attrs import Factory
 from PIL import Image as PILImage
 from textual import events
@@ -34,7 +32,6 @@ from textual_fspicker import FileSave
 from composeui.core.registry import RendererType
 from composeui.core.view import (
     FILL,
-    Better,
     ButtonView,
     ImageView,
     LabelView,
@@ -50,16 +47,11 @@ from composeui.textualcore.widgets import composeimage
 from composeui.textualcore.widgets.composeconsole import ComposeConsoleBox
 from composeui.textualcore.widgets.composeimage import ComposeImage
 from composeui.textualcore.widgets.composemarkdown import ComposeMarkdown
-from composeui.textualcore.widgets.composemetric import ComposeMetric
 from composeui.textualcore.widgets.composestatusbar import ComposeStatusBar
 from tests.console import (
-    FIVES,
     MAX_LINES,
-    ColoredRunMainView,
     EnlargeRunMainView,
-    FilteredRunMainView,
     RunMainView,
-    is_step_of_five,
 )
 from tests.markdown import CAPPED_HELP_HEIGHT, HelpMainView, LongHelpMainView
 from tests.metrics import JobsMainView
@@ -67,7 +59,6 @@ from tests.notifications import runs_main_view
 from tests.pipeform import PipeMainView
 
 if TYPE_CHECKING:
-    from textual.message import Message
     from textual.pilot import Pilot
     from textual.widget import Widget
 
@@ -190,65 +181,15 @@ async def test_a_system_notification_sent_before_the_app_runs_shows_once_it_runs
 
 
 @pytest.mark.asyncio
-async def test_a_metric_shows_its_change_as_a_badge_colored_by_its_better_way() -> None:
+async def test_metrics_stand_side_by_side_in_their_row() -> None:
     view = JobsMainView()
-    view.summary.running.delta_format = ".1f"
-    view.render(RendererType.TEXTUAL)
-    assert isinstance(view.renderer, TextualMainRenderer)
-    app = view.renderer.app
-    assert app is not None
-    running, failed = view.summary.running.renderer, view.summary.failed.renderer
-    assert isinstance(running, TextualWidgetRenderer)
-    assert isinstance(failed, TextualWidgetRenderer)
-    running_metric, failed_metric = running.widget, failed.widget
-    assert isinstance(running_metric, ComposeMetric)
-    assert isinstance(failed_metric, ComposeMetric)
+    app = _app_of(view)
 
     async with app.run_test(size=(120, 40)) as pilot:
         await pilot.pause()
-        assert str(running_metric.value.render()) == "3"
-        assert str(running_metric.badge.render()) == "↑ 2.0 since yesterday"
-        assert not failed_metric.badge.display  # no change given
-        # side by side in their row
-        assert failed_metric.region.x > running_metric.region.x
-        rise = running_metric.badge.styles.color
-
-        view.summary.running.delta = -2
-        view.summary.failed.delta = 0
-        await pilot.pause()
-        assert str(running_metric.badge.render()) == "↓ 2.0 since yesterday"
-        assert running_metric.badge.styles.color != rise
-        assert failed_metric.badge.display
-
-        view.summary.running.delta_format = ".2f"
-        await pilot.pause()
-        assert str(running_metric.badge.render()) == "↓ 2.00 since yesterday"
-        view.summary.running.delta_text = ""
-        view.summary.failed.delta = None
-        view.summary.failed.delta_format = ".1f"
-        await pilot.pause()
-        assert str(running_metric.badge.render()) == "↓ 2.00"
-        assert not failed_metric.badge.display
-
-        fall = running_metric.badge.styles.color
-        rise_from_pandas: Any = np.float64(1.5)  # numpy 2.0's stubs don't make it a float
-        view.summary.running.delta = rise_from_pandas
-        await pilot.pause()
-        assert str(running_metric.badge.render()) == "↑ 1.50"
-
-        # more jobs running is worse: the rise turns red, the color of a fall
-        view.summary.running.better = Better.LOWER
-        await pilot.pause()
-        assert running_metric.badge.styles.color == fall
-        # its next changes keep the way: a fall turns green
-        view.summary.running.delta = -2
-        view.summary.running.delta_text = "today"
-        await pilot.pause()
-        assert str(running_metric.badge.render()) == "↓ 2.00 today"
-        assert running_metric.badge.styles.color == rise
-        view.summary.running.better = Better.NEITHER
-        await pilot.pause()
-        assert running_metric.badge.styles.color not in (rise, fall)
+        running, failed = _widget(view.summary.running), _widget(view.summary.failed)
+        assert failed.region.x > running.region.x
+        assert failed.region.y == running.region.y
 
 
 def _shown_blocks(markdown: Markdown) -> list[tuple[str, str]]:
@@ -261,42 +202,20 @@ def _shown_blocks(markdown: Markdown) -> list[tuple[str, str]]:
 
 
 @pytest.mark.asyncio
-async def test_the_markdown_shows_its_text_formatted() -> None:
+async def test_a_markdown_text_set_twice_in_a_row_shows_only_the_last_one_once() -> None:
     view = HelpMainView()
-    view.render(RendererType.TEXTUAL)
-    assert isinstance(view.renderer, TextualMainRenderer)
-    app = view.renderer.app
-    assert app is not None
-    assert isinstance(view.help.renderer, TextualWidgetRenderer)
-    markdown = view.help.renderer.widget
+    app = _app_of(view)
+    markdown = _widget(view.help)
     assert isinstance(markdown, Markdown)
 
-    expected = [
-        ("MarkdownH1", "# Help\n"),
-        ("MarkdownBulletList", "- Open a study\n- Run it\n"),
-    ]
-    rendered = asyncio.Event()
-
-    def document_updated(message: Message) -> None:
-        if (
-            isinstance(message, Markdown.TableOfContentsUpdated)
-            and message.markdown is markdown
-            and _shown_blocks(markdown) == expected
-        ):
-            rendered.set()
-
-    async with app.run_test(message_hook=document_updated):
-        await asyncio.wait_for(rendered.wait(), timeout=5)
-        assert _shown_blocks(markdown) == expected
-        # set twice in a row: only the last text shows, once
-        expected = [
-            ("MarkdownH2", "## Results\n"),
-            ("MarkdownParagraph", "All done."),
-        ]
-        rendered.clear()
+    async with app.run_test() as pilot:
+        await _wait_until(pilot, lambda: len(_shown_blocks(markdown)) == 2)
         view.help.text = "## Results"
         view.help.text = "## Results\n\nAll done."
-        await asyncio.wait_for(rendered.wait(), timeout=5)
+        expected = [("MarkdownH2", "## Results\n"), ("MarkdownParagraph", "All done.")]
+        await _wait_until(pilot, lambda: _shown_blocks(markdown) == expected)
+        await app.workers.wait_for_complete()
+        await pilot.pause()
         assert _shown_blocks(markdown) == expected
 
 
@@ -586,43 +505,7 @@ async def test_a_console_shows_a_line_marked_across_its_width_and_stops_followin
 
 
 @pytest.mark.asyncio
-async def test_a_console_shows_its_ansi_colors_and_drops_them_when_asked() -> None:
-    view = ColoredRunMainView()
-    app = _app_of(view)
-    box = _widget(view.output)
-    assert isinstance(box, ComposeConsoleBox)
-    console = box.log_view
-
-    def look(y: int, x: int) -> tuple[str | None, str | None, bool]:
-        """Get a cell's color, background and weight, as drawn."""
-        for segment in console.render_line(y - int(console.scroll_y)):
-            if x < len(segment.text):
-                style = segment.style
-                assert style is not None
-                color = None if style.color is None else style.color.name
-                background = None if style.bgcolor is None else style.bgcolor.name
-                return color, background, bool(style.bold)
-            x -= len(segment.text)
-        return None, None, False
-
-    async with app.run_test(size=(100, 30)) as pilot:
-        await pilot.pause()
-        assert list(console.lines) == ["ERROR <x> bg", "green"]
-        plain = look(0, 4)  # "R", after the reset
-        assert look(0, 0)[::2] == ("#cd3131", True)
-        assert look(0, 10)[1] == "#0dbc79"
-        assert look(1, 0)[0] == "#0dbc79"
-        view.more.clicked.emit()  # the green line ends, a plain one comes
-        await pilot.pause()
-        assert (look(1, 6)[0], look(2, 0)) == ("#2472c8", plain)  # blue
-
-        view.output.ansi_colors = False
-        await pilot.pause()
-        assert [look(y, 0) for y in range(3)] == [plain] * 3
-
-
-@pytest.mark.asyncio
-async def test_a_console_s_key_copies_its_whole_text() -> None:
+async def test_a_console_s_key_copies_the_lines_it_shows() -> None:
     view = RunMainView()
     app = _app_of(view)
     box = _widget(view.output)
@@ -640,72 +523,17 @@ async def test_a_console_s_key_copies_its_whole_text() -> None:
         await pilot.pause()
         assert app.clipboard == "Ready <ok>\nProgress 50%"
 
-
-@pytest.mark.asyncio
-async def test_a_console_shows_the_lines_its_filter_shows_and_marks_them_once_shown() -> None:
-    view = FilteredRunMainView()
-    app = _app_of(view)
-    box = _widget(view.output)
-    assert isinstance(box, ComposeConsoleBox)
-    console = box.log_view
-
-    async with app.run_test(size=(100, 70)) as pilot:  # taller than the lines shown
-
-        def marked() -> list[str]:
-            """Get the lines drawn in the color of an error."""
-            error = app.theme_variables["error-muted"].lower()
-            return [
-                strip.text.rstrip()
-                for strip in map(console.render_line, range(console.size.height))
-                if any(
-                    s.style is not None
-                    and s.style.bgcolor is not None
-                    and s.style.bgcolor.name == error
-                    for s in strip
-                )
-            ]
-
-        view.run.clicked.emit()  # Ready, Step 1 to Step 30, then Progress 100%, hidden
-        await pilot.pause()
-        assert list(console.lines) == [*FIVES, ""]
-        view.show_hidden.clicked.emit()
-        await pilot.pause()
-        assert marked() == []
-        # Step 5 and Step 10 go with the oldest lines, the next run's steps of five come
-        view.run.clicked.emit()
-        await pilot.pause()
-        fives = [f"Step {step}" for step in range(15, 61, 5)]
-        assert list(console.lines) == [*fives, ""]
-        console.focus()
+        view.output.line_filter = lambda line: line.startswith("Progress")
         await pilot.press("c")
         await pilot.pause()
-        assert app.clipboard == "\n".join([*fives, ""])
-
-        view.all_lines.clicked.emit()
-        await pilot.pause()
-        assert "\n".join(console.lines) == view.output.text
-        assert marked() == ["Step 24"]
-
-        # the line being written, marked, then hidden as it ends: the next line isn't marked
-        view.output.line_filter = is_step_of_five
-        view.output.append("\nStep 65")
-        view.output.show_line(view.output.line_count, LogType.ERROR)
-        await pilot.pause()
-        assert marked() == ["Step 65"]
-        view.output.append(" failed\nStep 70\n")
-        await pilot.pause()
-        assert list(console.lines)[-3:] == ["Step 60", "Step 70", ""]
-        assert marked() == []
-        view.output.max_lines = 3  # Progress 100%, Step 65 failed and Step 70 kept
-        await pilot.pause()
-        assert list(console.lines) == ["Step 70", ""]
+        assert app.clipboard == "Progress 50%"
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("is_cancelled", [False, True])
-async def test_a_console_s_key_saves_its_text_where_the_user_picks(
-    tmp_path: Path, *, is_cancelled: bool
+async def test_a_console_s_key_asks_where_to_save_and_saves_nothing_once_canceled(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    monkeypatch.chdir(tmp_path)  # where the dialog opens
     view = RunMainView()
     app = _app_of(view)
     box = _widget(view.output)
@@ -721,14 +549,12 @@ async def test_a_console_s_key_saves_its_text_where_the_user_picks(
         await pilot.press("s")
         await pilot.pause()
         assert isinstance(app.screen, FileSave)
-        # as the dialog's Save button does, or Cancel
-        app.screen.dismiss(None if is_cancelled else tmp_path / "run.log")
+        app.screen.dismiss(None)  # as the dialog's Cancel button does
         await pilot.pause()
+        assert not isinstance(app.screen, FileSave)
 
-    if is_cancelled:
-        assert _names(tmp_path) == []
-    else:
-        assert (tmp_path / "run.log").read_text(encoding="utf-8") == "Ready <ok>\n"
+    assert _names(tmp_path) == []
+    assert view.status_bar.message == ""
 
 
 @define_view
