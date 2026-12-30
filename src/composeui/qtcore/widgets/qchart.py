@@ -490,20 +490,11 @@ class _ChartAxis(NameAxis):
     def tickStrings(
         self, values: list[float], scale: float, spacing: float
     ) -> list[str] | list[str | None]:
-        if len(self._names) > 0:
+        if len(self._names) > 0 or not self.logMode:
             return super().tickStrings(values, scale, spacing)
-        # in the unit that pyqtgraph scaled, such as ms or kHz
-        if self.logMode:
-            # rounded, as the log and back aren't exact: 9.00000000000001e-8
-            numbers = [float(f"{10.0**value:.12g}") * scale for value in values]
-            return ChartView.number_texts(numbers, is_log=True)
-        # with the end of the range: pyqtgraph asks for the texts of each level of ticks apart,
-        # and a level's largest number alone could write one level with powers of 10, not another
-        largest = max(abs(end) for end in self.range) * scale
-        texts = ChartView.number_texts(
-            [*(value * scale for value in values), largest], is_log=False
-        )
-        return texts[:-1]
+        # rounded, as the log and back aren't exact: 9.00000000000001e-8
+        numbers = [float(f"{10.0**value:.12g}") for value in values]
+        return ChartView.number_texts(numbers, is_log=True)
 
 
 class QChart(pg.PlotWidget):  # type: ignore[misc]

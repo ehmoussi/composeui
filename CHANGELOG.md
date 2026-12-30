@@ -221,8 +221,12 @@ backends' modules included, can change in any release without an entry here.
   "US$ against CA$" showed "againstCA" as a formula, and a text such as "$\frac$" raised
   `ValueError`. The legend of the image also names a series or a slice whose name
   starts with "_".
-- On Qt, the unit of a `ChartView`'s or a `HeatmapView`'s axis of names shows as the app gives it.
-  Before, an axis with one name could show "(mkm)" for "(km)".
+- On Qt, an axis of a `ChartView` or a `HeatmapView` shows its unit as the app gives it, and its
+  numbers in that unit, as Textual and the web do. Before, Qt scaled both by thousands: 5,000 m²
+  showed as 5 "(km²)", and 40,000 kPa as 40 "(kkPa)". An axis in seconds no longer switches to ms.
+  Where long numbers along the bottom would touch, Qt writes one in 2 or more. A heatmap writes its
+  numbers in full too: 1,000,000,000, not "1e+09".
+  A log axis without a unit no longer shows a factor in its label, such as "(x1e+09)".
 - On the web, the New, Open and Save buttons of a disabled File menu show as disabled. Before, they
   looked enabled, and a click on one did nothing.
 - On Textual, the shortcuts of the actions of a disabled `Menu` do nothing, as on Qt and the web.

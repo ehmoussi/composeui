@@ -30,7 +30,8 @@ the power of 10 under the lowest one or from lower, so that it shows too: from 1
 is 100. When `minimum` is the value of the lowest bar, that bar has no height.
 
 An axis of numbers writes them in full, up to 15 significant digits, such as 0.25 or
-100,000,000,000. A number nearer to 0 than 0.001, or from 1e12, gets a power of 10, such as
+100,000,000,000. The numbers stay in the axis' unit: 5,000 m² shows as 5,000, with "(m²)" in the
+label. A number nearer to 0 than 0.001, or from 1e12, gets a power of 10, such as
 `1e-8`. A log axis decides for each number apart. A linear axis writes all its numbers with a
 power of 10, or none, so that they compare at a glance.
 
@@ -46,10 +47,10 @@ The backends differ in these points:
   along the bottom would touch, the web labels one tick in 2 or more.
 - **Qt and Textual** write the numbers in English, such as 1,000.25. When a log axis has too many
   digits, they keep 1, 2 and 5, then the powers of 10 alone, then one power in several.
-- **Qt** keeps pyqtgraph's ticks on a linear axis. On an axis with a unit, pyqtgraph writes the
-  numbers in a multiple of the unit, such as ms or kHz. On a linear axis with a title but no
-  unit, it puts a factor for large or small numbers in the title, such as "(x1e+09)". A linear
+- **Qt** keeps pyqtgraph's ticks on a linear axis. On a linear axis with a title but no unit,
+  pyqtgraph puts a factor for large or small numbers in the title, such as "(x1e+09)". A linear
   axis decides between numbers in full and powers of 10 by the end of the range that it shows.
+  Where the numbers along the bottom would touch, it writes one in 2 or more.
 - **Textual** gives an axis as many ticks as its size leaves room for. Horizontal bars at numbers,
   and horizontal histograms, write the numbers where they stand with up to 6 significant digits.
 
