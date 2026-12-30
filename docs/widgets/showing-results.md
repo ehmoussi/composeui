@@ -103,7 +103,7 @@ process, use a [console](text-editor-and-console.md#console).
 
 A `MarkdownView` shows read-only Markdown `text`, for example a help page or the summary of
 a report. Its links open in the browser. The view never reads raw HTML in the text as
-markup: Qt and the web show it as text, and Textual leaves out its tags.
+markup: it shows it as text.
 
 ![A Markdown heading and two list items render as formatted text](../images/widgets/MarkdownView-web.png)
 
