@@ -358,7 +358,7 @@ class TextualRouterRenderer(TextualWidgetRenderer[Router, ContentSwitcher]):
                 for page in self._view.pages:
                     assert isinstance(page.action.renderer, TextualActionRenderer)
                     # its key works while the page around the router shows, as on Qt
-                    page.action.renderer.menu_button = self._rendered_object
+                    page.action.renderer.shown_by = self._rendered_object
 
     def make_bars(self) -> list[Widget]:
         """Get the entries of the routers inside the pages, to dock below the toolbars."""

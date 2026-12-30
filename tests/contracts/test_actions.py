@@ -14,6 +14,8 @@ from composeui.core.view import (
     HorizontalView,
     MainView,
     Menu,
+    ToolBar,
+    VerticalView,
     child,
     define_view,
 )
@@ -325,6 +327,42 @@ async def test_a_disabled_toolbar_disables_its_actions_and_a_hidden_one_shows_no
             toolbar.is_visible = True
         await driver.press_shortcut("Ctrl+r")
         assert total.text == "Ran"
+
+
+@define_view
+class _RunBar(ToolBar):
+    run: ActionView = child(ActionView, text="Run", shortcut="Ctrl+r")
+
+
+@define_view
+class _Panel(VerticalView):
+    bar: _RunBar = child(_RunBar)
+
+
+@define_view
+class _PanelMainView(MainView):
+    panel: _Panel = child(_Panel)
+
+
+@pytest.mark.asyncio
+async def test_a_toolbar_s_shortcuts_work_only_while_the_container_around_it_lets_them(
+    driver: Driver,
+) -> None:
+    view = _PanelMainView()
+    panel = view.panel
+    ran = _count(panel.bar.run.triggered)
+
+    async with driver.open(view):
+        for field in ("is_enabled", "is_visible"):
+            async with driver.by_code():
+                ran.clear()
+                setattr(panel, field, False)
+            await driver.press_shortcut("Ctrl+r")
+            assert ran == []
+            async with driver.by_code():
+                setattr(panel, field, True)
+            await driver.press_shortcut("Ctrl+r")
+            assert len(ran) == 1
 
 
 @pytest.mark.asyncio

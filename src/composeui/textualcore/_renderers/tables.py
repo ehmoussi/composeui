@@ -410,7 +410,7 @@ class TextualTableRenderer(TextualWidgetRenderer[TableViewLike, ComposeFilterTab
             for entry in [] if menu is None else menu.children_views:
                 if isinstance(entry.renderer, TextualActionRenderer):
                     # picked only while the table is enabled and shown
-                    entry.renderer.menu_button = table
+                    entry.renderer.shown_by = table
                     entry.renderer.is_row_entry = True
             table.widget_of = self._cell_widget
             bar.check = self._view.filter_error
