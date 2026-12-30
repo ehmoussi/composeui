@@ -12,12 +12,12 @@ the page's scripts do is for `tests/test_browser.py`.
 
 from __future__ import annotations
 
-from tests.contracts.webdriver.actions import WebActions
 from tests.contracts.webdriver.choices import WebChoices
 from tests.contracts.webdriver.containers import WebContainers
 from tests.contracts.webdriver.content import WebContent
 from tests.contracts.webdriver.controls import WebControls
 from tests.contracts.webdriver.dialogs import WebDialogs
+from tests.contracts.webdriver.files import WebFiles
 from tests.contracts.webdriver.inputs import WebInputs
 from tests.contracts.webdriver.navigation import WebNavigation
 from tests.contracts.webdriver.tables import WebTables
@@ -32,6 +32,6 @@ class WebDriver(
     WebContent,
     WebNavigation,
     WebDialogs,
-    WebActions,
+    WebFiles,
 ):
     """Works the views of every family."""
