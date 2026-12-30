@@ -18,6 +18,7 @@ from qtpy.QtWidgets import (
     QLineEdit,
     QMainWindow,
     QMenu,
+    QPushButton,
     QTabWidget,
     QToolBar,
     QToolButton,
@@ -30,6 +31,7 @@ from composeui.qtcore._renderers.actions import QtActionRenderer
 from composeui.qtcore.qtrenderer import QtWidgetRenderer
 from composeui.qtcore.widgets.qpageentry import QPageEntry
 from tests.markdown import HelpMainView, HelpViewerMainView
+from tests.menubutton import MenuButtonMainView
 from tests.pages import (
     InputsPage,
 )
@@ -332,3 +334,19 @@ def test_exit_closes_the_window(qtbot: QtBot) -> None:
     view.file_menu.exit_app.triggered.emit()
 
     assert not window.isVisible()
+
+
+def test_escape_closes_the_menu_of_a_button_disabled_while_it_is_open(qtbot: QtBot) -> None:
+    view = MenuButtonMainView()
+    view.render(RendererType.QT)
+    window = _widget(view)
+    qtbot.addWidget(window)
+    window.show()
+    qtbot.waitExposed(window)
+    (button,) = [b for b in window.findChildren(QPushButton) if b.menu() is not None]
+    menu = button.menu()
+    menu.popup(button.mapToGlobal(button.rect().bottomLeft()))
+    qtbot.waitUntil(menu.isVisible)
+    view.actions.is_enabled = False
+    qtbot.keyClick(menu.windowHandle(), Qt.Key.Key_Escape)
+    qtbot.waitUntil(lambda: not menu.isVisible())

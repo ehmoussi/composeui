@@ -10,7 +10,6 @@ from qtpy.QtWidgets import (
     QCheckBox,
     QFrame,
     QLineEdit,
-    QMenu,
     QPushButton,
     QScrollArea,
     QSizePolicy,
@@ -20,6 +19,7 @@ from qtpy.QtWidgets import (
 )
 from typing_extensions import override
 
+from composeui.qtcore.widgets.qactionmenu import QActionMenu
 from composeui.qtcore.widgets.qflowlayout import QFlowLayout
 from composeui.qtcore.widgets.qplaintext import plain_title
 
@@ -207,7 +207,7 @@ class QMultiComboBox(QPushButton):
         super().__init__(*args, **kwargs)
         self.check_list = QCheckList()
         self.check_list.setContentsMargins(6, 6, 6, 6)
-        self._menu = menu = QMenu(self)
+        self._menu = menu = QActionMenu(self)
         action = QWidgetAction(menu)
         action.setDefaultWidget(self.check_list)
         menu.addAction(action)

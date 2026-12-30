@@ -2233,6 +2233,30 @@ def test_a_right_click_on_a_row_pops_its_menu_up_under_the_pointer(qtbot: QtBot)
     assert menu.geometry().topLeft() == point
 
 
+def test_escape_closes_a_row_s_menu_also_while_it_is_disabled(qtbot: QtBot) -> None:
+    view = OrderMenusMainView()
+    view.render(RendererType.QT)
+    window = _widget(view)
+    qtbot.addWidget(window)
+    window.show()
+    qtbot.waitExposed(window)
+    table = _table(view.orders)
+    (menu,) = table.findChildren(QMenu)
+    point = table.visualRect(table.model().index(0, 1)).center()
+
+    for is_enabled in (True, False):
+        view.orders.order_menu.is_enabled = is_enabled
+        QApplication.sendEvent(
+            table.viewport(),
+            QContextMenuEvent(
+                QContextMenuEvent.Reason.Mouse, point, table.viewport().mapToGlobal(point)
+            ),
+        )
+        qtbot.waitUntil(menu.isVisible)
+        qtbot.keyClick(menu.windowHandle(), Qt.Key.Key_Escape)
+        qtbot.waitUntil(lambda: not menu.isVisible())
+
+
 def test_a_table_scrolls_its_rows_under_its_max_height_until_enlarged(qtbot: QtBot) -> None:
     view = CappedTableMainView()
     view.render(RendererType.QT)
