@@ -73,6 +73,8 @@ class QtWidgetRenderer(Renderer[TView, TWidget]):
     #: whether it draws a part of a form row other than its field, such as its label: the
     #: row's `tooltip` is its field's
     _is_row_part: ClassVar[bool] = False
+    #: whether it's showing a value that code set: what its widgets report then isn't the user's
+    shows_code: bool = False
     #: whether the widget has shown the view's values, once at least (`refresh`)
     _is_shown = False
 
@@ -134,10 +136,12 @@ class QtWidgetRenderer(Renderer[TView, TWidget]):
     def _connect(self, signal: SignalInstance, *methods: Callable[..., object]) -> None:
         """Call `methods`, in order, on each emit of `signal`, a signal of this renderer's widget.
 
-        All the methods of a signal in one call: a slot each would take longer to make.
+        All the methods of a signal in one call: a slot each would take longer to make. They don't
+        hear a widget inside this renderer's report a value that code sets: `refresh` and
+        `refresh_attribute` block the signals of the widget itself only.
         """
         assert self._rendered_object is not None  # it holds the slot
-        connect_slot(signal, self._rendered_object, *methods)
+        connect_slot(signal, self._rendered_object, *methods, renderer=self)
 
     def _relay(self, signal: Signal[Unpack[_Ts]], qt_signal: SignalInstance) -> None:
         """Call the callbacks of the view's `signal` on each emit of the widget's `qt_signal`."""
@@ -159,11 +163,13 @@ class QtWidgetRenderer(Renderer[TView, TWidget]):
         if self._rendered_object is None:
             raise NoRenderedObjectError
         self._is_shown = True
+        was_showing, self.shows_code = self.shows_code, True
         was_blocked = self._rendered_object.blockSignals(True)  # noqa: FBT003 (Qt's API)
         try:
             super().refresh()
         finally:
             self._rendered_object.blockSignals(was_blocked)
+            self.shows_code = was_showing
 
     @override
     def refresh_attribute(self, attr_name: str, value: Any) -> None:
@@ -179,11 +185,14 @@ class QtWidgetRenderer(Renderer[TView, TWidget]):
             with ending_edits():
                 super().refresh_attribute(attr_name, value)
             return
+        # a widget inside this one that the user is in reports the end of its edit too
+        was_showing, self.shows_code = self.shows_code, attr_name not in USE_FIELDS
         was_blocked = self._rendered_object.blockSignals(True)  # noqa: FBT003 (Qt's API)
         try:
             super().refresh_attribute(attr_name, value)
         finally:
             self._rendered_object.blockSignals(was_blocked)
+            self.shows_code = was_showing
 
     @staticmethod
     def _refresh_visible(_view: TView, renderer_object: TWidget, value: bool) -> None:

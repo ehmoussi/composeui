@@ -419,14 +419,17 @@ files, and delete `js/vendor/`.
   methods of one signal to one `_connect`, in order:
   `self._connect(widget.toggled, self._update_checked, self._view.toggled.call_callbacks)`.
   A widget's own slots are methods of a `QObject`, and need no `QtSlot`.
-- A view's signals report the user's changes only, so a renderer shows a value set by code
-  without the widget reporting it. `refresh_attribute` blocks the signals of the widget on Qt, and
-  the messages that its class and its bases define on Textual. It doesn't block those of a child
-  widget, such as the line edit of a date field, nor a composeui `Signal` of the widget. For these,
-  block the child in the handler (`QSignalBlocker`, or the child's `prevent(...)`), or remember the
-  text set, as `ComposeTextArea.set_text` does, so that the widget reports only another text.
-  Textual blocks nothing for `is_enabled` and `is_visible`, nor does Qt for the widget that the user
-  is in: a field disabled as the user types reports the end of the edit.
+- A view's signals report the user's changes only, so a renderer shows a value set by code without
+  the widget reporting it. `refresh_attribute` blocks the signals of the widget on Qt, and the
+  messages that its class and its bases define on Textual. What a child widget reports meanwhile,
+  such as the line edit of a date field, doesn't reach the methods given to `_connect` on Qt: use
+  `connect_slot` for a signal that the code's values change too, such as the matches of a search. On
+  Textual, only a renderer outside ComposeUI blocks the messages of the widgets inside its own: a
+  page of ComposeUI can hold a thousand, to walk at each change. In ComposeUI's renderers, block the
+  child in the handler (its `prevent(...)`), or remember the text set, as `ComposeTextArea.set_text`
+  does, so that the widget reports only another text. A composeui `Signal` is never blocked. Textual
+  blocks nothing for `is_enabled` and `is_visible`, nor does Qt for the widget that the user is in:
+  a field disabled as the user types reports the end of the edit.
 - Set a view's field without its hooks with `set_value` (`core/reactivity.py`) only, never with
   `object.__setattr__` or the view's `__dict__`: a write that `watch_writes` doesn't hear leaves a
   saved [study](../user-guide/core-concepts.md#studies) with unsaved changes after a callback that

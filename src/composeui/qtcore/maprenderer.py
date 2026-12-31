@@ -16,6 +16,7 @@ from composeui.core._views.graphics import (
 from composeui.core.renderer import ViewLike
 from composeui.core.view import MapPoint, MapView
 from composeui.qtcore.qtrenderer import _QWIDGETSIZE_MAX, QtWidgetRenderer
+from composeui.qtcore.qtslot import connect_slot
 from composeui.qtcore.widgets.qmap import QMap
 
 if TYPE_CHECKING:
@@ -96,7 +97,7 @@ class QtMapRenderer(QtWidgetRenderer[MapViewLike, QMap]):
             widget = self._rendered_object = QMap(self._view.user_agent, self._view.background)
             self._connect(widget.viewport_moved, self._viewport_moved)
             self._connect(widget.clicked, self._clicked)
-            self._connect(widget.map.resized, self._resize)
+            connect_slot(widget.map.resized, widget.map, self._resize)  # by the code's height too
             self._connect(widget.left_component, self._configure_late)
             self.refresh()
 

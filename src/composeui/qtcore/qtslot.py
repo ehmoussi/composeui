@@ -17,6 +17,10 @@ if TYPE_CHECKING:
     from collections.abc import Callable, Generator
 
     from qtpy.QtCore import SignalInstance
+    from typing_extensions import Protocol
+
+    class ShowsCode(Protocol):
+        shows_code: bool
 
 
 class QtSlot(QObject):
@@ -39,14 +43,23 @@ class QtSlot(QObject):
     ends_edits: ClassVar[bool] = False
     _is_running = False
 
-    def __init__(self, parent: QObject, methods: tuple[Callable[..., object], ...]) -> None:
+    def __init__(
+        self,
+        parent: QObject,
+        methods: tuple[Callable[..., object], ...],
+        renderer: ShowsCode | None = None,
+    ) -> None:
         super().__init__(parent)
+        self._renderer = None if renderer is None else weakref.ref(renderer)
         self._methods = [
             (weakref.WeakMethod(method), _method_positional_count(method.__func__))  # type: ignore[attr-defined]
             for method in methods
         ]
 
     def call(self, *args: object) -> None:
+        renderer = None if self._renderer is None else self._renderer()
+        if renderer is not None and renderer.shows_code:
+            return
         if self._is_running and QtSlot.ends_edits:
             return  # a callback of this end of an edit disables the field: it's told already
         was_running, self._is_running = self._is_running, True
@@ -78,13 +91,18 @@ def ending_edits() -> Generator[None]:
         QtSlot.ends_edits = ended
 
 
-def connect_slot(signal: SignalInstance, parent: QObject, *methods: Callable[..., object]) -> None:
+def connect_slot(
+    signal: SignalInstance,
+    parent: QObject,
+    *methods: Callable[..., object],
+    renderer: ShowsCode | None = None,
+) -> None:
     """Call the bound `methods`, in order, on each emit of `signal`, while `parent` lives.
 
     `parent` holds the slot: without it, the slot would be collected, and its connection
-    gone.
+    gone. With `renderer`, not while it shows a value that code set.
     """
-    signal.connect(QtSlot(parent, methods).call)
+    signal.connect(QtSlot(parent, methods, renderer).call)
 
 
 @functools.cache

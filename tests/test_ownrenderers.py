@@ -7,7 +7,7 @@ import subprocess
 import sys
 import types
 from pathlib import Path
-from typing import TYPE_CHECKING, ClassVar, Optional
+from typing import TYPE_CHECKING, Any, ClassVar, Optional, Union
 
 import attrs
 import pytest
@@ -29,6 +29,7 @@ if TYPE_CHECKING:
     from collections.abc import Iterator
 
     from pytestqt.qtbot import QtBot
+    from textual.app import ComposeResult
 
 # the tests show the views on each backend
 pytest.importorskip("composeui.qtcore.renderers")
@@ -38,6 +39,7 @@ from qtpy.QtCore import Qt
 from qtpy.QtWidgets import (
     QDial,
     QDockWidget,
+    QLabel,
     QLineEdit,
     QSlider,
     QSpinBox,
@@ -45,14 +47,18 @@ from qtpy.QtWidgets import (
     QWidget,
 )
 from textual.binding import Binding, BindingType
+from textual.containers import Horizontal, Vertical
 from textual.message import Message
-from textual.widgets import Input
+from textual.widget import Widget
+from textual.widgets import Input, RadioButton, RadioSet, Static
 from textual.worker import WorkerFailed
 from typing_extensions import override
 
 from composeui.qtcore.qtrenderer import QtWidgetRenderer
+from composeui.textualcore._renderers.inputs import TextualTextEditorRenderer
 from composeui.textualcore._renderers.navigation import TextualMainRenderer
 from composeui.textualcore.textualrenderer import TextualWidgetRenderer
+from composeui.textualcore.widgets.composetexteditor import ComposeTextEditorBox
 from composeui.webcore.webrenderer import WebRenderer
 from tests.angle_qt import QtAngle
 from tests.angle_textual import AngleWidget
@@ -215,6 +221,210 @@ class TextualLevel(TextualWidgetRenderer[LevelView, LevelInput]):
         self._view.value_changed.emit(self._view.value)
 
 
+@cui.define_view(
+    renderer_key="tests_plain.framed",
+    qt="tests.test_ownrenderers:QtFramed",
+    textual="tests.test_ownrenderers:TextualFramed",
+)
+class FramedView(LevelView):
+    """A level typed in a field that its widget holds, beside a label."""
+
+
+@cui.define_view
+class FramedMainView(cui.MainView):
+    level: FramedView = cui.child(FramedView, value=30)
+
+
+class QtFrame(QWidget):
+    def __init__(self) -> None:
+        super().__init__()
+        self.field, self.label = QSpinBox(), QLabel()
+        layout = QVBoxLayout(self)
+        layout.addWidget(self.field)
+        layout.addWidget(self.label)
+        self.field.valueChanged.connect(self.label.setNum)
+
+
+class QtFramed(QtWidgetRenderer[FramedView, QtFrame]):
+    ends: ClassVar[list[int]] = []
+
+    def __init__(self, view: FramedView) -> None:
+        super().__init__(view)
+        self._refresh_dispatcher["value"] = self._refresh_value
+
+    @override
+    def render(self) -> None:
+        if self._rendered_object is None:
+            self._rendered_object = QtFrame()
+            self._connect(self._rendered_object.field.valueChanged, self._update_value)
+            self._connect(self._rendered_object.field.editingFinished, self._finish)
+
+    @staticmethod
+    def _refresh_value(_view: FramedView, frame: QtFrame, value: int) -> None:
+        frame.field.setValue(value)
+
+    def _update_value(self, value: int) -> None:
+        with self.stop_refresh():
+            self._view.value = value
+        self._view.value_changed.emit(self._view.value)
+
+    def _finish(self) -> None:
+        self.ends.append(self._view.value)
+
+
+class TextualFrame(Horizontal):
+    def __init__(self) -> None:
+        super().__init__()
+        self.field, self.label = Input(), Static()
+        self.typed: cui.Signal[str] = cui.Signal()
+
+    @override
+    def compose(self) -> ComposeResult:
+        yield self.field
+        yield self.label
+
+    def show_level(self, level: int) -> None:
+        self.field.value = str(level)
+        self.label.update(str(level))
+
+    def on_input_changed(self, event: Input.Changed) -> None:
+        self.label.update(event.value)
+        self.typed.emit(event.value)
+
+
+class TextualFramed(TextualWidgetRenderer[FramedView, TextualFrame]):
+    def __init__(self, view: FramedView) -> None:
+        super().__init__(view)
+        self._refresh_dispatcher["value"] = self._refresh_value
+
+    @override
+    def render(self) -> None:
+        if self._rendered_object is None:
+            self._rendered_object = TextualFrame()
+            self._rendered_object.typed.connect(self._update_value)
+
+    @staticmethod
+    def _refresh_value(_view: FramedView, frame: TextualFrame, value: int) -> None:
+        frame.show_level(value)
+
+    def _update_value(self, text: str) -> None:
+        with self.stop_refresh():
+            self._view.value = int(text)
+        self._view.value_changed.emit(self._view.value)
+
+
+class Choices(RadioSet):
+    def __init__(self) -> None:
+        super().__init__("low", "mid", "high")
+        self.picked: cui.Signal[int] = cui.Signal()
+
+    def on_radio_set_changed(self, event: RadioSet.Changed) -> None:
+        self.picked.emit(event.index)
+
+
+class TextualChoices(TextualWidgetRenderer[LevelView, Widget]):
+    """Textual's own buttons, which follow each other's messages."""
+
+    def __init__(self, view: LevelView) -> None:
+        super().__init__(view)
+        self._refresh_dispatcher["value"] = self._refresh_value
+
+    @override
+    def render(self) -> None:
+        if self._rendered_object is None:
+            choices = Choices()
+            choices.picked.connect(self._update_value)
+            self._rendered_object = self._framed(choices)
+
+    @staticmethod
+    def _framed(choices: Choices) -> Widget:
+        return choices
+
+    @staticmethod
+    def _refresh_value(_view: LevelView, widget: Widget, value: int) -> None:
+        list(widget.query(RadioButton))[value].value = True
+
+    def _update_value(self, value: int) -> None:
+        with self.stop_refresh():
+            self._view.value = value
+        self._view.value_changed.emit(value)
+
+
+class TextualFramedChoices(TextualChoices):
+    @staticmethod
+    @override
+    def _framed(choices: Choices) -> Widget:
+        return Vertical(choices)
+
+
+@cui.define_view(renderer_key="tests_own.choices", textual="tests.test_ownrenderers:TextualChoices")
+class ChoicesView(LevelView):
+    """A level picked among three buttons."""
+
+
+@cui.define_view(
+    renderer_key="tests_own.framed_choices", textual="tests.test_ownrenderers:TextualFramedChoices"
+)
+class FramedChoicesView(LevelView):
+    """The same buttons, in a frame."""
+
+
+@cui.define_view
+class ChoicesMainView(cui.MainView):
+    alone: ChoicesView = cui.child(ChoicesView)
+    framed: FramedChoicesView = cui.child(FramedChoicesView)
+
+
+class TextualEditor(TextualTextEditorRenderer):
+    """An app's subclass of a renderer of ComposeUI."""
+
+
+@cui.define_view(renderer_key="tests_own.editor", textual="tests.test_ownrenderers:TextualEditor")
+class EditorView(cui.TextEditorView):
+    """A text editor of the app's."""
+
+
+class TextualFramedEditor(TextualWidgetRenderer["FramedEditorView", Vertical]):
+    """An app's frame around ComposeUI's text editor."""
+
+    def __init__(self, view: FramedEditorView) -> None:
+        super().__init__(view)
+        self._refresh_dispatcher["text"] = self._refresh_text
+        self._editor = cui.TextEditorView(text=view.text)
+
+    @override
+    def render(self) -> None:
+        if self._rendered_object is None:
+            self._editor.render(RendererType.TEXTUAL)
+            assert isinstance(self._editor.renderer, TextualWidgetRenderer)
+            assert self._editor.renderer.widget is not None
+            self._rendered_object = Vertical(self._editor.renderer.widget)
+
+    def _refresh_text(self, _view: FramedEditorView, _frame: Vertical, value: str) -> None:
+        self._editor.text = value
+        assert self._editor.renderer is not None
+        self._editor.renderer.refresh()  # mounted since
+
+
+@cui.define_view(
+    renderer_key="tests_own.framed_editor", textual="tests.test_ownrenderers:TextualFramedEditor"
+)
+class FramedEditorView(cui.View):
+    """A text shown in ComposeUI's text editor, in a frame of the app's."""
+
+    text: str = ""
+
+
+@cui.define_view
+class EditorMainView(cui.MainView):
+    editor: EditorView = cui.child(EditorView, text="F comm a.comm")
+
+
+@cui.define_view
+class FramedEditorMainView(cui.MainView):
+    editor: FramedEditorView = cui.child(FramedEditorView, text="F comm a.comm")
+
+
 @cui.define_view(renderer_key="fake_widgets.note")
 class _PackagedView(cui.View):
     """A view that shows with the renderer of its package."""
@@ -292,6 +502,38 @@ def test_a_qt_renderer_of_an_app_shows_the_view_and_reports_only_the_user_s_chan
         slider.setValue(80)
     assert (view.value, slider.value(), levels) == (45, 45, [45])
     assert len(exceptions) == 1
+
+
+def test_a_field_inside_a_qt_widget_of_an_app_reports_only_the_user_s_changes(
+    qtbot: QtBot, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    view = FramedView(value=30)
+    levels: list[int] = []
+    ends: list[int] = []
+    monkeypatch.setattr(QtFramed, "ends", ends)
+    view.value_changed.connect(levels.append)
+    view.render(RendererType.QT)
+    assert isinstance(view.renderer, QtFramed)
+    frame = view.renderer.qt_object
+    assert frame is not None
+    window = QWidget()
+    qtbot.addWidget(window)
+    layout = QVBoxLayout(window)
+    layout.addWidget(frame)
+    layout.addWidget(QSpinBox())  # Qt gives it the focus once the frame is disabled
+    window.show()
+    window.activateWindow()
+    assert (frame.field.value(), frame.label.text(), levels) == (30, "30", [])
+
+    view.value = 40
+    assert (frame.field.value(), frame.label.text(), levels) == (40, "40", [])
+
+    frame.field.setFocus()
+    qtbot.waitUntil(frame.field.hasFocus)
+    qtbot.keyClick(frame.field, Qt.Key.Key_Up)
+    assert (view.value, frame.label.text(), levels, ends) == (41, "41", [41], [])
+    view.is_enabled = False  # the user is in the field: their edit ends
+    assert (levels, ends) == ([41], [41])
 
 
 def test_a_qt_widget_of_an_app_tells_the_end_of_an_edit_once_and_not_that_code_hides_it(
@@ -449,6 +691,85 @@ async def test_a_textual_renderer_of_an_app_reports_only_the_user_s_changes_and_
         await pilot.press("backspace")
         await pilot.pause()
         assert (level.value, field.value, levels) == (4, "4", [45, 4])
+
+
+@pytest.mark.asyncio
+async def test_a_field_inside_a_textual_widget_of_an_app_reports_only_the_user_s_changes() -> None:
+    main_view = FramedMainView()
+    level = main_view.level
+    levels: list[int] = []
+    level.value_changed.connect(levels.append)
+    main_view.render(RendererType.TEXTUAL)
+    assert isinstance(main_view.renderer, TextualMainRenderer)
+    app = main_view.renderer.app
+    assert app is not None
+    async with app.run_test() as pilot:
+        await pilot.pause()
+        frame = app.query_one(TextualFrame)
+        assert (frame.field.value, str(frame.label.render()), levels) == ("30", "30", [])
+        level.value = 4
+        await pilot.pause()
+        assert (frame.field.value, str(frame.label.render()), levels) == ("4", "4", [])
+
+        frame.field.focus()
+        await pilot.press("end", "5")
+        await pilot.pause()
+        assert (level.value, str(frame.label.render()), levels) == (45, "45", [45])
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("name", ["alone", "framed"])
+async def test_textual_s_radio_buttons_in_an_app_s_widget_keep_one_on_as_code_sets_it(
+    name: str,
+) -> None:
+    main_view = ChoicesMainView()
+    level = main_view.alone if name == "alone" else main_view.framed
+    levels: list[int] = []
+    level.value_changed.connect(levels.append)
+    main_view.render(RendererType.TEXTUAL)
+    assert isinstance(main_view.renderer, TextualMainRenderer)
+    app = main_view.renderer.app
+    assert app is not None
+    async with app.run_test() as pilot:
+        await pilot.pause()
+        assert isinstance(level.renderer, TextualChoices)
+        assert level.renderer.widget is not None
+        buttons = list(level.renderer.widget.query(RadioButton))
+        level.value = 2
+        await pilot.pause()
+        await pilot.pause()
+        assert ([button.value for button in buttons], levels) == ([False, False, True], [])
+
+        await pilot.click(buttons[1])
+        await pilot.pause()
+        assert ([button.value for button in buttons], levels) == ([False, True, False], [1])
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("main_view_type", "renderer_type"),
+    [(EditorMainView, TextualEditor), (FramedEditorMainView, TextualFramedEditor)],
+)
+async def test_composeui_s_textual_editor_in_an_app_s_renderer_searches_the_text_that_code_sets(
+    main_view_type: type[Union[EditorMainView, FramedEditorMainView]],
+    renderer_type: type[TextualWidgetRenderer[Any, Any]],
+) -> None:
+    main_view = main_view_type()
+    main_view.render(RendererType.TEXTUAL)
+    assert isinstance(main_view.renderer, TextualMainRenderer)
+    app = main_view.renderer.app
+    assert app is not None
+    async with app.run_test(size=(80, 24)) as pilot:
+        assert isinstance(main_view.editor.renderer, renderer_type)
+        box = app.query_one(ComposeTextEditorBox)
+        app.screen.set_focus(box.editor)
+        await pilot.press("ctrl+f", *"comm")
+        await pilot.pause()
+        assert str(box.matches.render()) == "1 of 2"
+        main_view.editor.text = "P version stable"
+        await pilot.pause()
+        await pilot.pause()
+        assert str(box.matches.render()) == "No match"
 
 
 def test_the_web_shows_the_app_s_own_class_and_imports_no_other_backend_s() -> None:

@@ -142,9 +142,10 @@ backends' modules included, can change in any release without an entry here.
   converted: give the field the value to convert. A study that opens keeps its values as they were
   saved. A field with an `on_setattr` of its own runs only that, as before.
 - **Breaking:** On Textual, a widget of an app or a package no longer posts the messages that its
-  class and its bases define, such as `Input.Changed`, while code sets a field of its view. The
-  view's callbacks run for the user's changes only, as on Qt. A widget that changed a part of itself
-  as it heard its own message must do so in the renderer's handler, or in a `watch_` method.
+  class and its bases define, such as `Input.Changed`, while code sets a field of its view, nor do
+  the widgets inside it. The view's callbacks run for the user's changes only, as on Qt. A widget
+  that changed a part of itself as it heard its own message must do so in the renderer's handler, or
+  in a `watch_` method.
 - A view takes a long list of numbers or texts about 10 times faster, also as a study opens.
 - A study with a large table opens about a third faster, and one with a long list of numbers three
   times faster.
@@ -248,6 +249,9 @@ backends' modules included, can change in any release without an entry here.
 - On Qt, a text field or a text area that the app disables or hides while the user types in it emits
   `editing_finished`, as the number and date fields do. Before, the app never heard of the end of
   the edit.
+- On Qt, a field inside a widget of an app or a package no longer reports the value that code sets
+  as the user's, when its renderer connects it with `_connect`. Before, only the signals of the
+  widget itself were blocked.
 - On Qt, a widget of an app or a package shows the view's values from the start, also when the
   `render` of its renderer doesn't call `refresh`. Before, it showed its own default until each
   field changed.

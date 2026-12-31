@@ -277,6 +277,23 @@ def _map_color(widget: QMap, right: int) -> str:
     return widget.map.grabFramebuffer().pixelColor(position).name()
 
 
+def test_a_map_fits_its_points_again_once_the_app_changes_its_height(qtbot: QtBot) -> None:
+    points = [MapPoint(latitude=40.0, longitude=-74.0), MapPoint(latitude=41.5, longitude=-73.0)]
+    view = MapView(points=points, height=600)
+    view.render(RendererType.QT)
+    assert isinstance(view.renderer, QtWidgetRenderer)
+    widget = view.renderer.qt_object
+    assert isinstance(widget, QMap)
+    qtbot.addWidget(widget)
+    widget.resize(640, 640)
+    widget.show()
+    tall = widget.root.property("zoom")
+
+    view.height = 150
+    qtbot.waitUntil(lambda: widget.map.height() == 150)
+    assert widget.root.property("zoom") < tall - 1
+
+
 def test_a_map_paints_its_areas_under_its_points(qtbot: QtBot) -> None:
     view = AreasMapMainView().map
     widget = _shown_map(qtbot, view)

@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import functools
+import itertools
 import sys
 import threading
 from abc import abstractmethod
@@ -92,6 +93,31 @@ def _own_messages(widget_type: type[Widget]) -> tuple[type[Message], ...]:
         if isinstance(value, type) and issubclass(value, Message)
     }
     return tuple(found)
+
+
+@functools.cache
+def _draws_our_widget(renderer_type: type[Renderer[Any, Any]]) -> bool:
+    """Tell whether a renderer is one of ComposeUI's, or an app's subclass of one."""
+    return any(
+        base.__module__.startswith("composeui.")
+        for base in renderer_type.__mro__
+        if base not in TextualWidgetRenderer.__mro__
+    )
+
+
+@functools.cache
+def _hears_its_parts(widget_type: type[Widget]) -> bool:
+    """Tell whether a widget of Textual or ComposeUI can follow the messages of its own parts.
+
+    A `RadioSet` learns from its buttons which one is on. What it posts then is blocked too: a
+    message made in the handling of another one keeps what the other blocks.
+    """
+    return any(
+        base.__module__.startswith("composeui.")
+        or (base.__module__.startswith("textual.") and _own_messages(base))
+        for base in widget_type.__mro__
+        if base not in Widget.__mro__
+    )
 
 
 # Textual has no hook around a handler: this is the name that its module calls
@@ -247,11 +273,24 @@ class TextualWidgetRenderer(Renderer[TView, TWidget]):
         return widget is not None and not (widget.is_attached and widget.is_mounted)
 
     def _quieting(self) -> AbstractContextManager[None]:
-        """Keep the widget from posting its own messages: they report the user's changes."""
+        """Keep the widget from posting its own messages: they report the user's changes.
+
+        In a widget of an app or a package, those of the widgets inside it too. ComposeUI's own
+        quiet what they hold themselves: a page of a thousand widgets isn't walked at each change.
+        """
         widget = self._rendered_object
         if widget is None:
             raise NoRenderedObjectError
-        return widget.prevent(*_own_messages(type(widget)))
+        if _draws_our_widget(type(self)):
+            return widget.prevent(*_own_messages(type(widget)))
+        inner: set[type[Widget]] = set()
+        pending: list[Widget] = [widget]
+        while pending:
+            shown = pending.pop()
+            inner.add(type(shown))
+            if not _hears_its_parts(type(shown)):
+                pending.extend(shown.children)
+        return widget.prevent(*itertools.chain.from_iterable(map(_own_messages, inner)))
 
     def _refresh_if_mounted(self) -> None:
         if not self._is_waiting_to_mount():

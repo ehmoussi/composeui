@@ -56,9 +56,11 @@ that you change:
   - `refresh_attribute` blocks the widget's signals on Qt, and the messages that its class and its
     bases define on Textual. Not for `is_enabled` and `is_visible` on Textual, nor on Qt for the
     widget that the user is in: a field that the user must leave reports the end of the edit.
-  - It doesn't block a child widget's, such as a date field's line edit, nor a composeui `Signal`
-    of the widget. Block the child in the handler, or remember the text set, as
-    `ComposeTextArea.set_text` does.
+  - What a child widget reports meanwhile doesn't reach the methods given to `_connect` on Qt: use
+    `connect_slot` for a signal that code changes too, such as `matches_changed` or `resized`. On
+    Textual, only a renderer outside ComposeUI blocks its children's messages: in ours, block the
+    child in the handler, or remember the text set, as `ComposeTextArea.set_text` does. A composeui
+    `Signal` is never blocked.
 - **Set the view from the user's change in one of three blocks,** which give back a value that the
   view refuses: `stop_refresh()`, `taking_text()` for a text being typed, whose edit `finish_edit`
   ends, or `giving_back()` when the widget must show the new value. They raise a `GivenBackError`.
