@@ -825,7 +825,7 @@ _FAILING_RENDER_APP = _SUPERVISOR_WAITS_LONGER + textwrap.dedent(
 #: model's close, with the widget's version and the process; version 2 closes the window
 _OWN_WIDGET_APP = _SUPERVISOR_WAITS_LONGER + textwrap.dedent(
     """
-    import os, pathlib, sys
+    import os, pathlib, sys, threading
     from qtpy.QtCore import QTimer
     from qtpy.QtWidgets import QApplication
     import composeui as cui
@@ -835,9 +835,13 @@ _OWN_WIDGET_APP = _SUPERVISOR_WAITS_LONGER + textwrap.dedent(
     WITH_MODEL = "WITHOUT_MODEL" not in os.environ
     BASE = QtModelApplication if WITH_MODEL else QtApplication
 
+    # one for each run of this program in the process: a job of the previous run can log while
+    # the next one renders, and on Windows two files open to append write over each other
+    LOG_LOCK = sys.__dict__.setdefault("runs_log_lock", threading.Lock())
+
     def log(event):
         version = getattr(sys.modules.get("own_dial"), "VERSION", 0)
-        with pathlib.Path(os.environ["RUNS_LOG"]).open("a") as file:
+        with LOG_LOCK, pathlib.Path(os.environ["RUNS_LOG"]).open("a") as file:
             file.write(f"{event}|{version}|{os.getpid()}\\n")
 
     class LoggedModel(Model):

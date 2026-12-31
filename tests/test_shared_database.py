@@ -124,7 +124,7 @@ class _Shows:
 
     def take(self) -> str:
         """Take the other sessions' writes, as a request does, and get the summary."""
-        self.main_view.jobs.wait()
+        self.main_view.jobs.wait(_TIMEOUT)
         return self.main_view.summary.text
 
 
@@ -171,7 +171,7 @@ def test_another_session_s_write_that_no_callback_hears_doesn_t_read_the_study()
         CountingMainView.reads = 0
         alice.book.names.add("Ada")
 
-        app.main_view.jobs.wait()  # takes the other sessions' writes, as a request does
+        app.main_view.jobs.wait(_TIMEOUT)  # takes the other sessions' writes, as a request does
 
         assert CountingMainView.reads == 0
         assert not app.main_view.has_unsaved_changes()
@@ -200,7 +200,7 @@ def test_a_callback_connected_by_one_database_s_callback_hears_the_next_one_s_ch
         alice.first.names.add("Ada")
         alice.second.names.add("Bob")
 
-        app.main_view.jobs.wait()
+        app.main_view.jobs.wait(_TIMEOUT)
 
     assert told == ["first", "second"]
 
@@ -237,7 +237,7 @@ def test_a_table_view_shows_another_session_s_write_without_a_read_of_the_study(
         _NamesMainView.reads = 0
         alice.book.names.add("Ada")
 
-        app.main_view.jobs.wait()
+        app.main_view.jobs.wait(_TIMEOUT)
 
         assert app.main_view.names.rows(0, 10) == [(1, ["Ada"])]
         assert _NamesMainView.reads == 0
@@ -531,7 +531,7 @@ def test_a_kept_file_is_closed_once_no_session_holds_it_and_opened_again_without
         model = model_type()
         book: Book = model.pickups if isinstance(model, _PickupsModel) else model.book
         main_view.jobs.start(book.ready)
-        main_view.jobs.wait()
+        main_view.jobs.wait(_TIMEOUT)
         return model, book
 
     alice, alice_book = opened()
@@ -619,12 +619,12 @@ def test_a_fill_runs_once_for_every_session_one_closed_meanwhile_included() -> N
         main_view.jobs.start(bob.pickups.ready)
         alice.close()  # its ready gets the file, which another session keeps
         release.set()
-        main_view.jobs.wait()
+        main_view.jobs.wait(_TIMEOUT)
 
         assert bob.pickups.names.texts() == ["filled"]
         with closing(model_type()) as carol:
             main_view.jobs.start(carol.pickups.ready)
-            main_view.jobs.wait()
+            main_view.jobs.wait(_TIMEOUT)
             assert carol.pickups.names.texts() == ["filled"]
         assert len(fills) == 1
 
@@ -661,13 +661,13 @@ def test_a_fill_that_stops_leaves_no_file_and_the_next_ready_fills_again(
         if outcome == "canceled":
             job.cancel()  # its last session stops waiting: the fill no longer counts
         release.set()
-        main_view.jobs.wait()
+        main_view.jobs.wait(_TIMEOUT)
         if outcome == "failed":  # each session waiting gets the fill's error
             assert [type(error) for error in failures] == [OSError]
         assert not path.exists()
 
         main_view.jobs.start(model.pickups.ready)
-        main_view.jobs.wait()
+        main_view.jobs.wait(_TIMEOUT)
 
         assert model.pickups.names.texts() == ["whole"]
         assert len(attempts) == 2
@@ -695,15 +695,15 @@ def test_forget_fills_a_new_file_for_the_next_sessions_and_deletes_the_old_after
     main_view = MainView()
     alice = model_type()
     main_view.jobs.start(alice.pickups.ready)
-    main_view.jobs.wait()
+    main_view.jobs.wait(_TIMEOUT)
     first_file = _file_of(alice.pickups)
 
     alice.pickups.forget()
     with closing(model_type()) as bob, closing(model_type()) as carol:
         main_view.jobs.start(bob.pickups.ready)
-        main_view.jobs.wait()
+        main_view.jobs.wait(_TIMEOUT)
         main_view.jobs.start(carol.pickups.ready)
-        main_view.jobs.wait()
+        main_view.jobs.wait(_TIMEOUT)
 
         assert alice.pickups.names.texts() == ["fill 1"]
         assert bob.pickups.names.texts() == carol.pickups.names.texts() == ["fill 2"]
@@ -784,7 +784,7 @@ def test_a_read_only_database_refuses_a_session_s_write_but_not_its_fill() -> No
     main_view = MainView()
     with closing(model_type()) as model:
         main_view.jobs.start(model.pickups.ready)
-        main_view.jobs.wait()
+        main_view.jobs.wait(_TIMEOUT)
 
         with pytest.raises(ReadOnlyDatabaseError, match="is shared read-only"):
             model.pickups.names.add("written")
@@ -886,7 +886,7 @@ def test_jobs_wait_emits_another_session_s_write_with_no_job_running() -> None:
     with closing(model_type()) as writer:
         try:
             writer.book.names.add("Ada")
-            main_view.jobs.wait()
+            main_view.jobs.wait(_TIMEOUT)
             assert main_view.summary.text == "Ada"
             assert threads == [threading.main_thread()]
         finally:
@@ -926,5 +926,5 @@ def test_jobs_wait_tells_a_write_made_while_it_waits() -> None:
         jobs.start(write)
         # set by the wait itself, once it took what came before it: the write comes after
         jobs.start(lambda _job: None).finished.connect(lambda _result: go.set())
-        jobs.wait()
+        jobs.wait(_TIMEOUT)
         assert bob.main_view.summary.text == "Ada"
