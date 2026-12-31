@@ -29,6 +29,8 @@ if TYPE_CHECKING:
     from composeui.core.signal import Signal
 
 
+__all__ = ["QtWidgetRenderer"]
+
 TView = TypeVar("TView", bound=ViewLike)
 TWidget = TypeVar("TWidget", bound="QWidget | QAction")
 _Ts = TypeVarTuple("_Ts")

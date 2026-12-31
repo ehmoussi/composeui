@@ -78,6 +78,7 @@ This guide explains how ComposeUI works and how to contribute to it. To build an
   - [Rules for a widget of your own](technical-guide/extending.md#rules-for-a-widget-of-your-own)
     - [Show the value that code sets](technical-guide/extending.md#show-the-value-that-code-sets)
     - [Take the user's change](technical-guide/extending.md#take-the-users-change)
+    - [The names that you can use](technical-guide/extending.md#the-names-that-you-can-use)
   - <a id="add-a-widget-from-another-package" name="add-a-widget-from-another-package"></a>
     [Add a widget from another package](technical-guide/extending.md#add-a-widget-from-another-package)
     - [Add scripts to a web renderer](technical-guide/extending.md#add-scripts-to-a-web-renderer)

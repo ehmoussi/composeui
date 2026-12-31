@@ -17,6 +17,8 @@ from typing_extensions import Self, override
 if TYPE_CHECKING:
     from collections.abc import Iterable
 
+__all__ = ["Html"]
+
 _FORMATTER = string.Formatter()
 #: a template's text, then the field that follows it: its position or its name, or None
 #: after the last text

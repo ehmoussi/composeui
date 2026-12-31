@@ -64,6 +64,8 @@ if TYPE_CHECKING:
     from composeui.webcore.pagefiles import WebFiles
 
 
+__all__ = ["WebRenderer", "is_index"]
+
 TView = TypeVar("TView", bound=ViewLike)
 
 _ID_PATTERN = re.compile(r'\sid="([^"]+)"')
