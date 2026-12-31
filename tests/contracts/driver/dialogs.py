@@ -2,14 +2,14 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Optional, Protocol
+from typing import TYPE_CHECKING, Any, Optional, Protocol, Union
 
 if TYPE_CHECKING:
-    from composeui.core.view import DialogView, OkCancelDialogView, View
+    from composeui.core.view import BlankDialogView, DialogView, OkCancelDialogView, View
 
 
 #: the keys of the views that these actions work
-VIEWS = frozenset({"content_dialog", "dialog", "form_dialog"})
+VIEWS = frozenset({"content_dialog", "dialog", "form_dialog", "blank_dialog"})
 
 
 class DialogsDriver(Protocol):
@@ -20,14 +20,15 @@ class DialogsDriver(Protocol):
         """
         ...
 
-    def dialog_message(self, view: OkCancelDialogView) -> str:
+    def dialog_message(self, view: Union[BlankDialogView[Any], OkCancelDialogView]) -> str:
         """Read the message above the buttons of `view`'s dialog, of its own checks; "" for none."""
         ...
 
     def dialog_buttons(self, view: View) -> list[str]:
         """Read the texts of the answering buttons that `view`'s dialog shows.
 
-        Its rejecting and accepting buttons, not its own: a message's accepting one alone.
+        Its rejecting and accepting buttons, not its own: a message's accepting one alone. A
+        blank dialog's are its own.
         One in the color of a danger ends with ``" (danger)"``, then one that can't be pressed
         with ``" (off)"``. In no order: Qt places them as the platform does.
         """

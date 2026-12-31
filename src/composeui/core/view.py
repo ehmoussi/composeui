@@ -141,6 +141,7 @@ from composeui.core._views.controls import (
     SwitchView,
 )
 from composeui.core._views.dialogs import (
+    BlankDialogView,
     ContentDialogView,
     DialogKind,
     DialogView,
@@ -314,6 +315,7 @@ __all__ = [
     "BarMode",
     "BarSeries",
     "Better",
+    "BlankDialogView",
     "BreadcrumbView",
     "ButtonVariant",
     "ButtonView",

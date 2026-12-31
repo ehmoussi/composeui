@@ -62,7 +62,11 @@ from composeui.webcore._renderers.controls import (
     WebSliderRenderer,
     WebSwitchRenderer,
 )
-from composeui.webcore._renderers.dialogs import WebDialogRenderer, WebFormDialogRenderer
+from composeui.webcore._renderers.dialogs import (
+    WebBlankDialogRenderer,
+    WebDialogRenderer,
+    WebFormDialogRenderer,
+)
 from composeui.webcore._renderers.files import (
     WebFilePathInputRenderer,
     WebFileUploadRenderer,
@@ -132,6 +136,7 @@ RENDERERS: Final[dict[str, Callable[[Any], Renderer[Any, Any]]]] = {
     "int_input": WebIntInputRenderer,
     "form": WebFormRenderer,
     "content_dialog": WebFormDialogRenderer,
+    "blank_dialog": WebBlankDialogRenderer,
     "form_dialog": WebFormDialogRenderer,
     "form_label": WebFormLabelRenderer,
     "grid": WebGridRenderer,

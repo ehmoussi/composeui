@@ -3,7 +3,8 @@
 A `DialogView` is a modal message, or a confirmation with an accept button and a reject
 button (`kind=DialogKind.CONFIRM`). It starts closed, and `open()` shows it. A
 [form dialog](#form-dialogs) or a [content dialog](#content-dialogs) holds a form or another view,
-with [buttons and checks](#buttons-and-checks-of-a-dialog) of its own.
+with [buttons and checks](#buttons-and-checks-of-a-dialog) of its own. A
+[blank dialog](#blank-dialog) has only the buttons that the app gives it.
 
 | Qt | Textual | Web |
 | --- | --- | --- |
@@ -187,10 +188,54 @@ class OpenStudyDialog(cui.ContentDialogView[FolderView]):
 Each backend shows a content dialog as it shows a form dialog: Qt a `QDialog`, Textual a
 modal screen, and the web a modal `<dialog>`, with the view above the OK and Cancel buttons.
 
+## Blank dialog
+
+A `BlankDialogView` holds any view, with only the buttons that the app declares, or none. Use it
+when OK and Cancel do not fit, such as for a plan that the user can print or close. Its buttons are
+its `DialogButtonView` fields:
+
+```python
+import composeui as cui
+
+
+@cui.define_view
+class PlanDialog(cui.BlankDialogView[cui.LabelView]):
+    content: cui.LabelView = cui.child(cui.LabelView, text="Ground floor: 12 rooms")
+    print_plan: cui.DialogButtonView = cui.child(cui.DialogButtonView, text="Print")
+    close: cui.DialogButtonView = cui.child(cui.DialogButtonView, text="Close", closes=True)
+
+
+@cui.define_view
+class PlanMainView(cui.MainView):
+    show: cui.ButtonView = cui.child(cui.ButtonView, text="Show the plan")
+    plan: PlanDialog = cui.child(PlanDialog, title="Floor plan")
+
+    def __attrs_post_init__(self) -> None:
+        super().__attrs_post_init__()
+        self.show.clicked.connect(self.plan.open)
+        self.plan.print_plan.clicked.connect(self.send_to_printer)
+
+    def send_to_printer(self) -> None:
+        self.plan.show_message("Sent to the printer")
+```
+
+| Qt | Textual | Web |
+| --- | --- | --- |
+| ![A dialog shows a text above Print and Close](../images/widgets/BlankDialogView-qt.png) | ![A terminal modal shows the text above Print and Close](../images/widgets/BlankDialogView-textual.png) | ![The browser shows the text above Print and Close](../images/widgets/BlankDialogView-web.png) |
+
+- **The buttons.** A click emits the button's `clicked`. The dialog stays open, unless the button
+  has `closes=True`. The checks of the dialog work as in
+  [Buttons and checks of a dialog](#buttons-and-checks-of-a-dialog).
+- **Escape,** or closing the window of the dialog, closes it and emits `rejected`. With
+  `can_dismiss=False`, it does nothing. Then give the dialog a button that closes it, or close it
+  from the app.
+- **The app closes it** with `forget()`, such as when its work is over, or with an answer:
+  `accept()` or `reject()`.
+
 ## Dialog width
 
-On the web, a dialog is at most 32rem wide. A form or content dialog that needs more room, such as
-for a table of many columns or a chart, sets its `width`, a `PageWidth`:
+On the web, a dialog is at most 32rem wide. A form, content or blank dialog that needs more room,
+such as for a table of many columns or a chart, sets its `width`, a `PageWidth`:
 
 - **`NARROW`,** the default, keeps the dialog at most 32rem wide.
 - **`WIDE`** lets it grow to 56rem.

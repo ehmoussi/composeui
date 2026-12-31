@@ -612,8 +612,12 @@ See https://ehmoussi.github.io/composeui/user-guide/building-views.html#structur
   call `super().accept()` only to close it. For a view to read only, set
   `kind=DialogKind.MESSAGE` (OK alone, Escape accepts) and `accept_text="Close"`. See
   https://ehmoussi.github.io/composeui/widgets/dialogs.html#content-dialogs
-- **Widen a form or content dialog on the web** with `width=cui.PageWidth.WIDE` (or `FULL`), such as
-  for a table of many columns or a chart. A subclass writes the type:
+- **Use a `BlankDialogView[YourView]` for a dialog without OK and Cancel:** it shows only its
+  `DialogButtonView` fields, or no button. Escape closes it unless `can_dismiss=False`. The app
+  closes it with `forget()`. See
+  https://ehmoussi.github.io/composeui/widgets/dialogs.html#blank-dialog
+- **Widen a form, content or blank dialog on the web** with `width=cui.PageWidth.WIDE` (or `FULL`),
+  such as for a table of many columns or a chart. A subclass writes the type:
   `width: cui.PageWidth = cui.PageWidth.WIDE`. See
   https://ehmoussi.github.io/composeui/widgets/dialogs.html#dialog-width
 - **Give a dialog buttons of its own**, such as Apply, as `DialogButtonView` fields of a

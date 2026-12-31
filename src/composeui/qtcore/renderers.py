@@ -62,7 +62,11 @@ from composeui.qtcore._renderers.controls import (
     QtSliderRenderer,
     QtSwitchRenderer,
 )
-from composeui.qtcore._renderers.dialogs import QtDialogRenderer, QtFormDialogRenderer
+from composeui.qtcore._renderers.dialogs import (
+    QtBlankDialogRenderer,
+    QtDialogRenderer,
+    QtFormDialogRenderer,
+)
 from composeui.qtcore._renderers.files import (
     QtFilePathInputRenderer,
     QtFileUploadRenderer,
@@ -134,6 +138,7 @@ RENDERERS: dict[str, Callable[[Any], Renderer[Any, Any]]] = {
     "int_input": QtIntInputRenderer,
     "form": QtFormRenderer,
     "content_dialog": QtFormDialogRenderer,
+    "blank_dialog": QtBlankDialogRenderer,
     "form_dialog": QtFormDialogRenderer,
     "form_label": QtFormLabelRenderer,
     "grid": QtGridRenderer,

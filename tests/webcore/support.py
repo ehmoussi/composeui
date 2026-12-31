@@ -91,6 +91,7 @@ from tests.passwords import ServerMainView
 from tests.piecharts import PiesMainView
 from tests.pipechart import PipeChartMainView
 from tests.pipeform import PipeMainView
+from tests.plotdialog import PlotMainView
 from tests.ranges import RangesMainView
 from tests.ribbon import RibbonMainView
 from tests.sidebar import SidebarMainView
@@ -450,6 +451,7 @@ _MAIN_VIEW_TYPES: list[type[MainView]] = [
     ColoredMapMainView,
     DataFileMainView,
     DialogsMainView,
+    PlotMainView,
     EditedPipeMainView,
     RecordMainView,
     PipesMainView,

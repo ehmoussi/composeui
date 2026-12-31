@@ -12,9 +12,15 @@ if TYPE_CHECKING:
     from qtpy.QtGui import QCloseEvent
 
 
+#: the least width of a dialog without OK and Cancel: what it holds may have none of its own, such
+#: as a progress bar
+_BLANK_WIDTH = 360
+
+
 class QFormDialog(QDialog):
     """A modal dialog: its text, its form, its checks' message, then its buttons, OK and Cancel.
 
+    Without `has_answers`, it has neither OK nor Cancel, only the buttons added to it.
     It reports the user's answer without closing (`answered_ok`, `answered_cancel`, and
     `dismissed` for Escape or its window closed): its view closes it, and stays open when
     its form refuses OK. A message hides Cancel, and Escape accepts it: its view decides.
@@ -24,16 +30,21 @@ class QFormDialog(QDialog):
     answered_cancel = QtSignal()
     dismissed = QtSignal()
 
-    def __init__(self, *args: Any, **kwargs: Any) -> None:
+    def __init__(self, *args: Any, has_answers: bool = True, **kwargs: Any) -> None:
         super().__init__(*args, **kwargs)
         self.setModal(True)
         self._layout = QVBoxLayout(self)
         self.text = plain_label()
         self.text.setWordWrap(True)
         self._layout.addWidget(self.text)
-        self.buttons = QDialogButtonBox(
-            QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel
-        )
+        self.buttons = QDialogButtonBox()
+        if has_answers:
+            self.buttons.setStandardButtons(
+                QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel
+            )
+        else:
+            self.setMinimumWidth(_BLANK_WIDTH)
+            self.buttons.hide()  # shown with its first button
         self.buttons.accepted.connect(self.accept)
         self.buttons.rejected.connect(self.answered_cancel.emit)
         self._layout.addWidget(self.buttons)
@@ -59,7 +70,8 @@ class QFormDialog(QDialog):
         self._layout.insertWidget(self._layout.indexOf(self.buttons), log)
 
     def add_button(self, button: QPushButton) -> None:
-        """Show `button` among Cancel and OK; clicking it answers nothing."""
+        """Show `button` among Cancel and OK, if any; clicking it answers nothing."""
+        self.buttons.show()
         self.buttons.addButton(button, QDialogButtonBox.ButtonRole.ActionRole)
 
     @override

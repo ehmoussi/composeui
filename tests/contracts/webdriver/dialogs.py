@@ -3,8 +3,9 @@
 from __future__ import annotations
 
 import json
-from typing import TYPE_CHECKING, Optional
+from typing import TYPE_CHECKING, Any, Optional, Union
 
+from composeui.core.view import BlankDialogView
 from tests.contracts.webdriver.actions import WebActions
 from tests.contracts.webdriver.base import _Part, _TreeReader, _view_id
 
@@ -27,7 +28,7 @@ class WebDialogs(WebActions):
             return None
         return _named(dialog, "aria-labelledby"), _named(dialog, "aria-describedby")
 
-    def dialog_message(self, view: OkCancelDialogView) -> str:
+    def dialog_message(self, view: Union[BlankDialogView[Any], OkCancelDialogView]) -> str:
         log_id = _view_id(view.log_view)
         (log,) = [
             part for part in self._element(view).walk() if part.attributes.get("id") == log_id
@@ -47,9 +48,10 @@ class WebDialogs(WebActions):
         self._click(button)
 
     async def press_enter(self, view: DialogView) -> None:
-        # the browser focuses the button marked so as it opens the dialog, and Enter presses it
-        (button,) = [button for button in self._answers(view) if "autofocus" in button.attributes]
-        self._click(button)
+        # the browser focuses the element marked so as it opens the dialog: Enter presses a button
+        (focused,) = [part for part in self._element(view).walk() if "autofocus" in part.attributes]
+        if focused.tag == "button":
+            self._click(focused)
 
     async def press_escape(self, view: View) -> None:
         # the browser closes the dialog, and htmx posts the `cancel` it triggers on
@@ -59,6 +61,8 @@ class WebDialogs(WebActions):
 
     def _answers(self, view: View) -> list[_Part]:
         """Get the answering buttons, from the first one."""
+        if isinstance(view, BlankDialogView):
+            return [part for part in self._element(view).walk() if part.tag == "button"]
         return [
             part
             for part in self._element(view).walk()
