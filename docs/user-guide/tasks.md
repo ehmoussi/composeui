@@ -277,6 +277,9 @@ loading task. `show_state` shows the count of rows read or the error in a status
 the chart and the map once the task has a result. Its
 [reactive methods](reactive-methods.md) give them their data.
 
+For a run that the user must wait for, such as an import, `task.show_progress(dialog)` opens a
+[progress dialog](../widgets/dialogs.md#progress-dialog) while it goes on.
+
 ## Disable views while a task runs
 
 `task.disables(*views)` disables `views` while the task runs, such as the fields of its run

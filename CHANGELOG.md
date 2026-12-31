@@ -63,6 +63,10 @@ backends' modules included, can change in any release without an entry here.
 - A `BlankDialogView` holds any view with only the buttons that the app declares, or none, on every
   backend. Escape closes it, unless `can_dismiss=False`. See
   [Blank dialog](https://ehmoussi.github.io/composeui/widgets/dialogs.html#blank-dialog).
+- A `ProgressDialogView` shows how far a long task has gone, such as an import, and keeps the user
+  from using the app meanwhile. `Task.show_progress` opens it once a run has taken 0.3 s, moves its
+  bar, and closes it as the run ends. Its Cancel asks the run to stop. See
+  [Progress dialog](https://ehmoussi.github.io/composeui/widgets/dialogs.html#progress-dialog).
 - On the web, `width=PageWidth.WIDE` or `FULL` on a form or content dialog gives its content more
   room, such as for a table of many columns or a chart. Before, every dialog was at most 32rem wide.
   See [Dialog width](https://ehmoussi.github.io/composeui/widgets/dialogs.html#dialog-width).

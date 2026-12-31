@@ -185,6 +185,8 @@ class QtBlankDialogRenderer(QtWidgetRenderer[HoldingT, QFormDialog]):
                 widget = _widget_of(button)
                 assert isinstance(widget, QPushButton)  # this backend renders a dialog's buttons
                 dialog.add_button(widget)
+            if self._view._opens_by_itself:  # noqa: SLF001 (the view's own choice, for renderers)
+                dialog.take_focus()
             dialog.dismissed.connect(self._view.dismiss)
             self._connect_answers(dialog)
             self._rendered_object = dialog

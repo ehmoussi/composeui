@@ -23,6 +23,7 @@ from composeui.core.view import (
     DialogView,
     FormDialogView,
     MainView,
+    ProgressDialogView,
     define_view,
 )
 from composeui.textualcore._renderers.navigation import TextualMainRenderer
@@ -301,3 +302,28 @@ async def test_a_dialog_the_app_closes_under_another_screen_is_left_unanswered()
 
         assert not any(isinstance(screen, ComposeDialog) for screen in app.screen_stack)
         assert answers == []
+
+
+@define_view
+class _ProgressMainView(MainView):
+    progress: ProgressDialogView = Factory(ProgressDialogView)
+
+
+@pytest.mark.asyncio
+async def test_a_progress_dialog_opens_without_the_focus_on_cancel_which_the_last_opening_had() -> (
+    None
+):
+    """It opens by itself: a space or Enter typed at that moment isn't an answer."""
+    view = _ProgressMainView()
+    view.render(RendererType.TEXTUAL)
+    app = _app_of(view)
+    async with app.run_test() as pilot:
+        for _ in range(2):
+            view.progress.open()
+            await _wait_until(pilot, lambda: isinstance(app.screen, ComposeFormDialog))
+            await pilot.press("space", "enter")
+            assert view.progress.cancel.is_enabled  # not asked to stop
+            _widget(view.progress.cancel).focus()
+            await _wait_until(pilot, lambda: app.focused is _widget(view.progress.cancel))
+            view.progress.forget()
+            await _wait_until(pilot, lambda: not isinstance(app.screen, ComposeFormDialog))

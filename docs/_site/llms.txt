@@ -62,7 +62,7 @@
 - [Organizing the window](https://ehmoussi.github.io/composeui/widgets/organizing-the-window.html): pages, their width, pages without a card, their badges and links between them, links that keep the state of filters and tables, a breadcrumb, a sidebar and pages listed in it, and pages inside a page
 - [Tabs, panes, and a list of views](https://ehmoussi.github.io/composeui/widgets/tabs-and-panes.html): tabs, resizable panes, and a list of views
 - [Menus and toolbars](https://ehmoussi.github.io/composeui/widgets/menus-and-toolbars.html): menus, buttons with a menu, toolbars, and a ribbon of tabs
-- [Dialogs](https://ehmoussi.github.io/composeui/widgets/dialogs.html): dialogs, form dialogs, content dialogs, a blank dialog with the app's own buttons, their width on the web, their buttons and checks, and replacing a file
+- [Dialogs](https://ehmoussi.github.io/composeui/widgets/dialogs.html): dialogs, form dialogs, content dialogs, a blank dialog with the app's own buttons, a progress dialog, their width on the web, their buttons and checks, and replacing a file
 
 ## Deploying
 

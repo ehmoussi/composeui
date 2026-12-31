@@ -226,6 +226,8 @@ class TextualBlankDialogRenderer(TextualDialogRenderer):
             name = f"cui-{id(view)}-dialog"
             if not app.is_screen_installed(screen):
                 app.install_screen(screen, name)
+            if self._holding_view._opens_by_itself:  # noqa: SLF001 (its own choice, for renderers)
+                screen.set_focus(None)  # not the button that had it: the user may be typing
             app.push_screen(name)
         elif not value and screen.is_active:  # covered: `_pop_if_closed`, once uncovered
             app.pop_screen()

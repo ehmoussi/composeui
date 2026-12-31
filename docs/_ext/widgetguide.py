@@ -71,6 +71,7 @@ _SECTIONS = {
     "FormDialogView": _FORM_DIALOGS,
     "ContentDialogView": "widgets/dialogs.md#content-dialogs",
     "BlankDialogView": "widgets/dialogs.md#blank-dialog",
+    "ProgressDialogView": "widgets/dialogs.md#progress-dialog",
     "SavePathInputView": "widgets/file-and-folder-paths.md#save-path-input",
     "FolderPathInputView": "widgets/file-and-folder-paths.md#folder-path-input",
     "FilePathInputView": "widgets/file-and-folder-paths.md#file-path-input",

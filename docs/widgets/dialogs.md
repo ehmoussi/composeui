@@ -232,6 +232,70 @@ class PlanMainView(cui.MainView):
 - **The app closes it** with `forget()`, such as when its work is over, or with an answer:
   `accept()` or `reject()`.
 
+Each backend shows a blank dialog as it shows a content dialog, without OK and Cancel. A dialog
+without a button has no row of buttons.
+
+A [progress dialog](#progress-dialog) is a blank dialog with a bar and Cancel.
+
+## Progress dialog
+
+A `ProgressDialogView` shows how far a long task has gone, such as an import that the user must
+wait for. The app can't be used while it is open. `task.show_progress(dialog)` links it to a
+[task](../user-guide/tasks.md):
+
+```python
+import composeui as cui
+
+
+def read_measures(job: cui.Job[int, int]) -> int:
+    for percent in range(100):
+        job.raise_if_canceled()
+        job.report_progress(percent)  # Read a part of the file here.
+    return 12
+
+
+@cui.define_view
+class ImportMainView(cui.MainView):
+    start: cui.ButtonView = cui.child(cui.ButtonView, text="Import")
+    progress: cui.ProgressDialogView = cui.child(
+        cui.ProgressDialogView, title="Import", text="Reading measures.csv"
+    )
+
+    def __attrs_post_init__(self) -> None:
+        super().__attrs_post_init__()
+        self.importing = self.jobs.task(read_measures)
+        self.importing.show_progress(self.progress)
+        self.start.clicked.connect(self.importing.start)
+```
+
+| Qt | Textual | Web |
+| --- | --- | --- |
+| ![A dialog shows a bar at 40 percent and Cancel](../images/widgets/ProgressDialogView-qt.png) | ![A terminal modal shows the bar and Cancel](../images/widgets/ProgressDialogView-textual.png) | ![The browser shows the bar and Cancel over the page](../images/widgets/ProgressDialogView-web.png) |
+
+- **A short run shows nothing.** The dialog opens once the run has taken `delay` seconds, 0.3 by
+  default. The user can still use the app until then.
+- **The bar.** It shows only that the run goes on, until the run reports an `int` with
+  `job.report_progress`: the steps done, out of `maximum`, 100 by default. After a value of another
+  type, such as a text, it shows again only that the run goes on.
+- **Cancel asks the run to stop,** as `task.cancel()` does, and so does Escape. The dialog stays
+  open, with Cancel disabled, until the run is over. The work must check
+  [whether it is canceled](../user-guide/threads.md): if it never does, the dialog stays open
+  until the work ends.
+- **Enter does not press Cancel** as the dialog opens: the user may be typing in a field at that
+  moment. The Tab key moves to Cancel.
+- **Several tasks can share a dialog.** It stays open until none of them runs, and Cancel asks each
+  one to stop. The bar shows the last progress reported.
+- **Without a task,** the app calls `open()`, sets the `value` and the `maximum` of
+  `dialog.content`, a [`ProgressBarView`](basic-widgets.md#progress-bar), and calls `forget()` once
+  the work is over. `rejected` emits when the user asks to stop.
+
+Each backend shows it as a blank dialog that holds a
+[`ProgressBarView`](basic-widgets.md#progress-bar). The
+[widget gallery](../../src/examples/gallery.py) shows both dialogs.
+
+For work during which the user can go on, show a
+[`ProgressBarView`](basic-widgets.md#progress-bar) in the page instead.
+
 ## Dialog width
 
 On the web, a dialog is at most 32rem wide. A form, content or blank dialog that needs more room,

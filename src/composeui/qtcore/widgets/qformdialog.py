@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
+from qtpy.QtCore import Qt
 from qtpy.QtCore import Signal as QtSignal
 from qtpy.QtWidgets import QDialog, QDialogButtonBox, QPushButton, QVBoxLayout, QWidget
 from typing_extensions import override
@@ -9,7 +10,7 @@ from typing_extensions import override
 from composeui.qtcore.widgets.qplaintext import plain_label
 
 if TYPE_CHECKING:
-    from qtpy.QtGui import QCloseEvent
+    from qtpy.QtGui import QCloseEvent, QShowEvent
 
 
 #: the least width of a dialog without OK and Cancel: what it holds may have none of its own, such
@@ -33,6 +34,8 @@ class QFormDialog(QDialog):
     def __init__(self, *args: Any, has_answers: bool = True, **kwargs: Any) -> None:
         super().__init__(*args, **kwargs)
         self.setModal(True)
+        #: whether the dialog itself takes the focus as it opens, not one of its widgets
+        self._takes_focus = False
         self._layout = QVBoxLayout(self)
         self.text = plain_label()
         self.text.setWordWrap(True)
@@ -74,6 +77,14 @@ class QFormDialog(QDialog):
         self.buttons.show()
         self.buttons.addButton(button, QDialogButtonBox.ButtonRole.ActionRole)
 
+    def take_focus(self) -> None:
+        """Take the focus at each opening: Enter and Space press a button only once it has it.
+
+        For a dialog that opens by itself, while the user may be typing.
+        """
+        self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
+        self._takes_focus = True
+
     @override
     def accept(self) -> None:
         self.answered_ok.emit()
@@ -81,6 +92,12 @@ class QFormDialog(QDialog):
     @override
     def reject(self) -> None:
         self.dismissed.emit()  # Escape: no button
+
+    @override
+    def showEvent(self, event: QShowEvent) -> None:
+        if self._takes_focus:
+            self.setFocus()
+        super().showEvent(event)
 
     @override
     def closeEvent(self, event: QCloseEvent) -> None:

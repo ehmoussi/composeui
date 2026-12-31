@@ -390,7 +390,9 @@ See https://ehmoussi.github.io/composeui/user-guide/building-views.html#structur
   Let the task set its controls' state: `task.disables(*views)` and
   `task.cancel_with(stop)`, rather than enabling them in each callback. The task owns their
   `is_enabled`: a view's own condition goes in `disables(view, enabled_if=lambda: ...)`,
-  never in a reactive method that sets `is_enabled` too. For a long calculation, build the task
+  never in a reactive method that sets `is_enabled` too. For a run that the user must wait for,
+  such as an import, `task.show_progress(dialog)` opens a `ProgressDialogView` while it goes on. For
+  a long calculation, build the task
   with `asks_before_close=True`: New, Open and Exit then ask before they stop it. For a chart that
   a run changes all the time, build the task with
   `display_delay=cui.DisplayDelay(longest=0.1)`: the web page then waits 0.1 s at most between

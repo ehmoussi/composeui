@@ -26,10 +26,11 @@ from composeui.core._views.base import (
     PageWidth,
     View,
     catching_context,
+    child,
     define_view,
 )
 from composeui.core._views.content import LogView, Validator
-from composeui.core._views.controls import DialogButtonView
+from composeui.core._views.controls import DialogButtonView, ProgressBarView
 from composeui.core._views.forms import FormT, FormView
 from composeui.core.model import RefusedError
 from composeui.core.signal import Signal, SignalNoArgs
@@ -313,6 +314,10 @@ class _HoldingDialogView(DialogView):
     """
 
     _renderer_key = "dialog"
+
+    #: whether the app opens it by itself, e.g. as work goes on, while the user may be typing: no
+    #: button has the focus then, which Enter or a space would press
+    _opens_by_itself: ClassVar[bool] = False
 
     #: how wide the dialog may grow on the web, e.g. for a table or a chart
     width: PageWidth = attrs.field(default=PageWidth.NARROW)
@@ -643,6 +648,57 @@ class BlankDialogView(_HoldingDialogView, Generic[ContentT]):
         """Close the dialog without a button (e.g. Escape), as `reject`, if `can_dismiss`."""
         if self.can_dismiss:
             self.reject()
+
+
+@define_view
+class ProgressDialogView(BlankDialogView[ProgressBarView]):
+    """A modal that shows how far a long task has gone, e.g. an import, with Cancel alone.
+
+    The app can't be used while it is open. `Task.show_progress` opens it while a task
+    runs, moves its bar, and has Cancel stop the run. Cancel, or Escape, doesn't close it:
+    it asks the work to stop (`rejected`), and can't be pressed again. The dialog closes once
+    the work is over, as the work may take a moment to notice. Without a task, the app opens
+    it with `open` and closes it with `forget`.
+    """
+
+    _renderer_key = "blank_dialog"
+    _opens_by_itself = True
+
+    #: the bar: it only shows that the work runs, until it is given a `maximum`
+    content: ProgressBarView = child(ProgressBarView, maximum=None)
+    #: the button that asks the work to stop; disabled once asked
+    cancel: DialogButtonView = child(DialogButtonView, text=T("Cancel"), checks=False)
+    #: for each task of `Task.show_progress` that runs now, what tells whether it can still be
+    #: canceled: the last to end closes the dialog
+    _runs: set[Callable[[], bool]] = attrs.field(
+        factory=set, init=False, repr=False, eq=False, metadata={OMIT: True}
+    )
+
+    @override
+    def __attrs_post_init__(self) -> None:
+        super().__attrs_post_init__()
+        self.cancel.clicked.connect(self.reject)
+
+    @override
+    def open(self) -> None:
+        """Show the dialog, with Cancel ready to stop the work."""
+        if not self.is_visible:
+            self.cancel.is_enabled = True
+        super().open()
+
+    @override
+    def accept(self) -> None:
+        """Do nothing: the dialog has no accepting answer, and its work closes it."""
+
+    @override
+    def reject(self) -> None:
+        """Ask the work to stop, as Cancel does; ignored unless it's open, or once asked."""
+        if self.cancel.is_enabled:
+            super().reject()
+
+    @override
+    def _end_answer(self) -> None:
+        self.cancel.is_enabled = False  # open until the work is over
 
 
 def dialogs_in(view: View) -> list[DialogView]:

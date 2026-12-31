@@ -124,6 +124,7 @@ from composeui.core.view import (
     OtherCells,
     PageView,
     PageWidth,
+    ProgressDialogView,
     RadioGroupView,
     RangeSliderView,
     RecordTableView,
@@ -10956,6 +10957,54 @@ def test_escape_leaves_a_content_dialog_of_kind_message_open_while_refused(
                 page.keyboard.press("Escape")
             expect(dialog).to_have_js_property("open", value=True)
         expect(dialog).to_be_visible()
+        context.close()
+
+
+@define_view
+class _ImportMainView(MainView):
+    name: InputView = child(InputView)
+    importing: ProgressDialogView = child(ProgressDialogView, title="Import")
+
+    @override
+    def __attrs_post_init__(self) -> None:
+        super().__attrs_post_init__()
+        self.release = threading.Event()
+        self.task = self.jobs.task(lambda _job: self.release.wait(30))
+        self.task.show_progress(self.importing, delay=0)
+        self.name.text_changed.connect(self._start)
+
+    def _start(self, _text: str) -> None:
+        self.task.start()
+
+
+def test_a_progress_dialog_stays_open_in_the_browser_until_the_work_asked_to_stop_ends(
+    browser: Browser,
+) -> None:
+    built: list[_ImportMainView] = []
+
+    def build() -> _ImportMainView:
+        built.append(_ImportMainView())
+        return built[-1]
+
+    with _serve(WebApplication(build_main_view=build).create_starlette_app()) as url:
+        context = browser.new_context(base_url=url)
+        page = context.new_page()
+        page.goto("/")
+        main_view = built[-1]
+        try:
+            page.get_by_role("textbox").press_sequentially("Pump")
+            page.keyboard.press("Tab")
+            dialog = page.get_by_role("dialog", name="Import")
+            expect(dialog).to_be_visible()
+
+            page.keyboard.press("Enter")  # typed for the page, as the dialog opened by itself
+            for _ in range(3):  # the browser refuses only the first `cancel` by itself
+                page.keyboard.press("Escape")
+            expect(dialog.get_by_role("button", name="Cancel")).to_be_disabled()
+            expect(dialog).to_have_js_property("open", value=True)
+        finally:
+            main_view.release.set()
+        expect(dialog).to_be_hidden()
         context.close()
 
 

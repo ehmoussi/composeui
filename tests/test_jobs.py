@@ -17,6 +17,7 @@ import attrs
 import pytest
 from typing_extensions import override
 
+from composeui.core import jobs as jobs_module
 from composeui.core.application import Application, ModelApplication
 from composeui.core.jobs import (
     CalledInJobError,
@@ -26,7 +27,7 @@ from composeui.core.jobs import (
     starting_study,
 )
 from composeui.core.model import Model, RefusedError
-from composeui.core.reactivity import batch, reactive, start_reactions
+from composeui.core.reactivity import batch, follow, reactive, start_reactions
 from composeui.core.registry import RendererType
 from composeui.core.study import new_study, open_study, save_study
 from composeui.core.view import (
@@ -39,6 +40,7 @@ from composeui.core.view import (
     LabelView,
     ListView,
     MainView,
+    ProgressDialogView,
     View,
     child,
     define_view,
@@ -76,6 +78,10 @@ def thread_errors(
 
     monkeypatch.setattr(threading, "excepthook", record)
     return errors, surfaced
+
+
+def _wait_for(release: threading.Event, _job: Job[None]) -> None:
+    assert release.wait(30)
 
 
 def _double(_job: Job[int], value: int) -> int:
@@ -1996,3 +2002,218 @@ def test_new_stops_a_repeating_task_and_a_loaded_callback_starts_it_for_the_new_
 
     assert set(runs[count:]) == {"second"}  # the first study's repeat stopped
     assert not main_view.has_unsaved_changes()
+
+
+def test_a_run_shorter_than_the_delay_shows_no_progress_dialog() -> None:
+    main_view = MainView()
+    dialog = ProgressDialogView()
+    opened = _openings(dialog)
+    task = main_view.jobs.task(lambda _job: None)
+    task.show_progress(dialog, delay=30)
+
+    task.start()
+    main_view.jobs.wait()
+
+    assert opened == []
+
+
+class _LateOpening:
+    """The opening of a progress dialog, which its timer posts once the test lets it."""
+
+    def __init__(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        #: the timer took the opening, which nothing can take back
+        self.is_due = threading.Event()
+        self.go_on, self.posted = threading.Event(), threading.Event()
+        self._post = jobs_module._post_opening  # noqa: SLF001 (what the timer calls)
+        monkeypatch.setattr(jobs_module, "_post_opening", self._post_late)
+
+    def _post_late(self, *args: Any) -> None:
+        self.is_due.set()
+        assert self.go_on.wait(30)
+        self._post(*args)
+        self.posted.set()
+
+
+def test_a_progress_dialog_that_the_timer_opens_as_the_run_ends_stays_closed(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    main_view = MainView()
+    dialog = ProgressDialogView()
+    opened = _openings(dialog)
+    late = _LateOpening(monkeypatch)
+    release = threading.Event()
+    task = main_view.jobs.task(functools.partial(_wait_for, release))
+    task.show_progress(dialog, delay=0)
+
+    task.start()
+    assert late.is_due.wait(30)
+    release.set()
+    main_view.jobs.wait()  # the run is over before the timer posts
+    late.go_on.set()
+    assert late.posted.wait(30)
+    main_view.jobs.start(_double, 1)
+    main_view.jobs.wait()  # which takes what was posted
+
+    assert opened == []
+
+
+def test_tasks_that_share_a_progress_dialog_keep_it_until_the_last_one_ends() -> None:
+    main_view = MainView()
+    dialog = ProgressDialogView()
+    releases = [threading.Event(), threading.Event()]
+    tasks = []
+    for release in releases:
+        task = main_view.jobs.task(functools.partial(_wait_for, release))
+        task.show_progress(dialog, delay=0)
+        tasks.append(task)
+    idle = main_view.jobs.task(_double)
+    idle.show_progress(dialog, delay=30)
+    for task in tasks:
+        task.start()
+    main_view.jobs.wait(until=lambda: dialog.is_visible)
+
+    idle.start(1)
+    main_view.jobs.wait(until=lambda: not idle.is_running)
+    assert dialog.is_visible
+    tasks[0].cancel()  # the other one can still be canceled
+    assert dialog.cancel.is_enabled
+    releases[0].set()
+    main_view.jobs.wait(until=lambda: not tasks[0].is_running)
+    assert dialog.is_visible
+
+    releases[1].set()
+    main_view.jobs.wait()
+    assert not dialog.is_visible
+
+
+@pytest.mark.parametrize("is_shown", [False, True], ids=["before the dialog", "with the dialog"])
+def test_the_progress_dialog_of_a_row_removed_as_its_task_runs_closes(
+    monkeypatch: pytest.MonkeyPatch, *, is_shown: bool
+) -> None:
+    """Its Cancel would stop nothing, and nothing else would close it."""
+    main_view = _PanelsView()
+    dialog = ProgressDialogView()
+    main_view.rows.items = [1]
+    (row,) = main_view.rows.item_views
+    assert isinstance(row, _Row)
+    row.loader.show_progress(dialog, delay=0)
+    late = _LateOpening(monkeypatch)
+    row.loader.start([])
+    assert late.is_due.wait(30)
+    if is_shown:
+        late.go_on.set()
+        main_view.jobs.wait(until=lambda: dialog.is_visible)
+
+    main_view.rows.items = []
+
+    late.go_on.set()
+    assert late.posted.wait(30)
+    main_view.jobs.start(_double, 1)
+    main_view.jobs.wait()  # which takes what was posted
+    assert not dialog.is_visible
+
+
+def test_a_progress_dialog_shows_the_steps_that_its_run_reports() -> None:
+    main_view = MainView()
+    dialog = ProgressDialogView()
+    release = threading.Event()
+
+    def count(job: Job[None, Union[str, int]], first: Union[str, int]) -> None:
+        job.report_progress(first)
+        assert release.wait(10)
+
+    task = main_view.jobs.task(count)
+    task.show_progress(dialog, delay=0, maximum=8)
+    shown = []
+    for first in ("Reading", 3, "Reading"):  # each run starts without the steps of the last
+        release.clear()
+        task.start(first)
+        main_view.jobs.wait(until=lambda: dialog.is_visible and task.progress is not None)
+        shown.append((dialog.content.value, dialog.content.maximum))
+        release.set()
+        main_view.jobs.wait()
+        assert not dialog.is_visible
+
+    assert shown == [(0, None), (3, 8), (0, None)]
+
+
+def test_a_newer_run_keeps_the_progress_dialog_open_and_can_be_canceled_again() -> None:
+    main_view = MainView()
+    dialog = ProgressDialogView()
+    release = threading.Event()
+
+    def wait(_job: Job[None]) -> None:
+        assert release.wait(10)
+
+    task = main_view.jobs.task(wait, debounce=0)
+    task.show_progress(dialog, delay=0)
+    try:
+        task.start()
+        main_view.jobs.wait(until=lambda: dialog.is_visible)
+        opened = _openings(dialog)
+        dialog.reject()
+        assert task.is_canceled
+
+        task.start_latest()
+
+        assert dialog.is_visible
+        assert dialog.cancel.is_enabled
+        dialog.reject()
+        assert task.is_canceled
+        assert opened == []  # it stayed open
+    finally:
+        release.set()
+    main_view.jobs.wait()
+    assert not dialog.is_visible
+
+
+def test_a_run_canceled_before_its_progress_dialog_opens_shows_cancel_off() -> None:
+    main_view = MainView()
+    dialog = ProgressDialogView()
+    release = threading.Event()
+
+    def wait(_job: Job[None]) -> None:
+        assert release.wait(10)
+
+    task = main_view.jobs.task(wait)
+    task.show_progress(dialog, delay=0.05)
+    try:
+        task.start()
+        task.cancel()
+        main_view.jobs.wait(until=lambda: dialog.is_visible)
+        assert not dialog.cancel.is_enabled
+    finally:
+        release.set()
+    main_view.jobs.wait()
+
+
+def test_a_new_study_closes_the_progress_dialog_of_the_run_it_drops() -> None:
+    main_view = MainView()
+    dialog = ProgressDialogView()
+    release = threading.Event()
+
+    def wait(_job: Job[None]) -> None:
+        assert release.wait(10)
+
+    task = main_view.jobs.task(wait)
+    task.show_progress(dialog, delay=0)
+    try:
+        task.start()
+        main_view.jobs.wait(until=lambda: dialog.is_visible)
+        new_study(main_view, None)
+        assert not dialog.is_visible
+    finally:
+        release.set()
+
+
+def _openings(dialog: ProgressDialogView) -> list[bool]:
+    """Get the list that each later opening of `dialog` grows."""
+    opened: list[bool] = []
+
+    def note() -> None:
+        if dialog.is_visible:
+            opened.append(True)
+
+    follow(dialog, "note", note)
+    opened.clear()
+    return opened
