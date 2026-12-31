@@ -440,3 +440,19 @@ def test_an_app_that_starts_with_a_value_a_study_can_t_hold_warns_and_counts_as_
         "The study of _ChoiceMainView can't be saved:"
         " tags can't be saved: bytes isn't a type of JSON"
     ]
+
+
+@define_view
+class _MeasuresMainView(MainView):
+    levels: list[float] = attrs.Factory(list)
+    names: list[str] = attrs.Factory(list)
+
+
+def test_a_list_of_numbers_opens_as_the_type_of_its_field() -> None:
+    """Also when the file holds a whole number among decimals, as an app's own script writes it."""
+    view = _MeasuresMainView()
+    view.load_state_data({"levels": [0.5, 1], "names": ["a", "b"]})
+    assert [type(level) for level in view.levels] == [float, float]
+    assert (view.levels, view.names) == ([0.5, 1.0], ["a", "b"])
+    with pytest.raises(TypeError, match=r"_MeasuresMainView\.names can't change in place"):
+        view.names.append("c")

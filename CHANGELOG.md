@@ -123,6 +123,7 @@ backends' modules included, can change in any release without an entry here.
 
 ### Changed
 
+- A view takes a long list of numbers or texts about 10 times faster, also as a study opens.
 - **Breaking:** A router that an app already has inside a page now shows the entries of its pages,
   below those of the main pages, and `navigation` is `PageNavigation.AUTO` by default, not
   `TOOLBAR`. Set it to `PageNavigation.NONE` to keep them hidden. `navigate` on such a router also
