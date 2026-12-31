@@ -648,7 +648,7 @@ MARKDOWN = sorted(
     {
         *ROOT.glob("*.md"),
         *(path for path in DOCS.rglob("*.md") if "_build" not in path.parts),
-        *(ROOT / ".agents" / "skills").glob("*/*.md"),
+        *(ROOT / ".agents" / "skills").glob("**/*.md"),
         *(ROOT / "benchmarks").glob("*.md"),
     }
 )
@@ -722,6 +722,50 @@ def test_the_docs_link_to_the_repository_s_files_by_relative_path() -> None:
 
 #: the Makefile's targets that the lists of commands leave out: parts of `lint` and `all`
 UNLISTED_TARGETS = {"format", "check_fix", "clean"}
+
+
+#: the files of the agents' skills: `SKILL.md`, and the ones beside it
+SKILL_FILES = sorted((ROOT / ".agents" / "skills").glob("**/*.md"))
+#: each session of an agent reads `AGENTS.md` whole: a rule that few tasks need goes in a skill
+AGENTS_MAX_LENGTH = 18_000
+
+
+def _without_fences(page: Path) -> str:
+    """Give a page's text without its blocks of code, whose lines are no heading and no link."""
+    text = page.read_text(encoding="utf-8")
+    return re.sub(r"^ *```.*?^ *```", "", text, flags=re.MULTILINE | re.DOTALL)
+
+
+def test_agents_md_stays_short() -> None:
+    assert len((ROOT / "AGENTS.md").read_text(encoding="utf-8")) <= AGENTS_MAX_LENGTH
+
+
+def test_agents_md_says_when_to_load_each_skill() -> None:
+    # a skill that the table leaves out holds rules that an agent may never read
+    text = (ROOT / "AGENTS.md").read_text(encoding="utf-8")
+    named = re.findall(r"\| `([\w-]+)` \|$", text, re.MULTILINE)
+    assert sorted(named) == [path.parent.name for path in SKILL_FILES if path.name == "SKILL.md"]
+
+
+def test_each_link_of_a_skill_has_a_target_and_each_of_its_files_a_link() -> None:
+    # Sphinx checks the links of the site's pages only
+    missing = []
+    linked = set()
+    for page in SKILL_FILES:
+        text = re.sub(r"`[^`\n]*`", "", _without_fences(page))
+        for file, anchor in re.findall(r"\]\((?!https?:)([^)#]*)(?:#([^)]+))?\)", text):
+            target = (page.parent / file).resolve() if file else page
+            linked.add(target)
+            headings = (
+                re.findall(r"^#{1,3} (.+)$", _without_fences(target), re.MULTILINE)
+                if target.is_file()
+                else []
+            )
+            if not target.is_file() or (anchor and anchor not in map(_anchor, headings)):
+                missing.append(f"{page.relative_to(ROOT).as_posix()}: {file}#{anchor}")
+    assert missing == []
+    beside = {path.resolve() for path in SKILL_FILES if path.name != "SKILL.md"}
+    assert beside <= linked
 
 
 @pytest.mark.parametrize("page", ["AGENTS.md", "docs/technical-guide/development.md"])

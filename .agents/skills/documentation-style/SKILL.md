@@ -1,6 +1,6 @@
 ---
 name: documentation-style
-description: "Use before creating, editing, moving, or reviewing ComposeUI documentation: README.md, docstrings, files under docs/ (the guides and the Sphinx site: index.md, widgets.md, api/, conf.py, _ext/), ROADMAP.md, AGENTS.md, and skills under .agents/skills/, including documentation updates within coding tasks such as a new view, backend, or behavior change. Applies ASD-STE100 writing principles, the repo's document split, and technical accuracy against the code while allowing structure and content to evolve with the task."
+description: "Use before creating, editing, moving, or reviewing ComposeUI documentation: README.md, docstrings, files under docs/ (the guides and the Sphinx site: index.md, widgets.md, api/, conf.py, _ext/), CHANGELOG.md, ROADMAP.md, AGENTS.md, and skills under .agents/skills/, including documentation updates within coding tasks such as a new view, backend, or behavior change. Applies ASD-STE100 writing principles, the repo's document split, and technical accuracy against the code while allowing structure and content to evolve with the task."
 ---
 
 # Documentation Style
@@ -58,8 +58,8 @@ Each document has one audience:
 | `docs/_site/skills/composeui/SKILL.md` | Coding agents that write a ComposeUI app | The skill that users install: the rules for an app's code, a minimal app, and links to the site |
 | `CHANGELOG.md` | Users who upgrade | The changes that users see, one section per release, with "Unreleased" at the top |
 | `ROADMAP.md` | Maintainers | The goal, the principles, and the work left to do, one item per line or two, by topic and horizon |
-| `AGENTS.md` | Coding agents | Setup, commands, architecture rules, code style, tests, commits, pull requests |
-| `.agents/skills/*/SKILL.md` | Coding agents | A focused workflow, such as `test-audit` |
+| `AGENTS.md` | Coding agents | What each task needs: setup, commands, the rules that most changes meet, the plan, commits, and which skill to load |
+| `.agents/skills/*/SKILL.md` | Coding agents | The rules of one subject or a focused workflow, such as `test-audit`; a long table or a part that few tasks need goes in a file beside `SKILL.md` |
 
 `README.md` is also the package's long description on PyPI (`readme` in
 `pyproject.toml`). Write it for a reader who has not seen the code.
@@ -89,13 +89,15 @@ Each document has one audience:
 - Put internal decisions that users do not see in the technical guide, such as "Design of the web
   backend" and the pages after it, or in a code comment. Do not put them in the user documentation,
   nor in `ROADMAP.md`, which keeps only the work that is left.
-- Put agent-only rules in `AGENTS.md` or in a skill. Do not put them in the user documentation.
+- Put agent-only rules in `AGENTS.md` when most tasks need them, else in the skill of their subject.
+  Do not put them in the user documentation.
 - Include examples and links to `src/examples/` when they help readers.
   Avoid explanations that only repeat obvious interface actions or nearby text.
 - Prefer one authoritative copy of each procedure. Link to it rather than
   maintaining duplicate instructions. Keep distinct procedures for different audiences.
-  Setup, commands, tests, and code style appear in the technical guide ("Development")
-  and in `AGENTS.md`. When one of them changes, update both.
+  The technical guide ("Development") holds the setup, the commands, the tests and the code style
+  for contributors. `AGENTS.md` and the skills repeat some of them: when one changes, change each
+  copy.
 - Group related topics under meaningful headings. Give independent topics their
   own sections instead of placing them under an unrelated heading.
 - Keep contents lists, navigation, and in-page links such as `[Pages](#pages)`
@@ -164,10 +166,25 @@ Use only names of `composeui.__all__`.
 
 When the feature is a new widget, the widget catalog lists it from its class docstring.
 Add its card to the widget gallery (`src/examples/gallery.py`), whose tests fail without it.
-Delete its item in `ROADMAP.md`, which keeps only the work that is left. Keep the list of
-pages in
+Delete its item in `ROADMAP.md`, which keeps only the work that is left. Add it to the summary of
+its page in `docs/_site/llms.txt`, and to the list of larger views in "Building views" if it is one.
+When its web renderer makes a decision that isn't obvious, explain it in the page of the web
+backend's design that covers its subject, such as "The page's scripts". Keep the list of pages in
 `docs/user-guide.md` in step with the `##` and `###` headings of the pages. A new page of
 `docs/widgets/` goes in the list and the `toctree` of `docs/widgets.md`.
+
+## Keep the rest in step
+
+- **A name or a behavior that changes.** Search `README.md`, `docs/` and the docstrings for it, and
+  fix every place.
+- **The users' skill.** When a rule of the API changes (a name, a signal argument, the state rules),
+  change `docs/_site/skills/composeui/SKILL.md` too. Change its `composeui-version` on the release
+  of a new minor version.
+- **The path of a new user.** It is the README's installation and quickstart, then the user guide's
+  "Core concepts", "Building views", "Laying out views" and "Forms", then the pages for the reader's
+  work, data or simulation, then "Where to start" in the examples guide. The README and
+  `docs/index.md` give the same pages in the same order (`tests/test_docs.py`). Introduce a name
+  before an example uses it, or link to its section.
 
 ## Write a code example
 
