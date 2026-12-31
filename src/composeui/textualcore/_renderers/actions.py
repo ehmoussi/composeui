@@ -9,11 +9,12 @@ from collections import Counter, deque
 from typing import TYPE_CHECKING, Any, TypeVar
 
 from textual.content import Content
+from textual.worker import WorkerFailed
 from typing_extensions import assert_never, override
 
 from composeui.core._views.actions import OpenFileAction, SaveAction, SaveAsAction
 from composeui.core.jobs import FOLLOW_SECONDS
-from composeui.core.renderer import Renderer, ViewLike
+from composeui.core.renderer import GivenBackError, Renderer, ViewLike
 from composeui.core.view import (
     ActionView,
     ButtonVariant,
@@ -57,9 +58,11 @@ from composeui.textualcore.widgets.composetoolbar import (
 )
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Sequence
+    from collections.abc import Callable, Mapping, Sequence
 
+    from textual.actions import ActionParseResult
     from textual.app import App, ComposeResult
+    from textual.dom import DOMNode
     from textual.widget import Widget
 
     from composeui.core._views.navigation import NavigationHistory
@@ -519,6 +522,32 @@ class _ComposeUIApp(OrderedKeysApp, SharedKeysApp):
         self._bindings.key_to_bindings = {
             key: list(bindings) for key, bindings in self._bindings.key_to_bindings.items()
         }
+
+    @override
+    async def run_action(
+        self,
+        action: str | ActionParseResult,
+        default_namespace: DOMNode | None = None,
+        namespaces: Mapping[str, DOMNode] | None = None,
+    ) -> bool:
+        """Run a key's action, and go on after a change that the view refused.
+
+        `_invoke_given_back` doesn't see a `priority` key's, which runs before any handler.
+        """
+        try:
+            return await super().run_action(action, default_namespace, namespaces)
+        except GivenBackError:
+            return True
+
+    @override
+    def _handle_exception(self, error: Exception) -> None:
+        """Go on after a change that the view refused, reported from a timer or a worker.
+
+        As `_invoke_given_back` does for a message: these errors don't go through it.
+        """
+        cause = error.error if isinstance(error, WorkerFailed) else error
+        if not isinstance(cause, GivenBackError):
+            super()._handle_exception(error)
 
     @property
     @override

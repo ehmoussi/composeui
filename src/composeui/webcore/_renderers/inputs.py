@@ -6,6 +6,7 @@ import datetime
 import json
 import secrets
 from abc import abstractmethod
+from contextlib import nullcontext, suppress
 from typing import TYPE_CHECKING, Any, ClassVar, NamedTuple, TypeVar, cast
 
 from markupsafe import Markup
@@ -19,7 +20,7 @@ from composeui.core._views.inputs import (
     highlight_lines,
     parse_decimal,
 )
-from composeui.core.renderer import ViewLike
+from composeui.core.renderer import GivenBackError, ViewLike
 from composeui.core.view import DateRangeInputMixin, parse_date
 from composeui.webcore.changes import _DIRTY
 from composeui.webcore.markup import Html
@@ -27,6 +28,7 @@ from composeui.webcore.webrenderer import WebRenderer, _icon
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
+    from contextlib import AbstractContextManager
 
     from composeui.core._views.inputs import Lexer
     from composeui.core.signal import Signal, SignalNoArgs
@@ -49,6 +51,11 @@ class _WebTextFieldRenderer(WebRenderer[TTextField]):
     _input_type: ClassVar[str] = "text"
     #: the browser must not refill the field on reload: the server's value wins
     _autocomplete: ClassVar[str] = "off"
+
+    def __init__(self, view: TTextField) -> None:
+        super().__init__(view)
+        #: the text that the user typed, else None: the field shows the view's
+        self._last_posted_text: str | None = None
 
     @override
     def to_html(self, *, oob: bool = False) -> Markup:
@@ -94,9 +101,10 @@ class _WebTextFieldRenderer(WebRenderer[TTextField]):
         # which then posts the same text again and must not re-emit
         text = form.get("value", "")
         if text != self._posted_text():
-            self._apply_text(text)
-            self._view.text_changed.emit(text)
-            self._view.text_edited.emit(text)
+            with _ending_edit(ends=event == "change"):
+                heard = self._apply_text(text)
+                self._view.text_changed.emit(heard)
+                self._view.text_edited.emit(heard)
         if event == "change":
             self._finish_edit()
             self._view.editing_finished.emit()
@@ -115,16 +123,33 @@ class _WebTextFieldRenderer(WebRenderer[TTextField]):
     def _page_placeholder(self) -> str:
         return self._view.placeholder
 
-    @abstractmethod
     def _posted_text(self) -> str:
         """Get the text the browser last posted (or was last shown)."""
+        return self._last_posted_text if self._last_posted_text is not None else self._text()
 
     @abstractmethod
-    def _apply_text(self, text: str) -> None:
-        """Store the browser's `text` into the view, without refreshing the field."""
+    def _apply_text(self, text: str) -> str:
+        """Store the browser's `text` into the view, without refreshing the field.
+
+        Return the text that the view's signals report.
+        """
+
+    @override
+    def page_loads(self) -> None:
+        self._last_posted_text = None
+        self._forget_refusal()
+
+    def _refresh_shown(self, view: TTextField, rendered_object: str, value: Any) -> None:
+        self._last_posted_text = None  # the server's value wins over what was typed
+        self._mark_dirty(view, rendered_object, value)
 
     def _extra_attributes(self) -> Markup:
         return Markup()
+
+
+def _ending_edit(*, ends: bool = True) -> AbstractContextManager[None]:
+    """Go on after a refused text if the edit `ends`: its end then shows the view's value."""
+    return suppress(GivenBackError) if ends else nullcontext()
 
 
 class InputViewLike(TextFieldViewLike, Protocol):
@@ -138,7 +163,7 @@ class WebInputRenderer(_WebTextFieldRenderer[InputViewLike]):
         super().__init__(view)
         self._refresh_dispatcher.update(
             {
-                "text": self._mark_dirty,
+                "text": self._refresh_shown,
                 "placeholder": self._mark_dirty,
             }
         )
@@ -148,13 +173,11 @@ class WebInputRenderer(_WebTextFieldRenderer[InputViewLike]):
         return self._view.text
 
     @override
-    def _posted_text(self) -> str:
-        return self._view.text
-
-    @override
-    def _apply_text(self, text: str) -> None:
-        with self.stop_refresh():
+    def _apply_text(self, text: str) -> str:
+        self._last_posted_text = text
+        with self.taking_text():
             self._view.text = text
+        return self._view.text
 
 
 class PasswordInputViewLike(InputViewLike, Protocol):
@@ -505,10 +528,9 @@ class _WebNumberFieldRenderer(_WebTextFieldRenderer[TNumberField]):
 
     def __init__(self, view: TNumberField) -> None:
         super().__init__(view)
-        self._last_posted_text: str | None = None
         self._refresh_dispatcher.update(
             {
-                "value": self._refresh_value,
+                "value": self._refresh_shown,
                 "placeholder": self._mark_dirty,
                 "minimum": self._mark_dirty,
                 "maximum": self._mark_dirty,
@@ -567,21 +589,14 @@ class _WebNumberFieldRenderer(_WebTextFieldRenderer[TNumberField]):
         abandon_edit(self._view)
         if not is_unread(self._view):  # else the text that the message is about
             self._last_posted_text = None
-
-    def _refresh_value(self, view: TNumberField, rendered_object: str, value: Any) -> None:
-        self._last_posted_text = None  # the server's value wins over what was typed
-        self._mark_dirty(view, rendered_object, value)
+            self._forget_refusal()
 
     @override
     def _text(self) -> str:
         return str(self._view.value) if self._view.value is not None else ""
 
     @override
-    def _posted_text(self) -> str:
-        return self._last_posted_text if self._last_posted_text is not None else self._text()
-
-    @override
-    def _apply_text(self, text: str) -> None:
+    def _apply_text(self, text: str) -> str:
         self._last_posted_text = text
         value: Any = None
         is_number = True
@@ -590,8 +605,9 @@ class _WebNumberFieldRenderer(_WebTextFieldRenderer[TNumberField]):
                 value = self._parse(text)
             except ValueError:  # such as "-", maybe on the way to "-5"
                 is_number = False
-        with self.stop_refresh():
+        with self.taking_text():
             take_typed(self._view, value, is_unread=not is_number)
+        return text
 
 
 class FloatInputViewLike(_NumberFieldViewLike, Protocol):
@@ -850,11 +866,12 @@ class WebDateInputRenderer(WebRenderer[DateInputViewLike]):
                 picked = datetime.date.fromisoformat(form.get("picked", ""))
             except ValueError:  # a date input posts a date, or nothing
                 return
-            with self.stop_refresh():
-                take_typed(self._view, self._view.value)
-            if self._edit(picked):
-                # a picked date changes the text, but the user didn't type it
-                self._view.text_changed.emit(self._view.shown_text(picked))
+            with _ending_edit():
+                with self.taking_text():
+                    take_typed(self._view, self._view.value)
+                if self._edit(picked):
+                    # a picked date changes the text, but the user didn't type it
+                    self._view.text_changed.emit(self._view.shown_text(self._view.value))
             # the field shows it: swapped back, as the button had the focus, not the field
             self._refresh_value(self._view, self.widget_id, self._view.value)
             self._finish_edit()
@@ -865,15 +882,17 @@ class WebDateInputRenderer(WebRenderer[DateInputViewLike]):
         if text != self._posted_text():
             self._last_posted_text = text
             date, is_date = _read_date(text, self._view.date_format)
-            with self.stop_refresh():
-                take_typed(self._view, self._view.value, is_unread=not is_date)
-            if is_date:
-                self._edit(date)
-            self._view.text_changed.emit(text)
-            self._view.text_edited.emit(text)
+            with _ending_edit(ends=event == "change"):
+                with self.taking_text():
+                    take_typed(self._view, self._view.value, is_unread=not is_date)
+                if is_date:
+                    self._edit(date)
+                self._view.text_changed.emit(text)
+                self._view.text_edited.emit(text)
         if event == "change":
             if is_unread(self._view):
-                self._edit(None)  # the text stays, for the message about it
+                with _ending_edit():
+                    self._edit(None)  # the text stays, for the message about it
             else:  # the date as the format writes it
                 self._refresh_value(self._view, self.widget_id, self._view.value)
             self._finish_edit()
@@ -883,9 +902,11 @@ class WebDateInputRenderer(WebRenderer[DateInputViewLike]):
         """Give the view the user's date; get whether it changed."""
         if value == self._view.value:
             return False
-        with self.stop_refresh():
+        before = self._view.value
+        with self.taking_text():
             self._view.value = value
-        self._view.value_changed.emit(value)
+        if self._view.value != before:  # else the field's converter took it back
+            self._view.value_changed.emit(self._view.value)
         return True
 
     def _posted_text(self) -> str:
@@ -901,6 +922,7 @@ class WebDateInputRenderer(WebRenderer[DateInputViewLike]):
     def _forget_text(self) -> None:
         if not is_unread(self._view):  # else the text that the message is about
             self._last_posted_text = None
+            self._forget_refusal()
 
     def _refresh_date_format(
         self, view: DateInputViewLike, rendered_object: str, value: str
@@ -988,6 +1010,8 @@ class WebDateRangeInputRenderer(WebRenderer[DateRangeInputViewLike]):
     def page_loads(self) -> None:
         abandon_edit(self._view)
         self._forget_texts()
+        if self._last_posted_texts == [None, None]:
+            self._forget_refusal()
 
     def _forget_texts(self) -> None:
         """Show the view's dates, but for a text that isn't one, which the message is about."""
@@ -1045,9 +1069,10 @@ class WebDateRangeInputRenderer(WebRenderer[DateRangeInputViewLike]):
                 picked = datetime.date.fromisoformat(form.get("picked", ""))
             except ValueError:  # a date input posts a date, or nothing
                 return
-            with self.stop_refresh():
-                take_typed(self._view, self._view.value, part=index)
-            self._edit(index, picked)
+            with _ending_edit():
+                with self.taking_text():
+                    take_typed(self._view, self._view.value, part=index)
+                self._edit(index, picked)
             # the field shows it: swapped back, as the button had the focus, not the field
             self._mark_end(index)
             self._finish_edit()
@@ -1057,13 +1082,15 @@ class WebDateRangeInputRenderer(WebRenderer[DateRangeInputViewLike]):
         if text != self._posted_text(index):
             self._last_posted_texts[index] = text
             date, is_date = _read_date(text, self._view.date_format)
-            with self.stop_refresh():
-                take_typed(self._view, self._view.value, is_unread=not is_date, part=index)
-            if is_date:
-                self._edit(index, date)
+            with _ending_edit(ends=event == "change"):
+                with self.taking_text():
+                    take_typed(self._view, self._view.value, is_unread=not is_date, part=index)
+                if is_date:
+                    self._edit(index, date)
         if event == "change":
             if is_unread(self._view, index):
-                self._edit(index, None)  # the text stays, for the message about it
+                with _ending_edit():
+                    self._edit(index, None)  # the text stays, for the message about it
             else:  # the date as the format writes it
                 self._mark_end(index)
             self._finish_edit()
@@ -1075,14 +1102,14 @@ class WebDateRangeInputRenderer(WebRenderer[DateRangeInputViewLike]):
             return
         other = 1 - index
         followed = value[other] != view.value[other]
-        with self.stop_refresh():
+        with self.taking_text():
             if followed:
                 take_typed(view, value, part=other)  # it shows a date, whatever was typed there
             else:
                 view.value = value
         if followed:
             self._mark_end(other)
-        view.value_changed.emit(value)
+        view.value_changed.emit(view.value)
 
     def _posted_text(self, index: int) -> str:
         posted = self._last_posted_texts[index]

@@ -17,7 +17,6 @@ the script puts where it wants. An answer swaps them by their ids, wherever they
 from __future__ import annotations
 
 import json
-import logging
 import math
 import types
 from typing import (
@@ -40,6 +39,7 @@ from typing_extensions import override
 from composeui.core._json import plain_number, read_json
 from composeui.core._views.base import OMIT, view_fields
 from composeui.core.registry import web_widget, web_widget_key
+from composeui.core.renderer import GivenBackError
 from composeui.core.view import CONVERTER, FormRowView, View
 from composeui.core.webwidget import JS_EVENT, JS_TWO_WAY
 from composeui.webcore._renderers.containers import WebTabPageRenderer
@@ -60,7 +60,6 @@ if TYPE_CHECKING:
 
     from composeui.core.webwidget import WebWidget
 
-_LOGGER = logging.getLogger("COMPOSEUI")
 #: what the page knows of the view beside its own fields: shown, enabled, its tooltip
 _STATE: Final = ""
 #: the fields of a form row that its script's element follows: its label, and its error
@@ -529,17 +528,11 @@ class WebWidgetRenderer(WebRenderer[View]):
         # the page can post a value again, e.g. after a post that failed: emitted once
         if shown == before:
             return
-        field = attrs.fields_dict(cast("type[AttrsInstance]", type(self._view)))[name]
         try:
-            if field.validator is not None:
-                field.validator(self._view, field, value)
-        except (ValueError, TypeError, ArithmeticError) as error:
-            # the user's value, out of the field's limits: the page goes back to the view's
-            _LOGGER.debug("%s.%s refused: %s", type(self._view).__name__, name, error)
-            self._send(name)
-            return
-        with self.stop_refresh():
-            setattr(self._view, name, value)
+            with self.stop_refresh():
+                setattr(self._view, name, value)
+        except GivenBackError:
+            return  # the page goes back to the view's value
         after = self._field_json(name)
         if after != shown:  # changed by a hook of the field
             self._send(name)

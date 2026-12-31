@@ -38,6 +38,7 @@ from composeui.core.view import (
     TextAreaView,
     TextEditorView,
     View,
+    child,
     define_view,
 )
 from composeui.textualcore._renderers.navigation import TextualMainRenderer
@@ -54,6 +55,7 @@ from composeui.textualcore.widgets.composedateinput import (
 from composeui.textualcore.widgets.composeinput import ComposeInput
 from composeui.textualcore.widgets.composepasswordinput import ComposePasswordInput
 from composeui.textualcore.widgets.composerange import ComposeDateRangeInput
+from composeui.textualcore.widgets.composetextarea import ComposeTextArea
 from composeui.textualcore.widgets.composetexteditor import ComposeTextEditorBox
 from tests.bookings import BookingMainView
 from tests.deck import DECK_HEIGHT, EXPORT, DeckMainView, EnlargeDeckMainView, SizedDeckMainView
@@ -1253,3 +1255,83 @@ async def test_a_password_field_shows_and_copies_its_text_only_after_its_button(
         await _wait_until(pilot, lambda: box.styles.border_top != valid)
         token.log_message = ""
         await _wait_until(pilot, lambda: box.styles.border_top == valid)
+
+
+def _not_a_weekend(_view: object, _attribute: object, value: Optional[datetime.date]) -> None:
+    if value is not None and value.weekday() >= 5:
+        msg = "a weekend"
+        raise ValueError(msg)
+
+
+@define_view
+class _WeekdayView(DateInputView):
+    value: Optional[datetime.date] = attrs.field(
+        default=datetime.date(2026, 10, 2), validator=_not_a_weekend
+    )
+
+
+@define_view
+class _WeekdayMainView(MainView):
+    day: _WeekdayView = child(_WeekdayView, date_format="yyyy-MM-dd")
+
+
+@pytest.mark.asyncio
+async def test_a_day_picked_in_the_calendar_that_the_view_refuses_goes_at_once() -> None:
+    view = _WeekdayMainView()
+    changes: list[object] = []
+    view.day.value_changed.connect(changes.append)
+    view.day.text_changed.connect(changes.append)
+
+    async with _app_of(view).run_test(size=(80, 30)) as pilot:
+        field = _widget(view.day)
+        assert isinstance(field, ComposeDateInput)
+        await pilot.pause()
+        await _open_calendar(pilot, field)
+        await pilot.press("right", "enter")  # a Saturday
+        await pilot.pause()
+        assert (field.input.value, changes) == ("2026-10-02", [])
+        assert field.input.has_focus
+        await _open_calendar(pilot, field)
+        await pilot.press("left", "enter")
+        await pilot.pause()
+        assert (field.input.value, view.day.value) == ("2026-10-01", datetime.date(2026, 10, 1))
+
+
+@define_view
+class _ShortNameView(InputView):
+    text: str = attrs.field(default="", validator=attrs.validators.max_len(2))
+
+
+@define_view
+class _ShortNotesView(TextAreaView):
+    text: str = attrs.field(default="", validator=attrs.validators.max_len(2))
+
+
+@define_view
+class _ShortTextsMainView(MainView):
+    name: _ShortNameView = child(_ShortNameView)
+    notes: _ShortNotesView = child(_ShortNotesView)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("name", ["name", "notes"])
+async def test_a_field_left_before_textual_reports_a_refused_key_ends_its_edit(name: str) -> None:
+    view = _ShortTextsMainView()
+    field = getattr(view, name)
+    finished: list[str] = []
+    field.editing_finished.connect(lambda: finished.append(field.text))
+    app = _app_of(view)
+
+    async with app.run_test() as pilot:
+        widget = _widget(field)
+        assert isinstance(widget, (ComposeInput, ComposeTextArea))
+        await _focus(pilot, widget)
+        await pilot.press("a", "b")
+        await _wait_until(pilot, lambda: field.text == "ab")
+        # the blur comes before the message of the change
+        widget.post_message(Key("c", "c"))
+        app.screen.set_focus(None)
+        await _wait_until(pilot, lambda: finished != [])
+        await pilot.pause()
+        shown = widget.value if isinstance(widget, ComposeInput) else widget.text
+        assert (finished, field.text, shown) == (["ab"], "ab", "ab")

@@ -621,21 +621,23 @@ class WebFilterBarRenderer(WebRenderer[TView]):
             return
         self._close_editor(form)
         self._focus_add_filter, self._focused_chip = False, column
-        self._filtered.filters = {**self._filtered.filters, column: text}
+        with self.giving_back():
+            self._filtered.filters = {**self._filtered.filters, column: text}
 
     def _remove_filter(self, form: Mapping[str, str]) -> None:
         column = self._column(form, list(self._filtered.filters))
         self._focus_add_filter = True
         self._mark_parts("bar")
         if column is not None:
-            self._filtered.filters = {
-                other: text for other, text in self._filtered.filters.items() if other != column
-            }
+            filters = self._filtered.filters
+            with self.giving_back():
+                self._filtered.filters = {o: text for o, text in filters.items() if o != column}
 
     def _clear_filters(self, _form: Mapping[str, str]) -> None:
         self._focus_add_filter = True
         self._mark_parts("bar")
-        self._filtered.filters = {}
+        with self.giving_back():
+            self._filtered.filters = {}
 
 
 class _NamedRow(NamedTuple):
@@ -1920,7 +1922,8 @@ class WebTableRenderer(WebFilterBarRenderer[TableViewLike]):
             rows = sorted(selected ^ {row})
         if rows == self._view.selected_rows:
             return
-        self._view.selected_rows = rows
+        with self.giving_back():
+            self._view.selected_rows = rows
         self._view.selection_changed.emit(rows)
 
     def _activate_row(self, form: Mapping[str, str]) -> None:
@@ -2221,7 +2224,7 @@ class WebTableRenderer(WebFilterBarRenderer[TableViewLike]):
         # the rows swapped back, not the box, which sent the request and shows the click. Its
         # state as the page showed it change, partly checked to checked: not the server's,
         # which a stale page may not show
-        with self.stop_refresh():
+        with self._take_change(unread=()):  # not the errors of the app's callbacks of each cell
             self._view.check_all(column, is_checked="checked" in form)
         self._editing = None
         self._mark_parts("body", "count")
@@ -2550,10 +2553,11 @@ class WebSourceTableRenderer(WebFilterBarRenderer[SourceTableViewLike]):
                 self._view.selection_changed.emit([])
             return
         self._focused_row = position
-        if _is_extended(form):
-            self._view.extend_to(position)
-        else:
-            self._view.select_at(position)
+        with self.giving_back():
+            if _is_extended(form):
+                self._view.extend_to(position)
+            else:
+                self._view.select_at(position)
 
     def _clicked_position(self, form: Mapping[str, str]) -> int | None:
         """Get where the row that the user clicked is now; None if it isn't shown any more.

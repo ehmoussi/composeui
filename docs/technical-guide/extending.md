@@ -57,11 +57,12 @@ Qt and Textual widgets, and how a package outside ComposeUI adds a widget.
    [Textual](../../src/composeui/textualcore/_renderers/content.py), and
    [the web](../../src/composeui/webcore/_renderers/content.py).
 
-   When the user can change the widget, `render` also connects the widget's signal to a
-   method. The method sets the view attribute inside `stop_refresh()`, as `QtInputRenderer`
-   does for the text of a `QLineEdit`. A Qt renderer connects a widget's signal with
-   `self._connect(widget.signal, method, ...)`, and a view's signal with `self._relay(...)`,
-   not with a bare `connect`.
+   When the user can change the widget, `render` also connects the widget's signal to a method. The
+   method sets the view attribute inside `stop_refresh()`, as `QtSliderRenderer` does for the value
+   of a slider. For a text being typed, it uses `taking_text()`, as `QtInputRenderer` does (see
+   [Views and renderers](architecture.md#views-and-renderers)). A Qt renderer connects a widget's
+   signal with `self._connect(widget.signal, method, ...)`, and a view's signal with
+   `self._relay(...)`, not with a bare `connect`.
 
    A web renderer has no widget to keep. It renders its fragment in `to_html`, and applies the
    browser's events to the view in `dispatch`. Its handlers mark it dirty (`_mark_dirty`). See
@@ -161,11 +162,7 @@ class QtAngle(QtWidgetRenderer[AngleView, QDial]):
         if self._rendered_object is None:
             self._rendered_object = QDial()
             self._rendered_object.setRange(0, 360)
-            self._connect(
-                self._rendered_object.valueChanged,
-                self._update_value,
-                self._view.value_changed.call_callbacks,
-            )
+            self._connect(self._rendered_object.valueChanged, self._update_value)
             self.refresh()
 
     @staticmethod
@@ -175,6 +172,7 @@ class QtAngle(QtWidgetRenderer[AngleView, QDial]):
     def _update_value(self, value: int) -> None:
         with self.stop_refresh():
             self._view.value = value
+        self._view.value_changed.call_callbacks(self._view.value)
 ```
 
 This Textual widget emits a signal of its own, `turned`, which the renderer connects. In
@@ -227,7 +225,7 @@ class TextualAngle(TextualWidgetRenderer[AngleView, AngleWidget]):
     def _update_value(self, value: int) -> None:
         with self.stop_refresh():
             self._view.value = value
-        self._view.value_changed.emit(value)
+        self._view.value_changed.emit(self._view.value)
 ```
 
 Show the view in the main view of a script, such as `my_app/app.py`. Start it from the folder that
@@ -251,6 +249,32 @@ holds `my_app`, with `python -m my_app.app --backend qt`, so that Python finds t
   `MissingRefreshAttributeFunctionError`, also a field of the view that yours subclasses, such as
   the `maximum` of a `SliderView`. In two cases, nothing raises and the widget keeps the old value:
   a field that you add to such a view, and any field of a form row.
+- **A value that your code sets.** The view's signals report the user's changes only. While a
+  handler shows a value, Qt blocks the signals of your widget, and Textual the messages defined in
+  its class or in the bases of the class, such as `Input.Changed`. So the widget can't hear its own
+  change either. When it shows the value in a second place, such as a label beside a slider, set
+  both in the handler: `widget.setValue(value)`, then `widget.label.setText(str(value))`.
+- **A widget inside yours.** It is not blocked: a `QSlider` in a `QWidget` of yours would report the
+  value that code sets. Block it in the handler, `with QSignalBlocker(widget.slider):` on Qt or
+  `with widget.field.prevent(Input.Changed):` for an `Input` on Textual. A composeui `Signal` such
+  as `turned` above is not blocked either: don't emit it from the method that shows the value. A
+  report that your widget sends later, from a timer, counts as the user's.
+- **A value that the view refuses.** Give the limits to the field, such as
+  `value: int = attrs.field(default=0, validator=attrs.validators.le(360))`. When the user passes
+  one, the widget shows the view's value again, the log has the error, and no callback runs. This
+  needs a renderer that sets the field inside `stop_refresh()`. On Qt, connect the widget with
+  `_connect` as above: with Qt's own `connect`, the other slots of the signal still run, so a
+  callback can get the refused value, and Qt reports the error. Code that sets such a value gets the
+  `ValueError`. Without a validator, a widget with limits of its own can show 360 while the view
+  holds 500.
+- **A text that the user types.** `stop_refresh()` gives a refused text back at once: with a minimum
+  of 10, the user can't type the 2 of 25. Set the field once the edit ends, from Qt's
+  `editingFinished` or Textual's `Input.Submitted`. On Textual, `Input.Changed` arrives after the
+  key: the field can show another text by then, such as the view's. Skip the message when
+  `event.value != self.value`.
+- **A value that the view changes.** With a `converter` on the field, the view can hold another
+  value than the user's. The widget then shows the view's value. Emit that value too:
+  `self._view.value_changed.emit(self._view.value)`.
 - **OpenGL and slow imports, on Qt.** A Qt app imports the module as it starts, also for a view on a
   page that the user never opens. The rules on OpenGL and on slow libraries of
   [a package](#add-a-widget-from-another-package) apply to your class too.
@@ -397,6 +421,9 @@ The backends then find the view's renderer:
   answer to the one before it. A click elsewhere, such as on a table's row, overtakes it, and the
   button acts on another row than the one that the user chose. Keep `hx-sync="this:queue last"` for
   a value of which only the last one counts, such as a search.
+- **The same rules for the values** as for a widget of an app: see the points from "A value that
+  your code sets" to "A value that the view changes" in
+  [Give a view your own Qt and Textual widgets](#give-a-view-your-own-qt-and-textual-widgets).
 - **One minor version.** The renderers' base classes, such as `QtWidgetRenderer` and
   `WebRenderer`, are not in the API and can change in any release. Pin ComposeUI to one minor
   version, such as `composeui>=0.8,<0.9`.

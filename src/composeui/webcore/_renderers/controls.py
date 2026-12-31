@@ -93,7 +93,8 @@ class WebCheckBoxRenderer(WebRenderer[CheckBoxViewLike]):
             return
         with self.stop_refresh():
             self._view.is_checked = is_checked
-        self._view.toggled.emit(is_checked)
+        if self._view.is_checked == is_checked:  # else the field's converter took it back
+            self._view.toggled.emit(is_checked)
 
 
 class WebSwitchRenderer(WebCheckBoxRenderer):
@@ -360,11 +361,13 @@ class WebSliderRenderer(WebRenderer[SliderViewLike]):
         position = self._steps.position(posted, minimum, maximum, step)
         value = self._steps.value_at(position, minimum, step)
         # the page can post a value again, e.g. after a post that failed: emitted once
-        if value == self._view.value:
+        before = self._view.value
+        if value == before:
             return
         with self.stop_refresh():
             self._view.value = value
-        self._view.value_changed.emit(value)
+        if self._view.value != before:  # else the field's converter took it back
+            self._view.value_changed.emit(self._view.value)
 
 
 class WebFloatSliderRenderer(WebSliderRenderer):

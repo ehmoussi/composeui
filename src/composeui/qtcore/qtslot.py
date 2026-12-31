@@ -4,12 +4,14 @@ from __future__ import annotations
 
 import contextlib
 import functools
+import sys
 import weakref
 from typing import TYPE_CHECKING, ClassVar
 
 from qtpy.QtCore import QObject
 
-from composeui.core.signal import _call_reporting, _positional_count
+from composeui.core.renderer import GivenBackError
+from composeui.core.signal import _positional_count
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Generator
@@ -29,7 +31,8 @@ class QtSlot(QObject):
 
     One slot takes all the methods of a signal, because each slot takes time to make. A
     method's error goes to `sys.excepthook`, and the next methods still run, as when each
-    method was a slot of its own.
+    method was a slot of its own. But not after a change that the view refused: the next
+    methods, such as the view's signal, would tell the app of it.
     """
 
     #: whether code is disabling or hiding the field that the user is in (`ending_edits`)
@@ -50,8 +53,14 @@ class QtSlot(QObject):
         try:
             for reference, count in self._methods:
                 method = reference()
-                if method is not None:
-                    _call_reporting(method, args[:count])
+                if method is None:
+                    continue
+                try:
+                    method(*args[:count])
+                except GivenBackError:
+                    return
+                except Exception:  # noqa: BLE001 (reported through the hook, as by PySide)
+                    sys.excepthook(*sys.exc_info())
         finally:
             self._is_running = was_running
 

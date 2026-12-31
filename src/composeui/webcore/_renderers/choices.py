@@ -85,11 +85,13 @@ class _WebValuesRenderer(WebRenderer[ValuesViewLike[TValue]], Generic[TValue]):
 
     def _pick(self, value: TValue | None) -> None:
         """Take the user's choice, reported unless it's the current one."""
-        if value == self._view.value:
+        before = self._view.value
+        if value == before:
             return
         with self.stop_refresh():
             self._view.value = value
-        self._view.value_changed.emit(value)
+        if self._view.value != before:  # else the field's converter took it back
+            self._view.value_changed.emit(self._view.value)
 
     def _htmx_attributes(self) -> Markup:
         return Html(
@@ -945,12 +947,14 @@ class WebTreeRenderer(WebRenderer[TreeView]):
             return
         if event == "select":
             if path != self._view.selected:
-                self._view.selected = path
+                with self.giving_back():
+                    self._view.selected = path
                 self._view.selection_changed.emit(path)
             return
         is_expanded = form.get("expanded") == "true"
         if is_expanded != (path in self._view.expanded):
-            self._view.expanded = self._view.expanded_with(path, is_expanded=is_expanded)
+            with self.giving_back():
+                self._view.expanded = self._view.expanded_with(path, is_expanded=is_expanded)
             self._view.toggled.emit(path, is_expanded)
 
     def _posted_path(self, posted: str) -> TreePath | None:

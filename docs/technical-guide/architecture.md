@@ -184,8 +184,30 @@ renderers that register the same methods for the same attributes then share one 
 Inside `stop_refresh()`, `is_updating_state()` is true. `notify_renderer` then does not
 refresh the toolkit with the values that came from it.
 
+When the view refuses the user's value, such as with the validator of a field, the assignment raises
+the validator's error. The field's hooks note which field refused it (`note_refusal`), so
+`stop_refresh()` tells it from an error of the app's code. It then logs the error, shows that field
+of the view again, and raises a `GivenBackError`. So the rest of the handler doesn't run, and no
+callback of the app gets the refused value. A `ValueError`, a `TypeError` or an `ArithmeticError` of
+the renderer's own code in the block, such as that of `int(text)`, does the same, and shows every
+field again. Two other blocks do as `stop_refresh()`, with a difference:
+
+- `taking_text()` is for a text being typed. A refused text stays, as the user may be on the way to
+  a good one. `finish_edit` then shows the view's value.
+- `giving_back()` lets the widget show the new value, as a web renderer does for a selection.
+
+What called the handler drops the `GivenBackError`, and the app goes on:
+
+- On Qt, `QtSlot`, which `_connect` makes. It skips the next methods of the same signal.
+- On Textual, `_invoke_given_back`, which `textualrenderer.py` puts around each handler of a
+  message, for every widget. Textual has no hook for this: it stops a widget, and the app, at the
+  first error of a handler. The message's other handlers still run, such as the one that takes the
+  focus off a field. `_ComposeUIApp.run_action` drops the error of a key's action, and
+  `_ComposeUIApp._handle_exception` those of a timer and of a worker.
+- On the web, `WebSession._apply`. The answer brings the widget again.
+
 A field that can refuse its value, such as a number or a date, needs two more calls. Its renderer
-gives the user's text with `take_typed` inside `stop_refresh()`, and calls `finish_edit` when the
+gives the user's text with `take_typed` inside `taking_text()`, and calls `finish_edit` when the
 edit ends (`core/_views/base.py`). The view then shows or hides its message.
 
 `call_on_main_thread(callback)` calls the callback directly by default. Each backend of this

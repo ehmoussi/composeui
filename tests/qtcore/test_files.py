@@ -5,6 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+import attrs
 from qtpy.QtCore import QMimeData, QPointF, QSize, Qt, QUrl
 from qtpy.QtGui import QDragEnterEvent, QDragLeaveEvent, QDropEvent
 from qtpy.QtWidgets import (
@@ -15,7 +16,9 @@ from qtpy.QtWidgets import (
 
 from composeui.core.registry import RendererType
 from composeui.core.view import (
+    FilePathInputView,
     UploadedFile,
+    define_view,
 )
 from composeui.qtcore.widgets.qfilepathfield import QFilePathField
 from composeui.qtcore.widgets.qfileupload import QFileUpload
@@ -27,7 +30,7 @@ if TYPE_CHECKING:
     from pytestqt.qtbot import QtBot
 
 
-from tests.qtcore.support import _field_widget
+from tests.qtcore.support import _field_widget, _widget
 
 
 def test_a_file_upload_with_multiple_gives_the_files_picked_together_in_qt_s_dialog(
@@ -349,3 +352,27 @@ def test_a_save_path_is_picked_in_qt_s_save_dialog_its_extension_added(
     assert asked[-1][2] == QFileDialog.Option.DontConfirmOverwrite
     assert len(questions) == 2
     assert not report.is_replace_agreed
+
+
+@define_view
+class _MeshPathView(FilePathInputView):
+    text: str = attrs.field(default="", validator=attrs.validators.matches_re(r"(.*\.msh)?"))
+
+
+def test_a_path_picked_that_the_view_refuses_goes_at_once_and_isn_t_reported(
+    qtbot: QtBot, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    view = _MeshPathView()
+    picks: list[Path] = []
+    view.path_picked.connect(picks.append)
+    view.render(RendererType.QT)
+    field = _widget(view)
+    assert isinstance(field, QFilePathField)
+    qtbot.addWidget(field)
+    answers = iter([tmp_path / "a.txt", tmp_path / "a.msh"])
+    monkeypatch.setattr(QFileDialog, "getOpenFileName", lambda *_args: (str(next(answers)), ""))
+
+    qtbot.mouseClick(field.browse_button, Qt.MouseButton.LeftButton)
+    assert (field.line_edit.text(), view.text, picks) == ("", "", [])
+    qtbot.mouseClick(field.browse_button, Qt.MouseButton.LeftButton)
+    assert (field.line_edit.text(), picks) == (str(tmp_path / "a.msh"), [tmp_path / "a.msh"])

@@ -69,7 +69,6 @@ class QtSliderRenderer(QtWidgetRenderer[SliderViewLike, QValueSlider]):
             self._connect(
                 self._rendered_object.shown_value_changed,
                 self._update_value,
-                self._view.value_changed.call_callbacks,
             )
             self.refresh()
 
@@ -123,8 +122,11 @@ class QtSliderRenderer(QtWidgetRenderer[SliderViewLike, QValueSlider]):
         rendered_object.update()  # the value painted, even if the handle didn't move
 
     def _update_value(self, value: float) -> None:
+        before = self._view.value
         with self.stop_refresh():
             self._view.value = value
+        if self._view.value != before:  # else the field's converter took it back
+            self._view.value_changed.call_callbacks(self._view.value)
 
 
 class QtFloatSliderRenderer(QtSliderRenderer):
@@ -236,11 +238,7 @@ class QtCheckBoxRenderer(QtWidgetRenderer[CheckBoxViewLike, QCheckBox]):
         if self._rendered_object is None:
             self._rendered_object = self._widget_type()
             # first, so the view's callbacks see the new check state
-            self._connect(
-                self._rendered_object.toggled,
-                self._update_checked,
-                self._view.toggled.call_callbacks,
-            )
+            self._connect(self._rendered_object.toggled, self._update_checked)
             self.refresh()
 
     @staticmethod
@@ -256,6 +254,8 @@ class QtCheckBoxRenderer(QtWidgetRenderer[CheckBoxViewLike, QCheckBox]):
     def _update_checked(self, is_checked: bool) -> None:
         with self.stop_refresh():
             self._view.is_checked = is_checked
+        if self._view.is_checked == is_checked:  # else the field's converter took it back
+            self._view.toggled.call_callbacks(is_checked)
 
 
 class QtSwitchRenderer(QtCheckBoxRenderer):

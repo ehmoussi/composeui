@@ -144,7 +144,8 @@ value: int = attrs.field(
 )
 ```
 
-When the validator refuses a value, the script gets the view's value again through `update`.
+When the validator refuses a value, the script gets the view's value again through `update`, and the
+log has the error.
 
 A script can call `set` many times in a row, such as during a drag. The page sends one value at a
 time, and always sends the last one. The signal can skip values between them. Keep such a field

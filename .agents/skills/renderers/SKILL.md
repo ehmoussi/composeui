@@ -51,7 +51,6 @@ that you change:
   of ComposeUI that adds fields to another sets `_renderer_key` again
   (`tests/test_renderer_registry.py`).
 - **A backend can leave a view out.** Without a renderer for its key, it doesn't show the view.
-- **Set the view from a widget's signal inside `stop_refresh()`.**
 - **A view's signals report the user's changes only.** A renderer shows a value set by code without
   the widget reporting it:
   - `refresh_attribute` blocks the widget's signals on Qt, and the messages that its class and its
@@ -60,6 +59,11 @@ that you change:
   - It doesn't block a child widget's, such as a date field's line edit, nor a composeui `Signal`
     of the widget. Block the child in the handler, or remember the text set, as
     `ComposeTextArea.set_text` does.
+- **Set the view from the user's change in one of three blocks,** which give back a value that the
+  view refuses: `stop_refresh()`, `taking_text()` for a text being typed, whose edit `finish_edit`
+  ends, or `giving_back()` when the widget must show the new value. They raise a `GivenBackError`.
+  The caller of the handler drops it: catch it only to finish the handler's own work.
+- **Emit the view's value, not the user's:** the field's converter may have changed it.
 
 ## Qt
 

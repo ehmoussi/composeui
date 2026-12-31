@@ -74,7 +74,19 @@ class InputViewLike(_InputViewLike, Protocol):
     text: str
 
 
-class QtInputRenderer(QtLineRenderer[InputViewLike, QLineEdit]):
+class _TextReports:
+    """The reports of a field whose text is the view's: as the view holds it, once converted."""
+
+    _view: Any
+
+    def _report_changed(self) -> None:
+        self._view.text_changed.call_callbacks(self._view.text)
+
+    def _report_edited(self) -> None:
+        self._view.text_edited.call_callbacks(self._view.text)
+
+
+class QtInputRenderer(_TextReports, QtLineRenderer[InputViewLike, QLineEdit]):
     _invalid_style = "QLineEdit {{ border: 1px solid {error}; }}"
 
     def __init__(self, view: InputViewLike) -> None:
@@ -93,14 +105,14 @@ class QtInputRenderer(QtLineRenderer[InputViewLike, QLineEdit]):
             self._connect(
                 self._rendered_object.textChanged,
                 self._update_text,
-                self._view.text_changed.call_callbacks,
+                self._report_changed,
             )
             # Qt reports an edit before the change: the view has the text first
             self._connect(
                 self._rendered_object.textEdited,
                 self._mark_edited,
                 self._update_text,
-                self._view.text_edited.call_callbacks,
+                self._report_edited,
             )
             self._connect(self._rendered_object.editingFinished, self._finish_editing)
             self.refresh()
@@ -114,7 +126,7 @@ class QtInputRenderer(QtLineRenderer[InputViewLike, QLineEdit]):
         rendered_object.setPlaceholderText(value)
 
     def _update_text(self, text: str) -> None:
-        with self.stop_refresh():
+        with self.taking_text():
             self._view.text = text
 
 
@@ -123,7 +135,7 @@ class PasswordInputViewLike(InputViewLike, Protocol):
     hide_text: str
 
 
-class QtPasswordInputRenderer(QtLineRenderer[PasswordInputViewLike, QPasswordField]):
+class QtPasswordInputRenderer(_TextReports, QtLineRenderer[PasswordInputViewLike, QPasswordField]):
     _invalid_style = "QLineEdit {{ border: 1px solid {error}; }}"
 
     def __init__(self, view: PasswordInputViewLike) -> None:
@@ -149,8 +161,8 @@ class QtPasswordInputRenderer(QtLineRenderer[PasswordInputViewLike, QPasswordFie
                 line_edit.textEdited,
                 self._mark_edited,
                 self._update_text,
-                self._view.text_changed.call_callbacks,
-                self._view.text_edited.call_callbacks,
+                self._report_changed,
+                self._report_edited,
             )
             self._connect(line_edit.editingFinished, self._finish_editing)
             self.refresh()
@@ -180,11 +192,11 @@ class QtPasswordInputRenderer(QtLineRenderer[PasswordInputViewLike, QPasswordFie
         rendered_object.set_button_texts(view.show_text, value)
 
     def _update_text(self, text: str) -> None:
-        with self.stop_refresh():
+        with self.taking_text():
             self._view.text = text
 
 
-class QtTextAreaRenderer(QtWidgetRenderer[InputViewLike, QTextArea]):
+class QtTextAreaRenderer(_TextReports, QtWidgetRenderer[InputViewLike, QTextArea]):
     _invalid_style = "QPlainTextEdit {{ border: 1px solid {error}; }}"
 
     def __init__(self, view: InputViewLike) -> None:
@@ -203,10 +215,14 @@ class QtTextAreaRenderer(QtWidgetRenderer[InputViewLike, QTextArea]):
             self._connect(
                 self._rendered_object.text_changed,
                 self._update_text,
-                self._view.text_changed.call_callbacks,
-                self._view.text_edited.call_callbacks,
+                self._report_changed,
+                self._report_edited,
             )
-            self._relay(self._view.editing_finished, self._rendered_object.editing_finished)
+            self._connect(
+                self._rendered_object.editing_finished,
+                self._finish_text,
+                self._view.editing_finished.call_callbacks,
+            )
             # the text only changes without signals from the view: each change is an edit
             self.refresh()
 
@@ -220,8 +236,11 @@ class QtTextAreaRenderer(QtWidgetRenderer[InputViewLike, QTextArea]):
         rendered_object.setPlaceholderText(value)
 
     def _update_text(self, text: str) -> None:
-        with self.stop_refresh():
+        with self.taking_text():
             self._view.text = text
+
+    def _finish_text(self) -> None:
+        finish_edit(self._view)
 
 
 class TextEditorViewLike(InputViewLike, Protocol):
@@ -234,7 +253,7 @@ class TextEditorViewLike(InputViewLike, Protocol):
     def export_text(self, path: Path) -> None: ...
 
 
-class QtTextEditorRenderer(QtWidgetRenderer[TextEditorViewLike, QTextEditorBox]):
+class QtTextEditorRenderer(_TextReports, QtWidgetRenderer[TextEditorViewLike, QTextEditorBox]):
     """The text in a `QTextEditorBox`: a `QTextEditor` under a search, Copy and Save.
 
     Its Save button asks where to save the text, in Qt's file dialog.
@@ -262,10 +281,14 @@ class QtTextEditorRenderer(QtWidgetRenderer[TextEditorViewLike, QTextEditorBox])
             self._connect(
                 editor.text_changed,
                 self._update_text,
-                self._view.text_changed.call_callbacks,
-                self._view.text_edited.call_callbacks,
+                self._report_changed,
+                self._report_edited,
             )
-            self._relay(self._view.editing_finished, editor.editing_finished)
+            self._connect(
+                editor.editing_finished,
+                self._finish_text,
+                self._view.editing_finished.call_callbacks,
+            )
             self._connect(self._rendered_object.save.clicked, self._save)
             self._connect(self._rendered_object.copy.clicked, self._copy)
             self._connect(editor.matches_changed, self._show_matches)
@@ -333,8 +356,11 @@ class QtTextEditorRenderer(QtWidgetRenderer[TextEditorViewLike, QTextEditorBox])
         enlarger.place_button(self._rendered_object.controls.addWidget)
 
     def _update_text(self, text: str) -> None:
-        with self.stop_refresh():
+        with self.taking_text():
             self._view.text = text
+
+    def _finish_text(self) -> None:
+        finish_edit(self._view)
 
     def _show_matches(self, current: int, count: int) -> None:
         assert self._rendered_object is not None
@@ -431,7 +457,7 @@ class QtFloatInputRenderer(QtLineRenderer[FloatInputViewLike, QDecimalEdit]):
     @override
     def refresh_attribute(self, attr_name: str, value: Any) -> None:
         super().refresh_attribute(attr_name, value)
-        # a field that code disables or hides loses the focus while its signals are blocked
+        # Qt reports no end of the edit in a window that the user has left
         if attr_name in ("is_enabled", "is_visible"):
             self._finish_editing()
 
@@ -447,7 +473,7 @@ class QtFloatInputRenderer(QtLineRenderer[FloatInputViewLike, QDecimalEdit]):
                 value = parse_decimal(text)
             except ValueError:  # such as "1e", maybe on the way to "1e5"
                 is_number = False
-        with self.stop_refresh():
+        with self.taking_text():
             take_typed(self._view, value, is_unread=not is_number)
 
     @override
@@ -591,17 +617,17 @@ class QtIntInputRenderer(QtLineRenderer[IntInputViewLike, QUnitSpinBox]):
             with QSignalBlocker(box):
                 self._refresh_value(self._view, box, self._view.value)
             return
-        self._update_value(value)
+        # Qt also reports at Enter the number that the view gave it: not to convert again
+        if value != self._view.value or not box.has_number:
+            self._update_value(value)
         self._report_change(text)
 
     def _update_value(self, value: int) -> None:
-        # a step of its arrows is an edit too; Qt also reports the same value again at Enter
-        if value != self._view.value:
-            self._mark_edited()
+        self._mark_edited()  # a step of its arrows is an edit too
         assert self._rendered_object is not None
         self._rendered_object.has_number = True
         self._rendered_object.unread_text = ""
-        with self.stop_refresh():
+        with self.taking_text():
             take_typed(self._view, value)
 
     def _report_change(self, text: str) -> None:
@@ -617,7 +643,8 @@ class QtIntInputRenderer(QtLineRenderer[IntInputViewLike, QUnitSpinBox]):
     def _finish_editing(self) -> None:
         box = self._rendered_object
         assert box is not None
-        if self._is_edited and box.has_number:
+        # a number that the view refused is read already: the end of the edit puts the view's back
+        if self._is_edited and box.has_number and self._late_error is None:
             # a callback of the text typed took the focus: Qt had not read that text yet
             value = self._view.value
             if value is not None and value != box.value():
@@ -629,7 +656,7 @@ class QtIntInputRenderer(QtLineRenderer[IntInputViewLike, QUnitSpinBox]):
     @override
     def refresh_attribute(self, attr_name: str, value: Any) -> None:
         super().refresh_attribute(attr_name, value)
-        # a field that code disables or hides loses the focus while its signals are blocked
+        # Qt reports no end of the edit in a window that the user has left
         if attr_name in ("is_enabled", "is_visible"):
             self._finish_editing()
 
@@ -643,7 +670,7 @@ class QtIntInputRenderer(QtLineRenderer[IntInputViewLike, QUnitSpinBox]):
         except ValueError:  # emptied, or a "-", maybe on the way to "-5"
             self._rendered_object.has_number = False
             self._rendered_object.unread_text = text
-            with self.stop_refresh():
+            with self.taking_text():
                 take_typed(self._view, None, is_unread=text != "")
             return
         self._update_value(value)
@@ -696,11 +723,18 @@ class QtDateInputRenderer(QtLineRenderer[DateInputViewLike, QDateField]):
             line_edit = self._rendered_object.line_edit
             self._connect(line_edit.editingFinished, self._finish_editing)
             # not the line edit's `textChanged`: it also reports the dates set by code
-            self._relay(self._view.text_changed, self._rendered_object.text_changed)
-            self._connect(
-                line_edit.textEdited, self._mark_edited, self._view.text_edited.call_callbacks
-            )
+            self._connect(self._rendered_object.text_changed, self._report_changed)
+            self._connect(line_edit.textEdited, self._mark_edited, self._report_edited)
             self.refresh()
+
+    # not the text of a date that the view refused
+    def _report_changed(self, text: str) -> None:
+        if self._late_error is None:
+            self._view.text_changed.call_callbacks(text)
+
+    def _report_edited(self, text: str) -> None:
+        if self._late_error is None:
+            self._view.text_edited.call_callbacks(text)
 
     @staticmethod
     def _refresh_value(
@@ -742,13 +776,15 @@ class QtDateInputRenderer(QtLineRenderer[DateInputViewLike, QDateField]):
         rendered_object.button.setAccessibleName(value)
 
     def _update_unread(self, is_unread: bool) -> None:
-        with self.stop_refresh():
+        with self.taking_text():
             take_typed(self._view, self._view.value, is_unread=is_unread)
 
     def _update_value(self, value: datetime.date | None) -> None:
-        with self.stop_refresh():
+        before = self._view.value
+        with self.taking_text():
             self._view.value = value
-        self._view.value_changed.emit(value)
+        if self._view.value != before:  # else the field's converter took it back
+            self._view.value_changed.emit(self._view.value)
 
     def _finish_date(self) -> None:
         finish_edit(self._view)
@@ -855,7 +891,7 @@ class QtDateRangeInputRenderer(QtWidgetRenderer[DateRangeInputViewLike, QDateRan
             field.button.setAccessibleName(value)
 
     def _update_unread(self, index: int, is_unread: bool) -> None:
-        with self.stop_refresh():
+        with self.taking_text():
             take_typed(self._view, self._view.value, is_unread=is_unread, part=index)
 
     def _finish_date(self) -> None:
@@ -868,7 +904,7 @@ class QtDateRangeInputRenderer(QtWidgetRenderer[DateRangeInputViewLike, QDateRan
         value = DateRangeInputMixin.with_end(view.value, index, date)
         other = 1 - index
         has_followed = value[other] != before[other]
-        with self.stop_refresh():
+        with self.taking_text():
             if has_followed:
                 take_typed(view, value, part=other)  # it shows a date, whatever was typed there
             else:
@@ -876,4 +912,4 @@ class QtDateRangeInputRenderer(QtWidgetRenderer[DateRangeInputViewLike, QDateRan
         # the other field, if it followed; not the one typed in, whose text the user writes
         if has_followed:
             cast("QDateRangeField", self._rendered_object).fields[other].set_date(value[other])
-        view.value_changed.emit(value)
+        view.value_changed.emit(view.value)

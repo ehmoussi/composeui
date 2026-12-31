@@ -6,6 +6,7 @@ import datetime
 import re
 import sys
 
+import attrs
 import pytest
 
 pytest.importorskip("starlette")
@@ -849,3 +850,27 @@ def test_only_another_password_set_by_the_app_replaces_the_one_typed_in_the_page
     assert version() == before  # set again as it was: the field keeps what the user typed
     session.handle_event(_field_id(token), "input", {"value": "hf_1 "})
     assert version() != before
+
+
+@define_view
+class _ShortView(InputView):
+    text: str = attrs.field(default="Pipe", validator=attrs.validators.max_len(4))
+
+
+@define_view
+class _ShortMainView(MainView):
+    name: _ShortView = child(_ShortView)
+
+
+def test_the_answer_to_a_refused_text_brings_the_view_s_once_the_field_is_left() -> None:
+    main_view = _ShortMainView()
+    app = WebApplication(build_main_view=lambda: main_view).create_starlette_app()
+    with _Browser(app) as client:
+        client.get("/")
+        assert isinstance(main_view.name.renderer, WebRenderer)
+        name_id = main_view.name.renderer.widget_id
+        url = f"/_composeui/widget/{name_id}"
+        typing = client.post(url, data={"event": "input", "value": "Pipes"})
+        assert (typing.status_code, name_id in typing.text) == (200, False)
+        left = client.post(url, data={"event": "change", "value": "Pipes"})
+        assert _element(left.text, name_id).attributes["value"] == "Pipe"

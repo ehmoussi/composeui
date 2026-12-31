@@ -23906,3 +23906,33 @@ def test_a_shown_password_hides_once_its_field_or_its_form_is_disabled(browser: 
             check.click()
             expect(field).to_be_enabled()
             expect(field).to_have_attribute("type", "password")
+
+
+@define_view
+class _ShortNameView(InputView):
+    text: str = attrs.field(default="", validator=attrs.validators.max_len(4))
+
+
+@define_view
+class _ShortNameMainView(MainView):
+    name: _ShortNameView = child(_ShortNameView)
+
+
+def test_a_text_that_the_view_refuses_stays_as_the_user_types_then_goes(browser: Browser) -> None:
+    app = WebApplication(build_main_view=_ShortNameMainView).create_starlette_app()
+    with _serve(app) as url, browser.new_context(base_url=url) as context:
+        page = context.new_page()
+        page.goto("/")
+        name = page.get_by_role("textbox")
+        with _posted(page):
+            name.press_sequentially("Pipe")
+        with _posted(page):
+            name.press_sequentially("s")
+        expect(name).to_have_value("Pipes")
+        with _posted(page):
+            name.press("Enter")
+        expect(name).to_have_value("Pipe")
+        expect(name).to_be_focused()
+        with _posted(page):  # the app goes on
+            name.press("Backspace")
+        expect(name).to_have_value("Pip")

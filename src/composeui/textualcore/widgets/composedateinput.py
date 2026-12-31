@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import calendar
 import datetime
+from contextlib import suppress
 from typing import TYPE_CHECKING, ClassVar, Optional
 
 from rich.style import Style
@@ -14,6 +15,7 @@ from textual.widgets import Button
 from typing_extensions import override
 
 from composeui.core._views.inputs import ISO_DATE_FORMAT
+from composeui.core.renderer import GivenBackError
 from composeui.core.signal import Signal, SignalNoArgs
 from composeui.core.view import format_date, parse_date
 from composeui.textualcore.widgets.composeinput import ComposeInput
@@ -299,10 +301,11 @@ class ComposeDateInput(Horizontal):
         if value is not None:
             self._set_unread(is_unread=False)
             is_new = value != self._date
-            self._edit(value)
-            self._show_date()
-            if is_new:  # the picked date's text, whatever the app did on `date_edited`
-                self.text_picked.emit(format_date(value, self.date_format))
+            with suppress(GivenBackError):  # the edit still ends
+                self._edit(value)
+                self._show_date()
+                if is_new:  # the picked date's text, whatever the app did on `date_edited`
+                    self.text_picked.emit(format_date(value, self.date_format))
             self.edit_finished.emit()
         self.input.focus()
 
@@ -327,10 +330,11 @@ class ComposeDateInput(Horizontal):
             self.unread_changed.emit(is_unread)
 
     def _leave(self) -> None:
-        if self.is_unread:
-            self._edit(None)
-        else:
-            self._show_date()
+        with suppress(GivenBackError):  # the edit still ends
+            if self.is_unread:
+                self._edit(None)
+            else:
+                self._show_date()
         self.edit_finished.emit()
 
     def _edit(self, value: datetime.date | None) -> None:

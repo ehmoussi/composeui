@@ -649,7 +649,8 @@ class QtTableRenderer(QtWidgetRenderer[TableViewLike, QFilterTable]):
         row = self._view.shown_rows[position]
         rows = self._view._extended_rows(row)  # noqa: SLF001 (the view's, for its renderers)
         if rows != self._view.selected_rows:
-            self._view.selected_rows = rows  # shown by the widget too, which has not changed
+            with self.giving_back():
+                self._view.selected_rows = rows  # shown by the widget too, which has not changed
             self._view.selection_changed.emit(rows)
 
     def _update_selected_rows(self, positions: list[int]) -> None:
@@ -727,15 +728,18 @@ class QtTableRenderer(QtWidgetRenderer[TableViewLike, QFilterTable]):
             self._view.search = text
 
     def _add_filter(self, column: int, text: str) -> None:
-        self._view.filters = {**self._view.filters, column: text}
+        with self.giving_back():
+            self._view.filters = {**self._view.filters, column: text}
 
     def _remove_filter(self, column: int) -> None:
-        self._view.filters = {
-            other: text for other, text in self._view.filters.items() if other != column
-        }
+        with self.giving_back():
+            self._view.filters = {
+                other: text for other, text in self._view.filters.items() if other != column
+            }
 
     def _clear_filters(self) -> None:
-        self._view.filters = {}
+        with self.giving_back():
+            self._view.filters = {}
 
 
 def _count_text(view: TableViewLike, shown: list[int]) -> str:
