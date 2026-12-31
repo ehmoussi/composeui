@@ -456,9 +456,9 @@ from composeui.webcore.webrenderer import WebRenderer, is_index
 
 @cui.define_view(renderer_key="acme_knob.knob")
 class KnobView(cui.View):
-    """A knob that the user turns to pick a number."""
+    """A knob that the user turns to pick a number, up to 10."""
 
-    value: int = 0
+    value: int = attrs.field(default=0, validator=attrs.validators.le(10))
     turned: cui.Signal[int] = attrs.field(factory=cui.Signal)
 
 
@@ -490,7 +490,8 @@ class KnobRenderer(WebRenderer[KnobView]):
         value = form.get("value", "")
         if event != "knob-moved" or not is_index(value):
             super().dispatch(event, form)  # refuses the post
-        self._view.value = int(value)
+        with self.giving_back():
+            self._view.value = int(value)
         self._view.turned.emit(self._view.value)
 
 
@@ -544,6 +545,8 @@ acme-knob .btn { border-radius: 50%; width: 4rem; height: 4rem; }
 - **`data-post-event` posts the event's name,** here `knob-moved`, which `dispatch` gets.
 - **Check what the browser sends.** The user can post any text: here, `dispatch` refuses what isn't
   a whole number.
+- **Set the view inside `giving_back()`.** After 10, the view refuses the next number, and the
+  answer brings the knob back to 10. Without the block, the server answers with an error.
 - **Anyone who reaches the server can read the scripts, styles, JSON, fonts and images of
   `folder`.** Keep nothing else in it, and include it in the wheel.
 
