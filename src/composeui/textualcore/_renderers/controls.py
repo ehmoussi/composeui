@@ -115,9 +115,11 @@ class TextualSliderRenderer(TextualWidgetRenderer[SliderViewLike, ComposeSlider]
         )
 
     def _update_value(self, value: float) -> None:
+        before = self._view.value
         with self.stop_refresh():
             self._view.value = value
-        self._view.value_changed.emit(value)
+        if self._view.value != before:  # else the field's converter took it back
+            self._view.value_changed.emit(self._view.value)
 
 
 class TextualFloatSliderRenderer(TextualSliderRenderer):
@@ -240,7 +242,8 @@ class TextualCheckBoxRenderer(TextualWidgetRenderer[CheckBoxViewLike, ComposeChe
     def _update_checked(self, is_checked: bool) -> None:
         with self.stop_refresh():
             self._view.is_checked = is_checked
-        self._view.toggled.emit(is_checked)
+        if self._view.is_checked == is_checked:  # else the field's converter took it back
+            self._view.toggled.emit(is_checked)
 
 
 class TextualSwitchRenderer(TextualCheckBoxRenderer):

@@ -1,9 +1,11 @@
 from __future__ import annotations
 
+from contextlib import suppress
 from typing import TYPE_CHECKING, Any
 
 from textual.widgets import TextArea
 
+from composeui.core.renderer import GivenBackError
 from composeui.core.signal import Signal, SignalNoArgs
 
 if TYPE_CHECKING:
@@ -48,7 +50,8 @@ class ComposeTextArea(TextArea):
 
     def on_blur(self, event: events.Blur) -> None:
         # when the app was busy, Textual can handle the blur before the message of the last keys
-        self._report_text()
+        with suppress(GivenBackError):  # the edit still ends
+            self._report_text()
         self.value_submitted.emit()
 
     def _report_text(self) -> None:

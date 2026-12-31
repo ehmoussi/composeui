@@ -7,7 +7,7 @@ import subprocess
 import sys
 import types
 from pathlib import Path
-from typing import TYPE_CHECKING, Optional
+from typing import TYPE_CHECKING, ClassVar, Optional
 
 import attrs
 import pytest
@@ -44,8 +44,10 @@ from qtpy.QtWidgets import (
     QVBoxLayout,
     QWidget,
 )
+from textual.binding import Binding, BindingType
 from textual.message import Message
 from textual.widgets import Input
+from textual.worker import WorkerFailed
 from typing_extensions import override
 
 from composeui.qtcore.qtrenderer import QtWidgetRenderer
@@ -81,7 +83,7 @@ RENDERERS = {"fake_widgets.note": Note, "fake_widgets.own": Note}
 class LevelView(cui.View):
     """A level whose renderers use the toolkit alone, without ComposeUI's helpers."""
 
-    value: int = 0
+    value: int = attrs.field(default=0, validator=attrs.validators.le(50))
     value_changed: cui.Signal[int] = attrs.field(factory=cui.Signal)
 
 
@@ -128,6 +130,27 @@ class QtSpin(QtWidgetRenderer[LevelView, QSpinBox]):
         self._view.value_changed.emit(0)
 
 
+@cui.define_view
+class NamedLevelView(LevelView):
+    """Its name is data, which no widget shows."""
+
+    name: str = attrs.field(default="", converter=str.strip)
+
+
+class QtNamed(QtWidgetRenderer[NamedLevelView, QLineEdit]):
+    @override
+    def render(self) -> None:
+        if self._rendered_object is None:
+            self._rendered_object = QLineEdit()
+            self._connect(self._rendered_object.textEdited, self._name)
+            self.refresh()
+
+    def _name(self, text: str) -> None:
+        with self.stop_refresh():
+            self._view.name = text
+        self._view.value_changed.emit(len(self._view.name))
+
+
 class QtDock(QtWidgetRenderer[LevelView, QDockWidget]):
     @override
     def render(self) -> None:
@@ -150,9 +173,14 @@ class LevelReports:
 class LevelInput(LevelReports, Input):
     """A field that hears its own message, as Textual's guide shows."""
 
+    BINDINGS: ClassVar[list[BindingType]] = [Binding("f9", "top", priority=True)]
+
     def __init__(self) -> None:
         super().__init__()
         self.typed: cui.Signal[str] = cui.Signal()
+
+    def action_top(self) -> None:
+        self.typed.emit("80")
 
     def watch_value(self, value: str) -> None:
         if value == "7":
@@ -260,6 +288,10 @@ def test_a_qt_renderer_of_an_app_shows_the_view_and_reports_only_the_user_s_chan
 
     slider.setValue(45)
     assert (view.value, levels) == (45, [45])
+    with qtbot.capture_exceptions() as exceptions:
+        slider.setValue(80)
+    assert (view.value, slider.value(), levels) == (45, 45, [45])
+    assert len(exceptions) == 1
 
 
 def test_a_qt_widget_of_an_app_tells_the_end_of_an_edit_once_and_not_that_code_hides_it(
@@ -302,6 +334,19 @@ def test_a_qt_widget_of_an_app_tells_the_end_of_an_edit_once_and_not_that_code_h
     told.clear()
     panel.is_visible = False
     assert (dock.qt_object.isVisible(), told) == (False, [])
+
+
+def test_a_converter_changes_a_field_that_no_widget_shows(qtbot: QtBot) -> None:
+    view = NamedLevelView()
+    sizes: list[int] = []
+    view.value_changed.connect(sizes.append)
+    renderer = QtNamed(view)
+    view.renderer = renderer
+    renderer.render()
+    assert renderer.qt_object is not None
+    qtbot.addWidget(renderer.qt_object)
+    qtbot.keyClicks(renderer.qt_object, " A")
+    assert (view.name, sizes) == ("A", [0, 1])
 
 
 def test_each_renderer_of_a_row_shows_the_view_s_values_from_the_start(qtbot: QtBot) -> None:
@@ -360,7 +405,9 @@ async def test_textual_shows_the_app_s_own_widget() -> None:
 
 
 @pytest.mark.asyncio
-async def test_a_textual_renderer_of_an_app_reports_only_the_user_s_changes() -> None:
+async def test_a_textual_renderer_of_an_app_reports_only_the_user_s_changes_and_goes_on(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
     main_view = LevelMainView()
     level = main_view.level
     levels: list[int] = []
@@ -385,6 +432,23 @@ async def test_a_textual_renderer_of_an_app_reports_only_the_user_s_changes() ->
         await pilot.press("end", "5")
         await pilot.pause()
         assert (level.value, levels) == (45, [45])
+        await pilot.press("0")  # 450, over the limit
+        await pilot.pause()
+        assert (level.value, field.value, levels) == (45, "45", [45])
+        await pilot.press("x")  # no number: the renderer's own `int` refuses it
+        await pilot.pause()
+        assert (level.value, field.value, levels) == (45, "45", [45])
+        assert caplog.text.count("LevelView refused the user's change") == 2
+
+        async def report_late() -> None:
+            field.typed.emit("80")
+
+        with pytest.raises(WorkerFailed):
+            await app.run_worker(report_late()).wait()
+        await pilot.press("f9")
+        await pilot.press("backspace")
+        await pilot.pause()
+        assert (level.value, field.value, levels) == (4, "4", [45, 4])
 
 
 def test_the_web_shows_the_app_s_own_class_and_imports_no_other_backend_s() -> None:

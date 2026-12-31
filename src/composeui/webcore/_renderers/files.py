@@ -487,6 +487,7 @@ class _WebPathInputRenderer(_WebTextFieldRenderer[TPathView]):
     def __init__(self, view: TPathView) -> None:
         super().__init__(view)
         self._refresh_dispatcher.update(dict.fromkeys(self._shown_fields, self._mark_dirty))
+        self._refresh_dispatcher["text"] = self._refresh_shown
         # read as the list opens, and by `path`: the text shown stays the same
         self._refresh_dispatcher["base_folder"] = lambda _view, _rendered_object, _value: None
         # read by `path`; a form row's log shows the message
@@ -654,8 +655,9 @@ class _WebPathInputRenderer(_WebTextFieldRenderer[TPathView]):
     def _show_path(self, path: Path) -> None:
         text = self._view.path_text(path)
         # swapped back: the field shows the path, though its picker sent the request
-        self._view.text = text
-        self._view.text_changed.emit(text)
+        with self.giving_back():
+            self._view.text = text
+        self._view.text_changed.emit(self._view.text)
         self._view.path_picked.emit(path)
 
     @override
@@ -663,13 +665,11 @@ class _WebPathInputRenderer(_WebTextFieldRenderer[TPathView]):
         return self._view.text
 
     @override
-    def _posted_text(self) -> str:
-        return self._view.text
-
-    @override
-    def _apply_text(self, text: str) -> None:
-        with self.stop_refresh():
+    def _apply_text(self, text: str) -> str:
+        self._last_posted_text = text
+        with self.taking_text():
             self._view.text = text
+        return self._view.text
 
 
 class WebFilePathInputRenderer(_WebPathInputRenderer[FilePathInputViewLike]):

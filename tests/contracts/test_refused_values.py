@@ -3,13 +3,18 @@
 from __future__ import annotations
 
 import datetime
+from functools import partial
 from typing import TYPE_CHECKING, NamedTuple, Optional
 
+import attrs
 import pytest
 
 from composeui.core.view import (
+    CheckBoxView,
+    ComboBoxView,
     DateInputView,
     DateRangeInputView,
+    FilePathInputView,
     FloatInputView,
     FormDateInputView,
     FormDateRangeInputView,
@@ -17,9 +22,18 @@ from composeui.core.view import (
     FormIntInputView,
     FormParsedInputView,
     FormView,
+    InputView,
     IntInputView,
     MainView,
     ParsedInputView,
+    PasswordInputView,
+    RadioGroupView,
+    SliderView,
+    TableView,
+    TextAreaView,
+    TreeNode,
+    TreePath,
+    TreeView,
     TypedFormDialogView,
     VerticalView,
     child,
@@ -31,6 +45,7 @@ from tests.memory import memory_mb, memory_text
 if TYPE_CHECKING:
     from pathlib import Path
 
+    from composeui.core.view import View
     from tests.contracts.driver import Driver
 
 _JUNE = datetime.date(2026, 6, 1)
@@ -64,6 +79,90 @@ class _Alone(VerticalView):
     day: DateInputView = child(DateInputView, minimum=_JUNE, value=_JUNE)
     days: DateRangeInputView = child(DateRangeInputView, minimum=_JUNE)
     memory: ParsedInputView[int] = child(ParsedInputView, parse=memory_mb, format=memory_text)
+
+
+@define_view
+class _Code(InputView):
+    text: str = attrs.field(
+        default="", converter=str.strip, validator=attrs.validators.matches_re(".{0,4}")
+    )
+
+
+@define_view
+class _Token(PasswordInputView):
+    text: str = attrs.field(default="", validator=attrs.validators.matches_re(".{0,4}"))
+
+
+@define_view
+class _Notes(TextAreaView):
+    text: str = attrs.field(default="", validator=attrs.validators.matches_re(".{0,4}"))
+
+
+@define_view
+class _Mesh(FilePathInputView):
+    text: str = attrs.field(default="", validator=attrs.validators.matches_re(".{0,4}"))
+
+
+@define_view
+class _Place(InputView):
+    text: str = attrs.field(default="", validator=attrs.validators.matches_re(r"(\d{5})?"))
+
+
+@define_view
+class _Size(IntInputView):
+    value: Optional[int] = attrs.field(default=80, validator=attrs.validators.ge(10))
+
+
+@define_view
+class _Fins(IntInputView):
+    value: Optional[int] = attrs.field(
+        default=None, validator=attrs.validators.optional(attrs.validators.ge(10))
+    )
+
+
+def _not_before_june(_view: object, _attribute: object, value: Optional[datetime.date]) -> None:
+    if value is None or value < _JUNE:
+        msg = "a date from June on"
+        raise ValueError(msg)
+
+
+@define_view
+class _Day(DateInputView):
+    value: Optional[datetime.date] = attrs.field(default=_JUNE, validator=_not_before_june)
+
+
+def _first_of_month(value: Optional[datetime.date]) -> datetime.date:
+    return _JUNE if value is None else value.replace(day=1)
+
+
+@define_view
+class _Month(DateInputView):
+    value: Optional[datetime.date] = attrs.field(default=_JUNE, converter=_first_of_month)
+
+
+def _doubled(value: Optional[int]) -> Optional[int]:
+    return None if value is None else 2 * value
+
+
+@define_view
+class _Pairs(IntInputView):
+    """A field whose converter changes its own result, as one from millimeters to meters does."""
+
+    value: Optional[int] = attrs.field(default=None, converter=_doubled)
+
+
+@define_view
+class _CheckedMainView(MainView):
+    code: _Code = child(_Code)
+    token: _Token = child(_Token)
+    notes: _Notes = child(_Notes)
+    mesh: _Mesh = child(_Mesh)
+    place: _Place = child(_Place)
+    size: _Size = child(_Size)
+    fins: _Fins = child(_Fins)
+    day: _Day = child(_Day, date_format="yyyy-MM-dd")
+    month: _Month = child(_Month, date_format="yyyy-MM-dd")
+    pairs: _Pairs = child(_Pairs)
 
 
 @define_view
@@ -324,3 +423,296 @@ async def test_a_dialog_s_ok_is_disabled_while_a_field_refuses_its_value(driver:
         async with driver.by_code():
             dialog.form.advanced.is_visible = False
         assert dialog.is_accept_enabled
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("name", ["code", "token", "notes", "mesh"])
+async def test_a_text_that_the_app_s_validator_refuses_goes_as_the_user_leaves_it(
+    driver: Driver, caplog: pytest.LogCaptureFixture, name: str
+) -> None:
+    view = _CheckedMainView()
+    field = getattr(view, name)
+    heard: list[str] = []
+    field.text_changed.connect(heard.append)
+    field.text_edited.connect(heard.append)
+    finished: list[str] = []
+    field.editing_finished.connect(lambda: finished.append(field.text))
+
+    async with driver.open(view):
+        await driver.type(field, "A-12")
+        await driver.type(field, "ZZZZZ")
+        # the web's page shows it already, and the driver would load that page again
+        assert driver.edits("ab") == ["ab"] or driver.shown_text(field) == "ZZZZZ"
+        await driver.leave(field)
+        kept = field.text
+        assert kept in ("ZZZZ", "A-12")  # a key at a time, or posted at once
+        if name != "token":
+            assert driver.shown_text(field) == kept
+        assert "ZZZZZ" not in heard
+        assert finished == [kept]
+        assert caplog.text.count(f"{type(field).__name__} refused the user's change") == 1
+        assert ("ZZZZZ" in caplog.text) == (name != "token")  # a password stays out of the log
+
+        await driver.type(field, "B-7")
+        assert (field.text, heard[-1]) == ("B-7", "B-7")
+
+
+@pytest.mark.asyncio
+async def test_the_user_can_type_a_value_whose_first_keys_the_app_s_validator_refuses(
+    driver: Driver, caplog: pytest.LogCaptureFixture
+) -> None:
+    view = _CheckedMainView()
+    heard: list[str] = []
+    view.day.text_changed.connect(heard.append)
+    view.day.text_edited.connect(heard.append)
+
+    async with driver.open(view):
+        await driver.type(view.size, "25")
+        await driver.type(view.place, "75001")
+        await driver.type(view.day, "2026-06-02")
+        await driver.leave(view.day)
+        assert (view.size.value, view.place.text) == (25, "75001")
+        assert view.day.value == datetime.date(2026, 6, 2)
+        assert "refused" not in caplog.text
+
+        await driver.type(view.size, "-")  # no number: the view refuses to hold none
+        await driver.leave(view.size)
+        assert (view.size.value, driver.shown_text(view.size)) == (25, "25")
+        assert not driver.is_invalid(view.size)
+
+        await driver.type(view.day, "tomorrow")  # no date: as for the number
+        await driver.leave(view.day)
+        assert driver.shown_text(view.day) == "2026-06-02"
+
+        await driver.type(view.day, "2026-05-01")
+        await driver.leave(view.day)
+        assert view.day.value == datetime.date(2026, 6, 2)
+        assert driver.shown_text(view.day) == "2026-06-02"
+        assert "2026-05-01" not in heard
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("name", "typed", "kept"),
+    [("size", "5", "80"), ("fins", "5", ""), ("day", "tomorrow", "2026-06-01")],
+)
+async def test_the_edit_of_a_refused_value_ends_once_with_its_reason_in_the_log(
+    driver: Driver, caplog: pytest.LogCaptureFixture, name: str, typed: str, kept: str
+) -> None:
+    view = _CheckedMainView()
+    field = getattr(view, name)
+    finished: list[object] = []
+    field.editing_finished.connect(lambda: finished.append(field.value))
+    before = field.value
+
+    async with driver.open(view):
+        await driver.type(field, typed)
+        await driver.leave(field)
+        assert (field.value, driver.shown_text(field)) == (before, kept)
+        assert finished == [before]
+        assert caplog.text.count(f"{type(field).__name__} refused the user's change") == 1
+
+
+@pytest.mark.asyncio
+async def test_a_refused_text_replaced_by_a_good_one_or_by_the_app_leaves_no_reason_in_the_log(
+    driver: Driver, caplog: pytest.LogCaptureFixture
+) -> None:
+    view = _CheckedMainView()
+
+    async with driver.open(view):
+        for typed in ("75001", "7500", "75001"):  # the last one is the view's own again
+            await driver.type(view.place, typed)
+        await driver.leave(view.place)
+        assert (view.place.text, driver.shown_text(view.place)) == ("75001", "75001")
+
+        await driver.type(view.place, "7500")
+        async with driver.by_code():
+            view.place.text = "69001"
+        await driver.leave(view.place)
+        assert (view.place.text, driver.shown_text(view.place)) == ("69001", "69001")
+
+        await driver.type(view.size, "5")
+        async with driver.by_code():
+            view.reset_state()  # New: the view has the same value again
+        assert driver.shown_text(view.size) == "80"
+        await driver.leave(view.size)
+        assert "refused" not in caplog.text
+
+
+def _raise_shared(_view: object, _attribute: object, value: bool) -> None:
+    if value:
+        raise _SHARED_ERROR
+
+
+_SHARED_ERROR = KeyError("the same object at each refusal")
+
+
+@define_view
+class _Box(CheckBoxView):
+    is_checked: bool = attrs.field(default=False, validator=_raise_shared)
+
+
+@define_view
+class _Level(SliderView):
+    value: int = attrs.field(default=20, validator=attrs.validators.le(50))
+
+
+@define_view
+class _CutLevel(SliderView):
+    value: int = attrs.field(default=20, converter=lambda value: min(value, 50))
+
+
+@define_view
+class _SafeBox(CheckBoxView):
+    is_checked: bool = attrs.field(default=False, converter=lambda _value: False)
+
+
+#: what the app takes in place of the user's choice
+_TAKEN = {"B": "D", "C": "D"}
+
+
+@define_view
+class _CutCombo(ComboBoxView[str]):
+    value: Optional[str] = attrs.field(
+        default="A", converter=lambda value: _TAKEN.get(value, value)
+    )
+
+
+@define_view
+class _CutRadio(RadioGroupView[str]):
+    value: Optional[str] = attrs.field(
+        default="A", converter=lambda value: _TAKEN.get(value, value)
+    )
+
+
+def _letters() -> dict[str, str]:
+    return {letter: letter for letter in "ACDB"}
+
+
+def _not_b(_view: object, _attribute: object, value: object) -> None:
+    if "B" in str(value) or value == [1]:
+        msg = f"the app refuses {value}"
+        raise ValueError(msg)
+
+
+@define_view
+class _Nodes(TreeView):
+    selected: Optional[TreePath] = attrs.field(default=("A",), validator=_not_b)
+    expanded: list[TreePath] = attrs.field(factory=list, validator=_not_b)
+
+
+@define_view
+class _Places(TableView):
+    selected_rows: list[int] = attrs.field(factory=lambda: [0], validator=_not_b)
+
+
+@define_view
+class _PickedMainView(MainView):
+    box: _Box = child(_Box, text="Closed")
+    level: _Level = child(_Level, minimum=0, maximum=100)
+    cut: _CutLevel = child(_CutLevel, minimum=0, maximum=100)
+    nodes: _Nodes = child(
+        _Nodes,
+        nodes=[TreeNode("A"), TreeNode("B", (TreeNode("C"),))],
+    )
+    places: _Places = child(_Places, headers=["Place"], rows=[["Lyon"], ["Metz"]])
+
+
+@define_view
+class _ConvertedMainView(MainView):
+    safe: _SafeBox = child(_SafeBox, text="Safe")
+    combo: _CutCombo = child(_CutCombo, values=_letters())
+    radio: _CutRadio = child(_CutRadio, values=_letters())
+
+
+@pytest.mark.asyncio
+async def test_what_the_user_picks_and_the_app_s_validator_refuses_goes_at_once(
+    driver: Driver, caplog: pytest.LogCaptureFixture
+) -> None:
+    view = _PickedMainView()
+    heard: list[object] = []
+    view.box.toggled.connect(heard.append)
+    view.level.value_changed.connect(heard.append)
+    view.nodes.selection_changed.connect(heard.append)
+    view.nodes.toggled.connect(lambda path, _is_expanded: heard.append(path))
+    view.places.selection_changed.connect(heard.append)
+
+    async with driver.open(view):
+        for _ in range(2):  # the second one too
+            await driver.toggle(view.box)
+            assert (view.box.is_checked, driver.is_checked(view.box)) == (False, False)
+        await driver.slide(view.level, "end")
+        assert (view.level.value, driver.slider_text(view.level)) == (20, "20")
+        await driver.toggle_node(view.nodes, ("B",))
+        assert (view.nodes.expanded, driver.expanded_nodes(view.nodes)) == ([], [])
+        await driver.select_node(view.nodes, ("B",))
+        assert (view.nodes.selected, driver.selected_node(view.nodes)) == (("A",), ("A",))
+        await driver.click_row(view.places, 1)
+        assert (view.places.selected_rows, await driver.selected_positions(view.places)) == (
+            [0],
+            [0],
+        )
+        assert heard == []
+        for name in ("_Box", "_Level", "_Nodes", "_Places"):
+            assert f"{name} refused the user's change" in caplog.text
+
+
+def _shows(driver: Driver, choice: View, label: str) -> bool:
+    return driver.chosen(choice) == label
+
+
+@pytest.mark.asyncio
+async def test_a_value_that_the_app_s_converter_changes_shows_and_is_reported_as_changed(
+    driver: Driver,
+) -> None:
+    levels: list[int] = []
+    toggles: list[bool] = []
+    picks: list[tuple[str, Optional[str]]] = []
+    texts: list[str] = []
+    days: list[object] = []
+    view = _PickedMainView()
+    view.cut.value_changed.connect(levels.append)
+    picked = _ConvertedMainView()
+    picked.safe.toggled.connect(toggles.append)
+    picked.combo.value_changed.connect(lambda value: picks.append(("combo", value)))
+    picked.radio.value_changed.connect(lambda value: picks.append(("radio", value)))
+    typed = _CheckedMainView()
+    typed.code.text_changed.connect(texts.append)
+    typed.code.text_edited.connect(texts.append)
+    typed.month.value_changed.connect(days.append)
+
+    async with driver.open(view):
+        for _ in range(2):  # past the limit again: the same value
+            await driver.slide(view.cut, "end")
+            assert (view.cut.value, driver.slider_text(view.cut), levels) == (50, "50", [50])
+
+    async with driver.open(picked):
+        await driver.toggle(picked.safe)
+        assert (picked.safe.is_checked, driver.is_checked(picked.safe)) == (False, False)
+        assert toggles == []
+        for choice in (picked.combo, picked.radio):
+            for letter in ("C", "B"):  # each taken as "D", the choice already made for "B"
+                await driver.pick(choice, letter)
+                # Textual tells of the pick in later messages
+                await driver.wait_until(partial(_shows, driver, choice, "D"))
+                assert choice.value == "D"
+        assert picks == [("combo", "D"), ("radio", "D")]
+
+    async with driver.open(typed):
+        await driver.type(typed.code, " B-7")
+        await driver.leave(typed.code)
+        assert (typed.code.text, driver.shown_text(typed.code)) == ("B-7", "B-7")
+        assert all(text == text.strip() for text in texts)
+        assert texts.count("B-7") == 2  # one of each signal
+
+        await driver.type(typed.month, "2026-06-02")
+        await driver.leave(typed.month)
+        assert (driver.shown_text(typed.month), days) == ("2026-06-01", [])
+
+        for number, converted in ((7, 14), (8, 16)):  # once: not 28
+            await driver.type(typed.pairs, str(number))
+            if number == 8:
+                await driver.enter(typed.pairs)
+            await driver.leave(typed.pairs)
+            assert typed.pairs.value == converted
+            assert driver.shown_text(typed.pairs) == str(converted)

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import attrs
 import pytest
 
 pytest.importorskip("textual")
@@ -16,6 +17,7 @@ from textual.widgets import (
 )
 
 from composeui.core.registry import RendererType
+from composeui.core.view import MainView, SliderView, child, define_view
 from composeui.textualcore._renderers.navigation import TextualMainRenderer
 from composeui.textualcore.textualrenderer import TextualWidgetRenderer
 from composeui.textualcore.widgets import composeslider
@@ -300,6 +302,35 @@ async def test_a_slider_moves_by_a_page_and_follows_a_drag(
         assert len(moves) == 3
         assert 2 < moves[-1] < 14  # dragged to the track's middle
         assert workers.value == moves[-1]
+
+
+@define_view
+class _LimitedSliderView(SliderView):
+    value: int = attrs.field(default=5, validator=attrs.validators.le(10))
+
+
+@define_view
+class _LimitedMainView(MainView):
+    level: _LimitedSliderView = child(_LimitedSliderView, minimum=0, maximum=20)
+
+
+@pytest.mark.asyncio
+async def test_a_drag_that_rests_on_a_value_that_the_view_refuses_goes_back() -> None:
+    view = _LimitedMainView()
+    app = _app_of(view)
+    async with app.run_test(size=(80, 24)) as pilot:
+        slider = app.query_one(ComposeSlider)
+        await pilot.pause()
+        track, _ = _track_and_value(slider)
+        await pilot.mouse_down(slider, offset=(1, 1))
+        await pilot.mouse_up(slider, offset=(1, 1))
+        await pilot.mouse_down(slider, offset=(1, 1))
+        await pilot.hover(slider, offset=(len(track) - 1, 1))
+        assert _track_and_value(slider)[1] == "20"  # the drag shows, before its rest reports it
+        await _until(pilot, lambda: _track_and_value(slider)[1] == "0")
+        assert (view.level.value, _track_and_value(slider)[1]) == (0, "0")
+        await pilot.press("right")
+        assert view.level.value == 1  # the app goes on
 
 
 async def _until(pilot: Pilot[Any], is_done: Callable[[], bool]) -> None:

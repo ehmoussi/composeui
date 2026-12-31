@@ -11,6 +11,7 @@ from abc import abstractmethod
 from collections import deque
 from typing import TYPE_CHECKING, Any, ClassVar, TypeVar, cast
 
+from textual import message_pump
 from textual.app import App
 from textual.content import Content
 from textual.message import Message
@@ -21,6 +22,7 @@ from typing_extensions import override
 from composeui.core._views.base import _RefusingInput
 from composeui.core.renderer import (
     USE_FIELDS,
+    GivenBackError,
     NoRenderedObjectError,
     Renderer,
     RendererContainer,
@@ -90,6 +92,24 @@ def _own_messages(widget_type: type[Widget]) -> tuple[type[Message], ...]:
         if isinstance(value, type) and issubclass(value, Message)
     }
     return tuple(found)
+
+
+# Textual has no hook around a handler: this is the name that its module calls
+_invoke = message_pump.invoke  # type: ignore[attr-defined]
+
+
+async def _invoke_given_back(callback: Callable[..., object], *params: object) -> object:
+    """Call a handler of a message, and go on after a change that the view refused.
+
+    Textual stops a widget, and the app, at the first error of a handler. The message's next
+    handlers still run: `Widget`'s own takes the focus off the field that the user leaves.
+    """
+    with contextlib.suppress(GivenBackError):
+        return await _invoke(callback, *params)
+    return None
+
+
+message_pump.invoke = _invoke_given_back  # type: ignore[attr-defined]
 
 
 #: whether `asyncio.Lock` binds the current event loop when built (Python 3.9), not when used

@@ -71,11 +71,7 @@ class QtRadioGroupRenderer(
     def render(self) -> None:
         if self._rendered_object is None:
             self._rendered_object = QRadioGroup(self._view.values)
-            self._connect(
-                self._rendered_object.value_changed,
-                self._update_value,
-                self._view.value_changed.call_callbacks,
-            )
+            self._connect(self._rendered_object.value_changed, self._update_value)
             self.refresh()
 
     @staticmethod
@@ -100,8 +96,11 @@ class QtRadioGroupRenderer(
         rendered_object.set_vertical(_is_vertical(value))
 
     def _update_value(self, value: TValue | None) -> None:
+        before = self._view.value
         with self.stop_refresh():
             self._view.value = value
+        if self._view.value != before:  # else the field's converter took it back
+            self._view.value_changed.call_callbacks(self._view.value)
 
 
 class ComboBoxViewLike(ValuesViewLike[TValue], Protocol):
@@ -139,11 +138,7 @@ class QtComboBoxRenderer(
     def render(self) -> None:
         if self._rendered_object is None:
             self._rendered_object = QValueComboBox(self._view.values)
-            self._connect(
-                self._rendered_object.current_value_changed,
-                self._update_value,
-                self._view.value_changed.call_callbacks,
-            )
+            self._connect(self._rendered_object.current_value_changed, self._update_value)
             self.refresh()
 
     @staticmethod
@@ -191,8 +186,11 @@ class QtComboBoxRenderer(
         widget.set_search_text(value)
 
     def _update_value(self, value: TValue | None) -> None:
+        before = self._view.value
         with self.stop_refresh():
             self._view.value = value
+        if self._view.value != before:  # else the field's converter took it back
+            self._view.value_changed.call_callbacks(self._view.value)
 
     def _search(self, text: str) -> None:
         with self.stop_refresh():
@@ -405,8 +403,8 @@ class QtTreeRenderer(QtWidgetRenderer[TreeView, QSearchTree]):
             tree.setSelectionMode(QTreeWidget.SelectionMode.SingleSelection)
             QMarkAnimation(tree)
             self._connect(tree.itemSelectionChanged, self._update_selected)
-            tree.itemExpanded.connect(lambda item: self._update_expanded(item, is_expanded=True))
-            tree.itemCollapsed.connect(lambda item: self._update_expanded(item, is_expanded=False))
+            self._connect(tree.itemExpanded, self._expand)
+            self._connect(tree.itemCollapsed, self._collapse)
             self._connect(self._rendered_object.search.search_edited, self._update_search)
             self.refresh()
 
@@ -531,6 +529,12 @@ class QtTreeRenderer(QtWidgetRenderer[TreeView, QSearchTree]):
         with self.stop_refresh():
             self._view.selected = path
         self._view.selection_changed.emit(path)
+
+    def _expand(self, item: QTreeWidgetItem) -> None:
+        self._update_expanded(item, is_expanded=True)
+
+    def _collapse(self, item: QTreeWidgetItem) -> None:
+        self._update_expanded(item, is_expanded=False)
 
     def _update_expanded(self, item: QTreeWidgetItem, *, is_expanded: bool) -> None:
         path = _tree_path(item)

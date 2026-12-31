@@ -14,7 +14,7 @@ from typing_extensions import Protocol, override
 from composeui.core._views.files import upload_summary, with_extension
 from composeui.core.renderer import ViewLike
 from composeui.core.view import UploadedFile
-from composeui.qtcore._renderers.inputs import InputViewLike, QtLineRenderer
+from composeui.qtcore._renderers.inputs import InputViewLike, QtLineRenderer, _TextReports
 from composeui.qtcore.qtrenderer import QtWidgetRenderer
 from composeui.qtcore.widgets.qfilepathfield import QFilePathField
 from composeui.qtcore.widgets.qfileupload import QFileUpload
@@ -128,7 +128,7 @@ _SERVER_LIST_TEXTS = (
 _PATH_CHECKS = ("restrict_to_roots", "normalize_text", "outside_roots_text")
 
 
-class _QtPathInputRenderer(QtLineRenderer[TPathView, QFilePathField]):
+class _QtPathInputRenderer(_TextReports, QtLineRenderer[TPathView, QFilePathField]):
     """A field typing a path, then a "…" button opening one of Qt's dialogs (`ask`)."""
 
     _invalid_style = "QLineEdit {{ border: 1px solid {error}; }}"
@@ -155,15 +155,13 @@ class _QtPathInputRenderer(QtLineRenderer[TPathView, QFilePathField]):
         if self._rendered_object is None:
             self._rendered_object = QFilePathField()
             line_edit = self._rendered_object.line_edit
-            self._connect(
-                line_edit.textChanged, self._update_text, self._view.text_changed.call_callbacks
-            )
+            self._connect(line_edit.textChanged, self._update_text, self._report_changed)
             # Qt reports an edit before the change: the view has the text first
             self._connect(
                 line_edit.textEdited,
                 self._mark_edited,
                 self._update_text,
-                self._view.text_edited.call_callbacks,
+                self._report_edited,
             )
             self._connect(line_edit.editingFinished, self._finish_editing)
             self._connect(self._rendered_object.browse_button.clicked, self.browse)
@@ -179,6 +177,8 @@ class _QtPathInputRenderer(QtLineRenderer[TPathView, QFilePathField]):
         path = Path(picked)
         # its `textChanged` gives the view the text, and reports it
         self._rendered_object.line_edit.setText(self._view.path_text(path))
+        if self._end_text():
+            return  # the view refused it
         self._view.path_picked.emit(path)
 
     @abstractmethod
@@ -201,7 +201,7 @@ class _QtPathInputRenderer(QtLineRenderer[TPathView, QFilePathField]):
         rendered_object.browse_button.setAccessibleName(value)
 
     def _update_text(self, text: str) -> None:
-        with self.stop_refresh():
+        with self.taking_text():
             self._view.text = text
 
 

@@ -49,6 +49,7 @@ class WebBase:
     @asynccontextmanager
     async def by_code(self) -> AsyncGenerator[None, None]:
         yield  # a post is handled before its response: nothing waits
+        self._typed = None  # the page shows what the app set, over the text typed
 
     async def wait_until(self, condition: Callable[[], bool]) -> None:
         assert self._client is not None

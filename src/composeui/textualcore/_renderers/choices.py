@@ -97,9 +97,11 @@ class TextualRadioGroupRenderer(
         rendered_object.set_vertical(_is_vertical(value))
 
     def _update_value(self, value: TValue | None) -> None:
+        before = self._view.value
         with self.stop_refresh():
             self._view.value = value
-        self._view.value_changed.emit(value)
+        if self._view.value != before:  # else the field's converter took it back
+            self._view.value_changed.emit(self._view.value)
 
 
 class ComboBoxViewLike(ValuesViewLike[TValue], Protocol):
@@ -178,9 +180,11 @@ class TextualComboBoxRenderer(
         widget.set_search_text(value)
 
     def _update_value(self, value: TValue | None) -> None:
+        before = self._view.value
         with self.stop_refresh():
             self._view.value = value
-        self._view.value_changed.emit(value)
+        if self._view.value != before:  # else the field's converter took it back
+            self._view.value_changed.emit(self._view.value)
 
     def _search(self, text: str) -> None:
         with self.stop_refresh():

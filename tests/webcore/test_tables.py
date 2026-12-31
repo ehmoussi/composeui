@@ -946,6 +946,23 @@ def test_a_table_styled_on_every_row_renders_in_a_time_that_grows_with_its_rows(
         assert growth(render, 500, factor=16) < 30
 
 
+def test_an_error_of_the_app_as_a_header_s_box_checks_the_rows_isn_t_taken_for_a_refusal() -> None:
+    main_view = CellWidgetsMainView()
+    table = main_view.variables
+
+    @table.cell_edited.connect
+    def fail(*_edit: object) -> None:
+        msg = "a bug of the app"
+        raise TypeError(msg)
+
+    app = WebApplication(build_main_view=lambda: main_view).create_starlette_app()
+    with _Browser(app) as client:
+        client.get("/")
+        url = f"/_composeui/widget/{_widget_id(table.renderer)}"
+        with pytest.raises(TypeError, match="a bug of the app"):
+            client.post(url, data={"event": "check_all", "column": "0"})
+
+
 def test_a_table_s_cell_widgets_post_their_edits_and_clicks() -> None:
     views: list[CellWidgetsMainView] = []
 

@@ -323,3 +323,9 @@ print(form.gap.log_message)  # Leave at least 0.5 mm for the air
   message. Use the row view, such as `FormIntInputView`, to say why.
 - **In a study.** A study saves the value, not the message. A value out of the limits shows its
   message as the study opens.
+- **With an `attrs` validator.** A subclass of a field's view can declare the field again with one,
+  such as `value: Optional[int] = attrs.field(default=80, validator=attrs.validators.ge(10))` in a
+  subclass of `IntInputView`. The view then never holds a refused
+  value: the widget shows the last good one again, and the log has the error, but the user gets no
+  message. A text being typed stays until the user leaves the field or presses Enter. Prefer
+  `minimum`, `maximum` or a check, which tell the user what is wrong.

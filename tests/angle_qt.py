@@ -21,11 +21,7 @@ class QtAngle(QtWidgetRenderer[Union[AngleView, AngleRow], QDial]):
         if self._rendered_object is None:
             self._rendered_object = QDial()
             self._rendered_object.setRange(0, 360)
-            self._connect(
-                self._rendered_object.valueChanged,
-                self._update_value,
-                self._view.value_changed.call_callbacks,
-            )
+            self._connect(self._rendered_object.valueChanged, self._update_value)
             self.refresh()
 
     @staticmethod
@@ -35,3 +31,4 @@ class QtAngle(QtWidgetRenderer[Union[AngleView, AngleRow], QDial]):
     def _update_value(self, value: int) -> None:
         with self.stop_refresh():
             self._view.value = value
+        self._view.value_changed.call_callbacks(self._view.value)

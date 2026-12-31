@@ -70,7 +70,12 @@ from composeui.core.registry import (
     forget_given,
     set_replaced_key,
 )
-from composeui.core.renderer import Renderer, RendererContainer
+from composeui.core.renderer import (
+    Renderer,
+    RendererContainer,
+    note_converted,
+    note_refusal,
+)
 from composeui.core.signal import Signal
 from composeui.core.translation import (
     T,
@@ -93,6 +98,7 @@ if TYPE_CHECKING:
     # attrs resolves it at run time: `main`, which imports this module, sets it here
     from composeui.core._views.main import MainView  # noqa: TC004
     from composeui.core.jobs import DisplayDelay, Job, P, ProgressT, R
+    from composeui.core.renderer import ViewLike
 
 
 LOGGER = logging.getLogger("COMPOSEUI_VIEW")
@@ -585,10 +591,18 @@ def _fix_collections(instance: View, attribute: Any, value: Any) -> Any:
 def _take_value(instance: View, attribute: Any, value: Any) -> Any:
     """Convert a value as the view's `__init__` does, then fix its lists and dicts."""
     if attribute.converter is not None and _RESTORED.get() != (id(instance), attribute.name):
+        given = value
         value = attrs.setters.convert(instance, attribute, value)
+        # not a collection, such as a chart's region, which would show again at each step
+        is_shown = isinstance(value, _SHOWN_TYPES) and value is not given
+        # the type first: an array's `!=` gives an array
+        if is_shown and (not isinstance(given, _SHOWN_TYPES) or value != given):
+            note_converted(instance, attribute.name)
     return _fix_collections(instance, attribute, value)
 
 
+#: the types of what a field shows as one text or one position
+_SHOWN_TYPES = (str, int, float, datetime.date, type(None))
 #: the field, by its view's id and its name, that takes a value from a view that converted it
 _RESTORED: ContextVar[Optional[tuple[int, str]]] = ContextVar("restored", default=None)
 
@@ -606,6 +620,21 @@ def restore_field(view: View, attribute: attrs.Attribute[Any], value: Any) -> No
         setattr(view, attribute.name, value)
     finally:
         _RESTORED.reset(token)
+
+
+def _checking(*hooks: Callable[[Any, Any, Any], Any]) -> Callable[[Any, Any, Any], Any]:
+    """Get a hook that runs `hooks`, and notes which field refused the user's change."""
+
+    def check(instance: View, attribute: Any, value: Any) -> Any:
+        try:
+            for hook in hooks:
+                value = hook(instance, attribute, value)
+        except Exception as error:
+            note_refusal(instance, attribute.name, error)
+            raise
+        return value
+
+    return check
 
 
 #: field metadata key of a signal field made on its first read (see `_LazySignal`): its factory
@@ -813,7 +842,7 @@ def _fix_collections_on_set(_cls: type, fields: list[Any]) -> list[Any]:
         if hooks is attrs.setters.NO_OP:
             field = field.evolve(on_setattr=_fix_collections)  # noqa: PLW2901 (the field, replaced by its changed copy)
         elif hooks is not None and hooks is not attrs.setters.frozen:
-            field = field.evolve(on_setattr=attrs.setters.pipe(_fix_collections, hooks))  # noqa: PLW2901 (the field, replaced by its changed copy)
+            field = field.evolve(on_setattr=_checking(_fix_collections, hooks))  # noqa: PLW2901 (the field, replaced by its changed copy)
         fixed.append(field)
     return fixed
 
@@ -1020,9 +1049,7 @@ def define_view(
         defined = attrs.define(
             cls,
             on_setattr=[
-                _take_value,
-                attrs.setters.validate,
-                *hooks,
+                _checking(_take_value, attrs.setters.validate, *hooks),
                 notify_renderer,
                 _follow_use,
             ],
@@ -1436,7 +1463,7 @@ class _RefusingInput:
     message; a field outside a form has none (`_RefusingRowView`). It shows once the user has
     finished the edit, or at once for a value or a limit that code sets, and goes as soon as the
     value is good. A renderer gives the user's text with `take_typed` or in the view's `text`,
-    inside `stop_refresh`, and calls `finish_edit` as the edit ends.
+    inside `taking_text`, and calls `finish_edit` as the edit ends.
     """
 
     #: the text that isn't a value
@@ -1565,7 +1592,7 @@ class _LimitedInput(_RefusingInput):
 
 
 def take_typed(view: Any, value: Any, *, is_unread: bool = False, part: int = 0) -> None:
-    """Give `view` the `value` of the text that the user typed, inside `Renderer.stop_refresh`.
+    """Give `view` the `value` of the text that the user typed, inside `Renderer.taking_text`.
 
     With `is_unread`, the text isn't a value, and `value` is None. `part` is the end of a range.
     """
@@ -1590,9 +1617,16 @@ def is_refusing(view: object) -> bool:
     return isinstance(view, _RefusingInput) and view._refused_text != ""  # noqa: SLF001 (of this module)
 
 
-def finish_edit(view: object) -> None:
-    """Check what the field of `view` holds: the user has finished the edit."""
+def finish_edit(view: ViewLike) -> None:
+    """Check what the field of `view` holds: the user has finished the edit.
+
+    A text that the view refused (`Renderer.taking_text`) goes, for the view's value.
+    """
+    renderer = cast("View", view).renderer
+    is_given_back = renderer is not None and renderer._end_text()  # noqa: SLF001 (its hook for this)
     if isinstance(view, _RefusingInput):
+        if is_given_back:
+            view._unread_parts = frozenset()  # noqa: SLF001 (of this module)
         view._is_edited = False  # noqa: SLF001 (of this module)
         view._show_refusal(shows=True)  # noqa: SLF001 (same)
 
@@ -1618,6 +1652,9 @@ def reset_refusals(root: View, *, shows: bool) -> None:
         field: object = view  # mypy finds no view that is also this mixin
         if isinstance(field, _RefusingInput):
             field._reset_refusal(shows=shows)  # noqa: SLF001 (of this module)
+        renderer = view.renderer
+        if renderer is not None:
+            renderer.drop_text()
 
 
 def _unstructure_date(value: datetime.date) -> str:

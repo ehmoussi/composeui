@@ -44,6 +44,7 @@ from composeui.core.model import InvalidStateError
 from composeui.core.reactivity import batch, stop_reactions
 from composeui.core.registry import RendererType
 from composeui.core.reload import load_reloaded_state, save_reloaded_state
+from composeui.core.renderer import GivenBackError
 from composeui.core.study import (
     UNSAVABLE_MESSAGE,
     has_data,
@@ -1666,7 +1667,7 @@ class WebSession(RenderTarget):
         # (`Jobs._catch_up`)
         self._catch_up()
         # the reactive methods run once for all of the event's changes
-        with batch():
+        with batch(), contextlib.suppress(GivenBackError):  # refused: the answer shows it
             apply()
         # e.g. New: once the reactive methods have run too
         if self._is_loaded_again:

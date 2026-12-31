@@ -171,7 +171,7 @@ a form. `jobs_poll` runs no event: its response sends the changes that the threa
   they are hidden. It omits a fragment if another swap already includes it. It looks for the other
   fragments' ids only in a fragment with an `id="` besides its own. `hx-swap="none"` prevents the
   normal swap, but an OOB swap can still replace the sender. A text field handles a user edit inside
-  `stop_refresh()` to avoid replacing the field while the user types. If the user leaves a number or
+  `taking_text()` to avoid replacing the field while the user types. If the user leaves a number or
   date field on a text that the field can't read, the text stays, and the view refuses it.
 - **What the page shows.** The session records the language, the title and the jobs' poller as the
   page last got them (`_page_parts`), and the page's address (`_address`). Each answer sends those

@@ -276,7 +276,8 @@ class _WebRegionRenderer(WebRenderer[_RegionViewT]):
         mode = modes.get(form.get("mode", ""))
         if mode is None:
             raise UnsupportedEventError(self, "drag_mode")
-        self._view.drag_mode = mode
+        with self.giving_back():
+            self._view.drag_mode = mode
 
     @property
     def _drag_mode(self) -> DragMode:
@@ -644,10 +645,11 @@ class WebChartRenderer(_WebRegionRenderer[ChartViewLike]):
             for key, is_hidden in posted.items()
             if key in keys and is_hidden != (key in hidden)
         }
-        self._view.hidden_series = [
-            *(key for key in hidden if key not in changes),
-            *(key for key, is_hidden in changes.items() if is_hidden),
-        ]
+        with self.giving_back():
+            self._view.hidden_series = [
+                *(key for key in hidden if key not in changes),
+                *(key for key, is_hidden in changes.items() if is_hidden),
+            ]
         for key, is_hidden in changes.items():
             self._view.series_toggled.emit(key, is_hidden)
 

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from contextlib import suppress
 from typing import TYPE_CHECKING, Any
 
 from rich.cells import cell_len
@@ -9,6 +10,7 @@ from textual.strip import Strip
 from textual.widgets import Input
 from typing_extensions import override
 
+from composeui.core.renderer import GivenBackError
 from composeui.core.signal import Signal, SignalNoArgs
 
 if TYPE_CHECKING:
@@ -136,7 +138,8 @@ class ComposeInput(Input):
 
     def _finish(self) -> None:
         # when the app was busy, Textual can handle the blur before the message of the last keys
-        self._report_value()
+        with suppress(GivenBackError):  # the edit still ends
+            self._report_value()
         if self._is_edited:
             self._is_edited = False
             self.value_submitted.emit()

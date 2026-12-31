@@ -69,10 +69,10 @@ class TextualInputRenderer(TextualWidgetRenderer[InputViewLike, ComposeInput]):
         rendered_object.placeholder = value
 
     def _update_text(self, text: str) -> None:
-        with self.stop_refresh():
+        with self.taking_text():
             self._view.text = text
-        self._view.text_changed.emit(text)
-        self._view.text_edited.emit(text)
+        self._view.text_changed.emit(self._view.text)
+        self._view.text_edited.emit(self._view.text)
 
     def _editing_finished(self) -> None:
         finish_edit(self._view)
@@ -136,10 +136,10 @@ class TextualPasswordInputRenderer(
         rendered_object.set_button_texts(view.show_text, value)
 
     def _update_text(self, text: str) -> None:
-        with self.stop_refresh():
+        with self.taking_text():
             self._view.text = text
-        self._view.text_changed.emit(text)
-        self._view.text_edited.emit(text)
+        self._view.text_changed.emit(self._view.text)
+        self._view.text_edited.emit(self._view.text)
 
     def _editing_finished(self) -> None:
         finish_edit(self._view)
@@ -178,15 +178,16 @@ class TextualTextAreaRenderer(TextualWidgetRenderer[InputViewLike, ComposeTextAr
 
     def _update_text(self, text: str) -> None:
         self._is_edited = True
-        with self.stop_refresh():
+        with self.taking_text():
             self._view.text = text
-        self._view.text_changed.emit(text)
-        self._view.text_edited.emit(text)
+        self._view.text_changed.emit(self._view.text)
+        self._view.text_edited.emit(self._view.text)
 
     def _editing_finished(self) -> None:
         # as Qt and the browser, only after a change: leaving the area doesn't commit it
         if self._is_edited:
             self._is_edited = False
+            finish_edit(self._view)
             self._view.editing_finished.emit()
 
 
@@ -293,15 +294,16 @@ class TextualTextEditorRenderer(TextualWidgetRenderer[TextEditorViewLike, Compos
 
     def _update_text(self, text: str) -> None:
         self._is_edited = True
-        with self.stop_refresh():
+        with self.taking_text():
             self._view.text = text
-        self._view.text_changed.emit(text)
-        self._view.text_edited.emit(text)
+        self._view.text_changed.emit(self._view.text)
+        self._view.text_edited.emit(self._view.text)
 
     def _editing_finished(self) -> None:
         # as Qt and the browser, only after a change: leaving the editor doesn't commit it
         if self._is_edited:
             self._is_edited = False
+            finish_edit(self._view)
             self._view.editing_finished.emit()
 
     def _show_matches(self, current: int, count: int) -> None:
@@ -343,7 +345,7 @@ def _take_number(
             value = parse(text)
         except ValueError:  # such as "-", maybe on the way to "-5"
             is_number = False
-    with renderer.stop_refresh():
+    with renderer.taking_text():
         take_typed(view, value, is_unread=not is_number)
 
 
@@ -573,16 +575,18 @@ class TextualDateInputRenderer(TextualWidgetRenderer[DateInputViewLike, ComposeD
         rendered_object.button.tooltip = Content(value)
 
     def _update_unread(self, is_unread: bool) -> None:
-        with self.stop_refresh():
+        with self.taking_text():
             take_typed(self._view, self._view.value, is_unread=is_unread)
 
     def _finish_date(self) -> None:
         finish_edit(self._view)
 
     def _update_value(self, value: datetime.date | None) -> None:
-        with self.stop_refresh():
+        before = self._view.value
+        with self.taking_text():
             self._view.value = value
-        self._view.value_changed.emit(value)
+        if self._view.value != before:  # else the field's converter took it back
+            self._view.value_changed.emit(self._view.value)
 
     def _update_text(self, text: str) -> None:
         self._view.text_changed.emit(text)
@@ -710,7 +714,7 @@ class TextualDateRangeInputRenderer(
             field.button.tooltip = Content(value)
 
     def _update_unread(self, index: int, is_unread: bool) -> None:
-        with self.stop_refresh():
+        with self.taking_text():
             take_typed(self._view, self._view.value, is_unread=is_unread, part=index)
 
     def _finish_date(self) -> None:
@@ -723,7 +727,7 @@ class TextualDateRangeInputRenderer(
         value = DateRangeInputMixin.with_end(view.value, index, date)
         other = 1 - index
         has_followed = value[other] != before[other]
-        with self.stop_refresh():
+        with self.taking_text():
             if has_followed:
                 take_typed(view, value, part=other)  # it shows a date, whatever was typed there
             else:
@@ -732,4 +736,4 @@ class TextualDateRangeInputRenderer(
         if has_followed:
             fields = cast("ComposeDateRangeInput", self._rendered_object).fields
             fields[other].set_date(value[other])
-        view.value_changed.emit(value)
+        view.value_changed.emit(view.value)

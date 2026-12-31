@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING, Any, ClassVar, TypeVar
 from textual.content import Content
 from typing_extensions import Protocol, override
 
+from composeui.core._views.base import finish_edit
 from composeui.core._views.files import upload_summary
 from composeui.core.renderer import ViewLike
 from composeui.core.view import UploadedFile
@@ -92,7 +93,7 @@ class _TextualPathInputRenderer(TextualWidgetRenderer[TPathView, ComposeFilePath
         if self._rendered_object is None:
             self._rendered_object = ComposeFilePathInput(kind=self._kind)
             self._rendered_object.input.value_changed.connect(self._update_text)
-            self._rendered_object.input.value_submitted.connect(self._view.editing_finished.emit)
+            self._rendered_object.input.value_submitted.connect(self._editing_finished)
             self._rendered_object.path_picked.connect(self._pick)
 
     @staticmethod
@@ -127,17 +128,21 @@ class _TextualPathInputRenderer(TextualWidgetRenderer[TPathView, ComposeFilePath
         rendered_object.start_folder = _start_folder(value, view.server_roots)
 
     def _update_text(self, text: str) -> None:
-        with self.stop_refresh():
+        with self.taking_text():
             self._view.text = text
-        self._view.text_changed.emit(text)
-        self._view.text_edited.emit(text)
+        self._view.text_changed.emit(self._view.text)
+        self._view.text_edited.emit(self._view.text)
+
+    def _editing_finished(self) -> None:
+        finish_edit(self._view)
+        self._view.editing_finished.emit()
 
     def _pick(self, path: Path) -> None:
         # a picked path changes the text, but the user didn't type it
         text = self._view.path_text(path)
         with self.stop_refresh():
             self._view.text = text
-        self._view.text_changed.emit(text)
+        self._view.text_changed.emit(self._view.text)
         self._view.path_picked.emit(path)
 
 
