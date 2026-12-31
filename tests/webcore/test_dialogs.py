@@ -17,6 +17,7 @@ pytest.importorskip("httpx2" if sys.version_info >= (3, 11) else "httpx")
 from composeui.core.registry import RendererType
 from composeui.core.view import (
     ContentDialogView,
+    DialogKind,
     DialogView,
     InputView,
     MainView,
@@ -52,6 +53,7 @@ from tests.containeddialogs import (
 )
 from tests.dialogs import DialogsMainView
 from tests.formdialog import PipeMainView as EditedPipeMainView
+from tests.plotdialog import PlotMainView
 from tests.settingsdialog import NO_FOLDER, SettingsMainView
 from tests.studydialog import StudyDialogMainView
 
@@ -1086,3 +1088,34 @@ def test_a_row_detail_s_dialog_given_back_with_its_row_is_put_at_the_page_s_end_
     assert session.page_html().count(f'id="{dialog_id}"') == 1
     assert opened is not None
     session.close()
+
+
+@pytest.mark.parametrize("event", ["accept", "reject"])
+def test_a_blank_dialog_refuses_an_answer_that_its_page_can_t_send(event: str) -> None:
+    view = PlotMainView()
+    session = WebSession(view)
+    view.plot.can_dismiss = False
+    view.plot.open()
+
+    with pytest.raises(UnsupportedEventError):
+        session.handle_event(_widget_id(view.plot.renderer), event, {})
+
+    assert view.plot.is_visible
+
+
+@define_view
+class _NoticeMainView(MainView):
+    notice: ContentDialogView[InputView] = child(
+        ContentDialogView, content=InputView(), kind=DialogKind.MESSAGE
+    )
+
+
+def test_a_dialog_with_ok_alone_refuses_a_cancel() -> None:
+    view = _NoticeMainView()
+    session = WebSession(view)
+    view.notice.open()
+
+    with pytest.raises(UnsupportedEventError):
+        session.handle_event(_widget_id(view.notice.renderer), "reject", {})
+
+    assert view.notice.is_visible

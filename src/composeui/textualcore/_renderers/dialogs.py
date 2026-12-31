@@ -3,13 +3,13 @@
 from __future__ import annotations
 
 import functools
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, ClassVar
 
 from textual.content import Content
 from typing_extensions import override
 
 from composeui.core.renderer import Renderer
-from composeui.core.view import DialogKind, DialogView, OkCancelDialogView
+from composeui.core.view import BlankDialogView, DialogKind, DialogView, OkCancelDialogView
 from composeui.textualcore._renderers.forms import _widget_of
 from composeui.textualcore.textualrenderer import _call_on_app_thread, _refresh_tree
 from composeui.textualcore.widgets.composedialog import ComposeDialog
@@ -18,6 +18,7 @@ from composeui.textualcore.widgets.composeformdialog import ComposeFormDialog
 if TYPE_CHECKING:
     from collections.abc import Callable
 
+    from composeui.core._views.dialogs import _HoldingDialogView
     from composeui.textualcore._renderers.actions import _ComposeUIApp
 
 
@@ -144,37 +145,50 @@ class TextualDialogRenderer(Renderer[DialogView, DialogView]):
             self.screen.reject_button.label = Content(value)
 
 
-class TextualFormDialogRenderer(TextualDialogRenderer):
-    """A modal screen holding the form or other view, installed once: pushed open, popped closed.
+class TextualBlankDialogRenderer(TextualDialogRenderer):
+    """A modal screen holding a view above the buttons it declares: pushed open, popped closed.
 
-    The view's widgets are built once, so its screen is too, unlike a message's. OK is
-    disabled while the view says so, e.g. while a check of the form fails. The view closes
-    the dialog once it accepts the answer, so OK on a form refusing it leaves the screen up.
+    The view's widgets are built once, so its screen is too, and installed once, unlike a
+    message's. Its view closes it: a click of a button or Escape only reaches the view.
     """
 
-    def __init__(self, view: OkCancelDialogView) -> None:
+    #: whether OK and Cancel answer it, around its own buttons
+    _has_answers: ClassVar[bool] = False
+
+    def __init__(self, view: _HoldingDialogView) -> None:
         super().__init__(view)
-        self._form_view = view
+        self._holding_view = view
         self.form_screen: ComposeFormDialog | None = None
-        self._refresh_dispatcher["is_accept_enabled"] = self._refresh_is_accept_enabled
-        self._refresh_dispatcher["has_failing_check"] = self._refresh_has_failing_check
-        # OK stays the primary button: a form or a message ignores it
-        self._refresh_dispatcher["is_destructive"] = self._noop
-        # the web's only: here, the terminal sizes the dialog
-        self._refresh_dispatcher["width"] = self._noop
+        self._refresh_dispatcher.update(
+            {
+                "has_failing_check": self._noop,  # each button follows it (`is_blocked`)
+                # the web's only: here, the terminal sizes the dialog
+                "width": self._noop,
+                # OK's and Cancel's
+                "kind": self._noop,
+                "accept_text": self._noop,
+                "reject_text": self._noop,
+                "is_destructive": self._noop,
+            }
+        )
+        if isinstance(view, BlankDialogView):
+            self._refresh_dispatcher["can_dismiss"] = self._noop  # its view decides, at each Escape
 
     @override
     def render(self) -> None:
         if self._rendered_object is None:
             super().render()
-            view = self._form_view
+            view = self._holding_view
             content = _widget_of(view.content)
             assert content is not None
             log = _widget_of(view.log_view)
             assert log is not None
             buttons = [_widget_of(button) for button in view.buttons]
             self.form_screen = ComposeFormDialog(
-                content, log, [button for button in buttons if button is not None]
+                content,
+                log,
+                [button for button in buttons if button is not None],
+                has_answers=self._has_answers,
             )
             self.form_screen.answered.connect(self._answer_form)
             # its form's widgets mount with it, first pushed: their state only then
@@ -182,7 +196,7 @@ class TextualFormDialogRenderer(TextualDialogRenderer):
             self.form_screen.resumed.connect(self._pop_if_closed)
 
     def _refresh_screen(self) -> None:
-        view = self._form_view
+        view = self._holding_view
         for shown in (view.content, view.log_view, *view.buttons):
             _refresh_tree(shown)
         self.refresh()  # the screen's title, text and buttons
@@ -221,8 +235,7 @@ class TextualFormDialogRenderer(TextualDialogRenderer):
         self, _view: DialogView, _rendered_object: DialogView, value: bool
     ) -> None:
         assert self.form_screen is not None
-        self.form_screen.reject_button.disabled = not value
-        self.form_screen.accept_button.disabled = not (value and self._form_view.can_accept)
+        self.form_screen.box.disabled = not value
 
     @override
     def _refresh_title(self, _view: DialogView, _rendered_object: DialogView, value: str) -> None:
@@ -235,6 +248,37 @@ class TextualFormDialogRenderer(TextualDialogRenderer):
         assert self.form_screen is not None
         self.form_screen.text_label.update(value)
         self.form_screen.text_label.display = value != ""
+
+
+class TextualFormDialogRenderer(TextualBlankDialogRenderer):
+    """A modal screen holding the form or other view, with OK and Cancel.
+
+    OK is disabled while the view says so, e.g. while a check of the form fails. The view closes
+    the dialog once it accepts the answer, so OK on a form refusing it leaves the screen up.
+    """
+
+    _has_answers = True
+
+    def __init__(self, view: OkCancelDialogView) -> None:
+        super().__init__(view)
+        self._form_view = view
+        # OK stays the primary button: a form or a message ignores `is_destructive`
+        self._refresh_dispatcher.update(
+            {
+                "kind": self._refresh_kind,
+                "accept_text": self._refresh_accept_text,
+                "reject_text": self._refresh_reject_text,
+                "is_accept_enabled": self._refresh_is_accept_enabled,
+                "has_failing_check": self._refresh_has_failing_check,
+            }
+        )
+
+    @override
+    def _refresh_enabled(self, view: DialogView, rendered_object: DialogView, value: bool) -> None:
+        super()._refresh_enabled(view, rendered_object, value)
+        assert self.form_screen is not None
+        self.form_screen.reject_button.disabled = not value
+        self.form_screen.accept_button.disabled = not (value and self._form_view.can_accept)
 
     @override
     def _refresh_kind(

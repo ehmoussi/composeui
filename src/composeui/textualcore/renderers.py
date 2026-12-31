@@ -63,6 +63,7 @@ from composeui.textualcore._renderers.controls import (
     TextualSwitchRenderer,
 )
 from composeui.textualcore._renderers.dialogs import (
+    TextualBlankDialogRenderer,
     TextualDialogRenderer,
     TextualFormDialogRenderer,
 )
@@ -131,6 +132,7 @@ RENDERERS: dict[str, Callable[[Any], Renderer[Any, Any]]] = {
     "int_input": TextualIntInputRenderer,
     "form": TextualFormRenderer,
     "content_dialog": TextualFormDialogRenderer,
+    "blank_dialog": TextualBlankDialogRenderer,
     "form_dialog": TextualFormDialogRenderer,
     "form_label": TextualFormLabelRenderer,
     "grid": TextualGridRenderer,

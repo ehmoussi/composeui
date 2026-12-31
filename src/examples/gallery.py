@@ -465,6 +465,12 @@ class Preview(cui.ContentDialogView[cui.LabelView]):
 
 
 @cui.define_view
+class PlanDialog(cui.BlankDialogView[cui.LabelView]):
+    print_plan: cui.DialogButtonView = cui.child(cui.DialogButtonView, text="Print")
+    close: cui.DialogButtonView = cui.child(cui.DialogButtonView, text="Close", closes=True)
+
+
+@cui.define_view
 class Dialogs(Family):
     route = "dialogs"
     page_title = "Dialogs"
@@ -487,6 +493,9 @@ class Dialogs(Family):
 
     def typed_form_dialog_view(self) -> cui.TypedFormDialogView[RoomForm]:
         return cui.TypedFormDialogView(title="Edit room", form=RoomForm())
+
+    def blank_dialog_view(self) -> cui.BlankDialogView[cui.LabelView]:
+        return PlanDialog(title="Floor plan", content=cui.LabelView(text="Ground floor: 12 rooms"))
 
     def color_scale_dialog(self) -> cui.ColorScaleDialog:
         return cui.ColorScaleDialog()

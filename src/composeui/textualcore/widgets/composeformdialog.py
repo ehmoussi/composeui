@@ -23,6 +23,7 @@ if TYPE_CHECKING:
 class ComposeFormDialog(ModalScreen[None]):
     """A form dialog's modal screen: its title, text, form and checks, then its buttons.
 
+    Without `has_answers`, it has neither OK nor Cancel, only the `buttons` given.
     Installed once and pushed at each opening, so its form keeps its widgets: a screen
     dismissed can't be pushed again. It reports the user's answer (`answered`: "accept",
     "reject", or "dismiss" for Escape) without closing. Its renderer pops it once the
@@ -57,8 +58,11 @@ class ComposeFormDialog(ModalScreen[None]):
 
     BINDINGS: ClassVar[list[BindingType]] = [Binding("escape", "dismiss_dialog", "Close")]
 
-    def __init__(self, form: Widget, log: Widget, buttons: Sequence[Widget] = ()) -> None:
+    def __init__(
+        self, form: Widget, log: Widget, buttons: Sequence[Widget] = (), *, has_answers: bool = True
+    ) -> None:
         super().__init__()
+        self._has_answers = has_answers
         #: the message of the dialog's own checks, above its buttons
         self.checks_log = log
         #: the dialog's own buttons, between Cancel and OK
@@ -68,6 +72,8 @@ class ComposeFormDialog(ModalScreen[None]):
         self.form = form
         self.accept_button = Button("", variant="primary", id="accept")
         self.reject_button = Button("", id="reject")
+        #: holds everything: disabled with its dialog, which then can't be closed
+        self.box = VerticalScroll()
         self.answered: Signal[str] = Signal()
         #: the screen's widgets are mounted, its form's among them: once, as it's installed
         self.mounted: SignalNoArgs = SignalNoArgs()
@@ -79,16 +85,18 @@ class ComposeFormDialog(ModalScreen[None]):
 
     @override
     def compose(self) -> ComposeResult:
-        with VerticalScroll():
+        with self.box:
             yield self.title_label
             yield self.text_label
             yield self.form
             yield self.checks_log
             # buttons too wide for one line wrap onto the next, not past the dialog's edge
             with ComposeFlow(align=Align.END):
-                yield self.reject_button
+                if self._has_answers:
+                    yield self.reject_button
                 yield from self.buttons
-                yield self.accept_button
+                if self._has_answers:
+                    yield self.accept_button
 
     def on_mount(self) -> None:
         self.mounted.emit()
@@ -98,5 +106,5 @@ class ComposeFormDialog(ModalScreen[None]):
         self.answered.emit("accept" if event.button is self.accept_button else "reject")
 
     def action_dismiss_dialog(self) -> None:
-        if not self.reject_button.disabled:  # a disabled dialog can't be closed
+        if not self.box.disabled:  # a disabled dialog can't be closed
             self.answered.emit("dismiss")

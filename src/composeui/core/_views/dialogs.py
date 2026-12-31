@@ -142,12 +142,16 @@ class DialogView(View):
             self._answer(1, self.rejected)
 
     def _answer(self, index: int, signal: SignalNoArgs) -> None:
-        self.is_visible = False
+        self._end_answer()
         asked, self._asked = self._asked, _NOT_ASKED  # free what they hold once answered
         # as if a callback of the signal: the reactive methods run once, after both
         with reactivity.batch():
             asked[index]()
             signal.emit()
+
+    def _end_answer(self) -> None:
+        """Take no other answer to this opening: the dialog closes."""
+        self.is_visible = False
 
     def dismiss(self) -> None:
         """Close the dialog without a button (e.g. Escape): a confirmation is rejected.
@@ -299,32 +303,23 @@ class RestoreWorkDialogView(DialogView):
 
 
 @define_view
-class OkCancelDialogView(DialogView):
-    """A modal showing a view above its buttons: Cancel, its own, then OK.
+class _HoldingDialogView(DialogView):
+    """What the dialogs that hold a view share: it, then their checks' message and own buttons.
 
-    The base of `ContentDialogView` and `TypedFormDialogView`. Its own buttons are its
-    `DialogButtonView` fields (`buttons`), e.g. Apply. Its own checks (`add_check`) are
-    about any view it shows: while one fails, its message shows above the buttons, and OK
-    can't be pressed. The answer comes through `accepted` or `rejected`. To do the work of
-    OK while the dialog is open, e.g. a save that the model may refuse, connect to
-    `accepting` and do it in `refusing`. A refusal then keeps the dialog open. `show_message`
-    tells the user something else there, e.g. that Apply saved the changes.
+    The base of `BlankDialogView`, which has these buttons alone, and of `OkCancelDialogView`.
+    Its own buttons are its `DialogButtonView` fields (`buttons`), e.g. Apply. Its own checks
+    (`add_check`) are about any view it shows: while one fails, its message shows above the
+    buttons. `show_message` tells the user something else there, e.g. that Apply saved the changes.
     """
 
     _renderer_key = "dialog"
 
-    #: a confirmation by default, OK and Cancel; a message shows OK alone (`ContentDialogView`)
-    kind: DialogKind = attrs.field(default=DialogKind.CONFIRM)
     #: how wide the dialog may grow on the web, e.g. for a table or a chart
     width: PageWidth = attrs.field(default=PageWidth.NARROW)
-    #: whether OK can be pressed, as the app or the form says; a failing check also stops it
-    is_accept_enabled: bool = attrs.field(default=True)
     #: a check of the dialog's own failed when last run (`validate`)
     has_failing_check: bool = attrs.field(default=False, init=False)
     #: the message of the dialog's own checks, above its buttons
     log_view: LogView = attrs.field(factory=LogView)
-    #: the user pressed OK and every check passed: the dialog is still open
-    accepting: SignalNoArgs = attrs.Factory(SignalNoArgs)
     _checks: list[Validator] = attrs.field(
         factory=list, init=False, repr=False, metadata={OMIT: True}
     )
@@ -352,13 +347,8 @@ class OkCancelDialogView(DialogView):
 
     @property
     def buttons(self) -> list[DialogButtonView]:
-        """Get the dialog's own buttons, in order: they show between Cancel and OK."""
+        """Get the dialog's own buttons, in order; they show between Cancel and OK, if any."""
         return [view for view in self.children_views if isinstance(view, DialogButtonView)]
-
-    @property
-    def can_accept(self) -> bool:
-        """Whether OK can be pressed: enabled, and no check of the dialog's own fails."""
-        return self.is_accept_enabled and not self.has_failing_check
 
     @property
     def is_valid(self) -> bool:
@@ -421,23 +411,6 @@ class OkCancelDialogView(DialogView):
         """Run every check of the dialog now."""
         self.validate()
 
-    @override
-    def accept(self) -> None:
-        """Close the dialog with its accepting answer, once every check passes.
-
-        Ignored unless it's open; while a check fails, it stays open, showing why.
-        """
-        if not self.is_visible:
-            return
-        self._forget_answer()
-        self.check()
-        if not self.can_accept:
-            self._show_failing_check()
-            return
-        self.accepting.emit()
-        if not self._is_refused:
-            super().accept()
-
     def click(self, button: DialogButtonView) -> None:
         """Answer a click of `button`, one of its own: check, fire `clicked`, then close.
 
@@ -489,6 +462,51 @@ class OkCancelDialogView(DialogView):
 
     def _show_failing_check(self) -> None:
         """Show a check that refused the answer, unless one shows: its message already does."""
+
+
+@define_view
+class OkCancelDialogView(_HoldingDialogView):
+    """A modal showing a view above its buttons: Cancel, its own, then OK.
+
+    The base of `ContentDialogView` and `TypedFormDialogView`. Its own buttons are its
+    `DialogButtonView` fields (`buttons`), e.g. Apply. Its own checks (`add_check`) are
+    about any view it shows: while one fails, its message shows above the buttons, and OK
+    can't be pressed. The answer comes through `accepted` or `rejected`. To do the work of
+    OK while the dialog is open, e.g. a save that the model may refuse, connect to
+    `accepting` and do it in `refusing`. A refusal then keeps the dialog open. `show_message`
+    tells the user something else there, e.g. that Apply saved the changes.
+    """
+
+    _renderer_key = "dialog"
+
+    #: a confirmation by default, OK and Cancel; a message shows OK alone (`ContentDialogView`)
+    kind: DialogKind = attrs.field(default=DialogKind.CONFIRM)
+    #: whether OK can be pressed, as the app or the form says; a failing check also stops it
+    is_accept_enabled: bool = attrs.field(default=True)
+    #: the user pressed OK and every check passed: the dialog is still open
+    accepting: SignalNoArgs = attrs.Factory(SignalNoArgs)
+
+    @property
+    def can_accept(self) -> bool:
+        """Whether OK can be pressed: enabled, and no check of the dialog's own fails."""
+        return self.is_accept_enabled and not self.has_failing_check
+
+    @override
+    def accept(self) -> None:
+        """Close the dialog with its accepting answer, once every check passes.
+
+        Ignored unless it's open; while a check fails, it stays open, showing why.
+        """
+        if not self.is_visible:
+            return
+        self._forget_answer()
+        self.check()
+        if not self.can_accept:
+            self._show_failing_check()
+            return
+        self.accepting.emit()
+        if not self._is_refused:
+            super().accept()
 
 
 @define_view
@@ -600,6 +618,31 @@ class ContentDialogView(OkCancelDialogView, Generic[ContentT]):
     _renderer_key = "content_dialog"
 
     content: ContentT = attrs.field()
+
+
+@define_view
+class BlankDialogView(_HoldingDialogView, Generic[ContentT]):
+    """A modal holding a view, with only the buttons that the app declares, or none.
+
+    Pass the view as ``content``, or give a subclass its typed ``content`` default. Its
+    `text` shows above it. Its buttons are its `DialogButtonView` fields, in order: one with
+    ``closes=True`` closes it. The app can close it too, with `forget`, or with `accept` or
+    `reject`, which answer `ask`. Escape, or closing its window, closes it and emits `rejected`,
+    unless `can_dismiss` is False. For OK and Cancel, use `ContentDialogView`.
+    """
+
+    _renderer_key = "blank_dialog"
+
+    content: ContentT = attrs.field()
+    #: whether Escape, or closing its window, closes it; if not, give it a button that does, or
+    #: close it from the app
+    can_dismiss: bool = attrs.field(default=True)
+
+    @override
+    def dismiss(self) -> None:
+        """Close the dialog without a button (e.g. Escape), as `reject`, if `can_dismiss`."""
+        if self.can_dismiss:
+            self.reject()
 
 
 def dialogs_in(view: View) -> list[DialogView]:

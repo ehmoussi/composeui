@@ -2,18 +2,20 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Optional, Union
+from typing import TYPE_CHECKING, Any, Optional, Union
 
+from textual.widgets import Button
+
+from composeui.core.view import BlankDialogView
 from composeui.textualcore._renderers.dialogs import (
+    TextualBlankDialogRenderer,
     TextualDialogRenderer,
-    TextualFormDialogRenderer,
 )
 from tests.contracts.driver import check_worked
 from tests.contracts.textualdriver.base import TextualBase, _widget
 
 if TYPE_CHECKING:
     from textual.widget import Widget
-    from textual.widgets import Button
 
     from composeui.core.view import DialogView, OkCancelDialogView, View
     from composeui.textualcore.widgets.composedialog import ComposeDialog
@@ -29,7 +31,7 @@ class TextualDialogs(TextualBase):
         assert self._pilot.app.screen is screen
         return _shown_text(screen.title_label), _shown_text(screen.text_label)
 
-    def dialog_message(self, view: OkCancelDialogView) -> str:
+    def dialog_message(self, view: Union[BlankDialogView[Any], OkCancelDialogView]) -> str:
         log = _widget(view.log_view)
         assert log.screen is _screen(view)
         return _shown_text(log)
@@ -63,7 +65,7 @@ def _screen(view: View) -> Union[ComposeDialog, ComposeFormDialog, None]:
     """Get the screen of `view`'s dialog; None for a message or a question that is closed."""
     check_worked(view)
     renderer = view.renderer
-    if isinstance(renderer, TextualFormDialogRenderer):
+    if isinstance(renderer, TextualBlankDialogRenderer):
         assert renderer.form_screen is not None
         return renderer.form_screen
     assert isinstance(renderer, TextualDialogRenderer)
@@ -74,7 +76,11 @@ def _answers(view: View) -> dict[str, Button]:
     """Get the answering buttons shown, by their text."""
     screen = _screen(view)
     assert screen is not None
-    buttons = (screen.reject_button, screen.accept_button)
+    buttons = (
+        list(screen.query(Button))
+        if isinstance(view, BlankDialogView)
+        else [screen.reject_button, screen.accept_button]
+    )
     return {str(button.label): button for button in buttons if button.display}
 
 

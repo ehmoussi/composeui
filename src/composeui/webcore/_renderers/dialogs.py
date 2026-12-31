@@ -8,11 +8,19 @@ from typing import TYPE_CHECKING, Any
 from markupsafe import Markup
 from typing_extensions import assert_never, override
 
-from composeui.core.view import DialogKind, DialogView, OkCancelDialogView, PageWidth
+from composeui.core.view import (
+    BlankDialogView,
+    DialogKind,
+    DialogView,
+    OkCancelDialogView,
+    PageWidth,
+)
 from composeui.webcore.markup import Html
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
+
+    from composeui.core._views.dialogs import _HoldingDialogView
 
 from composeui.webcore.changes import _DIRTY
 from composeui.webcore.webrenderer import _WHOLE, WebRenderer, _view_html
@@ -218,6 +226,11 @@ class WebDialogRenderer(WebRenderer[DialogView]):
             text=text,
         )
 
+    @property
+    def _answers(self) -> tuple[str, ...]:
+        """The answers that the page can send: a post of another one is refused."""
+        return ("accept", "reject", "dismiss")
+
     @override
     def dispatch(self, event: str, form: Mapping[str, str]) -> None:
         answers = {
@@ -225,14 +238,108 @@ class WebDialogRenderer(WebRenderer[DialogView]):
             "reject": self._view.reject,
             "dismiss": self._view.dismiss,
         }
-        answer = answers.get(event)
+        answer = answers.get(event) if event in self._answers else None
         if answer is None:
             super().dispatch(event, form)  # raises: no answer of a dialog's
         elif self.is_enabled:
             answer()
 
 
-class WebFormDialogRenderer(WebDialogRenderer):
+class WebBlankDialogRenderer(WebDialogRenderer):
+    """A modal `<dialog>` holding a view above the buttons it declares.
+
+    Neither its buttons nor Escape close it in the browser: its view decides, and the server
+    then swaps it closed.
+    """
+
+    _role = "blank_dialog"
+
+    def __init__(self, view: _HoldingDialogView) -> None:
+        super().__init__(view)
+        self._holding_view = view
+        self._refresh_dispatcher.update(
+            {
+                "width": self._mark_dirty,
+                # each button follows it (`is_blocked`), and swaps by itself
+                "has_failing_check": self._noop,
+            }
+        )
+        if isinstance(view, BlankDialogView):
+            self._refresh_dispatcher["can_dismiss"] = self._noop  # its view decides, at each Escape
+
+    @property
+    @override
+    def _answers(self) -> tuple[str, ...]:
+        return ("dismiss",)  # its buttons have posts of their own
+
+    @override
+    def render(self) -> None:
+        super().render()
+        view = self._holding_view
+        self._adopt([view.content, view.log_view, *view.buttons])
+
+    @property
+    def _keeps_open(self) -> bool:
+        """Whether Escape leaves the dialog open in the browser, until the answer."""
+        return True
+
+    @staticmethod
+    def _noop(_view: DialogView, _rendered_object: str, _value: object) -> None:
+        pass
+
+    @override
+    def _dialog_html(self, *, oob: bool) -> Markup:
+        view = self._holding_view
+        title_id = f"{self.widget_id}-title"
+        text_id = f"{self.widget_id}-text"
+        cancel = (
+            Html(
+                ' hx-post="/_composeui/widget/{}" hx-trigger="cancel"'
+                """ hx-vals='{{"event": "dismiss"}}'{}"""
+            ).format(self.widget_id, Markup(" data-keep-open") if self._keeps_open else "")
+            if self.is_enabled
+            else " data-keep-open"
+        )
+        title = (
+            Html('<h2 id="{}" class="text-lg font-bold">{}</h2>').format(title_id, view.title)
+            if view.title
+            else ""
+        )
+        text = (
+            Html('<p id="{}" class="whitespace-pre-line">{}</p>').format(text_id, view.text)
+            if view.text
+            else ""
+        )
+        labelledby = Html(' aria-labelledby="{}"').format(title_id) if view.title else ""
+        describedby = Html(' aria-describedby="{}"').format(text_id) if view.text else ""
+        form_html = _view_html(view.content)
+        log_html = _view_html(view.log_view)
+        actions = self._actions_html(Markup("").join(_view_html(button) for button in view.buttons))
+        return Html(
+            '<dialog {root_attributes} class="modal" data-dialog'
+            '{labelledby}{describedby}{cancel} hx-swap="none">'
+            '<div class="modal-box flex flex-col gap-4{box_width}">'
+            "{title}{text}{form_html}{log_html}"
+            "{actions}</div></dialog>"
+        ).format(
+            root_attributes=self._root_attributes(oob=oob),
+            box_width=_box_width(view.width),
+            labelledby=labelledby,
+            describedby=describedby,
+            cancel=cancel,
+            title=title,
+            text=text,
+            form_html=form_html,
+            log_html=log_html,
+            actions=actions,
+        )
+
+    def _actions_html(self, buttons: Markup) -> Markup:
+        """Get the row of the buttons, `buttons` its own: none without any."""
+        return Html('<div class="modal-action">{}</div>').format(buttons) if buttons else buttons
+
+
+class WebFormDialogRenderer(WebBlankDialogRenderer):
     """A modal `<dialog>` holding its form or other view, then Cancel and OK.
 
     OK is disabled while the view says so, e.g. while a check of the form fails, and only
@@ -253,15 +360,8 @@ class WebFormDialogRenderer(WebDialogRenderer):
         self._form_view = view
         #: whether more than OK changed since the dialog was last sent: then it swaps whole
         self._is_whole = False
-        self._refresh_dispatcher["width"] = self._mark_dirty
         self._refresh_dispatcher["is_accept_enabled"] = self._refresh_accept
         self._refresh_dispatcher["has_failing_check"] = self._refresh_accept
-
-    @override
-    def render(self) -> None:
-        super().render()
-        view = self._form_view
-        self._adopt([view.content, view.log_view, *view.buttons])
 
     @override
     def changed_parts(self) -> Mapping[str, Any]:
@@ -272,65 +372,37 @@ class WebFormDialogRenderer(WebDialogRenderer):
     def accept_id(self) -> str:
         return f"{self.widget_id}-accept"
 
+    @property
+    @override
+    def _answers(self) -> tuple[str, ...]:
+        if self._form_view.kind is DialogKind.CONFIRM:
+            return ("accept", "reject", "dismiss")
+        return ("accept", "dismiss")  # OK alone
+
+    @property
+    @override
+    def _keeps_open(self) -> bool:
+        # a message's Escape accepts, which its checks may refuse
+        return self._form_view.kind is not DialogKind.CONFIRM
+
     @override
     def _dialog_html(self, *, oob: bool) -> Markup:
         is_whole, self._is_whole = self._is_whole, False
         if oob and not is_whole:
             return self._accept_html(oob=True)
+        return super()._dialog_html(oob=oob)
+
+    @override
+    def _actions_html(self, buttons: Markup) -> Markup:
         view = self._form_view
-        title_id = f"{self.widget_id}-title"
-        text_id = f"{self.widget_id}-text"
         disabled = "" if self.is_enabled else " disabled"
-        is_confirm = view.kind is DialogKind.CONFIRM
         reject = (
             self._button_html("reject", view.reject_text, "btn", disabled, is_focused=False)
-            if is_confirm
+            if view.kind is DialogKind.CONFIRM
             else ""
         )
-        # a message's Escape accepts, which its checks may refuse: open until the answer
-        cancel = (
-            Html(
-                ' hx-post="/_composeui/widget/{}" hx-trigger="cancel"'
-                """ hx-vals='{{"event": "dismiss"}}'{}"""
-            ).format(self.widget_id, "" if is_confirm else Markup(" data-keep-open"))
-            if self.is_enabled
-            else " data-keep-open"
-        )
-        title = (
-            Html('<h2 id="{}" class="text-lg font-bold">{}</h2>').format(title_id, view.title)
-            if view.title
-            else ""
-        )
-        text = (
-            Html('<p id="{}" class="whitespace-pre-line">{}</p>').format(text_id, view.text)
-            if view.text
-            else ""
-        )
-        labelledby = Html(' aria-labelledby="{}"').format(title_id) if view.title else ""
-        describedby = Html(' aria-describedby="{}"').format(text_id) if view.text else ""
-        form_html = _view_html(view.content)
-        log_html = _view_html(view.log_view)
-        buttons = Markup("").join(_view_html(button) for button in view.buttons)
-        return Html(
-            '<dialog {root_attributes} class="modal" data-dialog'
-            '{labelledby}{describedby}{cancel} hx-swap="none">'
-            '<div class="modal-box flex flex-col gap-4{box_width}">'
-            "{title}{text}{form_html}{log_html}"
-            '<div class="modal-action">{reject}{buttons}{accept_html}</div>'
-            "</div></dialog>"
-        ).format(
-            root_attributes=self._root_attributes(oob=oob),
-            box_width=_box_width(view.width),
-            labelledby=labelledby,
-            describedby=describedby,
-            cancel=cancel,
-            title=title,
-            text=text,
-            form_html=form_html,
-            log_html=log_html,
-            reject=reject,
-            buttons=buttons,
-            accept_html=self._accept_html(oob=False),
+        return Html('<div class="modal-action">{}{}{}</div>').format(
+            reject, buttons, self._accept_html(oob=False)
         )
 
     def _accept_html(self, *, oob: bool) -> Markup:

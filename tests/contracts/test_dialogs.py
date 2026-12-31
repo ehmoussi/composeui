@@ -23,6 +23,7 @@ from tests.contracts.support import row_part
 from tests.dialogs import DialogsMainView
 from tests.formdialog import PipeMainView
 from tests.latepages import LatePagesMainView
+from tests.plotdialog import PlotMainView
 from tests.settingsdialog import NO_FOLDER, SettingsMainView
 from tests.studydialog import StudyDialogMainView
 
@@ -509,3 +510,85 @@ async def test_escape_keeps_the_work_to_restore_for_later(driver: Driver) -> Non
         await driver.press_escape(question)
         assert driver.shown_dialog(question) is None
         assert answers == ["later"]  # not discarded: the work isn't lost
+
+
+@pytest.mark.asyncio
+async def test_a_blank_dialog_shows_the_buttons_it_declares_alone(driver: Driver) -> None:
+    view = PlotMainView()
+    dialog = view.plot
+    answers = _answers(dialog)
+    dialog.export.clicked.connect(lambda: answers.append("print"))
+    dialog.close.clicked.connect(lambda: answers.append("close"))
+    async with driver.open(view):
+        async with driver.by_code():
+            dialog.open()
+        assert driver.shown_dialog(dialog) == ("Plot", "Pump P-101")
+        assert sorted(driver.dialog_buttons(dialog)) == ["Close", "Print"]
+
+        await driver.click_answer(dialog, "Print")
+        assert driver.shown_dialog(dialog) is not None
+        await driver.click_answer(dialog, "Close")
+        assert driver.shown_dialog(dialog) is None
+        assert answers == ["print", "close"]  # neither accepted nor rejected
+
+
+@pytest.mark.asyncio
+async def test_a_failing_check_of_a_blank_dialog_stops_its_buttons_that_check(
+    driver: Driver,
+) -> None:
+    view = PlotMainView()
+    dialog = view.plot
+    problems = ["No printer"]
+    dialog.add_check(lambda: problems[0] if problems else None)
+    async with driver.open(view):
+        async with driver.by_code():
+            dialog.open()
+            dialog.validate()
+        assert driver.dialog_message(dialog) == "- No printer"
+        assert sorted(driver.dialog_buttons(dialog)) == ["Close", "Print (off)"]
+
+        async with driver.by_code():
+            problems.clear()
+            dialog.validate()
+        assert driver.dialog_message(dialog) == ""
+        assert sorted(driver.dialog_buttons(dialog)) == ["Close", "Print"]
+
+
+@pytest.mark.asyncio
+async def test_escape_closes_a_blank_dialog_without_buttons_unless_the_app_forbids_it(
+    driver: Driver,
+) -> None:
+    view = PlotMainView()
+    dialog = view.notice
+    answers = _answers(dialog)
+    async with driver.open(view):
+        async with driver.by_code():
+            dialog.can_dismiss = False
+            dialog.open()
+        assert driver.dialog_buttons(dialog) == []
+        await driver.type(dialog.content, "Pump")
+        assert dialog.content.text == "Pump"
+
+        await driver.press_escape(dialog)
+        assert driver.shown_dialog(dialog) is not None
+        assert answers == []
+
+        async with driver.by_code():
+            dialog.can_dismiss = True
+        await driver.press_escape(dialog)
+        assert driver.shown_dialog(dialog) is None
+        assert answers == ["rejected"]
+
+
+@pytest.mark.asyncio
+async def test_a_disabled_blank_dialog_takes_no_answer(driver: Driver) -> None:
+    view = PlotMainView()
+    dialog = view.plot
+    async with driver.open(view):
+        async with driver.by_code():
+            dialog.open()
+            dialog.is_enabled = False
+        assert sorted(driver.dialog_buttons(dialog)) == ["Close (off)", "Print (off)"]
+
+        await driver.press_escape(dialog)
+        assert driver.shown_dialog(dialog) is not None

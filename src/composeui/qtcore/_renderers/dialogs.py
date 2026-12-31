@@ -3,12 +3,14 @@
 from __future__ import annotations
 
 import sys
+from typing import ClassVar, TypeVar
 
 from qtpy.QtCore import Qt
 from qtpy.QtWidgets import QAbstractButton, QMessageBox, QPushButton
 from typing_extensions import override
 
-from composeui.core.view import DialogKind, DialogView, OkCancelDialogView
+from composeui.core._views.dialogs import _HoldingDialogView
+from composeui.core.view import BlankDialogView, DialogKind, DialogView, OkCancelDialogView
 from composeui.qtcore._renderers.forms import _widget_of
 from composeui.qtcore.qtrenderer import QtWidgetRenderer
 from composeui.qtcore.qtslot import connect_slot
@@ -16,6 +18,8 @@ from composeui.qtcore.theme import set_danger_style
 from composeui.qtcore.widgets.qformdialog import QFormDialog
 from composeui.qtcore.widgets.qplaintext import plain_title
 from composeui.qtcore.widgets.qwindowrelease import release_when_hidden
+
+HoldingT = TypeVar("HoldingT", bound=_HoldingDialogView)
 
 #: macOS shows no title on a message box (Apple's guidelines): its bold text is the title there,
 #: and its informative text the message
@@ -138,36 +142,38 @@ class QtDialogRenderer(QtWidgetRenderer[DialogView, QMessageBox]):
         self._reject_button.setText(plain_title(value))
 
 
-class QtFormDialogRenderer(QtWidgetRenderer[OkCancelDialogView, QFormDialog]):
-    """A modal dialog holding its form or other view, shown without blocking.
+class QtBlankDialogRenderer(QtWidgetRenderer[HoldingT, QFormDialog]):
+    """A modal dialog holding a view above the buttons it declares, shown without blocking.
 
-    Its answer reaches the view. OK is disabled while the view says so, e.g. while a check
-    of the form fails. The view closes the dialog once it accepts the answer, so OK on a
-    form refusing it leaves the dialog open.
+    Its view closes it: a click of a button, Escape or its window closed only reaches the view.
     """
 
-    def __init__(self, view: OkCancelDialogView) -> None:
+    #: whether OK and Cancel answer it, around its own buttons
+    _has_answers: ClassVar[bool] = False
+
+    def __init__(self, view: HoldingT) -> None:
         super().__init__(view)
         self._refresh_dispatcher.update(
             {
                 "title": self._refresh_dialog_title,
                 "text": self._refresh_text,
-                "kind": self._refresh_kind,
-                # OK stays the default button: a form or a message ignores it
-                "is_destructive": lambda _view, _dialog, _value: None,
+                "has_failing_check": self._noop,  # each button follows it (`is_blocked`)
                 # the web's only: here, the content sizes the dialog
-                "width": lambda _view, _dialog, _value: None,
-                "accept_text": self._refresh_accept_text,
-                "reject_text": self._refresh_reject_text,
-                "is_accept_enabled": self._refresh_is_accept_enabled,
-                "has_failing_check": self._refresh_has_failing_check,
+                "width": self._noop,
+                # OK's and Cancel's
+                "kind": self._noop,
+                "accept_text": self._noop,
+                "reject_text": self._noop,
+                "is_destructive": self._noop,
             }
         )
+        if isinstance(view, BlankDialogView):
+            self._refresh_dispatcher["can_dismiss"] = self._noop  # its view decides, at each Escape
 
     @override
     def render(self) -> None:
         if self._rendered_object is None:
-            dialog = QFormDialog()
+            dialog = QFormDialog(has_answers=self._has_answers)
             release_when_hidden(dialog)
             content = _widget_of(self._view.content)
             assert content is not None
@@ -179,22 +185,55 @@ class QtFormDialogRenderer(QtWidgetRenderer[OkCancelDialogView, QFormDialog]):
                 widget = _widget_of(button)
                 assert isinstance(widget, QPushButton)  # this backend renders a dialog's buttons
                 dialog.add_button(widget)
-            dialog.answered_ok.connect(self._view.accept)
-            dialog.answered_cancel.connect(self._view.reject)
             dialog.dismissed.connect(self._view.dismiss)
+            self._connect_answers(dialog)
             self._rendered_object = dialog
             self.refresh()
 
+    def _connect_answers(self, dialog: QFormDialog) -> None:
+        """Connect OK and Cancel, for a dialog that has them."""
+
     @staticmethod
-    def _refresh_dialog_title(
-        _view: OkCancelDialogView, rendered_object: QFormDialog, value: str
-    ) -> None:
+    def _noop(_view: HoldingT, _dialog: QFormDialog, _value: object) -> None:
+        pass
+
+    @staticmethod
+    def _refresh_dialog_title(_view: HoldingT, rendered_object: QFormDialog, value: str) -> None:
         rendered_object.setWindowTitle(value)
 
     @staticmethod
-    def _refresh_text(_view: OkCancelDialogView, rendered_object: QFormDialog, value: str) -> None:
+    def _refresh_text(_view: HoldingT, rendered_object: QFormDialog, value: str) -> None:
         rendered_object.text.setText(value)
         rendered_object.text.setVisible(value != "")
+
+
+class QtFormDialogRenderer(QtBlankDialogRenderer[OkCancelDialogView]):
+    """A modal dialog holding its form or other view, with OK and Cancel.
+
+    OK is disabled while the view says so, e.g. while a check of the form fails. The view
+    closes the dialog once it accepts the answer, so OK on a form refusing it leaves the
+    dialog open.
+    """
+
+    _has_answers = True
+
+    def __init__(self, view: OkCancelDialogView) -> None:
+        super().__init__(view)
+        # OK stays the default button: a form or a message ignores `is_destructive`
+        self._refresh_dispatcher.update(
+            {
+                "kind": self._refresh_kind,
+                "accept_text": self._refresh_accept_text,
+                "reject_text": self._refresh_reject_text,
+                "is_accept_enabled": self._refresh_is_accept_enabled,
+                "has_failing_check": self._refresh_has_failing_check,
+            }
+        )
+
+    @override
+    def _connect_answers(self, dialog: QFormDialog) -> None:
+        dialog.answered_ok.connect(self._view.accept)
+        dialog.answered_cancel.connect(self._view.reject)
 
     @staticmethod
     def _refresh_kind(

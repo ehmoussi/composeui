@@ -3,11 +3,12 @@
 from __future__ import annotations
 
 import sys
-from typing import TYPE_CHECKING, Optional, Union
+from typing import TYPE_CHECKING, Any, Optional, Union
 
 from qtpy.QtCore import QCoreApplication, Qt
 from qtpy.QtWidgets import QAbstractButton, QLabel, QMessageBox, QPushButton
 
+from composeui.core.view import BlankDialogView
 from composeui.qtcore.widgets.qformdialog import QFormDialog
 from tests.contracts.qtdriver.actions import _is_red
 from tests.contracts.qtdriver.base import QtBase, _drawn, _label, _widget
@@ -34,7 +35,7 @@ class QtDialogs(QtBase):
             return dialog.text(), dialog.informativeText()
         return dialog.windowTitle(), dialog.text()
 
-    def dialog_message(self, view: OkCancelDialogView) -> str:
+    def dialog_message(self, view: Union[BlankDialogView[Any], OkCancelDialogView]) -> str:
         log = _label(view.log_view)
         return _shown_text(log) if _dialog(view).isAncestorOf(log) else ""
 
@@ -79,7 +80,7 @@ def _answers(view: View) -> dict[str, QPushButton]:
     dialog = _dialog(view)
     buttons: list[QPushButton] = (
         [dialog.cancel_button, dialog.ok_button]
-        if isinstance(dialog, QFormDialog)
+        if isinstance(dialog, QFormDialog) and not isinstance(view, BlankDialogView)
         else list(dialog.findChildren(QPushButton))
     )
     return {_drawn(button.text()): button for button in buttons if button.isVisible()}

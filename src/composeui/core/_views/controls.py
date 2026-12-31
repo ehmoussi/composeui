@@ -762,9 +762,10 @@ class ProgressBarView(View):
 
 @define_view
 class DialogButtonView(ButtonView):
-    """A button of a dialog's own, between Cancel and OK, e.g. Apply: a field of the dialog.
+    """A button of a dialog's own, e.g. Apply: a field of the dialog.
 
-    Clicking it fires `clicked`, and the dialog stays open. With `closes`, the dialog closes
+    It shows between Cancel and OK, or alone in a `BlankDialogView`. Clicking it fires
+    `clicked`, and the dialog stays open. With `closes`, the dialog closes
     once `clicked` has fired, without `accepted` or `rejected`, unless the app's work refused
     the change in it (`OkCancelDialogView.refusing`). With `checks`, it runs the dialog's
     checks first, as OK does: it does nothing while one fails, and can't be pressed

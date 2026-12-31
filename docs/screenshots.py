@@ -780,6 +780,7 @@ _WINDOW_KEYS = {
     "dialog_button",
     "form_dialog",
     "main",
+    "blank_dialog",
     "menu",
     "theme_menu",
     "notification_bar",
@@ -798,7 +799,7 @@ _WINDOW_KEYS = {
     "tree",
 }
 _WEB_READY = {"map": '[data-map][aria-busy="false"]', "mesh": '[data-mesh][aria-busy="false"]'}
-_DIALOG_KEYS = {"content_dialog", "dialog", "dialog_button", "form_dialog"}
+_DIALOG_KEYS = {"content_dialog", "dialog", "dialog_button", "form_dialog", "blank_dialog"}
 _TOOLBAR_KEYS = {"action", "separator", "toolbar"}
 #: a ribbon's bar on Qt, its first tab's menu opened on the web
 _RIBBON_KEYS = {"ribbon", "ribbon_group", "ribbon_tab"}
