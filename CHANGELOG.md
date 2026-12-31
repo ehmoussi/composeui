@@ -270,6 +270,8 @@ backends' modules included, can change in any release without an entry here.
 - On the web, a field of a view that a script draws can hold a number that isn't finite, such as a
   NaN for a missing measure: the script gets `null`, as for a table's cell. Before, the page
   couldn't open or reload. A field can hold NumPy's numbers and arrays, and a `set`, too.
+- On the web, a `TableView` with `editable_columns` can hold NumPy's numbers. Before, the page
+  couldn't open.
 - On the web, Open no longer keeps the whole study file in memory, also while it asks whether to
   discard the unsaved changes. A study of 300 MiB whose data is in the model's database took 300 MiB
   of memory, and now takes about 2 MiB. Before, a study of several GiB could stop the app, and the

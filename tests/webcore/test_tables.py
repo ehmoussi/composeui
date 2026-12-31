@@ -2966,3 +2966,18 @@ def test_a_large_table_s_frame_takes_its_max_height_over_its_own() -> None:
 
     # 36rem, its classes'
     assert "max-height" not in _frame(renderer.to_html())
+
+
+@define_view
+class _MeasuresMainView(MainView):
+    measures: TableView = child(TableView, headers=["Node", "Load"])
+
+
+def test_a_table_with_editable_numbers_of_numpy_opens() -> None:
+    np = pytest.importorskip("numpy")
+    main_view = _MeasuresMainView()
+    main_view.measures.rows = [[np.int64(1), np.float64(2.5)]]
+    main_view.measures.editable_columns = [1]
+    session = WebSession(main_view)
+    assert "2.5" in session.page_html()
+    session.close()

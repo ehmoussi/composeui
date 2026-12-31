@@ -16,6 +16,7 @@ import attrs
 from markupsafe import Markup, escape
 from typing_extensions import Protocol, assert_never, override
 
+from composeui.core._json import write_json
 from composeui.core._selectedids import compact_ids
 from composeui.core._views.tables import (
     PLAIN_CELL,
@@ -2062,7 +2063,7 @@ class WebTableRenderer(WebFilterBarRenderer[TableViewLike]):
         such as a progress column, leaves the user's clicks on this one alone.
         """
         cells = self._view.rows[row] if row < len(self._view.rows) else []
-        return hashlib.blake2b(json.dumps(cells).encode(), digest_size=8).hexdigest()
+        return hashlib.blake2b(write_json(cells).encode(), digest_size=8).hexdigest()
 
     def _widget_cell(
         self, form: Mapping[str, str], kinds: Iterable[CellKind]
