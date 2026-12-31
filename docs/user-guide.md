@@ -117,6 +117,7 @@ not in the package: run them from a clone of the repository (see
     - [Several frames in one value](user-guide/shared-by-sessions.md#several-frames-in-one-value)
   - [Services of the app](user-guide/shared-by-sessions.md#services-of-the-app)
 - [Saving and loading state](user-guide/saving-and-loading-state.md)
+  - [Write and read your own data without freezing the window](user-guide/saving-and-loading-state.md#write-and-read-your-own-data-without-freezing-the-window)
   - [What a study leaves out](user-guide/saving-and-loading-state.md#what-a-study-leaves-out)
   - [What a session keeps](user-guide/saving-and-loading-state.md#what-a-session-keeps)
   - [React to New, Open and a restore](user-guide/saving-and-loading-state.md#react-to-new-open-and-a-restore)

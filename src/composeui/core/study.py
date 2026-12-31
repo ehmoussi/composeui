@@ -35,7 +35,7 @@ __all__ = ["open_study", "save_study"]
 #: the views' state inside a study's archive, with its versions (`MainView.file_data`)
 VIEWS_NAME = "views.json"
 #: what reading a damaged archive can raise
-_BAD_ARCHIVE_ERRORS = (zipfile.BadZipFile, zlib.error, EOFError)
+BAD_ARCHIVE_ERRORS = (zipfile.BadZipFile, zlib.error, EOFError)
 #: the compression methods a study's archive may use: what `save_study` writes. `zipfile`
 #: unpacks a bzip2 or LZMA member whole, whatever size is read, so a few bytes of one can
 #: unpack into gigabytes; another method it can't unpack at all (`NotImplementedError`)
@@ -224,7 +224,7 @@ class _CopiedData:
         self._directory = tempfile.TemporaryDirectory(prefix="composeui-", dir=scratch_directory())
         self._path = Path(self._directory.name, model.data_name or "")
         try:
-            model.save_data(self._path)
+            model._write_data(self._path)  # noqa: SLF001 (the model's data, which only the core reads)
         except BaseException:
             self.release()
             raise
@@ -321,6 +321,8 @@ class StudyOpening:
         self._modified = 0
         self._views: Any = None
         self._directory: tempfile.TemporaryDirectory[str] | None = None
+        #: what puts the data read in the model; None if its `open_data` reads it, in `finish`
+        self._replace_data: Callable[[], None] | None = None
 
     def read(self, check: Callable[[], None] = _go_on) -> None:
         """Read the file. `check` is called between two steps: what it raises stops them."""
@@ -332,14 +334,18 @@ class StudyOpening:
             if self._model is None or self._model.data_name is None:
                 self._views = self._read_views(file.read())
             else:
-                with self._refusing_damaged():
+                with self._refusing_damaged():  # the data too can be an archive
                     self._read_archive(file, self._model.data_name, check)
+                    check()
+                    assert self._directory is not None  # which holds the data
+                    data_path = Path(self._directory.name, self._model.data_name)
+                    self._replace_data = self._model._read_apart(data_path)  # noqa: SLF001 (the model's data, which only the core reads)
 
     @contextmanager
     def _refusing_damaged(self) -> Iterator[None]:
         try:
             yield
-        except _BAD_ARCHIVE_ERRORS as error:
+        except BAD_ARCHIVE_ERRORS as error:
             raise InvalidStateError(self._invalid) from error
 
     def _read_views(self, text: bytes) -> Any:
@@ -407,8 +413,11 @@ class StudyOpening:
             # are the opened study's too
             jobs, mark = main_view.jobs, main_view._mark_saved  # noqa: SLF001 (the main view's study, which only the core and backends keep)
             with jobs._replacing_study(mark) as signals:  # noqa: SLF001 (the jobs of the study replaced)
-                with self._refusing_damaged():  # the data too can be an archive
-                    model.open_data(Path(self._directory.name, model.data_name))
+                if self._replace_data is None:
+                    with self._refusing_damaged():
+                        model.open_data(Path(self._directory.name, model.data_name))
+                else:
+                    self._replace_data()
                 # checked above, so it can't fail now that the model has changed
                 main_view.load_state_data(data)
         main_view.state_filepath = self._path

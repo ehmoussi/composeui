@@ -15,6 +15,7 @@ import textwrap
 import threading
 import time
 import types
+import zipfile
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, ClassVar, Optional, cast
 
@@ -447,16 +448,16 @@ def test_a_job_that_the_end_of_another_starts_cannot_write_into_the_restored_wor
         except RefusedError as error:
             refused.append(error)
 
-    open_data = model.open_data
+    replace_data = model._replace_data  # noqa: SLF001 (what a restore calls)
 
     def open_then_write(path: Path) -> None:
-        open_data(path)
+        replace_data(path)
         release.set()  # the jobs write as soon as the work's data is in place
         over = threading.Event()
         main_view.jobs.after_workers(over.set)
         assert over.wait(_TIMEOUT)
 
-    monkeypatch.setattr(model, "open_data", open_then_write)
+    monkeypatch.setattr(model, "_replace_data", open_then_write)
     unsaved: list[bool] = []
 
     def start_next(is_running: bool) -> None:
@@ -745,6 +746,55 @@ def test_a_model_s_data_that_can_t_be_pinned_is_copied_at_the_tick() -> None:
     assert second.model.texts == ["first"]
 
 
+class _ApartModel(Model):
+    """A model that says how to write and read its data in another thread."""
+
+    data_name = "data.json"
+
+    def __init__(self) -> None:
+        self.texts: list[str] = []
+        self.writers: list[threading.Thread] = []
+
+    @override
+    def data_writer(self) -> Callable[[Path], None]:
+        text = json.dumps(self.texts)
+
+        def write(path: Path) -> None:
+            self.writers.append(threading.current_thread())
+            path.write_text(text)
+
+        return write
+
+    @override
+    def data_reader(self, path: Path) -> Callable[[], None]:
+        texts = json.loads(path.read_text())
+
+        def replace() -> None:
+            self.texts = texts
+
+        return replace
+
+
+class _ApartApplication(ModelApplication[NotesMainView, _ApartModel]):
+    can_autosave = True
+
+
+def test_a_model_s_data_is_autosaved_in_the_thread_when_it_says_how() -> None:
+    first = _ApartApplication(build_main_view=NotesMainView, build_model=_ApartModel)
+    first.run()
+    first.model.writers.clear()
+    first.model.texts = ["first"]
+    first.main_view.note.text = "first"  # a change Save sees
+    _tick(first.main_view)
+    _crash(first)
+    second = _ApartApplication(build_main_view=NotesMainView, build_model=_ApartModel)
+    second.run()
+
+    assert second.model.texts == ["first"]
+    assert len(first.model.writers) == 1
+    assert first.model.writers[0] is not threading.main_thread()
+
+
 def test_a_model_that_doesn_t_count_its_changes_is_copied_at_each_snapshot() -> None:
     first = _JsonApplication(build_main_view=NotesMainView, build_model=_UncountedJsonModel)
     first.run()
@@ -959,6 +1009,63 @@ def test_work_that_doesn_t_open_is_moved_aside_and_the_app_starts_a_new_study(
     _tick(second.main_view)
     _crash(second)
     assert apps().main_view.note.text == "next"  # its own new folder
+
+
+class _FirstModel(Model):
+    @override
+    def open_data(self, path: Path) -> None:
+        raise AssertionError(path)  # reads the format before
+
+
+class _MovedModel(_FirstModel):
+    """Data that the app writes and reads apart, in another format than its base's."""
+
+    data_name = "samples.txt"
+    samples = ""
+
+    @override
+    def data_writer(self) -> Callable[[Path], None]:
+        samples = self.samples
+
+        def write(path: Path) -> None:
+            path.write_text(samples)
+
+        return write
+
+    @override
+    def data_reader(self, path: Path) -> Callable[[], None]:
+        samples = path.read_text()
+        if samples == "damaged":
+            raise zipfile.BadZipFile(samples)  # as NumPy's `.npz`
+
+        def replace() -> None:
+            self.samples = samples
+
+        return replace
+
+
+class _AutosavingMovedApplication(ModelApplication[NotesMainView, _MovedModel]):
+    can_autosave = True
+
+
+@pytest.mark.parametrize("samples", ["measured", "damaged"])
+def test_a_restore_reads_the_app_s_own_data_as_open_does(samples: str) -> None:
+    first = _AutosavingMovedApplication(build_main_view=NotesMainView, build_model=_MovedModel)
+    first.run()
+    first.main_view.note.text = "draft"
+    first.model.samples = samples
+    _tick(first.main_view)
+    _crash(first)
+
+    second = _AutosavingMovedApplication(build_main_view=NotesMainView, build_model=_MovedModel)
+    second.run()
+
+    if samples == "measured":
+        assert (second.main_view.note.text, second.model.samples) == ("draft", "measured")
+    else:  # moved aside, with a message
+        assert (second.main_view.note.text, second.model.samples) == ("", "")
+        message = second.main_view.notification.message
+        assert message.startswith("Can't restore the unsaved work: ")
 
 
 @pytest.mark.parametrize("cause", ["held too long", "not a file"])

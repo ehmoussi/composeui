@@ -17,9 +17,11 @@ On Qt and Textual, Save and Open don't freeze the window while they write or rea
 - **What changes during a Save,** such as by a job that ends, isn't in the file, and counts as an
   unsaved change.
 - **The app's code runs on the main thread,** as before: `Model.save_data`, `Model.open_data`,
-  `migrate_state` and the callbacks. ComposeUI copies the database of a
-  [SQLite model](sqlite-model.md) apart. An app that overrides `save_state` or `load_state` has its
-  own method called, on the main thread too, without the dialog.
+  [`migrate_state`](#versions-of-the-state), the migrations of a database and the callbacks.
+  ComposeUI copies and reads the database of a [SQLite model](sqlite-model.md) apart. A model with
+  other data can [do the same](#write-and-read-your-own-data-without-freezing-the-window). In an app
+  whose model has no data of its own, an overridden `save_state` or `load_state` is called as
+  before, on the main thread, without the dialog.
 
 On the web, the page shows such a dialog too, once Save or Open has taken 0.3 s:
 
@@ -58,6 +60,69 @@ kind that a field holds already. Give the field another type, or
 While a field holds such a value, `save_state` raises a `TypeError` that names the field, and the
 file stays as it was. From Save, the user gets a short notification that the study can't be
 saved, and the app's log names the field.
+
+## Write and read your own data without freezing the window
+
+A `Model` with data of its own names its file in `data_name`, and writes and reads it in
+`save_data` and `open_data`. Both run on the main thread: with large data, the window freezes. To
+avoid it, define `data_writer` and `data_reader` instead. Each one has two steps:
+
+```python
+from __future__ import annotations
+
+from typing import TYPE_CHECKING
+
+import numpy as np
+from typing_extensions import override
+
+import composeui as cui
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
+    from pathlib import Path
+
+
+class SamplesModel(cui.Model):
+    data_name = "samples.npy"
+
+    def __init__(self) -> None:
+        self.samples = np.zeros(0)
+
+    @override
+    def data_writer(self) -> Callable[[Path], None]:
+        samples = self.samples.copy()  # on the main thread
+
+        def write(path: Path) -> None:
+            np.save(path, samples)  # in another thread
+
+        return write
+
+    @override
+    def data_reader(self, path: Path) -> Callable[[], None]:
+        try:
+            samples = np.load(path)  # in another thread
+        except ValueError as error:
+            msg = "its samples can't be read"
+            raise cui.InvalidStateError(msg) from error
+
+        def replace() -> None:
+            self.samples = samples  # on the main thread
+
+        return replace
+```
+
+- **`data_writer` copies the data,** as the app can change it during the write. The copy takes as
+  much memory as the data until the file is written. Data that the app replaces, and never changes
+  in place, needs no copy. The [autosave](#autosave) uses `data_writer` too.
+- **`data_reader` changes nothing in the model.** The user can still cancel. Check the file there:
+  what `data_reader` returns must not fail. The file is gone once it has run: read the file whole.
+- **A subclass or a mixin that overrides `save_data` or `open_data`** has this method called
+  instead, on the main thread. Override `data_writer` or `data_reader` too to keep it out of the
+  main thread.
+- **A [SQLite model](sqlite-model.md) can't define them,** as ComposeUI already copies and reads its
+  database this way. To add other data to its file, override `save_data` and `open_data`.
+- **The steps in the thread touch no view,** as in a [job](tasks.md).
+- **On the web,** a request runs the two steps, one after the other.
 
 ## What a study leaves out
 
@@ -208,12 +273,12 @@ so a callback connected only to those does not run. On New and Open, a model rea
 The app's own command-line options apply after `loaded` (see
 [Command-line options of your own](main-view.md#command-line-options-of-your-own)).
 
-A callback of `loaded`, or the model's `loaded`, that raises leaves the study open, after New,
-Open, and a restore of the [unsaved work](#autosave). Its error goes where a callback's error
-goes, such as `sys.excepthook` on Qt. Open never shows it as a file that can't open: an error of
-a study that doesn't fit (`InvalidStateError`) from the callback comes as the cause of a
-`RuntimeError`. A [reload](running-the-app.md#reloading-the-app-on-a-change) and a web session
-that wakes log the error and go on, also one of `session_restored`.
+A callback of `loaded`, or the model's `loaded`, that raises leaves the study open, after New, Open,
+and a restore of the [unsaved work](#autosave). Its error goes where a callback's error goes, such
+as `sys.excepthook` on Qt. Open never shows it as a file that can't open: an error of a study that
+doesn't fit (`InvalidStateError`) or of a file (`OSError`) from the callback comes as the cause of a
+`RuntimeError`. A [reload](running-the-app.md#reloading-the-app-on-a-change) and a web session that
+wakes log the error and go on, also one of `session_restored`.
 
 When a session opens again where the user left it, the session first sets what the app showed,
 such as the progress bars and the badges. Then the main view emits `loaded`. Then the session
@@ -396,9 +461,9 @@ class PipeMainView(cui.MainView):
   not wait. The first autosave copies the data. A later one copies the data of a
   `DatabaseModel` only after a committed write, also a write of a job that the study's start
   started, which `data_version` does not count. The data of a model of your own is copied by
-  its `save_data`, on the main thread: at each autosave, unless the model changes its
-  `data_version`. While a field holds a value that a study can't hold, the autosave writes nothing,
-  and a notification says once that the study can't be saved.
+  its `save_data`, on the main thread, or by its `data_writer`: at each autosave, unless the model
+  changes its `data_version`. While a field holds a value that a study can't hold, the autosave
+  writes nothing, and a notification says once that the study can't be saved.
 - **What it is not.** An autosave is not the user's save: the study keeps its unsaved
   changes, and its file name. Save, New, and Open delete the autosave, and a clean close
   deletes the folder. A clean close is Exit, or the window closed, after the user saved or

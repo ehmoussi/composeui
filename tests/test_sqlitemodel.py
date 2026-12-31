@@ -12,6 +12,7 @@ import sys
 import threading
 import tracemalloc
 import zipfile
+from functools import partial
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Any, Callable, ClassVar
 
@@ -22,6 +23,7 @@ from hypothesis import given, settings
 from hypothesis import strategies as st
 from typing_extensions import override
 
+from composeui.core._files import scratch_directory
 from composeui.core.application import ModelApplication
 from composeui.core.jobs import Job
 from composeui.core.model import InvalidStateError, RefusedError
@@ -33,7 +35,7 @@ from composeui.core.sqlitemodel import (
     table,
     unique_name,
 )
-from composeui.core.study import StudySaving, new_study, open_study, save_study
+from composeui.core.study import StudyOpening, StudySaving, new_study, open_study, save_study
 from composeui.core.view import ButtonView, MainView, TableView, define_view
 
 # its studies are the hello app's, a web app: the web extra
@@ -313,16 +315,23 @@ def test_a_job_that_the_end_of_another_starts_cannot_write_into_the_next_study(
     else:
         main_view.jobs.running_changed.connect(start_next)
     main_view.loaded.connect(lambda: is_running_once_loaded.append(main_view.jobs.is_running))
-    replace = model.open_data if opens else model.new
 
-    def replace_then_write(*args: Any) -> None:
-        replace(*args)
+    def then_write(replace: Callable[[], None]) -> None:
+        replace()
         release.set()  # the jobs write as soon as the new data is in place
         over = threading.Event()
         main_view.jobs.after_workers(over.set)
         assert over.wait(30)
 
-    monkeypatch.setattr(model, "open_data" if opens else "new", replace_then_write)
+    read = model.data_reader
+
+    def read_apart(data_path: Path) -> Callable[[], None]:
+        replace = read(data_path)
+        assert replace is not None
+        return partial(then_write, replace)
+
+    monkeypatch.setattr(model, "data_reader", read_apart)
+    monkeypatch.setattr(model, "new", partial(then_write, model.new))
     if opens:
         open_study(main_view, model, path)
     else:
@@ -1214,6 +1223,67 @@ def test_opening_a_study_drops_the_jobs_before_it_replaces_the_rows(
     _open(app, path)
 
     assert running_as_replaced == [False]
+
+
+def test_the_migration_of_a_study_s_database_runs_on_the_main_thread(
+    app: App, tmp_path: Path
+) -> None:
+    """The migration is the app's code, which may read its views."""
+    app.model.study.runs.add(80.0)
+    path = tmp_path / "study.hello"
+    _save(app, path)
+    threads: list[threading.Thread] = []
+
+    def migrate(db: sqlite3.Connection) -> None:
+        threads.append(threading.current_thread())
+        _add_stress(db)
+
+    class Database(MeasuredRunsDatabase):
+        migrations = MappingProxyType({1: migrate})
+
+    class NewerModel(DatabaseModel):
+        study = per_session(Database)
+
+    newer = NewerModel()
+    opening = StudyOpening(HelloMainView(), newer, path)
+    reading = threading.Thread(target=opening.read)
+    reading.start()
+    reading.join()
+    assert threads == []
+    opening.finish(path.name)
+    opening.release()
+
+    assert threads == [threading.current_thread()]
+    assert newer.study.runs.fetch_column("SELECT radius FROM run") == [80.0]
+    newer.close()
+
+
+def test_a_study_s_database_read_then_canceled_changes_nothing_and_leaves_no_file(
+    app: App, tmp_path: Path
+) -> None:
+    app.model.study.runs.add(80.0)
+    path = tmp_path / "study.hello"
+    _save(app, path)
+    app.model.study.runs.add(50.0)
+    files = set(scratch_directory().iterdir())
+
+    opening = StudyOpening(app.main_view, app.model, path)
+    reading = threading.Thread(target=opening.read)
+    reading.start()
+    reading.join()
+    assert len(set(scratch_directory().iterdir()) - files) > 1  # the database read, already
+    opening.release()  # as an Open canceled does
+    del opening
+
+    assert set(scratch_directory().iterdir()) == files
+    assert app.model.study.runs.radii() == [80.0, 50.0]
+
+
+@pytest.mark.parametrize("name", ["data_writer", "data_reader"])
+def test_a_database_model_refuses_a_writer_or_a_reader_of_the_app_s(name: str) -> None:
+    """Save would leave out what it writes, and Open would refuse the file."""
+    with pytest.raises(TypeError, match="override save_data and open_data"):
+        type("Extended", (RunsModel,), {name: lambda *_args: None})
 
 
 def test_a_failed_save_leaves_the_previous_study_whole(

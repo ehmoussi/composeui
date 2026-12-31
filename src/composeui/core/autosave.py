@@ -29,7 +29,7 @@ from composeui.core._json import UnsavableStateError, write_json
 from composeui.core._views.base import LogType
 from composeui.core.jobs import starting_study
 from composeui.core.model import InvalidStateError, Model
-from composeui.core.study import UNSAVABLE_MESSAGE, has_data
+from composeui.core.study import BAD_ARCHIVE_ERRORS, UNSAVABLE_MESSAGE, has_data
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -469,9 +469,9 @@ class Autosave:
                 if has_data(model):
                     assert model is not None  # has data
                     assert record.data is not None  # read with `needs_data`
-                    model.open_data(path / record.data)
+                    model._replace_data(path / record.data)  # noqa: SLF001 (the model's data, which only the core reads)
                 replacing = opening.pop_all()
-        except (InvalidStateError, OSError, ValueError) as error:
+        except (InvalidStateError, OSError, ValueError, *BAD_ARCHIVE_ERRORS) as error:
             LOGGER.warning("The unsaved work of %s can't open: %s", path, error)
             message = main_view.tr("Can't restore the unsaved work: {error}.")
             main_view.notify(message.format(error=error), LogType.ERROR)
