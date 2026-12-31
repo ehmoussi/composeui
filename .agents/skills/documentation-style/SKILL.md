@@ -59,7 +59,7 @@ Each document has one audience:
 | `CHANGELOG.md` | Users who upgrade | The changes that users see, one section per release, with "Unreleased" at the top |
 | `ROADMAP.md` | Maintainers | The goal, the principles, and the work left to do, one item per line or two, by topic and horizon |
 | `AGENTS.md` | Coding agents | What each task needs: setup, commands, the rules that most changes meet, the plan, commits, and which skill to load |
-| `.agents/skills/*/SKILL.md` | Coding agents | The rules of one subject or a focused workflow, such as `test-audit`; a long table or a part that few tasks need goes in a file beside `SKILL.md` |
+| `.agents/skills/*/SKILL.md` | Coding agents | The rules of one subject or a focused workflow, such as `test-audit`; a long table or a part that few tasks need goes in a file beside `SKILL.md`, which `tests/test_docs.py` limits to 20,000 characters |
 
 `README.md` is also the package's long description on PyPI (`readme` in
 `pyproject.toml`). Write it for a reader who has not seen the code.
@@ -108,44 +108,15 @@ The split above is a useful starting point, not a permanent requirement.
 
 ## Keep the documentation site building
 
-`make docs` builds the site with Sphinx and MyST into `docs/_build/html` (not committed).
-Install it once with `uv sync --group docs --all-extras`. Any warning fails the build,
-in CI too. The technical guide ("Documentation site") explains it for contributors.
+`make docs` builds the site with Sphinx and MyST, and any warning fails it, in CI too.
+Read [The documentation site](site.md) before you add, move or rename a page, a heading, a module
+or a view, or link to the site by its address. Two rules hold for each edit:
 
-- **Every page is in a `toctree`.** Add a new page of `docs/` to the `toctree` of
-  `docs/index.md`, `docs/user-guide.md`, `docs/widgets.md`, `docs/deploying.md`,
-  `docs/technical-guide.md`, or
-  `docs/api/index.md`, and a line for it on that page. When you move a published page, add its old
-  address to `docs/_ext/movedpages.py`, which redirects it.
-  A page outside every `toctree` fails the build.
-- **Links stay relative Markdown links**, as GitHub reads them. A link between pages of
-  `docs/` resolves in the site. A link to a file outside `docs/`, such as
-  `../src/examples/gallery.py` or `../README.md`, goes to that file on GitHub
-  (`docs/conf.py`). Do not write GitHub URLs by hand.
-- **Anchors go to level 3.** `#core-concepts` links work for `#`, `##`, and `###`
-  headings only (`myst_heading_anchors = 3`). Do not link to a `####` heading. Keep each
-  heading unique in its page, so that a link to it has one target.
-- **A link to the site by its address takes the built page's id.** The README, the
-  changelog, `llms.txt`, and the users' skill link to
-  `https://ehmoussi.github.io/composeui/...#anchor`. `make docs` checks each against the built
-  pages (`docs/_ext/sitelinks.py`). The built ids differ from GitHub's for an apostrophe:
-  "row's kind" gives `row-s-kind`. A relative link in `docs/` keeps GitHub's id
-  (`#paths-by-the-rows-kind`), which MyST maps: copy a link by address from the built page.
-- **The API reference follows the modules.** When a module is added to `composeui.core`,
-  or a backend's application module, add its page in `docs/api/` with an `{eval-rst}`
-  block that runs `automodule`, as the other pages do. Autodoc writes reStructuredText,
-  which a plain MyST directive would read as Markdown. When a module is removed or renamed,
-  change its page.
+- **Links between the repo's files are relative Markdown links**, as GitHub reads them, to a `#`,
+  `##` or `###` heading only. Don't write GitHub URLs by hand.
 - **Docstrings are reStructuredText.** In a docstring, single backticks link to the
   Python name they hold (`default_role = "py:obj"`), and `#:` comments document fields.
   Do not put Markdown or MyST syntax in a docstring.
-- **The widget catalog builds itself.** It lists each public view of
-  `composeui.core.view` with a `_renderer_key`, or a `_field_renderer_key` for a form row,
-  the first paragraph of the view's own docstring, and whether each backend's `RENDERERS`
-  has its key. A new view needs no change to
-  `docs/widgets.md`, but its section goes in `docs/_ext/widgetguide.py`, for its "How to use it"
-  link. Give it a class docstring whose first paragraph says what it shows,
-  in one sentence, else its row is empty.
 
 ## Document a feature
 
@@ -164,14 +135,8 @@ A feature's or a widget's section usually has this content, in this order:
 
 Use only names of `composeui.__all__`.
 
-When the feature is a new widget, the widget catalog lists it from its class docstring.
-Add its card to the widget gallery (`src/examples/gallery.py`), whose tests fail without it.
-Delete its item in `ROADMAP.md`, which keeps only the work that is left. Add it to the summary of
-its page in `docs/_site/llms.txt`, and to the list of larger views in "Building views" if it is one.
-When its web renderer makes a decision that isn't obvious, explain it in the page of the web
-backend's design that covers its subject, such as "The page's scripts". Keep the list of pages in
-`docs/user-guide.md` in step with the `##` and `###` headings of the pages. A new page of
-`docs/widgets/` goes in the list and the `toctree` of `docs/widgets.md`.
+When the feature is a new widget, [The documentation site](site.md#a-new-widget) lists what else to
+change, such as its card in the widget gallery and the site's `llms.txt`.
 
 ## Keep the rest in step
 
@@ -188,52 +153,19 @@ backend's design that covers its subject, such as "The page's scripts". Keep the
 
 ## Write a code example
 
-`tests/test_docs.py` runs each Python block that defines every name it uses. It runs the block
-under a name other than `"__main__"`: put `run(...)` under `if __name__ == "__main__":`, so that
-it starts no backend in the test. A block that defines `test_` functions runs under pytest.
+Read [Code examples](code-examples.md) before you write or change a Python block: it says how
+`tests/test_docs.py` runs a block and reads the results in its comments. In short:
 
-- **Make each example run.** Prefer a complete example to a fragment. A fragment reads names
-  that the page defines elsewhere: a test checks its imports, but no test runs it. Before you
-  commit a fragment, run it in the scratchpad with the code that it needs.
-- **Define every name in an example that defines a view.** A reader copies it whole, so define its
-  child views and its records too, in a few lines (`tests/test_docs.py` checks it). In a short
-  example that changes a view, say what a name stands for when the text doesn't, such as
-  "Here, `table` is a `TableView`".
-- **Run what the text says, not only the definitions.** An example that only defines views
-  checks only that they build: no callback runs. When the text says what a click or a callback
-  does, run it. Build the main view with `Application(build_main_view=...)`, emit the signal,
-  and read the views.
-- **Show a result as a literal at the end of its line.** Write it as a Python literal in a
-  comment, such as `counts = histogram(samples, edges)  # (1, 3)` or
-  `print(names)  # ['Ada']`. Text can follow a colon and a space:
-  `scale.color(None)  # None: no color`. In a complete example, the test checks it: the `repr`
-  of the value equals the literal's, and the text that `print` shows equals the comment.
-- **Put each result where the test reads it.** The test reads a result on a top-level line only:
-  an expression, a `print` of one value, or an assignment `name = value`. For a statement on
-  several lines, it reads the comment of the last line. It fails on a result anywhere else, such
-  as in a `with` block, and on a result in an example with `test_` functions.
-- **Use an `assert` for the other results:** in a test example, for a result too long for its
-  line, for a string that `print` shows, and for a value whose `repr` is not a literal.
-- **Put no colon after a value that starts an explanation.** The test reads
-  `# 0: the first row` as a result. Write `# 0 for the first row` instead.
+- **Make each example run.** Define every name in an example that defines a view. Before you commit
+  a fragment, run it in the scratchpad with the code that it needs.
+- **Run what the text says, not only the definitions**, such as what a click does.
+- **Show a result as a literal at the end of its line**, such as `print(names)  # ['Ada']`.
 
 ## Document an example app
 
-An example section in `docs/examples-guide.md` usually has this content, in this order:
-
-1. One sentence: what the app is, with a link to its file in `src/examples/`.
-2. The command that runs it, with its default backend and the other `--backend` values.
-3. A table of its screenshots on Qt, Textual, and the web, from `docs/images/`.
-4. A list of what it shows, each feature linked to its section in the user guide or the widget
-   pages.
-
-When you add an example, also add its row to the overview table and its entry in the contents
-list (`tests/test_docs.py` checks them), and its setup to `docs/screenshots.py` and run
-`make screenshots EXAMPLES=<example>`. When the README's quickstart changes, run
-`make screenshots EXAMPLES=quickstart`: the script runs the quickstart's code from the README.
-When an example changes what it shows, update its section, its row, and its screenshots. The
-module docstring of each example is the first source for what it shows: check it against the code.
-Do not document an example that is not committed.
+Read [Example apps](example-apps.md) before you add or change an app of `src/examples/`, or the
+README's quickstart: it gives the content of the app's section, and the lists and screenshots to
+change with it.
 
 ## Write a changelog line
 
