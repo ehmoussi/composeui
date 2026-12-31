@@ -237,6 +237,9 @@ backends' modules included, can change in any release without an entry here.
   notification, the log names the field, and New, Open and Exit ask before they discard the changes.
   Before, the error named no field, on Qt the window closed without asking, and on Textual the
   autosave could stop the app.
+- On Qt, a text field or a text area that the app disables or hides while the user types in it emits
+  `editing_finished`, as the number and date fields do. Before, the app never heard of the end of
+  the edit.
 - On Qt, a widget of an app or a package shows the view's values from the start, also when the
   `render` of its renderer doesn't call `refresh`. Before, it showed its own default until each
   field changed.
