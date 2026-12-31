@@ -9,6 +9,18 @@ downloads the study instead, and the File menu has no Save As. `-f FILE` on the 
 opens a study at the start. Without a model, the study holds the state of the views. A model can
 add its data to the study (see [A SQLite model](sqlite-model.md)).
 
+On Qt and Textual, Save and Open don't freeze the window while they write or read the file. After
+0.3 s, a dialog with Cancel shows, and the user can't use or close the app until the work ends:
+
+- **Cancel** leaves the file of a Save as it was, or keeps the study shown. It can take a moment, as
+  the work stops between two of its steps.
+- **What changes during a Save,** such as by a job that ends, isn't in the file, and counts as an
+  unsaved change.
+- **The app's code runs on the main thread,** as before: `Model.save_data`, `Model.open_data`,
+  `migrate_state` and the callbacks. ComposeUI copies the database of a
+  [SQLite model](sqlite-model.md) apart. An app that overrides `save_state` or `load_state` has its
+  own method called, on the main thread too, without the dialog.
+
 `MainView.save_state(path)` writes the state of the whole view tree as JSON, with `cattrs`,
 and `MainView.load_state(path)` reads it back. They skip the `Signal` and `Renderer` fields.
 A load changes the views in place, so the renderers and the signal connections stay.

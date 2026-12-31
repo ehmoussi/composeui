@@ -2112,6 +2112,8 @@ class DatabaseModel(Model):
 
     @override
     def _pin_data(self) -> _PinnedDatabase | None:
+        if type(self).save_data is not DatabaseModel.save_data:
+            return None  # the app writes something else than the database alone
         # called only for a model with data (`data_name`), so with its database
         return next((engine.pin() for engine in self._per_session), None)
 

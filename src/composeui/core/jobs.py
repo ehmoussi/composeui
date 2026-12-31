@@ -1854,6 +1854,27 @@ class Jobs:
                 self.running_changed.emit(False)  # noqa: FBT003 (the signal's argument)
             raise
 
+    def _work_apart(self, work: Callable[[], None]) -> None:
+        """Call `work`, of no job, in a thread that the app's end waits for (`_close`).
+
+        New and Open don't drop it. Not a daemon: Python waits for it past `_CLOSE_SECONDS`, as
+        a file that the user saves must be whole.
+        """
+        with self._workers_lock:
+            self._workers += 1
+
+        def run() -> None:
+            try:
+                work()
+            finally:
+                self._worker_ended()
+
+        try:
+            threading.Thread(target=run).start()
+        except BaseException:
+            self._worker_ended()
+            raise
+
     @property
     def has_workers(self) -> bool:
         """Tell whether a job's thread is still alive, a dropped job's included."""

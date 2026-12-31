@@ -19,6 +19,7 @@ from typing import (
     TYPE_CHECKING,
     Any,
     ClassVar,
+    Literal,
     Optional,
     Union,
     cast,
@@ -33,6 +34,7 @@ from cattrs.gen import override as attribute_override
 from typing_extensions import override
 
 from composeui.core._files import partial_path
+from composeui.core._filework import FileWork
 from composeui.core._json import (
     UnsavableStateError,
     digest_json,
@@ -72,6 +74,7 @@ from composeui.core._views.controls import CheckBoxMixin, LimitedSlider
 from composeui.core._views.dialogs import (
     DialogView,
     DiscardChangesDialogView,
+    ProgressDialogView,
     ReplaceFileDialogView,
     RestoreWorkDialogView,
     StopRunDialogView,
@@ -819,6 +822,17 @@ class MainView(View):
     stop_run: StopRunDialogView = attrs.Factory(StopRunDialogView)
     #: the question as the app starts after a crash, about the work its autosave kept
     restore_work: RestoreWorkDialogView = attrs.Factory(RestoreWorkDialogView)
+    #: the dialog shown while Save or Open takes more than 0.3 s; its Cancel stops the work.
+    #: Theirs only: give a task another one (`Task.show_progress`)
+    file_progress: ProgressDialogView = attrs.Factory(ProgressDialogView)
+    #: what runs Save and Open, apart from the main thread
+    _file_work: FileWork = attrs.field(
+        factory=FileWork, init=False, repr=False, eq=False, metadata={OMIT: True}
+    )
+    #: changed each time another study takes the place of the one shown
+    _study_number: int = attrs.field(
+        default=0, init=False, repr=False, eq=False, metadata={OMIT: True}
+    )
     #: the study as last saved, opened or started (`_mark_saved`): its views' digest and the
     #: model's `Model.data_version`. None until then: nothing known to lose
     _saved_study: Optional[tuple[str, int]] = attrs.field(
@@ -1085,6 +1099,7 @@ class MainView(View):
         if adapt is not None:
             data = adapt(data)
         self.jobs.drop()  # working for the study replaced
+        self._study_number += 1
         if self._address is not None:
             self._address.forget()
         left_out: list[tuple[str, tuple[object, ...]]] = []
@@ -1167,6 +1182,7 @@ class MainView(View):
         _check_main_thread("MainView.reset_state")
         initial = self._initial_view()
         self.jobs.drop()  # working for the study replaced
+        self._study_number += 1
         if self._address is not None:
             self._address.forget()
         # one batch: the reactive methods run once, on the new study, after the clear; one
@@ -1184,6 +1200,10 @@ class MainView(View):
         # that New keeps, as the study doesn't hold it (see `load_state_data`). New's action
         # runs in a batch, before the new view's `show_state` has set its views
         self.jobs._set_views()  # noqa: SLF001
+
+    def _has_own_file(self, method: Literal["save_state", "load_state"]) -> bool:
+        """Tell whether the app overrides `method`: File's Save or Open then calls it, as it is."""
+        return getattr(type(self), method) is not getattr(MainView, method)
 
     def save_state(self, filepath: Path) -> None:
         """Save the current state into a json file, with its versions (`file_data`).
@@ -1212,14 +1232,18 @@ class MainView(View):
         mark = self._mark_to_lose()
         return mark == _UNSAVABLE_STUDY or mark != self._saved_study
 
-    def _remember_study_file(self, path: Path) -> None:
+    def _remember_study_file(self, path: Path, modified: Optional[int] = None) -> None:
         """Remember the study file `path`, as opened or saved now: its modification time.
+
+        `modified` is that time (``st_mtime_ns``) as the file was read or written, if it was
+        before: what another app wrote since then is still a change on disk.
 
         Opened, it holds what the load left out, which `_tell_left_out` tells of after. Saved
         now, it holds the whole study: the warning of values left out of it goes, and Save no
         longer asks about them.
         """
-        self._study_file = (str(path), path.stat().st_mtime_ns)
+        time = path.stat().st_mtime_ns if modified is None else modified
+        self._study_file = (str(path), time)
         if self._is_left_out_file(path):
             self._clear_left_out()
 
@@ -1298,15 +1322,16 @@ class MainView(View):
         except FileNotFoundError:
             return False
 
-    def _mark_saved(self) -> None:
+    def _mark_saved(self, mark: Optional[tuple[str, int]] = None) -> None:
         """Take the study as it is now as saved: `has_unsaved_changes` is False until a change.
 
         The app's start, New, Open and Save do it, and a job started with the study once it
-        gave its result (`starting_study`).
+        gave its result (`starting_study`). `mark` is the study's as Save read it, if it can have
+        changed since: what changed is unsaved.
         """
         is_start = self._saved_study is None
         try:
-            self._saved_study = self._study_mark()
+            self._saved_study = self._study_mark() if mark is None else mark
         except UnsavableStateError as error:  # the app works all the same, but for Save
             _warn_once(f"The study of {type(self).__name__} can't be saved: {error}")
             self._saved_study = _UNSAVABLE_STUDY
@@ -1383,6 +1408,10 @@ class MainView(View):
 
     def _views_digest(self) -> str:
         """Get the digest of the views' state, without what a task made of them."""
+        return digest_json(self._digested_state())
+
+    def _digested_state(self) -> dict[str, Any]:
+        """Get a copy of the state that `_views_digest` digests, which any thread can read."""
         token = _IS_DIGESTING.set(True)
         try:
             views = dict(self._savable_state())
@@ -1390,7 +1419,7 @@ class MainView(View):
             _IS_DIGESTING.reset(token)
         # the name of the user's file, which the web's Save keeps apart from what it writes
         views.pop("state_filepath", None)
-        return digest_json(views)
+        return views
 
     def _data_version(self) -> int:
         """Get the `Model.data_version` of the app's model, 0 without one."""
@@ -1620,8 +1649,9 @@ class MainView(View):
         return self.has_file_menu and self.has_unsaved_changes()
 
     def _loses_work(self) -> bool:
-        """Tell whether `ask_discard_changes` would ask now."""
-        return bool(self.jobs._runs_to_ask_about()) or self._loses_changes()  # noqa: SLF001 (only the main view's questions ask)
+        """Tell whether `ask_discard_changes` wouldn't go on now: it would ask, or do nothing."""
+        runs = self.jobs._runs_to_ask_about()  # noqa: SLF001 (only the main view's questions ask)
+        return self._file_work.is_busy or len(runs) > 0 or self._loses_changes()
 
     def _ask_before_loss(
         self,
@@ -1636,7 +1666,11 @@ class MainView(View):
         The user agreed to stop the runs of `stopped`, and to discard the study's changes at its
         mark `discarded`. What changed since the last question is read again at its answer: a
         run that it was about (`asked`) can have ended, and its result be in the study.
+
+        Nothing happens while Save or Open is at work: its dialog can cancel it.
         """
+        if self._file_work.is_busy:
+            return
         running = self.jobs._runs_to_ask_about()  # noqa: SLF001 (only the main view's questions ask)
         loses_run = any(task not in stopped for task in running)
         loses_changes = self._loses_changes()
@@ -1753,6 +1787,19 @@ class MainView(View):
     def downloads(self) -> Sequence[DownloadedFile]:
         """Get the files `download` gave while no backend showed the main view, e.g. in a test."""
         return self._downloads
+
+    @override
+    def _render_children(self, renderer_type: RendererType) -> None:
+        for view in self.children_views:
+            if view is not self.file_progress:  # see `_create_renderer`
+                view.render(renderer_type)
+
+    @override
+    def _create_renderer(self, renderer_type: RendererType) -> None:
+        super()._create_renderer(renderer_type)
+        # never opened on the web, whose page shows a dialog of its own (`FileWork.run`)
+        if isinstance(self.renderer, MainRenderer) and self.renderer.saves_in_place:
+            self.file_progress.render(renderer_type)
 
     @override
     def render(self, renderer_type: RendererType) -> None:
