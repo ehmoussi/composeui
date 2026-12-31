@@ -37,7 +37,7 @@ import attrs
 from markupsafe import Markup
 from typing_extensions import override
 
-from composeui.core._json import read_json
+from composeui.core._json import plain_number, read_json
 from composeui.core._views.base import OMIT, view_fields
 from composeui.core.registry import web_widget, web_widget_key
 from composeui.core.view import CONVERTER, FormRowView, View
@@ -225,10 +225,6 @@ def _is_same(value: Any, posted: Any) -> bool:
     return isinstance(value, bool) == isinstance(posted, bool) and bool(value == posted)
 
 
-def _as_json(value: Any) -> str:
-    return json.dumps(CONVERTER.unstructure(value), allow_nan=False, separators=(",", ":"))
-
-
 def posted_value(text: str, value_type: Any) -> tuple[Any, str] | None:
     """Read the JSON `text` that a script set as a `value_type`; None unless it is one.
 
@@ -238,7 +234,7 @@ def posted_value(text: str, value_type: Any) -> tuple[Any, str] | None:
     try:
         posted = read_json(text)
         value = CONVERTER.structure(posted, value_type)
-        shown = _as_json(value)
+        shown = value_json(value)
         return (value, shown) if _is_same(read_json(shown), posted) else None
     except Exception:  # noqa: BLE001 (cattrs raises a bare one for a value out of a `Literal`)
         return None
@@ -251,6 +247,11 @@ def files_html(key: str, widget: WebWidget) -> Markup:
         folder + quote(widget.script),
         json.dumps([folder + quote(name) for name in widget.stylesheets]),
     )
+
+
+def _plain_key(key: Any) -> Any:
+    number = plain_number(key)
+    return key if number is None else number
 
 
 def set_field_html(
@@ -278,8 +279,8 @@ def set_field_html(
     )
 
 
-def cell_json(value: Any) -> str:
-    """Write the value of a cell that a script draws, for data that the app reads.
+def value_json(value: Any) -> str:
+    """Write a value for a script: a field of its view, or the cell that it draws.
 
     A number that JSON can't hold, such as a NaN for a missing measure, is null. A NumPy array or a
     column of a dataframe is a list.
@@ -293,10 +294,12 @@ def cell_json(value: Any) -> str:
 
 def _plain(data: Any) -> Any:
     """Get `data` as JSON can hold it, with None for each number that isn't finite."""
+    if data is None or isinstance(data, (str, int)):
+        return data
     if hasattr(data, "tolist"):  # an array or a number of NumPy, or a column of a dataframe
         data = data.tolist()
     if isinstance(data, dict):
-        return {key: _plain(value) for key, value in data.items()}
+        return {_plain_key(key): _plain(value) for key, value in data.items()}
     if isinstance(data, (list, tuple)):
         return [_plain(value) for value in data]
     return None if isinstance(data, float) and not math.isfinite(data) else data
@@ -501,7 +504,7 @@ class WebWidgetRenderer(WebRenderer[View]):
     def _field_json(self, name: str) -> str:
         value = getattr(self._view, name)
         try:
-            return _as_json(value)
+            return value_json(value)
         except (TypeError, ValueError) as error:
             msg = (
                 f"{type(self._view).__name__}.{name} can't go to the page as JSON: {error}. Give"
