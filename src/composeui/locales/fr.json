@@ -136,6 +136,8 @@
   "Part of the page can't be updated: it shows its previous values.": "Une partie de la page ne peut pas être mise à jour : elle montre ses valeurs précédentes.",
   "The study can't be saved: the app has a problem that its developer must fix.": "L'étude ne peut pas être enregistrée : l'application a un problème que son développeur doit corriger.",
   "Can't save to {name}: {error}.": "Impossible d'enregistrer dans {name} : {error}.",
+  "Opening {name}…": "Ouverture de {name}…",
+  "Saving {name}…": "Enregistrement de {name}…",
   "Saved {name}.": "{name} enregistré.",
   "Can't make the file: {error}.": "Impossible de créer le fichier : {error}.",
   "All": "Tout",

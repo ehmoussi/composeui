@@ -123,6 +123,9 @@ backends' modules included, can change in any release without an entry here.
 
 ### Changed
 
+- On Qt and Textual, File's Save and Open no longer freeze the window while they write or read a
+  large study. After 0.3 s, a dialog with Cancel shows. A canceled Save leaves the file as it was,
+  and a canceled Open keeps the study shown.
 - A view takes a long list of numbers or texts about 10 times faster, also as a study opens.
 - **Breaking:** A router that an app already has inside a page now shows the entries of its pages,
   below those of the main pages, and `navigation` is `PageNavigation.AUTO` by default, not
@@ -202,6 +205,8 @@ backends' modules included, can change in any release without an entry here.
 
 ### Fixed
 
+- File's Open tells the user of a file that it can't read, such as one without the permission,
+  instead of raising an error.
 - A study saves a view that a class makes itself, in a field with `init=False`. Before, Save left it
   out, and Open kept the values of the study before.
 - A study saves NumPy's numbers, such as the `int64` that `argmax` gives, NumPy's arrays of numbers

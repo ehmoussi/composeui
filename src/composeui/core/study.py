@@ -7,6 +7,8 @@ state (`views.json`) and the model's file, so the two are never saved or opened 
 
 from __future__ import annotations
 
+import os
+import shutil
 import tempfile
 import zipfile
 import zlib
@@ -16,16 +18,16 @@ from pathlib import Path
 from typing import IO, TYPE_CHECKING, Any, Optional
 
 from composeui.core._files import partial_path, scratch_directory
-from composeui.core._json import read_json, write_json
+from composeui.core._json import digest_json, read_json, write_json
 from composeui.core._turns import EndlessWaitError
 from composeui.core.jobs import starting_study
 from composeui.core.model import InvalidStateError
 from composeui.core.translation import T
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator
+    from collections.abc import Callable, Iterator
 
-    from composeui.core.model import Model
+    from composeui.core.model import Model, PinnedData
     from composeui.core.view import MainView
 
 __all__ = ["open_study", "save_study"]
@@ -107,23 +109,131 @@ def save_study(main_view: MainView, model: Model | None, path: Path) -> None:
     Raises a `TypeError` that names the field whose value a study can't hold: the file stays as it
     was.
     """
-    if model is None or model.data_name is None:
+    if not has_data(model):
         main_view.save_state(path)
         main_view._remember_study_file(path)  # noqa: SLF001 (the main view's study, which only the core and backends keep)
         main_view._mark_saved()  # noqa: SLF001 (the main view's study, which only the core and backends keep)
         return
-    # written beside `path` and renamed over it, so a failed save leaves the old study whole
-    with partial_path(path) as partial:
+    saving = StudySaving(main_view, model, path)
+    saving.write()
+    saving.finish()
+
+
+def _go_on() -> None:
+    """Check nothing: what isn't run in a thread can't be canceled."""
+
+
+class StudySaving:
+    """A study being saved: read as it is made, written by `write`, saved once `finish` is called.
+
+    `write` alone can run in a thread. The app can go on meanwhile: what it changes isn't in
+    the file, and counts as unsaved. With `pins`, the model's data is copied by `write` too, as
+    it was then, if the model can (`Model._pin_data`): the data that `save_data` writes otherwise,
+    at once.
+    """
+
+    def __init__(
+        self, main_view: MainView, model: Model | None, path: Path, *, pins: bool = False
+    ) -> None:
+        self._main_view = main_view
+        self._path = path
+        #: `finish` saves it whole: the app's own `save_state` may read its views
+        self._is_app_s = not has_data(model) and main_view._has_own_file("save_state")  # noqa: SLF001 (the main view's file)
+        self._data: tuple[str, PinnedData] | None = None
+        if self._is_app_s:
+            return
+        self._modified: int | None = None
+        self._number = main_view._study_number  # noqa: SLF001 (the main view's study, which only the core and backends keep)
+        # before the data is copied: a write between them counts as unsaved, rather than lost
+        self._version = main_view._data_version()  # noqa: SLF001 (the main view's study, which only the core and backends keep)
+        self._digested = main_view._digested_state()  # noqa: SLF001 (the main view's study, which only the core and backends keep)
+        self._digest = ""
+        self._views = main_view.file_data()
+        if model is not None and model.data_name is not None:
+            pinned = model._pin_data() if pins else None  # noqa: SLF001 (the model's data, which only the core reads)
+            self._data = (model.data_name, _CopiedData(model) if pinned is None else pinned)
+
+    def write(self, check: Callable[[], None] = _go_on) -> None:
+        """Write the file. `check` is called between two steps: what it raises stops them.
+
+        Written beside the file, then renamed over it: a save that fails leaves the old one.
+        """
+        if self._is_app_s:
+            return
+        path = self._path.resolve()
+        try:
+            check()
+            self._digest = digest_json(self._digested)
+            check()
+            views = write_json(self._views, outer=1)
+            check()
+            with partial_path(path) as partial:
+                if self._data is None:
+                    with partial.open("w") as file:
+                        file.write(views)
+                else:
+                    self._write_archive(partial, views, *self._data, check)
+                check()
+                if path.exists():
+                    shutil.copymode(path, partial)
+                self._modified = partial.stat().st_mtime_ns
+                partial.replace(path)
+        finally:
+            self.release()
+
+    def release(self) -> None:
+        """Let go of the data's copy; `write` does it."""
+        data, self._data = self._data, None
+        if data is not None:
+            data[1].release()
+
+    @staticmethod
+    def _write_archive(
+        partial: Path, views: str, name: str, data: PinnedData, check: Callable[[], None]
+    ) -> None:
         with tempfile.TemporaryDirectory(prefix="composeui-", dir=scratch_directory()) as directory:
-            data_path = Path(directory, model.data_name)
-            model.save_data(data_path)
+            data_path = Path(directory, name)
+            data.write(data_path)
+            check()
             with zipfile.ZipFile(partial, "w", zipfile.ZIP_DEFLATED) as archive:
-                archive.writestr(VIEWS_NAME, write_json(main_view.file_data(), outer=1))
-                archive.write(data_path, model.data_name)
-        partial.replace(path)
-    main_view.state_filepath = path
-    main_view._remember_study_file(path)  # noqa: SLF001 (the main view's study, which only the core and backends keep)
-    main_view._mark_saved()  # noqa: SLF001 (the main view's study, which only the core and backends keep)
+                archive.writestr(VIEWS_NAME, views)
+                check()
+                archive.write(data_path, name)
+
+    def finish(self) -> bool:
+        """Take the study as saved in its file, as it was read; on the main thread.
+
+        Returns False once the app's code opened or started another study: the file isn't its own.
+        """
+        main_view = self._main_view
+        if self._is_app_s:
+            save_study(main_view, None, self._path)
+            return True
+        if self._number != main_view._study_number:  # noqa: SLF001 (the main view's study, which only the core and backends keep)
+            return False
+        main_view.state_filepath = self._path
+        main_view._remember_study_file(self._path, self._modified)  # noqa: SLF001 (the main view's study, which only the core and backends keep)
+        main_view._mark_saved((self._digest, self._version))  # noqa: SLF001 (the main view's study, which only the core and backends keep)
+        return True
+
+
+class _CopiedData:
+    """The data of a model that only the main thread may read, copied into a file at once."""
+
+    def __init__(self, model: Model) -> None:
+        self._directory = tempfile.TemporaryDirectory(prefix="composeui-", dir=scratch_directory())
+        self._path = Path(self._directory.name, model.data_name or "")
+        try:
+            model.save_data(self._path)
+        except BaseException:
+            self.release()
+            raise
+
+    def write(self, path: Path) -> None:
+        self._path.replace(path)
+
+    def release(self) -> None:
+        self._directory.cleanup()
 
 
 def _archive(file: IO[bytes], invalid: str) -> zipfile.ZipFile:
@@ -158,7 +268,8 @@ def open_study(
     size, in bytes, against a small file unpacking into a huge one.
 
     A callback of `loaded`, or `Model.loaded`, that raises leaves the study open: its
-    `InvalidStateError` comes as the cause of a `RuntimeError`, as the file isn't refused.
+    `InvalidStateError` or `OSError` comes as the cause of a `RuntimeError`, as the file isn't
+    refused.
     """
     open_named_study(main_view, model, path, path.name, max_size=max_size)
 
@@ -178,18 +289,70 @@ def open_named_study(  # noqa: PLR0913
     For a copy of the user's file, such as the web's upload. `saves_in_place` says whether
     Save writes into the file, for a main view not rendered yet (`MainView._tell_left_out`).
     """
-    if model is None or model.data_name is None:
+    if not has_data(model):
         main_view.load_state(path)
         main_view._remember_study_file(path)  # noqa: SLF001 (the main view's study, which only the core and backends keep)
         _tell_opened(main_view, model, path, name, ExitStack(), saves_in_place=saves_in_place)
         return
-    invalid = f"it isn't a valid {main_view.extension} file"
+    opening = StudyOpening(main_view, model, path, max_size=max_size)
     try:
+        opening.read()
+        opening.finish(name, saves_in_place=saves_in_place)
+    finally:
+        opening.release()
+
+
+class StudyOpening:
+    """A study being opened: read by `read`, then put in the views and the model by `finish`.
+
+    `read` alone can run in a thread: it changes nothing. Call `release` in the end.
+    """
+
+    def __init__(
+        self, main_view: MainView, model: Model | None, path: Path, *, max_size: int | None = None
+    ) -> None:
+        self._main_view = main_view
+        self._model = model
+        self._path = path
+        self._max_size = max_size
+        self._invalid = f"it isn't a valid {main_view.extension} file"
+        #: `finish` opens it whole: the app's own `load_state` sets its views
+        self._is_app_s = not has_data(model) and main_view._has_own_file("load_state")  # noqa: SLF001 (the main view's file)
+        self._modified = 0
+        self._views: Any = None
+        self._directory: tempfile.TemporaryDirectory[str] | None = None
+
+    def read(self, check: Callable[[], None] = _go_on) -> None:
+        """Read the file. `check` is called between two steps: what it raises stops them."""
+        if self._is_app_s:
+            return
         # the file opened first: one that can't be read raises its own `OSError`
-        with path.open("rb") as file, _archive(file, invalid) as archive, ExitStack() as opening:
+        with self._path.open("rb") as file:
+            self._modified = os.fstat(file.fileno()).st_mtime_ns
+            if self._model is None or self._model.data_name is None:
+                self._views = self._read_views(file.read())
+            else:
+                with self._refusing_damaged():
+                    self._read_archive(file, self._model.data_name, check)
+
+    @contextmanager
+    def _refusing_damaged(self) -> Iterator[None]:
+        try:
+            yield
+        except _BAD_ARCHIVE_ERRORS as error:
+            raise InvalidStateError(self._invalid) from error
+
+    def _read_views(self, text: bytes) -> Any:
+        try:
+            return read_json(text)
+        except ValueError as error:  # also covers bytes that aren't text
+            raise InvalidStateError(self._invalid) from error
+
+    def _read_archive(self, file: IO[bytes], data_name: str, check: Callable[[], None]) -> None:
+        with _archive(file, self._invalid) as archive:
             members = archive.infolist()
             if sorted(member.filename for member in members) != sorted(
-                [VIEWS_NAME, model.data_name]
+                [VIEWS_NAME, data_name]
             ) or any(
                 member.compress_type not in _COMPRESSIONS
                 or member.flag_bits & _UNREADABLE_FLAGS
@@ -197,40 +360,66 @@ def open_named_study(  # noqa: PLR0913
                 or member.header_offset < 0
                 for member in members
             ):
-                raise InvalidStateError(invalid)
+                raise InvalidStateError(self._invalid)
             # The sizes the archive declares, which it may lie about: a member that unpacks
             # into more is cut there, and then fails its CRC (`BadZipFile`).
-            if max_size is not None and sum(member.file_size for member in members) > max_size:
-                msg = main_view.tr("its data takes more than {size} MiB once unpacked")
-                raise InvalidStateError(msg.format(size=f"{max_size / 1024**2:g}"))
+            size = sum(member.file_size for member in members)
+            if self._max_size is not None and size > self._max_size:
+                msg = self._main_view.tr("its data takes more than {size} MiB once unpacked")
+                raise InvalidStateError(msg.format(size=f"{self._max_size / 1024**2:g}"))
             views = archive.getinfo(VIEWS_NAME)
-            try:
-                # not `archive.read`: it unpacks the whole member before cutting it
-                with archive.open(views) as member:
-                    data = read_json(member.read(views.file_size))
-            except ValueError as error:  # also covers bytes that aren't text
-                raise InvalidStateError(invalid) from error
-            data = main_view.state_data_from_file(data)
+            # not `archive.read`: it unpacks the whole member before cutting it
+            with archive.open(views) as member:
+                self._views = self._read_views(member.read(views.file_size))
+            check()
+            self._directory = tempfile.TemporaryDirectory(
+                prefix="composeui-", dir=scratch_directory()
+            )
+            # the member is named after the model's file, never a path of the archive's
+            archive.extract(data_name, self._directory.name)
+
+    def finish(
+        self,
+        name: str,
+        *,
+        saves_in_place: bool | None = None,
+        placed: Callable[[], None] = _go_on,
+    ) -> None:
+        """Open what `read` read, on the main thread; see `open_named_study`.
+
+        `placed` is called with the study in place, before the callbacks of `loaded`.
+        """
+        main_view, model = self._main_view, self._model
+        if self._is_app_s:
+            placed()
+            open_named_study(main_view, model, self._path, name, saves_in_place=saves_in_place)
+            return
+        data = main_view.state_data_from_file(self._views)
+        signals: ExitStack[Any] = ExitStack()
+        if self._directory is None:
+            main_view.load_state_data(data)
+        else:
+            assert model is not None  # which the data is of
+            assert model.data_name is not None  # as above
             main_view.check_state_data(data)
             # before the model's data is replaced: a job writing to it would write into the
-            # study opened (see `Jobs`), so it stops once its open fails too
+            # study opened (see `Jobs`), so it stops once its open fails too. Until the views
+            # are the opened study's too
             jobs, mark = main_view.jobs, main_view._mark_saved  # noqa: SLF001 (the main view's study, which only the core and backends keep)
-            signals = opening.enter_context(jobs._replacing_study(mark))  # noqa: SLF001 (the jobs of the study replaced)
-            with tempfile.TemporaryDirectory(
-                prefix="composeui-", dir=scratch_directory()
-            ) as directory:
-                # the member is named after the model's file, never a path of the archive's
-                archive.extract(model.data_name, directory)
-                model.open_data(Path(directory, model.data_name))
-            replacing = opening.pop_all()  # until the views are the opened study's too
-    except _BAD_ARCHIVE_ERRORS as error:
-        raise InvalidStateError(invalid) from error
-    # checked above, so it can't fail now that the model has changed
-    with replacing:
-        main_view.load_state_data(data)
-    main_view.state_filepath = path
-    main_view._remember_study_file(path)  # noqa: SLF001 (the main view's study, which only the core and backends keep)
-    _tell_opened(main_view, model, path, name, signals, saves_in_place=saves_in_place)
+            with jobs._replacing_study(mark) as signals:  # noqa: SLF001 (the jobs of the study replaced)
+                with self._refusing_damaged():  # the data too can be an archive
+                    model.open_data(Path(self._directory.name, model.data_name))
+                # checked above, so it can't fail now that the model has changed
+                main_view.load_state_data(data)
+        main_view.state_filepath = self._path
+        main_view._remember_study_file(self._path, self._modified)  # noqa: SLF001 (the main view's study, which only the core and backends keep)
+        placed()
+        _tell_opened(main_view, model, self._path, name, signals, saves_in_place=saves_in_place)
+
+    def release(self) -> None:
+        """Remove what `read` unpacked."""
+        if self._directory is not None:
+            self._directory.cleanup()
 
 
 def _tell_opened(  # noqa: PLR0913 (the study opened, and what to tell of it)
@@ -245,8 +434,8 @@ def _tell_opened(  # noqa: PLR0913 (the study opened, and what to tell of it)
     """Emit `loaded` for the study opened from `path`, then `signals`; warn of what it left out.
 
     The study is open, also when a callback raises: it is marked saved and its warning comes
-    all the same, and an `InvalidStateError` isn't one of a file that can't open, which the
-    callers of `open_study` take for nothing changed.
+    all the same, and an `InvalidStateError` or an `OSError` isn't one of a file that can't open,
+    which the callers of `open_study` take for nothing changed.
     """
     opened = _OPENED.get()
     if opened is not None:
@@ -256,7 +445,7 @@ def _tell_opened(  # noqa: PLR0913 (the study opened, and what to tell of it)
             if model is not None:
                 model.loaded()
             main_view.loaded.emit()
-    except InvalidStateError as error:
+    except (InvalidStateError, OSError) as error:
         msg = "a callback raised, with the study open"
         raise RuntimeError(msg) from error
     finally:

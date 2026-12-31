@@ -72,6 +72,7 @@ from tests.sidebar import SidebarMainView, SideListMainView
 from tests.toolbar import ToolBarMainView
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
     from pathlib import Path
 
     from pytestqt.qtbot import QtBot
@@ -410,6 +411,33 @@ def test_closing_the_window_asks_before_it_discards_unsaved_changes(qtbot: QtBot
 
     window.close()
     _shown_buttons(box)["Discard"].click()
+    qtbot.waitUntil(lambda: not window.isVisible())
+
+
+def test_the_window_stays_open_while_a_file_is_written(
+    qtbot: QtBot, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Such as a quit of the whole desktop: its dialog refuses only the clicks."""
+    monkeypatch.setattr("composeui.core._filework._SHOWN_AFTER", 0)
+    view, window, _box = _dialog_window(qtbot)
+    qtbot.waitExposed(window)
+    view._mark_saved()  # noqa: SLF001 (as the app's start does)
+    go_on = threading.Event()
+
+    def write(_check: Callable[[], None]) -> None:
+        assert go_on.wait(30)
+
+    def finish(_error: BaseException | None, close: Callable[[], None]) -> None:
+        close()
+
+    view._file_work.run(view, "Saving", write, finish, ends_canceled=False)  # noqa: SLF001 (as Save does)
+    try:
+        window.close()
+        assert window.isVisible()
+    finally:
+        go_on.set()
+    qtbot.waitUntil(lambda: not view.file_progress.is_visible)
+    window.close()
     qtbot.waitUntil(lambda: not window.isVisible())
 
 

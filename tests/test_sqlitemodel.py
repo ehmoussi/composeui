@@ -33,7 +33,7 @@ from composeui.core.sqlitemodel import (
     table,
     unique_name,
 )
-from composeui.core.study import new_study, open_study, save_study
+from composeui.core.study import StudySaving, new_study, open_study, save_study
 from composeui.core.view import ButtonView, MainView, TableView, define_view
 
 # its studies are the hello app's, a web app: the web extra
@@ -1228,7 +1228,7 @@ def test_a_failed_save_leaves_the_previous_study_whole(
     def full_disk(*_: object) -> None:
         raise OSError(28, "No space left on device")
 
-    monkeypatch.setattr(DatabaseModel, "save_data", full_disk)
+    monkeypatch.setattr("composeui.core.sqlitemodel._PinnedDatabase.write", full_disk)
 
     _save(app, path)
 
@@ -1236,6 +1236,45 @@ def test_a_failed_save_leaves_the_previous_study_whole(
     assert message == "Can't save to study.hello: [Errno 28] No space left on device."
     assert path.read_bytes() == saved
     assert [file.name for file in tmp_path.iterdir()] == ["study.hello"]
+
+
+def test_what_is_written_during_a_save_is_not_in_the_file_and_counts_as_unsaved(
+    app: App, tmp_path: Path
+) -> None:
+    app.model.study.runs.add(80.0)
+    path = tmp_path / "study.hello"
+    saving = StudySaving(app.main_view, app.model, path, pins=True)
+    app.model.study.runs.add(50.0)  # as by a job, while the file is written
+    saving.write()
+    saving.finish()
+
+    assert app.main_view.has_unsaved_changes()
+    assert app.model.study.runs.radii() == [80.0, 50.0]
+    other = App(build_main_view=HelloMainView, build_model=RunsModel)
+    _open(other, path)
+    assert other.model.study.runs.radii() == [80.0]
+    other.model.close()
+
+
+class _NotedRunsModel(RunsModel):
+    """A model that saves more than its database."""
+
+    @override
+    def save_data(self, path: Path) -> None:
+        self.study.runs.add(1.0)
+        super().save_data(path)
+
+
+def test_save_calls_the_save_data_that_an_app_extends(tmp_path: Path) -> None:
+    app = App(build_main_view=HelloMainView, build_model=_NotedRunsModel)
+    path = tmp_path / "study.hello"
+    _save(app, path)
+
+    other = App(build_main_view=HelloMainView, build_model=RunsModel)
+    _open(other, path)
+    assert other.model.study.runs.radii() == [1.0]
+    other.model.close()
+    app.model.close()
 
 
 class Tags(SqliteTable):

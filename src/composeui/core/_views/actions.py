@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import functools
+import threading
 from collections.abc import Mapping, Sequence
 from enum import Enum
 from pathlib import Path
@@ -18,6 +19,7 @@ import attrs
 from typing_extensions import assert_never, override
 
 from composeui.core import study
+from composeui.core._filework import FileWorkCanceledError
 from composeui.core._json import UnsavableStateError
 from composeui.core._views.base import (
     LOGGER,
@@ -336,13 +338,43 @@ class FileMenu(Menu):
                 functools.partial(self._open_study, main_view, model, filepath)
             )
 
+    def _open_study(self, main_view: MainView, model: Optional[Model], filepath: Path) -> None:
+        """Open the study in `filepath`, read apart from the main thread; tell why it can't."""
+        self._on_main_thread(
+            main_view, functools.partial(self._start_opening, main_view, model, filepath)
+        )
+
     @staticmethod
-    def _open_study(main_view: MainView, model: Optional[Model], filepath: Path) -> None:
-        try:
-            study.open_study(main_view, model, filepath)
-        except InvalidStateError as error:
-            message = main_view.tr("Can't open {name}: {error}.")
-            main_view.notify(message.format(name=repr(filepath.name), error=error), LogType.ERROR)
+    def _on_main_thread(main_view: MainView, callback: Callable[[], None]) -> None:
+        # Textual shows its file picker from a worker's thread, which then goes on
+        renderer = main_view.renderer
+        if renderer is None or threading.current_thread() is threading.main_thread():
+            callback()
+        else:
+            renderer.call_on_main_thread(callback)
+
+    @staticmethod
+    def _start_opening(main_view: MainView, model: Optional[Model], filepath: Path) -> None:
+        def finish(error: Optional[BaseException], close: Callable[[], None]) -> None:
+            try:
+                if error is not None:
+                    raise error
+                # the dialog stays while the study takes its place, which can take long too
+                opening.finish(filepath.name, placed=close)
+            except FileWorkCanceledError:
+                pass  # the study shown stays
+            except (InvalidStateError, OSError) as refused:
+                message = main_view.tr("Can't open {name}: {error}.")
+                main_view.notify(
+                    message.format(name=repr(filepath.name), error=refused), LogType.ERROR
+                )
+            finally:
+                close()
+                opening.release()
+
+        opening = study.StudyOpening(main_view, model, filepath)
+        text = main_view.tr("Opening {name}…").format(name=filepath.name)
+        main_view._file_work.run(main_view, text, opening.read, finish, ends_canceled=True)  # noqa: SLF001 (the main view's own)
 
     def _save(self, *, main_view: MainView, model: Optional[Model] = None) -> None:
         """Save the study into its file; without one, ask for it, as Save As does.
@@ -376,19 +408,52 @@ class FileMenu(Menu):
         if filepath is not None:
             self._save_study(main_view, model, filepath)
 
+    def _save_study(self, main_view: MainView, model: Optional[Model], filepath: Path) -> None:
+        """Save the study into `filepath`, written apart from the main thread."""
+        self._on_main_thread(
+            main_view, functools.partial(self._start_saving, main_view, model, filepath)
+        )
+
     @staticmethod
-    def _save_study(main_view: MainView, model: Optional[Model], filepath: Path) -> None:
-        """Save the study into `filepath`; a notification says why it can't."""
+    def _start_saving(main_view: MainView, model: Optional[Model], filepath: Path) -> None:
+        def finish(error: Optional[BaseException], close: Callable[[], None]) -> None:
+            close()
+            is_saved = False
+            try:
+                if error is not None:
+                    raise error
+                is_saved = saving.finish()
+            except FileWorkCanceledError:
+                pass  # the file stays as it was
+            except (UnsavableStateError, OSError) as refused:
+                _tell_unsaved(main_view, filepath, refused)
+            if is_saved:  # an error of a callback isn't one of the file
+                emit_if_made(main_view, "saved")
+
+        work = main_view._file_work  # noqa: SLF001 (the main view's own)
+        if work.is_busy:
+            return
         try:
-            study.save_study(main_view, model, filepath)
-        except UnsavableStateError as error:
-            LOGGER.error("The study can't be saved: %s", error)
-            main_view.notify(main_view.tr(study.UNSAVABLE_MESSAGE), LogType.ERROR)
-        except OSError as error:  # e.g. its folder is gone, or the disk is full
-            failed = main_view.tr("Can't save to {name}: {error}.")
-            main_view.notify(failed.format(name=filepath.name, error=error), LogType.ERROR)
-        else:  # an error of a callback isn't one of the file
-            emit_if_made(main_view, "saved")
+            saving = study.StudySaving(main_view, model, filepath, pins=True)
+        except (UnsavableStateError, OSError) as refused:
+            _tell_unsaved(main_view, filepath, refused)
+            return
+        text = main_view.tr("Saving {name}…").format(name=filepath.name)
+        try:
+            work.run(main_view, text, saving.write, finish, ends_canceled=False)
+        finally:
+            if not work.is_busy:  # e.g. no thread left to write it
+                saving.release()
+
+
+def _tell_unsaved(main_view: MainView, filepath: Path, error: Exception) -> None:
+    """Tell why the study can't be saved into `filepath`."""
+    if isinstance(error, UnsavableStateError):
+        LOGGER.error("The study can't be saved: %s", error)
+        main_view.notify(main_view.tr(study.UNSAVABLE_MESSAGE), LogType.ERROR)
+    else:  # e.g. its folder is gone, or the disk is full
+        failed = main_view.tr("Can't save to {name}: {error}.")
+        main_view.notify(failed.format(name=filepath.name, error=error), LogType.ERROR)
 
 
 @define_view
