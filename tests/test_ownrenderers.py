@@ -9,6 +9,7 @@ import types
 from pathlib import Path
 from typing import TYPE_CHECKING, Optional
 
+import attrs
 import pytest
 
 import composeui as cui
@@ -33,8 +34,10 @@ if TYPE_CHECKING:
 pytest.importorskip("composeui.qtcore.renderers")
 pytest.importorskip("composeui.textualcore.renderers")
 pytest.importorskip("composeui.webcore.renderers")
-from qtpy.QtWidgets import QDial
+from qtpy.QtWidgets import QDial, QSlider
+from typing_extensions import override
 
+from composeui.qtcore.qtrenderer import QtWidgetRenderer
 from composeui.textualcore._renderers.navigation import TextualMainRenderer
 from composeui.webcore.webrenderer import WebRenderer
 from tests.angle_qt import QtAngle
@@ -56,6 +59,41 @@ class Note(WebRenderer):
 
 RENDERERS = {"fake_widgets.note": Note, "fake_widgets.own": Note}
 """
+
+
+@cui.define_view(
+    renderer_key="tests_plain.level",
+    qt="tests.test_ownrenderers:QtLevel",
+)
+class LevelView(cui.View):
+    """A level whose renderers use the toolkit alone, without ComposeUI's helpers."""
+
+    value: int = 0
+    value_changed: cui.Signal[int] = attrs.field(factory=cui.Signal)
+
+
+class QtLevel(QtWidgetRenderer[LevelView, QSlider]):
+    """It connects with Qt's `connect`, and doesn't call `refresh`."""
+
+    def __init__(self, view: LevelView) -> None:
+        super().__init__(view)
+        self._refresh_dispatcher["value"] = self._refresh_value
+
+    @override
+    def render(self) -> None:
+        if self._rendered_object is None:
+            self._rendered_object = QSlider()
+            self._rendered_object.valueChanged.connect(self._update_value)
+
+    @staticmethod
+    def _refresh_value(_view: LevelView, slider: QSlider, value: int) -> None:
+        slider.setValue(value)
+        slider.setToolTip(f"{slider.toolTip()}{value} ")  # the values shown so far
+
+    def _update_value(self, value: int) -> None:
+        with self.stop_refresh():
+            self._view.value = value
+        self._view.value_changed.emit(value)
 
 
 @cui.define_view(renderer_key="fake_widgets.note")
@@ -111,6 +149,36 @@ def test_qt_shows_the_app_s_own_widget(qtbot: QtBot) -> None:
     assert (view.value, turned) == (90, [90])
     view.value = 10
     assert (dial.value(), turned) == (10, [90])
+
+
+def test_a_qt_renderer_of_an_app_shows_the_view_and_reports_only_the_user_s_changes(
+    qtbot: QtBot,
+) -> None:
+    view = LevelView(value=30)
+    levels: list[int] = []
+    view.value_changed.connect(levels.append)
+    view.render(RendererType.QT)
+    assert isinstance(view.renderer, QtLevel)
+    slider = view.renderer.qt_object
+    assert slider is not None
+    qtbot.addWidget(slider)
+    assert (slider.value(), slider.toolTip(), levels) == (30, "30 ", [])
+
+    view.value = 40
+    assert (slider.value(), levels) == (40, [])
+
+    slider.setValue(45)
+    assert (view.value, levels) == (45, [45])
+
+
+def test_each_renderer_of_a_row_shows_the_view_s_values_from_the_start(qtbot: QtBot) -> None:
+    view = LevelView(value=30)
+    sliders = QtLevel(view), QtLevel(view)
+    RendererContainer(view, {"low": sliders[0], "high": sliders[1]}).render_view()
+    for renderer in sliders:
+        assert renderer.qt_object is not None
+        qtbot.addWidget(renderer.qt_object)
+        assert renderer.qt_object.value() == 30
 
 
 def test_a_form_row_shows_the_app_s_own_field_where_it_has_one(

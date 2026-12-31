@@ -133,6 +133,8 @@ backends' modules included, can change in any release without an entry here.
 - On the web, the page shows a dialog once File's Save or Open has taken 0.3 s, the upload included.
   Its Cancel stops the upload. What the user changed in another tab while a study opened no longer
   goes into the study just opened: a notification says that it was not done.
+- **Breaking:** `RendererContainer.render` is gone. Its `render_view` builds the widgets and shows
+  the view.
 - **Breaking:** A field's `converter` also runs when code or the user sets the field, before its
   validators. Before, it ran only as the view was built: with `converter=int`, `view.count = "7"`
   kept the text. The field's signals report the converted value. A converter that changes its own
@@ -235,6 +237,9 @@ backends' modules included, can change in any release without an entry here.
   notification, the log names the field, and New, Open and Exit ask before they discard the changes.
   Before, the error named no field, on Qt the window closed without asking, and on Textual the
   autosave could stop the app.
+- On Qt, a widget of an app or a package shows the view's values from the start, also when the
+  `render` of its renderer doesn't call `refresh`. Before, it showed its own default until each
+  field changed.
 - `CheckBoxView.shows` and `Task.disables` set their views again once the app puts back a view that
   it took out of the window. Before, these views no longer followed the box or the condition.
 - On Textual, the reactive methods run for a change that the user makes in a dialog, or in another

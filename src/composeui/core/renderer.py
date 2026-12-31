@@ -164,6 +164,10 @@ class Renderer(Generic[TView, TObject], metaclass=_RendererMeta):
     def render(self) -> None:
         """Build the widget that shows the view."""
 
+    def render_view(self) -> None:
+        """Build the widget (`render`), and have it show the view."""
+        self.render()
+
     def refresh(self) -> None:
         """Show every field of the view that has a handler in `_refresh_dispatcher`."""
         if self._rendered_object is None:
@@ -287,10 +291,10 @@ class RendererContainer(Generic[TView]):
     def renderers(self) -> list[Renderer[TView, Any]]:
         return list(self._renderers.values())
 
-    def render(self) -> None:
-        """Build the widgets of every renderer."""
+    def render_view(self) -> None:
+        """Build the widgets of every renderer, and have them show the view."""
         for renderer in self._renderers.values():
-            renderer.render()
+            renderer.render_view()
 
     def refresh(self) -> None:
         """Show every field of the view that a renderer has a handler for."""
