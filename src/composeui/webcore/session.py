@@ -145,6 +145,14 @@ _PARTIAL_SUFFIX = ".partial"
 LOGGER = logging.getLogger("COMPOSEUI")
 
 
+def _parts_to_send(renderer: WebRenderer[Any]) -> Mapping[str, Any]:
+    """Get the renderer's `changed_parts`, or the whole if reading them raises."""
+    try:
+        return renderer.changed_parts()
+    except Exception:  # noqa: BLE001 (its drawing raises it again, and that one is told)
+        return {}
+
+
 def safe_filename(name: str) -> str:
     """Reduce `name` to letters, digits, `.`, `_` and `-`, safe in a response header."""
     return re.sub(r"[^A-Za-z0-9._-]+", "-", name).strip("-.") or "state"
@@ -584,6 +592,12 @@ class WebSession(RenderTarget):
         #: can't be saved (`can_hibernate`)
         self._loaded_sources: list[tuple[SourceTableView, object]] = []
         self._note_loaded_sources()
+        #: the widgets that the last answers couldn't draw, by id (`_render_changes`), and the ids
+        #: of those that the user was told of
+        self._undrawn: dict[str, WebRenderer[Any]] = {}
+        self._told_undrawn: set[str] = set()
+        #: ids of the dialogs whose delete was in an answer that couldn't be drawn
+        self._undeleted: set[str] = set()
         #: `loaded` was emitted: the sources are noted again once its reactions are done
         self._is_loaded_again = False
         main_view.loaded.connect(self._mark_loaded_again)
@@ -1057,6 +1071,10 @@ class WebSession(RenderTarget):
             self._has_loaded = True
             assert isinstance(self.main_view.renderer, WebMainRenderer)  # rendered when built
             self._catch_up()
+            # the page draws them all, or fails
+            self._undrawn.clear()
+            self._told_undrawn.clear()
+            self._undeleted.clear()
             for renderer in self.take_pending().values():
                 renderer.page_sent()  # the whole page shows them
             for renderer in self.renderers.values():
@@ -1633,29 +1651,100 @@ class WebSession(RenderTarget):
         return self._numbered(body, sent)
 
     def _render_changes(
-        self, dirty: Mapping[str, WebRenderer[Any]], shown: str | None = None
+        self,
+        dirty: Mapping[str, WebRenderer[Any]],
+        shown: str | None = None,
+        *,
+        is_poll: bool = False,
     ) -> tuple[Markup, SentChanges]:
         """Render `dirty`, what changed outside any request, and what the page lost.
 
         Leaves out the widget of id `shown`, which the answer holds already. Returns what the
         answer brings too, that widget included.
+
+        When the drawing of a widget raises, so does this, and the next answer brings the changes.
+        That one goes out without a widget that raises again, and tells the user. Each answer to
+        the user tries it again then, but not a poll (`is_poll`), unless it changed.
         """
         lost, gone, leaves_to = self._take_lost()
+        gone |= self._undeleted
         changed = {**lost, **self.take_pending(), **dirty}
+        waiting = {n: r for n, r in self._undrawn.items() if n not in changed}
+        left = {n: r for n, r in waiting.items() if is_poll and n in self._told_undrawn}
+        changed.update((n, r) for n, r in waiting.items() if n not in left)
         # before the render, which clears the parts
-        widgets = {name: renderer.changed_parts() for name, renderer in changed.items()}
+        widgets = {name: _parts_to_send(renderer) for name, renderer in changed.items()}
         drawn_apart = {name for name, renderer in changed.items() if renderer.is_drawn_apart}
+        # e.g. the dialog of a record gone: its delete goes out once
+        deleted = {name for name in drawn_apart if name not in self.renderers}
         if shown is not None:
             widgets[shown] = {}
-            changed.pop(shown, None)
+        own = {name: changed.pop(name) for name in (shown,) if name is not None and name in changed}
         removed = Markup("").join(
             Html('<div id="{}" hx-swap-oob="delete"></div>').format(name) for name in gone
         )
         widgets.update((name, {}) for name in gone)
+        undrawn: set[str] = set()
+
+        def leaves_out(name: str) -> bool:
+            undrawn.add(name)
+            if name not in self._undrawn:
+                LOGGER.exception("%s %s can't be drawn", changed[name].role, name)
+            return name in self._undrawn
+
         # the notice of a database that refuses a table's rows: lost, it comes again with the table
         tell_outdated = self.main_view._tell_outdated  # noqa: SLF001 (its backend)
-        body = removed + render_dirty(changed, tell_outdated=tell_outdated)
+        try:
+            body = removed + render_dirty(
+                changed, tell_outdated=tell_outdated, leaves_out=leaves_out
+            )
+        except Exception:
+            self._undeleted |= deleted
+            changed.update(own)  # drawn already, but its answer doesn't go out
+            self._undrawn = {**left, **self._keep_for_next(changed, widgets, undrawn)}
+            raise
+        self._undeleted.clear()
+        self._undrawn = left
+        if len(undrawn) > 0:
+            failed = {name: changed[name] for name in undrawn}
+            self._undrawn = {**left, **self._keep_for_next(failed, widgets, undrawn)}
+            for name in undrawn:
+                del widgets[name]  # not in this answer
+            body += self._tell_undrawn(undrawn, widgets)
+        self._told_undrawn &= self._undrawn.keys()
         return body, SentChanges(widgets, frozenset(drawn_apart | gone), leaves_to=leaves_to)
+
+    def _keep_for_next(
+        self,
+        changed: Mapping[str, WebRenderer[Any]],
+        parts: Mapping[str, Mapping[str, Any]],
+        undrawn: set[str],
+    ) -> dict[str, WebRenderer[Any]]:
+        """Have the next answer bring the widgets of `changed`, of which this one drew `parts`.
+
+        Returns those of `undrawn`, which the caller keeps apart.
+        """
+        with collect_dirty() as waiting:
+            for name, renderer in changed.items():
+                renderer.show_again(parts[name])
+        self.pending.update((n, r) for n, r in waiting.items() if n not in undrawn)
+        return {name: changed[name] for name in undrawn}
+
+    def _tell_undrawn(self, undrawn: set[str], widgets: dict[str, Mapping[str, Any]]) -> Markup:
+        """Tell the user that the page keeps old values, once for each widget of `undrawn`.
+
+        Adds to `widgets` what the notice changes.
+        """
+        if undrawn <= self._told_undrawn:
+            return Markup()
+        self._told_undrawn |= undrawn
+        with collect_dirty() as told:
+            message = self.main_view.tr(
+                "Part of the page can't be updated: it shows its previous values."
+            )
+            self.main_view.notify(message, LogType.ERROR)
+        widgets.update((name, renderer.changed_parts()) for name, renderer in told.items())
+        return render_dirty(told)
 
     def _take_lost(self) -> tuple[dict[str, WebRenderer[Any]], set[str], str | None]:
         """Get the widgets that the page's lost answers brought, to send as they now are.
@@ -2078,7 +2167,7 @@ class WebSession(RenderTarget):
                     if renderer is not None:
                         renderer.show_again()
             self._settle_pages()
-            pending, sent = self._render_changes(dirty)
+            pending, sent = self._render_changes(dirty, is_poll=True)
             self._remove_replaced_uploads()
             # e.g. the language that a job's callback or Save's action changed: the page asks
             # once Save's file came

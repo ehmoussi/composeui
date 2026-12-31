@@ -274,6 +274,10 @@ backends' modules included, can change in any release without an entry here.
   change from one opening of the page to the next and leave points out, and the map jumped at the
   user's first move. When the map is taller than the world, its background now shows above and
   below.
+- On the web, when the drawing of a view raises an error, the next answer brings the other changes
+  of that click. Before, the page never showed them. When the view can't be drawn again, a
+  notification says that part of the page shows its previous values, and the page updates it once it
+  can.
 - On the web, Open no longer keeps the whole study file in memory, also while it asks whether to
   discard the unsaved changes. A study of 300 MiB whose data is in the model's database took 300 MiB
   of memory, and now takes about 2 MiB. Before, a study of several GiB could stop the app, and the
