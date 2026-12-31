@@ -21,6 +21,14 @@ On Qt and Textual, Save and Open don't freeze the window while they write or rea
   [SQLite model](sqlite-model.md) apart. An app that overrides `save_state` or `load_state` has its
   own method called, on the main thread too, without the dialog.
 
+On the web, the page shows such a dialog too, once Save or Open has taken 0.3 s:
+
+- **During an Open,** the bar follows the upload, and Cancel stops it. Once the server has the file,
+  nothing stops the Open.
+- **During a Save,** the user can close the dialog. The Save goes on.
+- **A change from another tab** that waited while the study opened is refused, as it is about the
+  study before. A notification says so.
+
 `MainView.save_state(path)` writes the state of the whole view tree as JSON, with `cattrs`,
 and `MainView.load_state(path)` reads it back. They skip the `Signal` and `Renderer` fields.
 A load changes the views in place, so the renderers and the signal connections stay.

@@ -1077,6 +1077,8 @@
   var savePost = 0;
   /** @type {number | undefined} the timer looking for its answer, until it came */
   var saveTimer;
+  /* closes the dialog that says that the study is being saved */
+  var endSave = function () {};
   /* once Save's answer came: end a submitted Save, drop the cookie that says so, and ask
      for what its action changed */
   function checkSaveAnswered() {
@@ -1086,6 +1088,7 @@
     document.cookie = name + "=; Max-Age=0; Path=/; SameSite=Strict";
     window.clearInterval(saveTimer);
     saveTimer = undefined;
+    endSave();
     if (saving === "submitted") saving = null;
     showPoller(POLLER_AT_ONCE);
   }
@@ -1542,6 +1545,8 @@
   var MAX_NAMED_POSTS = 64;  /* in one poll: the server reads no more (`_MAX_HOLES`) */
   /** @type {Map<number, string>} by number, the widget to show as the server has it: "" for none */
   var unsurePosts = new Map();
+  /** @type {Set<string>} those of them that the user stopped, such as Open's upload */
+  var canceledPosts = new Set();
   /** @type {Map<XMLHttpRequest, string>} the posts under way, with their widgets' ids */
   var postsUnderWay = new Map();
   /** @type {Map<XMLHttpRequest, Set<string>>} the polls that named posts, until their answer
@@ -1555,6 +1560,12 @@
   }
   /** @param {XMLHttpRequest} request */
   function keepUnsurePost(request) {
+    if (request.composeuiCanceled) {
+      /* the user stopped it: nothing to tell, but the later posts must not wait for it */
+      canceledPosts.add(String(request.composeuiPost));
+      unsurePosts.set(/** @type {number} */ (request.composeuiPost), "");
+      return;
+    }
     tellSoon();
     if (request.composeuiTyped) return;
     var widget = postsUnderWay.get(request) || "";
@@ -1586,7 +1597,10 @@
       if (missed === null) return;
       named.forEach(function (post) { unsurePosts.delete(post[0]); });
       if (lostAnswers.size > 0) askLater();
-      if (missed !== "") showConnection("missed");
+      var isLost = missed.split(",").some(function (post) {
+        return post !== "" && !canceledPosts.delete(post);
+      });
+      if (isLost) showConnection("missed");
     });
   });
   /* The toast that says so (`connection_notice`). A page that the user leaves fails its requests
@@ -1654,10 +1668,116 @@
     savePost = postNumber;
     window.clearInterval(saveTimer);
     saveTimer = window.setInterval(checkSaveAnswered, SAVE_CHECK_MS);
+    endSave();
+    endSave = showFileProgress("saving", "");
     var fields = /** @type {HTMLFormControlsCollection & {page: HTMLInputElement,
       post: HTMLInputElement}} */ (form.elements);
     fields.page.value = PAGE_ID;
     fields.post.value = String(postNumber);
+  });
+  /* The page's own dialog during a long Open or Save (`file_progress`): the server's answer comes
+     once the work is over. As on Qt and Textual, it shows once the work has taken a moment, and
+     keeps the user from changing a study that another one replaces. */
+  var FILE_WAIT_MS = 300;
+  /** Show the dialog soon, until the function that it returns is called.
+      @param {"opening" | "saving"} kind @param {string} name the file's
+      @param {XMLHttpRequest} [upload] what Cancel stops, while the file leaves
+      @returns {() => void} */
+  function showFileProgress(kind, name, upload) {
+    /** @type {HTMLDialogElement | null} */
+    var dialog = null;
+    var isSent = upload === undefined;
+    var part = 0;
+    function draw() {
+      if (dialog === null) return;
+      var bar = /** @type {HTMLProgressElement} */ (dialog.querySelector("progress"));
+      if (isSent) bar.removeAttribute("value");
+      else bar.value = part;
+      var stop = /** @type {HTMLButtonElement} */ (dialog.querySelector("[data-stop]"));
+      stop.disabled = isSent;
+      stop.hidden = upload === undefined;
+    }
+    function cancel() {
+      if (kind === "saving") {
+        end();
+      } else if (!isSent && upload !== undefined) {
+        upload.composeuiCanceled = true;
+        upload.abort();
+      }
+    }
+    var timer = window.setTimeout(function () {
+      var kept = /** @type {HTMLElement} */ (document.getElementById("cui-file-progress"));
+      var template = /** @type {Element} */ (kept.querySelector("dialog"));
+      dialog = /** @type {HTMLDialogElement} */ (template.cloneNode(true));
+      var text = /** @type {string} */ (kept.dataset[kind]).replace("{name}", function () {
+        return name;
+      });
+      dialog.setAttribute("aria-label", text);
+      document.body.append(dialog);
+      dialog.addEventListener("cancel", cancel);
+      dialog.querySelectorAll("button").forEach(function (button) {
+        button.addEventListener("click", cancel);
+      });
+      /* the browser tells nothing of a Save that it stopped, whose answer never comes: only the
+         user can then leave the dialog. Closed too soon, it loses nothing: the later posts wait
+         for Save's */
+      /** @type {HTMLElement} */ (dialog.querySelector("[data-leave]")).hidden = kind !== "saving";
+      draw();
+      dialog.showModal();
+      /** @type {Element} */ (dialog.querySelector("p")).textContent = text;
+      placeConnection();
+    }, FILE_WAIT_MS);
+    if (upload !== undefined) {
+      upload.upload.addEventListener("progress", function (event) {
+        part = event.lengthComputable ? event.loaded / event.total : 0;
+        draw();
+      });
+      /* all sent: the server opens it now, which nothing stops */
+      upload.upload.addEventListener("load", function () {
+        isSent = true;
+        draw();
+      });
+    }
+    function end() {
+      window.clearTimeout(timer);
+      if (dialog === null) return;
+      dialog.close(); /* gives the focus back, which its removal alone would not */
+      dialog.remove();
+      dialog = null;
+      placeConnection();
+    }
+    return end;
+  }
+  /* The study that Open sent and that the server asks about, e.g. to discard the changes: the
+     answer to its question opens it. */
+  /** @type {{name: string, question: string} | null} */
+  var askedStudy = null;
+  document.addEventListener("htmx:beforeSend", function (event) {
+    var request = event.detail.xhr;
+    if (event.detail.requestConfig.verb !== "post") return;
+    var path = event.detail.requestConfig.path;
+    var isUpload = path === "/_composeui/state";
+    var name = "";
+    if (isUpload) {
+      var file = event.detail.requestConfig.parameters.file;
+      if (!(file instanceof File)) return; /* its name alone, over the limit */
+      name = file.name;
+    } else if (askedStudy !== null && widgetOf(path) === askedStudy.question) {
+      name = askedStudy.name;
+      askedStudy = null; /* answered: New asks its own question in the same dialog */
+      if (event.detail.requestConfig.parameters.event !== "accept") return; /* opens nothing */
+    } else {
+      return;
+    }
+    var end = showFileProgress("opening", name, isUpload ? request : undefined);
+    /* before the answer shows, which can open a question */
+    request.addEventListener("readystatechange", function () {
+      if (request.readyState === XMLHttpRequest.DONE) end();
+    });
+    request.addEventListener(ANSWER_SHOWN, function () {
+      var question = document.querySelector("dialog[data-guards-study]:not([hidden])");
+      askedStudy = question === null ? null : {name: name, question: question.id};
+    });
   });
   /* the triggers htmx would filter: Enter, Escape, and `activate` (a click, or Enter, not
      from a field, a button or a cell that a script edits, which take their own) for a table's rows. Captured, so they

@@ -138,6 +138,8 @@
   "Can't save to {name}: {error}.": "Impossible d'enregistrer dans {name} : {error}.",
   "Opening {name}…": "Ouverture de {name}…",
   "Saving {name}…": "Enregistrement de {name}…",
+  "Saving the study…": "Enregistrement de l'étude…",
+  "A study was opened: your last action was not done.": "Une étude a été ouverte : votre dernière action n'a pas été faite.",
   "Saved {name}.": "{name} enregistré.",
   "Can't make the file: {error}.": "Impossible de créer le fichier : {error}.",
   "All": "Tout",

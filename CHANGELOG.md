@@ -126,6 +126,9 @@ backends' modules included, can change in any release without an entry here.
 - On Qt and Textual, File's Save and Open no longer freeze the window while they write or read a
   large study. After 0.3 s, a dialog with Cancel shows. A canceled Save leaves the file as it was,
   and a canceled Open keeps the study shown.
+- On the web, the page shows a dialog once File's Save or Open has taken 0.3 s, the upload included.
+  Its Cancel stops the upload. What the user changed in another tab while a study opened no longer
+  goes into the study just opened: a notification says that it was not done.
 - A view takes a long list of numbers or texts about 10 times faster, also as a study opens.
 - **Breaking:** A router that an app already has inside a page now shows the entries of its pages,
   below those of the main pages, and `navigation` is `PageNavigation.AUTO` by default, not
