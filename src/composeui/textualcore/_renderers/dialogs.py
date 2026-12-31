@@ -18,7 +18,7 @@ from composeui.textualcore.widgets.composeformdialog import ComposeFormDialog
 if TYPE_CHECKING:
     from collections.abc import Callable
 
-    from composeui.core._views.dialogs import _HoldingDialogView
+    from composeui.core.backend import HoldingDialogView
     from composeui.textualcore._renderers.actions import _ComposeUIApp
 
 
@@ -155,7 +155,7 @@ class TextualBlankDialogRenderer(TextualDialogRenderer):
     #: whether OK and Cancel answer it, around its own buttons
     _has_answers: ClassVar[bool] = False
 
-    def __init__(self, view: _HoldingDialogView) -> None:
+    def __init__(self, view: HoldingDialogView) -> None:
         super().__init__(view)
         self._holding_view = view
         self.form_screen: ComposeFormDialog | None = None

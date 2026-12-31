@@ -81,7 +81,7 @@ from composeui.core._views.meshes import (
     mesh_faces,
     mesh_table,
 )
-from composeui.core.chartcolors import series_color
+from composeui.core.backend import series_color
 from composeui.core.view import (
     FieldLocation,
     Mesh,

@@ -29,10 +29,10 @@ from composeui.core._views.base import (
     OMIT,
     UI_TEXT,
     EnlargeMixin,
+    RefusingInput,
     View,
     _check_height,
     _LimitedInput,
-    _RefusingInput,
     _take_value,
     define_view,
     write_view_text,
@@ -393,7 +393,7 @@ TParsed = TypeVar("TParsed")
 
 
 @define_view
-class ParsedInputMixin(InputMixin, _RefusingInput, Generic[TParsed]):
+class ParsedInputMixin(InputMixin, RefusingInput, Generic[TParsed]):
     """The fields of a field whose text the app reads, e.g. "4 GB": `parse` and `format`.
 
     The view holds the `text` as typed, and `value` reads it with `parse` at each read: None

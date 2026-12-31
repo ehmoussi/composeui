@@ -8,8 +8,7 @@ from typing import TYPE_CHECKING, Any, ClassVar, TypeVar
 from textual.content import Content
 from typing_extensions import Protocol, override
 
-from composeui.core._views.base import finish_edit
-from composeui.core._views.files import upload_summary
+from composeui.core.backend import finish_edit, upload_summary
 from composeui.core.renderer import ViewLike
 from composeui.core.view import UploadedFile
 from composeui.textualcore._renderers.inputs import InputViewLike
@@ -21,7 +20,8 @@ if TYPE_CHECKING:
     from collections.abc import Callable, Iterable
     from pathlib import Path
 
-    from composeui.core.signal import Signal, SignalNoArgs
+    from composeui.core.backend import SignalNoArgs
+    from composeui.core.signal import Signal
 
 
 def _has_any_extension(filepath: Path, extensions: tuple[str, ...]) -> bool:

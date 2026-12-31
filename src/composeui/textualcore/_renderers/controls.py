@@ -30,8 +30,8 @@ if TYPE_CHECKING:
 
     from textual.widgets.button import ButtonVariant as ButtonVariantName
 
-    from composeui.core._views.controls import StepRules
-    from composeui.core.signal import Signal, SignalNoArgs
+    from composeui.core.backend import SignalNoArgs, StepRules
+    from composeui.core.signal import Signal
 
 
 class SliderViewLike(ViewLike, Protocol):

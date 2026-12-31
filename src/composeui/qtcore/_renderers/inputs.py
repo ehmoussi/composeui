@@ -16,8 +16,7 @@ from qtpy.QtWidgets import (
 )
 from typing_extensions import Protocol, override
 
-from composeui.core._views.base import finish_edit, take_typed
-from composeui.core._views.inputs import date_hint, parse_decimal
+from composeui.core.backend import date_hint, finish_edit, parse_decimal, take_typed
 from composeui.core.renderer import ViewLike
 from composeui.core.view import DateRangeInputMixin
 from composeui.qtcore.qtrenderer import QtWidgetRenderer
@@ -34,8 +33,8 @@ from composeui.qtcore.widgets.qunitlabel import QUnitLabel, QUnitSpinBox
 if TYPE_CHECKING:
     import datetime
 
-    from composeui.core._views.inputs import Lexer
-    from composeui.core.signal import Signal, SignalNoArgs
+    from composeui.core.backend import Lexer, SignalNoArgs
+    from composeui.core.signal import Signal
     from composeui.qtcore.widgets.qenlarger import QEnlarger
 
 

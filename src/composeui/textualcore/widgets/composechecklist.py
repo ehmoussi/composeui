@@ -17,7 +17,7 @@ from composeui.textualcore.widgets.composeflow import ComposeFlow
 if TYPE_CHECKING:
     from textual.app import ComposeResult
 
-    from composeui.core._views.choices import ChoicesShown
+    from composeui.core.backend import ChoicesShown
 
 
 class ComposeCheckAll(Checkbox):

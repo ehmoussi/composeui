@@ -47,8 +47,9 @@ if TYPE_CHECKING:
     from collections.abc import Mapping
 
     from composeui.core._views.charts import GridLabel
+    from composeui.core.backend import SignalNoArgs
     from composeui.core.colorscale import ColorScale
-    from composeui.core.signal import Signal, SignalNoArgs
+    from composeui.core.signal import Signal
     from composeui.core.view import AnySeries, Axis, DrawnSlice, ReferenceLine, Slice
     from composeui.webcore.rendertarget import RenderTarget
 

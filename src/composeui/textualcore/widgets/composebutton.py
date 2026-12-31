@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from textual.widgets import Button
 
-from composeui.core.signal import SignalNoArgs
+from composeui.core.backend import SignalNoArgs
 
 
 class ComposeButton(Button):

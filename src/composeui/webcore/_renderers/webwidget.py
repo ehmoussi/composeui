@@ -37,10 +37,10 @@ from markupsafe import Markup
 from typing_extensions import override
 
 from composeui.core._json import plain_number, read_json
-from composeui.core._views.base import OMIT, view_fields
+from composeui.core._views.base import view_fields
+from composeui.core.backend import GivenBackError
 from composeui.core.registry import web_widget, web_widget_key
-from composeui.core.renderer import GivenBackError
-from composeui.core.view import CONVERTER, FormRowView, View
+from composeui.core.view import CONVERTER, OMIT, FormRowView, View
 from composeui.core.webwidget import JS_EVENT, JS_TWO_WAY
 from composeui.webcore._renderers.containers import WebTabPageRenderer
 from composeui.webcore.markup import Html

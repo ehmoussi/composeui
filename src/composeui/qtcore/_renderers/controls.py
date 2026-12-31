@@ -28,8 +28,8 @@ from composeui.qtcore.widgets.qvalueslider import QValueSlider
 if TYPE_CHECKING:
     from collections.abc import Callable
 
-    from composeui.core._views.controls import StepRules
-    from composeui.core.signal import Signal, SignalNoArgs
+    from composeui.core.backend import SignalNoArgs, StepRules
+    from composeui.core.signal import Signal
 
 
 class SliderViewLike(ViewLike, Protocol):

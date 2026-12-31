@@ -35,16 +35,15 @@ from markupsafe import Markup
 from composeui.core._files import partial_path, scratch_directory
 from composeui.core._json import UnsavableStateError
 from composeui.core._turns import EndlessWaitError
-from composeui.core._views.base import emit_if_made
 from composeui.core._views.dialogs import dialogs_in
 from composeui.core._views.files import MAX_DROP_ENTRIES, PathInputMixin, _publish
 from composeui.core._views.main import session_views
 from composeui.core.application import WebSettings
+from composeui.core.backend import GivenBackError, emit_if_made
 from composeui.core.model import InvalidStateError
 from composeui.core.reactivity import batch, stop_reactions
 from composeui.core.registry import RendererType
 from composeui.core.reload import load_reloaded_state, save_reloaded_state
-from composeui.core.renderer import GivenBackError
 from composeui.core.study import (
     UNSAVABLE_MESSAGE,
     has_data,

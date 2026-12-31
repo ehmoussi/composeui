@@ -10,8 +10,8 @@ from qtpy.QtGui import QIcon
 from qtpy.QtWidgets import QHeaderView, QTreeWidget, QTreeWidgetItem, QWidget
 from typing_extensions import Protocol, assert_never, override
 
-from composeui.core._views.base import emit_if_made
 from composeui.core._views.choices import walk_tree
+from composeui.core.backend import emit_if_made
 from composeui.core.renderer import ViewLike
 from composeui.core.view import NodeMark, Orientation, TreeView
 from composeui.qtcore._renderers.containers import _cap_part
@@ -26,9 +26,9 @@ from composeui.qtcore.widgets.qvaluecombobox import QValueComboBox
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable, Mapping
 
-    from composeui.core._views.choices import ChoicesShown, OptionsShown, TreeFound
+    from composeui.core.backend import ChoicesShown, OptionsShown
     from composeui.core.signal import Signal
-    from composeui.core.view import TreeNode, TreePath, View
+    from composeui.core.view import TreeFound, TreeNode, TreePath, View
 
 
 TValue = TypeVar("TValue")

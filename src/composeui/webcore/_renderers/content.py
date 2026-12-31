@@ -29,12 +29,7 @@ from typing import TYPE_CHECKING
 from markdown_it import MarkdownIt
 from typing_extensions import Protocol
 
-from composeui.core._views.content import (
-    image_content,
-    shown_index,
-    shown_last_line,
-    shown_lines_after,
-)
+from composeui.core.backend import image_content, shown_index, shown_last_line, shown_lines_after
 from composeui.core.view import ConsoleView, LogType, MetricView, TextRole, TextStyle
 from composeui.webcore.webrenderer import (
     WebRenderer,

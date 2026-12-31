@@ -10,7 +10,8 @@ from textual.containers import HorizontalGroup
 from textual.widgets import Label, Static
 from typing_extensions import override
 
-from composeui.core.signal import Signal, SignalNoArgs
+from composeui.core.backend import SignalNoArgs
+from composeui.core.signal import Signal
 
 if TYPE_CHECKING:
     from collections.abc import Sequence

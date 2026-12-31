@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING, Any, ClassVar, Generic, TypeVar, cast
 from textual.content import Content
 from typing_extensions import Protocol, assert_never, override
 
-from composeui.core._views.base import emit_if_made
+from composeui.core.backend import emit_if_made
 from composeui.core.renderer import ViewLike
 from composeui.core.view import Orientation, TreeView
 from composeui.textualcore.textualrenderer import PIXELS_PER_ROW, TextualWidgetRenderer
@@ -21,7 +21,7 @@ if TYPE_CHECKING:
 
     from textual.widget import Widget
 
-    from composeui.core._views.choices import ChoicesShown, OptionsShown
+    from composeui.core.backend import ChoicesShown, OptionsShown
     from composeui.core.signal import Signal
     from composeui.core.view import TreeNode, TreePath, View
 

@@ -49,7 +49,8 @@ from qtpy.QtWidgets import (
 )
 from typing_extensions import assert_never, override
 
-from composeui.core._views.tables import PLAIN_CELL, ClickAction, reports_click
+from composeui.core._views.tables import reports_click
+from composeui.core.backend import PLAIN_CELL, ClickAction
 from composeui.core.view import (
     CHECKED_TEXTS,
     CellKind,

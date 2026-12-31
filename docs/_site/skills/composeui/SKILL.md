@@ -123,11 +123,11 @@ feature. An app often builds by hand what a view already does, such as a navigat
 
 1. **Know the version.** Check the installed version, or the commit that the app pins (see
    above). Answer for that version.
-2. **Search the public names.** The public API is the `__all__` of each module of
-   `composeui.core`. `composeui` holds the names of the modules that apps use:
-   `python -c "import composeui; print(composeui.__all__)"`. Read the
-   docstring and the signature of a candidate with `help(...)`. A name outside `__all__`
-   can change in any release.
+2. **Search the public names.** The public API is the `__all__` of each module of `composeui.core`
+   except `backend`, which ComposeUI's backends share. `composeui` holds the names of the modules
+   that apps use: `python -c "import composeui; print(composeui.__all__)"`. Read the docstring and
+   the signature of a candidate with `help(...)`. A name outside `__all__` can change in any
+   release.
 3. **Read the documentation of the need.** The widget catalog lists each view and its
    backends, with a link to the section that explains it. The user guide has a section per
    other feature, and the examples guide has complete apps. The site documents `main`: for an

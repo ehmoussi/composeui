@@ -3,7 +3,7 @@ from __future__ import annotations
 from textual.containers import Horizontal, Vertical
 from textual.widgets import Button, Label, Static
 
-from composeui.core.signal import SignalNoArgs
+from composeui.core.backend import SignalNoArgs
 
 
 class ComposeToolbarButton(Button):

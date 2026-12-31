@@ -16,8 +16,8 @@ from textual_fspicker import FileSave, Filters
 from textual_fspicker.path_filters import Filter
 from typing_extensions import override
 
-from composeui.core.colorscale import text_color
-from composeui.core.signal import Signal, SignalNoArgs
+from composeui.core.backend import SignalNoArgs, text_color
+from composeui.core.signal import Signal
 from composeui.textualcore.widgets.composeenlarge import Enlargeable
 from composeui.textualcore.widgets.composefiltertable import ComposeFilterBar, mark_in_column
 

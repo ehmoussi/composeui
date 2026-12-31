@@ -13,7 +13,8 @@ from typing import TYPE_CHECKING, Any, Final, TypeVar
 from markupsafe import Markup
 from typing_extensions import assert_never, override
 
-from composeui.core._views.base import filled_view, filled_views, may_fill
+from composeui.core._views.base import may_fill
+from composeui.core.backend import filled_view, filled_views
 from composeui.core.registry import RendererType
 from composeui.core.view import (
     Align,

@@ -20,10 +20,9 @@ from textual.types import NoActiveAppError
 from textual.widget import Widget
 from typing_extensions import override
 
-from composeui.core._views.base import _RefusingInput
+from composeui.core.backend import GivenBackError, RefusingInput
 from composeui.core.renderer import (
     USE_FIELDS,
-    GivenBackError,
     NoRenderedObjectError,
     Renderer,
     RendererContainer,
@@ -215,7 +214,7 @@ class TextualWidgetRenderer(Renderer[TView, TWidget]):
                     for name in ("log_message", "log_type", "has_form_error")
                 }
             )
-        elif self._marks_invalid and isinstance(cast("object", view), _RefusingInput):
+        elif self._marks_invalid and isinstance(cast("object", view), RefusingInput):
             # outside a form, a field has no message: it only shows as invalid
             self._refresh_dispatcher["_refused_text"] = self._refresh_refused_text
 

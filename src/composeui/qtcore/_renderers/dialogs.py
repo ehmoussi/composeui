@@ -9,7 +9,7 @@ from qtpy.QtCore import Qt
 from qtpy.QtWidgets import QAbstractButton, QMessageBox, QPushButton
 from typing_extensions import override
 
-from composeui.core._views.dialogs import _HoldingDialogView
+from composeui.core.backend import HoldingDialogView
 from composeui.core.view import BlankDialogView, DialogKind, DialogView, OkCancelDialogView
 from composeui.qtcore._renderers.forms import _widget_of
 from composeui.qtcore.qtrenderer import QtWidgetRenderer
@@ -19,7 +19,7 @@ from composeui.qtcore.widgets.qformdialog import QFormDialog
 from composeui.qtcore.widgets.qplaintext import plain_title
 from composeui.qtcore.widgets.qwindowrelease import release_when_hidden
 
-HoldingT = TypeVar("HoldingT", bound=_HoldingDialogView)
+HoldingT = TypeVar("HoldingT", bound=HoldingDialogView)
 
 #: macOS shows no title on a message box (Apple's guidelines): its bold text is the title there,
 #: and its informative text the message

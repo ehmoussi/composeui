@@ -19,6 +19,7 @@ if TYPE_CHECKING:
 
 #: the public modules of `composeui.core` whose names `composeui` leaves out, and why
 _LEFT_OUT = {
+    "backend": "the internal names that ComposeUI's backends share",
     "registry": "the backends' registry: `composeui` gives its `RendererType` alone",
     "reload": "the reloading of `composeui run --reload`, which no app calls",
     "renderer": "the base of renderers, for a package that adds a backend's renderers",

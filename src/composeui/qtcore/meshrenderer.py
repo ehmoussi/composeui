@@ -31,7 +31,8 @@ from composeui.qtcore.widgets.qmesh import QMesh
 from composeui.qtcore.widgets.qplaintext import plain_title
 
 if TYPE_CHECKING:
-    from composeui.core.signal import Signal, SignalNoArgs
+    from composeui.core.backend import SignalNoArgs
+    from composeui.core.signal import Signal
     from composeui.core.view import MeshPick
     from composeui.qtcore.widgets.qenlarger import QEnlarger
     from composeui.qtcore.widgets.qmesh import MeshHit

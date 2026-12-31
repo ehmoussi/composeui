@@ -10,14 +10,14 @@ from qtpy.QtGui import QPainter
 from qtpy.QtWidgets import QSlider, QStyle, QStyleOptionSlider
 from typing_extensions import override
 
-from composeui.core._views.controls import RANGE_DASH
+from composeui.core.backend import RANGE_DASH
 from composeui.core.view import SliderMixin
 from composeui.qtcore.widgets.qvalueslider import report_timer
 
 if TYPE_CHECKING:
     from qtpy.QtGui import QKeyEvent, QMouseEvent, QPaintEvent
 
-    from composeui.core._views.controls import StepRules
+    from composeui.core.backend import StepRules
 
 #: pixels between the track and the ends
 _GAP = 8

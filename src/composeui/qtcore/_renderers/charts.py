@@ -22,8 +22,9 @@ from composeui.qtcore.widgets.qplaintext import plain_title
 if TYPE_CHECKING:
     from qtpy.QtWidgets import QWidget
 
+    from composeui.core.backend import SignalNoArgs
     from composeui.core.colorscale import ColorScale
-    from composeui.core.signal import Signal, SignalNoArgs
+    from composeui.core.signal import Signal
     from composeui.core.view import (
         AnySeries,
         Axis,

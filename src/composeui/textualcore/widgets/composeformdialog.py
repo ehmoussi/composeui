@@ -8,7 +8,8 @@ from textual.screen import ModalScreen
 from textual.widgets import Button, Label, Static
 from typing_extensions import override
 
-from composeui.core.signal import Signal, SignalNoArgs
+from composeui.core.backend import SignalNoArgs
+from composeui.core.signal import Signal
 from composeui.core.view import Align
 from composeui.textualcore.widgets.composeflow import ComposeFlow
 

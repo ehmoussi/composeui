@@ -18,14 +18,14 @@ from typing_extensions import Protocol, assert_never, override
 
 from composeui.core._json import write_json
 from composeui.core._selectedids import compact_ids
-from composeui.core._views.tables import (
+from composeui.core.backend import (
     PLAIN_CELL,
     ClickAction,
     SourceTableByPosition,
     click_action,
     split_pattern,
+    text_color,
 )
-from composeui.core.colorscale import text_color
 from composeui.core.registry import RendererType
 from composeui.core.renderer import ViewLike
 from composeui.core.view import (

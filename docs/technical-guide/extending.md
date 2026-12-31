@@ -663,7 +663,8 @@ agreement opens the policy of the whole page, not of the widget alone.
 
 1. Add one `RendererType` member in `core/registry.py`, with the `Backend` paths of the new
    modules, and the extra in `pyproject.toml` that installs its dependencies.
-2. In the renderers module of the new backend, add a `RENDERERS` mapping.
+2. In the renderers module of the new backend, add a `RENDERERS` mapping. Its renderers take what
+   every backend needs of the core, besides the public names, from `core/backend.py`.
 3. In its application module, add its application classes as `APPLICATION` and
    `MODEL_APPLICATION`. They are built from `build_main_view=`, plus `build_model=` and
    `setup_model=` for the model application.

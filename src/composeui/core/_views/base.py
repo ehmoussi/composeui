@@ -1456,7 +1456,7 @@ _CHECKED_FIELD: list[Callable[[Any, attrs.Attribute[Any], Any], Any]] = [
 
 
 @define_view
-class _RefusingInput:
+class RefusingInput:
     """What the fields that can refuse a value share: the reason, and when it shows.
 
     A value refused stays in the field, which shows as invalid. A form row shows the reason as its
@@ -1551,7 +1551,7 @@ class _RefusingInput:
 
 
 @define_view
-class _LimitedInput(_RefusingInput):
+class _LimitedInput(RefusingInput):
     """What the fields with a `minimum` and a `maximum` share: they refuse a value outside."""
 
     _under_text: ClassVar[str] = T("At least {minimum}")
@@ -1609,12 +1609,12 @@ def is_unread(view: Any, part: int = 0) -> bool:
 
 def is_edited(view: object) -> bool:
     """Tell whether the user is typing in the field of `view`, a view that can refuse a value."""
-    return isinstance(view, _RefusingInput) and view._is_edited  # noqa: SLF001 (of this module)
+    return isinstance(view, RefusingInput) and view._is_edited  # noqa: SLF001 (of this module)
 
 
 def is_refusing(view: object) -> bool:
     """Tell whether the field of `view` shows that it refuses what it holds."""
-    return isinstance(view, _RefusingInput) and view._refused_text != ""  # noqa: SLF001 (of this module)
+    return isinstance(view, RefusingInput) and view._refused_text != ""  # noqa: SLF001 (of this module)
 
 
 def finish_edit(view: ViewLike) -> None:
@@ -1624,7 +1624,7 @@ def finish_edit(view: ViewLike) -> None:
     """
     renderer = cast("View", view).renderer
     is_given_back = renderer is not None and renderer._end_text()  # noqa: SLF001 (its hook for this)
-    if isinstance(view, _RefusingInput):
+    if isinstance(view, RefusingInput):
         if is_given_back:
             view._unread_parts = frozenset()  # noqa: SLF001 (of this module)
         view._is_edited = False  # noqa: SLF001 (of this module)
@@ -1637,7 +1637,7 @@ def abandon_edit(view: object) -> None:
     It runs none of the app's code, as a page that loads must not: a value out of the limits shows
     its message at the form's next check. A text whose message shows stays, with it.
     """
-    if isinstance(view, _RefusingInput) and view._is_edited:  # noqa: SLF001 (of this module)
+    if isinstance(view, RefusingInput) and view._is_edited:  # noqa: SLF001 (of this module)
         view._is_edited = False  # noqa: SLF001 (same)
         if view._refused_text == "":  # noqa: SLF001 (same)
             view._unread_parts = frozenset()  # noqa: SLF001 (same)
@@ -1650,7 +1650,7 @@ def reset_refusals(root: View, *, shows: bool) -> None:
         view = views.popleft()
         views.extend(view.children_views)
         field: object = view  # mypy finds no view that is also this mixin
-        if isinstance(field, _RefusingInput):
+        if isinstance(field, RefusingInput):
             field._reset_refusal(shows=shows)  # noqa: SLF001 (of this module)
         renderer = view.renderer
         if renderer is not None:

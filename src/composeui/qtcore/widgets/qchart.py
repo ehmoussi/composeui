@@ -18,7 +18,8 @@ from typing_extensions import assert_never, override
 
 from composeui.core import chartimage
 from composeui.core._chartarea import area_outlines, line_parts, turns_back
-from composeui.core.chartcolors import OVERLAID_OPACITY, is_dashed, series_color
+from composeui.core.backend import series_color
+from composeui.core.chartcolors import OVERLAID_OPACITY, is_dashed
 from composeui.core.view import (
     Axis,
     BarMode,

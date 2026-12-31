@@ -15,7 +15,7 @@ from qtpy.QtWidgets import (
 )
 from typing_extensions import override
 
-from composeui.core._views.tables import split_pattern
+from composeui.core.backend import split_pattern
 from composeui.core.view import as_pattern
 from composeui.qtcore.theme import set_theme_style, theme_color
 from composeui.qtcore.widgets.qflowlayout import QFlowLayout

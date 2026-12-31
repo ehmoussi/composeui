@@ -9,9 +9,9 @@ from typing import TYPE_CHECKING, Any, ClassVar, Final, Literal, NamedTuple, Typ
 from markupsafe import Markup
 from typing_extensions import Protocol, override
 
-from composeui.core._views.files import is_within_roots, upload_summary, with_extension
+from composeui.core.backend import upload_summary, with_extension
 from composeui.core.renderer import ViewLike
-from composeui.core.view import CellKind
+from composeui.core.view import CellKind, is_within_roots
 from composeui.webcore._renderers.inputs import InputViewLike, _WebTextFieldRenderer
 from composeui.webcore.markup import Html
 from composeui.webcore.serverfiles import (
@@ -33,7 +33,8 @@ from composeui.webcore.webrenderer import (
 if TYPE_CHECKING:
     from collections.abc import Iterable, Mapping
 
-    from composeui.core.signal import Signal, SignalNoArgs
+    from composeui.core.backend import SignalNoArgs
+    from composeui.core.signal import Signal
     from composeui.core.view import UploadedFile
 
 

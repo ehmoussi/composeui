@@ -311,7 +311,7 @@ class RestoreWorkDialogView(DialogView):
 
 
 @define_view
-class _HoldingDialogView(DialogView):
+class HoldingDialogView(DialogView):
     """What the dialogs that hold a view share: it, then their checks' message and own buttons.
 
     The base of `BlankDialogView`, which has these buttons alone, and of `OkCancelDialogView`.
@@ -477,7 +477,7 @@ class _HoldingDialogView(DialogView):
 
 
 @define_view
-class OkCancelDialogView(_HoldingDialogView):
+class OkCancelDialogView(HoldingDialogView):
     """A modal showing a view above its buttons: Cancel, its own, then OK.
 
     The base of `ContentDialogView` and `TypedFormDialogView`. Its own buttons are its
@@ -633,7 +633,7 @@ class ContentDialogView(OkCancelDialogView, Generic[ContentT]):
 
 
 @define_view
-class BlankDialogView(_HoldingDialogView, Generic[ContentT]):
+class BlankDialogView(HoldingDialogView, Generic[ContentT]):
     """A modal holding a view, with only the buttons that the app declares, or none.
 
     Pass the view as ``content``, or give a subclass its typed ``content`` default. Its

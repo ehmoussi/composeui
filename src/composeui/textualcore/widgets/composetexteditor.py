@@ -12,7 +12,8 @@ from textual_fspicker import FileSave
 from typing_extensions import override
 
 from composeui.core._views.content import follow_match
-from composeui.core._views.inputs import HIGHLIGHT_COLORS, highlight_lines
+from composeui.core._views.inputs import HIGHLIGHT_COLORS
+from composeui.core.backend import highlight_lines
 from composeui.core.signal import Signal
 from composeui.core.view import find_in_lines
 from composeui.textualcore.widgets.composeenlarge import Enlargeable
@@ -25,7 +26,7 @@ if TYPE_CHECKING:
     from textual import events
     from textual.app import ComposeResult
 
-    from composeui.core._views.inputs import Lexer
+    from composeui.core.backend import Lexer
 
 #: a match of the search, then the current one: black on amber, as the console's
 _MATCH_STYLE = Style(color="black", bgcolor="#fde68a")

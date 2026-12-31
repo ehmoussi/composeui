@@ -27,7 +27,7 @@ if TYPE_CHECKING:
     from qtpy.QtCore import QPoint
     from qtpy.QtGui import QMouseEvent, QResizeEvent
 
-    from composeui.core._views.choices import ChoicesShown
+    from composeui.core.backend import ChoicesShown
 
 #: the rows, or the lines of boxes side by side, that a check list shows before it scrolls
 _MAX_ROWS = 10

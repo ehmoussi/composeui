@@ -15,8 +15,8 @@ from textual.widgets import Button
 from typing_extensions import override
 
 from composeui.core._views.inputs import ISO_DATE_FORMAT
-from composeui.core.renderer import GivenBackError
-from composeui.core.signal import Signal, SignalNoArgs
+from composeui.core.backend import GivenBackError, SignalNoArgs
+from composeui.core.signal import Signal
 from composeui.core.view import format_date, parse_date
 from composeui.textualcore.widgets.composeinput import ComposeInput
 
