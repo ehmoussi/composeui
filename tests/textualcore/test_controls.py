@@ -34,7 +34,7 @@ if TYPE_CHECKING:
     from textual.timer import Timer
 
 
-from tests.textualcore.support import _app_of, _field_widget
+from tests.textualcore.support import _app_of, _field_widget, _wait_until
 
 
 def _track_and_value(slider: ComposeSlider) -> tuple[str, str]:
@@ -157,10 +157,12 @@ async def test_a_decimal_slider_stops_on_exact_decimal_steps() -> None:
         assert _track_and_value(slider)[1] == "0.1"
 
         slider.focus()
+        # a slow runner takes the key after `press` returns
         await pilot.press("end")
+        await _wait_until(pilot, lambda: _track_and_value(slider)[1] == "0.3")
         assert (opacity.value, moves) == (0.3, [0.3])
-        assert _track_and_value(slider)[1] == "0.3"
         await pilot.press("home")
+        await _wait_until(pilot, lambda: _track_and_value(slider)[1] == "0.0")
         assert (opacity.value, moves, _track_and_value(slider)[1]) == (0.0, [0.3, 0.0], "0.0")
 
 
