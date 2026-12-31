@@ -577,7 +577,8 @@ the backend's:
   emits its own `clicked` signal, which is connected to the view's. The click and the callback
   run in the app's event loop. The label's `"text"` handler calls `Label.update`.
   `TextualWidgetRenderer.refresh_attribute` goes through `call_on_main_thread`, which calls the
-  handler directly on the app's own thread. A widget that is not mounted yet, for example on a
+  handler directly on the app's own thread, and blocks the messages of the widget's class while it
+  sets the value, as Qt's signals. A widget that is not mounted yet, for example on a
   screen that is not shown, gets its state when it is mounted (`_is_waiting_to_mount`).
 - **The web.** The button is a `<button>` element in the browser. htmx posts the click to the
   server, and `WebButtonRenderer.dispatch` emits the view's `clicked`. No widget lives between

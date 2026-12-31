@@ -141,6 +141,10 @@ backends' modules included, can change in any release without an entry here.
   result, such as one from millimeters to meters, now also changes a value that code sets already
   converted: give the field the value to convert. A study that opens keeps its values as they were
   saved. A field with an `on_setattr` of its own runs only that, as before.
+- **Breaking:** On Textual, a widget of an app or a package no longer posts the messages that its
+  class and its bases define, such as `Input.Changed`, while code sets a field of its view. The
+  view's callbacks run for the user's changes only, as on Qt. A widget that changed a part of itself
+  as it heard its own message must do so in the renderer's handler, or in a `watch_` method.
 - A view takes a long list of numbers or texts about 10 times faster, also as a study opens.
 - A study with a large table opens about a third faster, and one with a long list of numbers three
   times faster.

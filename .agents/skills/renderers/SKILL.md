@@ -54,11 +54,12 @@ that you change:
 - **Set the view from a widget's signal inside `stop_refresh()`.**
 - **A view's signals report the user's changes only.** A renderer shows a value set by code without
   the widget reporting it:
-  - Qt blocks the widget's signals in `refresh_attribute`, but not a child widget's, such as a date
-    field's line edit.
-  - Textual sets the value through a widget method: under `prevent(...)`, as
-    `ComposeInput.set_value` does, or by remembering the text set, as `ComposeTextArea.set_text`
-    does, so that the widget reports only another text.
+  - `refresh_attribute` blocks the widget's signals on Qt, and the messages that its class and its
+    bases define on Textual. Not for `is_enabled` and `is_visible` on Textual, nor on Qt for the
+    widget that the user is in: a field that the user must leave reports the end of the edit.
+  - It doesn't block a child widget's, such as a date field's line edit, nor a composeui `Signal`
+    of the widget. Block the child in the handler, or remember the text set, as
+    `ComposeTextArea.set_text` does.
 
 ## Qt
 
