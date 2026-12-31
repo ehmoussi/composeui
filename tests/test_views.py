@@ -14,7 +14,7 @@ import sys
 import threading
 from collections import defaultdict
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, ClassVar, cast
+from typing import TYPE_CHECKING, Any, ClassVar, Optional, cast
 
 import attrs
 import pytest
@@ -52,6 +52,7 @@ from composeui.core.view import (
     DownloadView,
     FilePathInputView,
     FileUploadView,
+    FloatInputView,
     FormFilePathInputView,
     FormInputView,
     FormParsedInputView,
@@ -1736,3 +1737,41 @@ def test_a_decimal_number_is_read_with_a_point_or_a_comma(text: str, number: flo
 def test_a_text_that_is_no_decimal_number_is_refused(text: str) -> None:
     with pytest.raises(ValueError, match="number"):
         parse_decimal(text)
+
+
+@define_view
+class _CountView(View):
+    count: int = attrs.field(default=0, converter=int, validator=_not_negative)
+
+
+def _rounded(value: Optional[float]) -> Optional[float]:
+    return None if value is None else round(value, 1)
+
+
+@define_view
+class _WidthView(FloatInputView):
+    value: Optional[float] = attrs.field(default=None, converter=_rounded)
+
+
+@define_view
+class _TotalView(View):
+    total: float = attrs.field(converter=lambda values: float(sum(values)))
+
+
+def test_a_converter_takes_an_array_and_one_new_in_a_subclass_runs_as_code_sets_the_field() -> None:
+    np = pytest.importorskip("numpy")
+    view = _TotalView(total=[])  # type: ignore[arg-type]
+    view.total = np.array([1.5, 2.5])
+    assert view.total == 4.0
+    width = _WidthView()
+    width.value = 1.26
+    assert width.value == 1.3
+
+
+def test_a_converter_runs_on_a_value_that_code_sets_before_the_validator() -> None:
+    view = _CountView()
+    view.count = "7"  # type: ignore[assignment]
+    assert view.count == 7
+    with pytest.raises(ValueError, match="negative"):
+        view.count = "-7"  # type: ignore[assignment]
+    assert view.count == 7

@@ -60,6 +60,7 @@ from composeui.core._views.base import (
     _retranslate,
     define_view,
     reset_refusals,
+    restore_field,
     view_fields,
 )
 from composeui.core._views.charts import ChartView
@@ -466,7 +467,7 @@ def _apply_state(view: View, data: dict[str, Any], initial: Optional[View] = Non
             if new_value is _MISSING:
                 # also a view that isn't an argument, such as the content of a dialog
                 if new_view is not None and (f.init or isinstance(current_field, View)):
-                    _apply_new(states, current_view, f.name, current_field, new_view)
+                    _apply_new(states, current_view, f, current_field, new_view)
             elif isinstance(current_field, View) and isinstance(new_value, dict):
                 child_view = None if new_view is None else getattr(new_view, f.name, None)
                 if type(child_view) is not type(current_field):
@@ -478,7 +479,7 @@ def _apply_state(view: View, data: dict[str, Any], initial: Optional[View] = Non
                     # such as a sort on a column the table no longer sorts, or a slider's
                     # value out of its limits, or the keys that a map no longer selects
                     value = current_view.loadable(f.name, value)
-                setattr(current_view, f.name, value)
+                restore_field(current_view, f, value)
 
 
 #: a field that a study's data lacks
@@ -514,21 +515,21 @@ def _apply_first(view: View, data: dict[str, Any], new_view: Optional[View]) -> 
 def _apply_new(
     states: deque[tuple[View, dict[str, Any], Optional[View]]],
     view: View,
-    name: str,
+    field: attrs.Attribute[Any],
     value: Any,
     new_view: View,
 ) -> None:
-    """Set the field `name` of `view`, which a study lacks, as `new_view`, a new study, has it.
+    """Set the `field` of `view`, which a study lacks, as `new_view`, a new study, has it.
 
     A view field goes on `states` with no data, to set its own study fields: the live view
     stays, with its renderer and connections.
     """
-    new_value = getattr(new_view, name)
+    new_value = getattr(new_view, field.name)
     if isinstance(value, View) or isinstance(new_value, View):
         if type(value) is type(new_value):
             states.append((value, {}, new_value))
         return
-    setattr(view, name, new_value)
+    restore_field(view, field, new_value)
 
 
 def _clear_messages(view: View) -> None:
@@ -604,7 +605,7 @@ def _load_session_fields(view: View, data: Mapping[str, Any], *, shown: bool) ->
             # resolved by `_session_fields`
             field_type = cast("type[Any]", f.type)
             with contextlib.suppress(*_BAD_STATE_ERRORS):
-                setattr(current, f.name, CONVERTER.structure(data[path], field_type))
+                restore_field(current, f, CONVERTER.structure(data[path], field_type))
 
 
 def shown_session_values(view: View) -> Callable[[], None]:
@@ -613,15 +614,15 @@ def shown_session_values(view: View) -> Callable[[], None]:
     With the values themselves, such as a text that follows the language, not copies.
     """
     values = [
-        (current, f.name, getattr(current, f.name))
+        (current, f, getattr(current, f.name))
         for _, current, f in _session_fields(view)
         if f.metadata.get(UI_TEXT, False)
     ]
 
     @batch()
     def restore() -> None:
-        for current, name, value in values:
-            setattr(current, name, value)
+        for current, field, value in values:
+            restore_field(current, field, value)
 
     return restore
 
@@ -701,7 +702,7 @@ def _reset_state(view: View, initial: View) -> None:
             if isinstance(current_field, View) and isinstance(initial_field, View):
                 states.append((current_field, initial_field))
             else:
-                setattr(current_view, f.name, initial_field)
+                restore_field(current_view, f, initial_field)
         if isinstance(current_view, ChoicesMixin) and isinstance(initial_view, ChoicesMixin):
             current_view.values = initial_view.values
             setattr(
