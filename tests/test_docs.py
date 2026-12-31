@@ -728,6 +728,8 @@ UNLISTED_TARGETS = {"format", "check_fix", "clean"}
 SKILL_FILES = sorted((ROOT / ".agents" / "skills").glob("**/*.md"))
 #: each session of an agent reads `AGENTS.md` whole: a rule that few tasks need goes in a skill
 AGENTS_MAX_LENGTH = 18_000
+#: an agent that loads a skill reads its `SKILL.md` whole, and a file beside it only when needed
+SKILL_MAX_LENGTH = 20_000
 
 
 def _without_fences(page: Path) -> str:
@@ -738,6 +740,16 @@ def _without_fences(page: Path) -> str:
 
 def test_agents_md_stays_short() -> None:
     assert len((ROOT / "AGENTS.md").read_text(encoding="utf-8")) <= AGENTS_MAX_LENGTH
+
+
+def test_each_skill_stays_short() -> None:
+    lengths = {
+        path.parent.name: len(path.read_text(encoding="utf-8"))
+        for path in SKILL_FILES
+        if path.name == "SKILL.md"
+    }
+    long = {name: length for name, length in lengths.items() if length > SKILL_MAX_LENGTH}
+    assert not long, "move a long table, or a part that few tasks need, to a file beside SKILL.md"
 
 
 def test_agents_md_says_when_to_load_each_skill() -> None:
