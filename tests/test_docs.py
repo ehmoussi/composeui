@@ -643,12 +643,12 @@ def test_the_examples_guide_lists_its_sections() -> None:
     assert listed == [(heading, _anchor(heading)) for heading in headings]
 
 
-#: the Markdown files of the repository: the documentation, and the skills of its agents
+#: the Markdown files of the repository: the documentation, and the files of its agents' skills
 MARKDOWN = sorted(
     {
         *ROOT.glob("*.md"),
         *(path for path in DOCS.rglob("*.md") if "_build" not in path.parts),
-        *(ROOT / ".agents" / "skills").glob("*/SKILL.md"),
+        *(ROOT / ".agents" / "skills").glob("*/*.md"),
         *(ROOT / "benchmarks").glob("*.md"),
     }
 )
