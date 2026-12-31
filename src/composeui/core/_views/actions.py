@@ -18,7 +18,9 @@ import attrs
 from typing_extensions import assert_never, override
 
 from composeui.core import study
+from composeui.core._json import UnsavableStateError
 from composeui.core._views.base import (
+    LOGGER,
     OMIT,
     UI_TEXT,
     LogType,
@@ -379,6 +381,9 @@ class FileMenu(Menu):
         """Save the study into `filepath`; a notification says why it can't."""
         try:
             study.save_study(main_view, model, filepath)
+        except UnsavableStateError as error:
+            LOGGER.error("The study can't be saved: %s", error)
+            main_view.notify(main_view.tr(study.UNSAVABLE_MESSAGE), LogType.ERROR)
         except OSError as error:  # e.g. its folder is gone, or the disk is full
             failed = main_view.tr("Can't save to {name}: {error}.")
             main_view.notify(failed.format(name=filepath.name, error=error), LogType.ERROR)

@@ -29,6 +29,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from composeui.core._files import hold_scratch, scratch_directory
+from composeui.core._json import write_json
 from composeui.core._views.base import made_signal
 from composeui.core._views.main import (
     _RELOADED_STATE,
@@ -332,7 +333,7 @@ def save_reloaded_state(
         # what the app shows starts as the code says too, e.g. a progress bar's `maximum`
         session["initial_views"] = session_data(initial)
     # Prepare the session first so a build or serialization error leaves the old save intact.
-    session_text = json.dumps(session)
+    session_text = write_json(session)
     save_study(main_view, model, directory / _STUDY_NAME)
     # the user's study is still the file they opened, not this scratch one, and its
     # changes are still unsaved
@@ -366,7 +367,7 @@ def load_reloaded_state(
     # filled: the two would differ with no edit, and the user's values be lost. For the
     # browser and user of `main_view`, which the web's request that opens it gives
     initial = main_view.build_initial_view() if isinstance(previous_code_state, dict) else None
-    code_state = {} if initial is None else json.loads(json.dumps(initial.state_data()))
+    code_state = {} if initial is None else json.loads(write_json(initial.state_data()))
     language = main_view.language
     # what the app shows as it starts, e.g. from `loaded`, in its language: back if the study
     # is dropped
@@ -379,7 +380,7 @@ def load_reloaded_state(
     views = views if isinstance(views, dict) else {}
     # before the study: `loaded` may show them again from data changed meanwhile
     # as JSON gives them, as the session's
-    code_views = {} if initial is None else json.loads(json.dumps(session_data(initial)))
+    code_views = {} if initial is None else json.loads(write_json(session_data(initial)))
     load_shown_session_data(
         main_view, _without_code_edits(views, session.get("initial_views"), code_views)
     )

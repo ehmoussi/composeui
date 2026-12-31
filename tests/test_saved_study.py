@@ -6,26 +6,40 @@ the same (`tests/test_shared_database.py`).
 
 from __future__ import annotations
 
+import json
 import logging
+import re
 import threading
-from typing import TYPE_CHECKING, Any, Callable, Optional
+from abc import ABC, abstractmethod
+from datetime import date
+from typing import TYPE_CHECKING, Any, Callable, NamedTuple, Optional, Protocol
 
+import attrs
+import pytest
+from attrs import Factory
 from hypothesis import example, given
 from hypothesis import strategies as st
 from typing_extensions import override
 
-from composeui.core.application import ModelApplication
+from composeui.core._views import main as main_module
+from composeui.core._views.base import CONVERTER
+from composeui.core.application import Application, ModelApplication
 from composeui.core.jobs import starting_study
 from composeui.core.model import Model
 from composeui.core.reactivity import reactive, set_value, start_reactions
+from composeui.core.study import UNSAVABLE_MESSAGE
 from composeui.core.view import (
+    OMIT,
     CheckBoxView,
     ComboBoxView,
     FloatInputView,
     InputView,
     LabelView,
     MainView,
+    RecordTableView,
+    SliderView,
     TableView,
+    VerticalView,
     child,
     define_view,
 )
@@ -33,8 +47,7 @@ from composeui.core.view import (
 if TYPE_CHECKING:
     # for typing only: `_OddView` needs a type that its field can't read at run time
     from decimal import Decimal  # noqa: TC004
-
-    import pytest
+    from pathlib import Path
 
 
 @define_view
@@ -254,3 +267,176 @@ def test_a_study_that_can_t_be_read_counts_as_changed_and_lets_the_callback_go_o
         "Reading the study before a change failed: it counts as changed"
     ]
     assert main_view.has_unsaved_changes()
+
+
+@define_view
+class _DayView(VerticalView):
+    day: Optional[date] = None
+
+
+@define_view
+class _ChoiceMainView(MainView):
+    start: _DayView = child(_DayView)
+    best: SliderView = child(SliderView)
+    tags: Any = None
+    day: Optional[date] = None
+
+
+def test_a_number_of_numpy_saves_and_opens_as_python_s(tmp_path: Path) -> None:
+    np = pytest.importorskip("numpy")
+    main_view = _ChoiceMainView()
+    main_view._mark_saved()  # noqa: SLF001 (as the app's start does)
+    main_view.best.value = np.argmax([1, 5, 2])
+    assert main_view.has_unsaved_changes()
+
+    main_view.save_state(tmp_path / "study")
+    opened = _ChoiceMainView()
+    opened.load_state(tmp_path / "study")
+    assert (opened.best.value, type(opened.best.value)) == (1, int)
+
+
+def test_a_study_that_can_t_be_saved_counts_as_changed_and_keeps_its_file(tmp_path: Path) -> None:
+    main_view = _ChoiceMainView()
+    main_view.save_state(tmp_path / "study")
+    before = (tmp_path / "study").read_bytes()
+    main_view._mark_saved()  # noqa: SLF001 (as Save does)
+
+    main_view.tags = b"ab"
+    assert main_view.has_unsaved_changes()
+    with pytest.raises(TypeError, match=r"^tags can't be saved: bytes isn't"):
+        main_view.save_state(tmp_path / "study")
+    assert (tmp_path / "study").read_bytes() == before
+    assert [file.name for file in tmp_path.iterdir()] == ["study"]
+
+
+@pytest.mark.parametrize(
+    ("name", "value"), [("day", "2026-12-31"), ("tags", {(1, 2): 3}), ("start.day", "2027")]
+)
+def test_a_value_that_the_study_s_converter_refuses_is_named(
+    tmp_path: Path, name: str, value: Any
+) -> None:
+    main_view = _ChoiceMainView()
+    main_view._mark_saved()  # noqa: SLF001 (as the app's start does)
+    view = main_view.start if name == "start.day" else main_view
+    setattr(view, name.rpartition(".")[2], value)
+    assert main_view.has_unsaved_changes()
+    with pytest.raises(TypeError, match=rf"^{re.escape(name)} can't be saved: "):
+        main_view.save_state(tmp_path / "study")
+
+
+def test_a_failure_of_the_app_s_own_state_data_is_told_as_the_study_s(tmp_path: Path) -> None:
+    class _OwnStateMainView(MainView):
+        @override
+        def state_data(self) -> Any:
+            msg = "no license"
+            raise ValueError(msg)
+
+    with pytest.raises(TypeError, match=r"^the study can't be saved: no license"):
+        _OwnStateMainView().save_state(tmp_path / "study")
+
+
+def test_save_tells_the_user_simply_and_the_log_which_field_can_t_be_saved(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    main_view = Application(build_main_view=_ChoiceMainView).main_view
+    main_view.state_filepath = tmp_path / "study"
+    main_view.tags = b"a"
+    saved: list[bool] = []
+    main_view.saved.connect(lambda: saved.append(True))
+    main_view.file_menu.save.triggered.emit()
+    assert main_view.notification.message == UNSAVABLE_MESSAGE
+    assert "tags can't be saved: bytes isn't a type of JSON" in caplog.text
+    assert saved == []
+    assert not (tmp_path / "study").exists()
+
+
+@attrs.frozen
+class _Tag:
+    name: str
+
+
+@define_view
+class _SetsMainView(MainView):
+    names: set[str] = Factory(set)
+    tags: frozenset[_Tag] = frozenset()
+    anything: Any = None
+
+
+def test_a_set_is_saved_as_a_list_and_opens_as_its_field_s_type(tmp_path: Path) -> None:
+    main_view = _SetsMainView(names={"b", "a", "c"}, tags=frozenset({_Tag("x")}), anything={9, 10})
+    main_view.save_state(tmp_path / "study")
+    views = json.loads((tmp_path / "study").read_text())["views"]
+    assert (views["names"], views["anything"]) == (["a", "b", "c"], [10, 9])
+    opened = _SetsMainView()
+    opened.load_state(tmp_path / "study")
+    assert (opened.names, opened.tags) == (main_view.names, main_view.tags)
+
+    opened._mark_saved()  # noqa: SLF001 (as Open does)
+    opened.names = {"c", "b", "a"}  # the same, in the order of another set
+    assert not opened.has_unsaved_changes()
+
+
+class _Plain:
+    pass
+
+
+class _Shape(ABC):
+    @abstractmethod
+    def area(self) -> float: ...
+
+
+class _Point(NamedTuple):
+    x: float
+
+
+class _Named(Protocol):
+    name: str
+
+
+@define_view
+class _HeldView(VerticalView):
+    data: Optional[bytes] = None
+    parts: dict[str, list[_Plain]] = Factory(dict)
+    compute: Optional[Callable[[bytes], int]] = None
+    kind: Optional[type[int]] = None
+    cache: Optional[bytes] = attrs.field(default=None, metadata={OMIT: True})
+    shape: Optional[_Shape] = None
+    named: Optional[_Named] = None
+    thing: Optional[object] = None
+    points: list[_Point] = Factory(list)
+    tag: Optional[_Tag] = None
+    rows: RecordTableView[_Tag] = child(RecordTableView[_Tag])
+
+
+@define_view
+class _HeldMainView(MainView):
+    held: _HeldView = child(_HeldView)
+
+
+def test_the_start_warns_once_of_each_field_whose_type_a_study_can_t_hold(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    monkeypatch.setattr(main_module, "_WARNED", set())
+    for _ in range(2):  # as an app's start does, which keeps the hook
+        CONVERTER.get_unstructure_hook(_HeldMainView, cache_result=False)
+    warned = [record.getMessage().partition(", which")[0] for record in caplog.records]
+    assert warned == [
+        "_HeldView.data can hold a bytes",
+        "_HeldView.parts can hold a _Plain",
+        "_HeldView.compute can hold a Callable",
+        "_HeldView.kind can hold a type",
+    ]
+
+
+def test_an_app_that_starts_with_a_value_a_study_can_t_hold_warns_and_counts_as_changed(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    monkeypatch.setattr(main_module, "_WARNED", set())
+    for _ in range(2):  # as two sessions of the web
+        main_view = _ChoiceMainView(tags=b"a")
+        main_view._mark_saved()  # noqa: SLF001 (as the app's start does)
+        assert main_view.has_unsaved_changes()
+    assert [record.getMessage() for record in caplog.records] == [
+        "The study of _ChoiceMainView can't be saved:"
+        " tags can't be saved: bytes isn't a type of JSON"
+    ]

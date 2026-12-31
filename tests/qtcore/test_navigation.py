@@ -9,7 +9,7 @@ import subprocess
 import sys
 import textwrap
 import threading
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import pytest
 from qtpy.QtCore import QEvent, QEventLoop, QObject, Qt, QTimer
@@ -409,6 +409,31 @@ def test_closing_the_window_asks_before_it_discards_unsaved_changes(qtbot: QtBot
     assert window.isVisible()
 
     window.close()
+    _shown_buttons(box)["Discard"].click()
+    qtbot.waitUntil(lambda: not window.isVisible())
+
+
+@define_view
+class _TagsMainView(MainView):
+    extension = ".study"
+    tags: Any = None
+
+
+def test_closing_the_window_asks_about_a_study_that_can_t_be_saved(qtbot: QtBot) -> None:
+    view = _TagsMainView()
+    view.render(RendererType.QT)
+    window = _qt_widget(view)
+    qtbot.addWidget(window)
+    window.show()
+    qtbot.waitExposed(window)
+    view._mark_saved()  # noqa: SLF001 (as the app's start does)
+    view.tags = b"a"  # which no study holds
+
+    window.close()  # as its title bar's button does
+    box = _qt_widget(view.discard_changes)
+    assert isinstance(box, QMessageBox)
+    assert box.isVisible()
+    assert window.isVisible()
     _shown_buttons(box)["Discard"].click()
     qtbot.waitUntil(lambda: not window.isVisible())
 

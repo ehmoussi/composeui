@@ -888,8 +888,8 @@ def test_a_cell_s_script_gets_numpy_s_values() -> None:
     np = pytest.importorskip("numpy")
     assert cell_json(np.int64(3)) == "3"
     assert cell_json({"values": np.array([1.5, np.nan])}) == '{"values":[1.5,null]}'
-    with pytest.raises(TypeError, match="set is not JSON serializable"):
-        cell_json({"values": {1}})
+    with pytest.raises(TypeError, match="bytes is not JSON serializable"):
+        cell_json({"values": b"1"})
 
 
 def test_a_cell_shows_its_text_until_the_app_agrees_to_what_its_script_needs(

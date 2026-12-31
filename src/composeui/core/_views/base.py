@@ -16,6 +16,7 @@ import threading
 import weakref
 from collections import deque
 from collections.abc import Callable, Sequence
+from collections.abc import Set as AbstractSet
 from typing import (
     TYPE_CHECKING,
     Any,
@@ -27,6 +28,8 @@ from typing import (
     TypeVar,
     Union,
     cast,
+    get_args,
+    get_origin,
     overload,
 )
 
@@ -41,6 +44,13 @@ from typing_extensions import (
     override,
 )
 
+from composeui.core._json import (
+    is_array_type,
+    is_number_array,
+    is_numpy_number_type,
+    list_of_set,
+    plain_number,
+)
 from composeui.core.jobs import Jobs, Task, _check_main_thread
 from composeui.core.model import Model, RefusedError
 from composeui.core.reactivity import (
@@ -89,7 +99,7 @@ _STREAM_HANDLER.setFormatter(logging.Formatter("%(asctime)s: %(message)s", "%Y-%
 LOGGER.addHandler(_STREAM_HANDLER)
 
 
-CONVERTER = cattrs.Converter()
+CONVERTER = cattrs.Converter(unstruct_collection_overrides={AbstractSet: list_of_set})
 
 _OMITTED_TYPES = (Signal, Renderer, RendererContainer, threading.Timer)
 #: Field metadata key for fields that must skip (de)serialization but aren't one of
@@ -1591,6 +1601,49 @@ def _structure_decimal(value: Any, _type: type) -> decimal.Decimal:
         raise ValueError(msg) from error
 
 
+def _structure_numpy_number(value: Any, tp: Any) -> Any:
+    number = plain_number(value)
+    plain = value if number is None else number
+    if not isinstance(plain, (int, float)):
+        msg = f"{value!r} isn't a number"
+        raise TypeError(msg)
+    # a type of several sizes, such as `np.integer`, makes no number
+    return plain if tp.__name__ in _NUMPY_NUMBER_FAMILIES else tp(plain)
+
+
+_NUMPY_NUMBER_FAMILIES = ("integer", "signedinteger", "unsignedinteger", "floating")
+
+
+def _unstructure_array(value: Any) -> Any:
+    """Copy an array of numbers, which the app can change while the autosave writes it."""
+    if is_number_array(value):
+        return value.copy()
+    # of texts or of Python's objects; the JSON refuses the others, e.g. dates
+    return value.tolist() if value.dtype.kind in ("U", "O") else value
+
+
+def _is_array_field(tp: Any) -> bool:
+    origin = get_origin(tp)
+    return is_array_type(tp if origin is None else origin)
+
+
+def _structure_array(value: Any, tp: Any) -> Any:
+    import numpy as np  # noqa: PLC0415 (slow to load, and loaded already: the field's type is its)
+
+    if not isinstance(value, (list, np.ndarray)):
+        msg = f"{value!r} isn't an array"
+        raise TypeError(msg)
+    # `np.ndarray[Any, np.dtype[np.float32]]`, which is `NDArray[np.float32]`
+    of = get_args(get_args(tp)[1]) if len(get_args(tp)) > 1 else ()
+    is_sized = len(of) > 0 and isinstance(of[0], type) and issubclass(of[0], np.generic)
+    is_sized = is_sized and of[0].__name__ not in (*_NUMPY_NUMBER_FAMILIES, "generic", "number")
+    return np.array(value, dtype=of[0] if is_sized else None)
+
+
+# before the hooks by type: cattrs asks the last one registered first
+CONVERTER.register_structure_hook_func(is_numpy_number_type, _structure_numpy_number)
+CONVERTER.register_unstructure_hook_func(is_array_type, _unstructure_array)
+CONVERTER.register_structure_hook_func(_is_array_field, _structure_array)
 # registered with their type: cattrs can't read a postponed annotation on 3.9
 CONVERTER.register_unstructure_hook(datetime.date, _unstructure_date)
 CONVERTER.register_structure_hook(datetime.date, _structure_date)

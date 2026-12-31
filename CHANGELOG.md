@@ -192,6 +192,14 @@ backends' modules included, can change in any release without an entry here.
 
 - A study saves a view that a class makes itself, in a field with `init=False`. Before, Save left it
   out, and Open kept the values of the study before.
+- A study saves NumPy's numbers, such as the `int64` that `argmax` gives, NumPy's arrays of numbers
+  or texts, and a `set`. Each one opens as the type of its field. Before, Save raised `TypeError`,
+  and on Qt the window closed without asking about the unsaved changes.
+- As it starts, an app logs a warning for each field that can hold a value that a study can't, such
+  as a dataframe. While a field holds one, Save and the autosave tell the user in a short
+  notification, the log names the field, and New, Open and Exit ask before they discard the changes.
+  Before, the error named no field, on Qt the window closed without asking, and on Textual the
+  autosave could stop the app.
 - `CheckBoxView.shows` and `Task.disables` set their views again once the app puts back a view that
   it took out of the window. Before, these views no longer followed the box or the condition.
 - On Textual, the reactive methods run for a change that the user makes in a dialog, or in another

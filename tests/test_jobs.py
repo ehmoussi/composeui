@@ -11,7 +11,7 @@ import sys
 import threading
 import time
 import weakref
-from typing import TYPE_CHECKING, ClassVar, Union, cast
+from typing import TYPE_CHECKING, Any, ClassVar, Union, cast
 
 import attrs
 import pytest
@@ -1297,6 +1297,18 @@ def test_a_result_that_comes_during_the_question_is_not_lost_without_asking(
     calculation.discard_changes.accept()
     assert calculation.result.text == ""
     assert not calculation.has_unsaved_changes()
+
+
+def test_a_result_is_asked_about_in_a_study_that_can_t_be_saved(
+    calculation: _CalculationView,
+) -> None:
+    calculation.note.text = cast("Any", b"a")  # which no study holds
+    calculation.file_menu.new.triggered.emit()
+    calculation.release.set()
+    calculation.jobs.wait()  # it ends during the question
+    calculation.stop_run.accept()
+    assert calculation.discard_changes.is_visible
+    assert calculation.result.text == "12 MPa"
 
 
 def test_a_result_is_not_lost_when_its_task_runs_again_during_the_question(
