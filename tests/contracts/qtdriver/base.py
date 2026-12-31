@@ -6,7 +6,7 @@ import re
 from contextlib import asynccontextmanager
 from typing import TYPE_CHECKING, Literal, Optional, TypeVar
 
-from qtpy.QtCore import QCoreApplication
+from qtpy.QtCore import QCoreApplication, QEvent
 from qtpy.QtWidgets import (
     QApplication,
     QLabel,
@@ -58,6 +58,8 @@ class QtBase:
     async def by_code(self) -> AsyncGenerator[None, None]:
         yield
         QCoreApplication.processEvents()
+        # what `deleteLater` deletes: the app's own event loop does it too, `processEvents` doesn't
+        QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
 
     async def wait_until(self, condition: Callable[[], bool]) -> None:
         self._qtbot.waitUntil(condition, timeout=10_000)
