@@ -4,7 +4,7 @@ These pages show how to use each widget:
 
 - [Basic widgets](widgets/basic-widgets.md): labels, buttons, progress bars, expanders, and trees
 - [Text, number, and date fields](widgets/text-number-and-date-fields.md):
-  long texts, numbers, dates, and sliders
+  long texts, passwords, numbers, dates, and sliders
 - [Choices](widgets/choices.md): switches, drop-down lists with a search, and several choices
 - [Text editor and console](widgets/text-editor-and-console.md):
   the text of a file, and the output of a process

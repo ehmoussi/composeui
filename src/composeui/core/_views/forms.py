@@ -54,6 +54,7 @@ from composeui.core._views.inputs import (
     InputMixin,
     IntInputMixin,
     ParsedInputMixin,
+    PasswordInputMixin,
     TextAreaMixin,
     TParsed,
 )
@@ -190,6 +191,13 @@ class FormInputView(FormRowView, InputMixin):
     """A form row with a field for one line of text."""
 
     _field_renderer_key = "input"
+
+
+@define_view
+class FormPasswordInputView(FormRowView, PasswordInputMixin):
+    """A form row with a field that hides the text typed, and a button that shows it."""
+
+    _field_renderer_key = "password_input"
 
 
 @define_view

@@ -446,6 +446,8 @@ def _apply_state(view: View, data: dict[str, Any], initial: Optional[View] = Non
         current_cls = cast("type[AttrsInstance]", type(current_view))
         attrs.resolve_types(current_cls)
         choice = _choice_field(current_view)
+        if new_view is not None:
+            current_view._start_again(new_view)  # noqa: SLF001 (View's hook for this)
         new_data = _apply_first(current_view, new_data, new_view)
         names = _state_names(current_cls)
         for f in attrs.fields(current_cls):
@@ -677,6 +679,7 @@ def _reset_state(view: View, initial: View) -> None:
     states: deque[tuple[View, View]] = deque([(view, initial)])
     while len(states) > 0:
         current_view, initial_view = states.popleft()
+        current_view._start_again(initial_view)  # noqa: SLF001 (View's hook for this)
         current_cls = cast("type[AttrsInstance]", type(current_view))
         attrs.resolve_types(current_cls)
         choice = _choice_field(current_view)

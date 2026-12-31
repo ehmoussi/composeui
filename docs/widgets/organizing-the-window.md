@@ -236,7 +236,7 @@ becomes `/events?kind=volcano&table.sort=-1`.
   address can't have the same key. The app raises `ValueError` for a wrong key as it starts, or as
   the first page loads on the web.
 - **The views that it takes.** A field of one line, a number, a date, a choice, a check box, a
-  slider, tabs, and a table. Another view, or a file path, raises `TypeError` then too.
+  slider, tabs, and a table. Another view, a file path, or a password raises `TypeError` then too.
 - **The values.** A choice is a text, a number or a date itself, or the name of an enum member, so
   the address works in another language. Several choices have a comma between them, and `*` is all
   of them. A comma inside a choice is written `\,`. A choice of another type is its position in

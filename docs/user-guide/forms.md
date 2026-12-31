@@ -42,6 +42,7 @@ The fields:
 | Field | Its value | What the user does |
 | --- | --- | --- |
 | `InputView` | `text` | Types a line of text |
+| `PasswordInputView` | `text`, which no study holds (see [Password](../widgets/text-number-and-date-fields.md#password)) | Types a text that dots replace |
 | `TextAreaView` | `text`, with its lines (see [Text area](../widgets/text-number-and-date-fields.md#text-area)) | Types several lines of text |
 | `FloatInputView` | `value`, a `float` or `None`, from `minimum` to `maximum`, with `decimals` and a [`unit`](#a-numbers-unit) (see [Decimal numbers](#decimal-numbers)) | Types a decimal number |
 | `IntInputView` | `value`, an `int` or `None`, with a [`unit`](#a-numbers-unit) (see [Integer input](../widgets/text-number-and-date-fields.md#integer-input)) | Types a whole number |

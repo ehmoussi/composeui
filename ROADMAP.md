@@ -161,8 +161,6 @@ sees. `composeui.core` depends on no LLM library: the app connects the model tha
   or in a list, such as recent files.
 - **Optional fields and durations** (Next). A field enabled by a check box beside it, whose value
   is `None` while unchecked, and a duration field that reads "1d 2h 30m".
-- **A password field** (Next). A field that hides the text typed, for a token, a key or a
-  password, with a button that shows it. Its text is never saved with the state.
 - **Time and date-time fields** (Next). A field for a time of day, and one for a date with its
   time, beside `DateInputView`, to filter logs or results by instant.
 - **Field widths and a compact density** (Next). Widths that follow a field's kind, and a

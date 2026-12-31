@@ -77,6 +77,36 @@ class InputView(InputMixin, View):
 
 
 @define_view
+class PasswordInputMixin(InputMixin, View):
+    """The fields of a field that hides its text: its `text`, its signals, and the texts it shows.
+
+    A study never holds the text. The view's `repr` and the log of the signals leave it out.
+    """
+
+    _hides_text = True
+
+    # properties
+    text: str = attrs.field(default="", repr=False, metadata={OMIT: True})
+    #: what the button that shows the text says, or its tooltip
+    show_text: str = attrs.field(default=T("Show"), metadata={UI_TEXT: True})
+    #: what the button says while the text shows
+    hide_text: str = attrs.field(default=T("Hide"), metadata={UI_TEXT: True})
+    #: the placeholder on the web while the app holds a text that the page doesn't show
+    entered_text: str = attrs.field(default=T("Already entered"), metadata={UI_TEXT: True})
+
+    @override
+    def _start_again(self, new_view: View) -> None:
+        self.text = cast("PasswordInputMixin", new_view).text
+
+
+@define_view
+class PasswordInputView(PasswordInputMixin):
+    """A field that hides the text typed, for example a password, with a button that shows it."""
+
+    _renderer_key = "password_input"
+
+
+@define_view
 class TextAreaMixin(_InputView):
     """The fields of a field for several lines of text: its `text` and its signals."""
 

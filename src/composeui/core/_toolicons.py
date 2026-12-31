@@ -1,4 +1,4 @@
-"""The icons of a chart's toolbar, drawn alike by Qt and the web."""
+"""The icons of a chart's toolbar and of a password's button, drawn alike by Qt and the web."""
 
 from __future__ import annotations
 
@@ -20,3 +20,9 @@ TOOL_ICONS: Final = {
         '<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>'
     ),
 }
+
+#: what draws a password's button, as `TOOL_ICONS`: the text hidden, then shown
+SHOW_ICON: Final = (
+    '<path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/>'
+)
+HIDE_ICON: Final = SHOW_ICON + '<path d="m3 3 18 18"/>'

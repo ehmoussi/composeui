@@ -84,6 +84,7 @@ from composeui.textualcore._renderers.inputs import (
     TextualFloatInputRenderer,
     TextualInputRenderer,
     TextualIntInputRenderer,
+    TextualPasswordInputRenderer,
     TextualTextAreaRenderer,
     TextualTextEditorRenderer,
 )
@@ -136,6 +137,7 @@ RENDERERS: dict[str, Callable[[Any], Renderer[Any, Any]]] = {
     "group_form": TextualGroupFormRenderer,
     "horizontal": TextualHorizontalRenderer,
     "input": TextualInputRenderer,
+    "password_input": TextualPasswordInputRenderer,
     "label": TextualLabelRenderer,
     "list": TextualListRenderer,
     "log": TextualLogRenderer,

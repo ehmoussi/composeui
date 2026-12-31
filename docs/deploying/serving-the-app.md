@@ -63,7 +63,8 @@ them can survive a restart of the server.
   A link that downloads, such as a table's CSV or a chart's image, fails until the page reloads. The
   session keeps what a study keeps. It also keeps its study file, its language, the uploads of its
   path fields and upload views, the text of its consoles, and the `SESSION` fields (see
-  [What a session keeps](../user-guide/saving-and-loading-state.md#what-a-session-keeps)). What a
+  [What a session keeps](../user-guide/saving-and-loading-state.md#what-a-session-keeps)). It leaves
+  out the text of a [password field](../widgets/text-number-and-date-fields.md#password). What a
   callback set and a study doesn't hold, such as a label's text, an image or a table's
   `cell_styles`, comes back only if the app gives it again on `loaded`, or on `session_restored` for
   what depends on the `SESSION` fields. Sessions on disk don't count in `max_sessions`. At most 10

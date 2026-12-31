@@ -735,6 +735,7 @@ def _inherit_redeclared(cls: type, fields: list[Any]) -> list[Any]:
             field = field.evolve(  # noqa: PLW2901 (the field, replaced by its changed copy)
                 validator=validator,
                 converter=base.converter if field.converter is None else field.converter,
+                repr=base.repr and field.repr,  # a password's text stays out
                 on_setattr=base.on_setattr if field.on_setattr is None else field.on_setattr,
                 metadata={**metadata, **field.metadata},
             )
@@ -1031,6 +1032,8 @@ class View:
     #: key of this view's renderer in the backend's ``RENDERERS`` mapping
     #: (see `composeui.core.registry`); concrete views set it
     _renderer_key: ClassVar[Optional[str]] = None
+    #: whether a log leaves out what its signals carry, such as a password
+    _hides_text: ClassVar[bool] = False
     #: the key of the view that this class's own script or renderers replace, if any; set by each
     #: class that gives one, and by no other
     _replaced_key: ClassVar[Optional[str]]
@@ -1236,6 +1239,12 @@ class View:
 
     def _show_view(self, child: View) -> None:
         """Show `child`, one of its views, e.g. its tab: already shown by default."""
+
+    def _start_again(self, new_view: View) -> None:
+        """Set what no study holds, but New and Open start again, as `new_view` has it.
+
+        `new_view` is the same view of a new study. E.g. a password.
+        """
 
     def _session_content(self) -> object:
         """Get what the view shows that a session keeps beside its `SESSION` fields, as JSON.

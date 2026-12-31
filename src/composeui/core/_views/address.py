@@ -32,6 +32,7 @@ from composeui.core._views.inputs import (
     FloatInputMixin,
     InputMixin,
     IntInputMixin,
+    PasswordInputMixin,
     parse_decimal,
 )
 from composeui.core._views.navigation import TAB_QUERY, Router, shown_routers
@@ -389,11 +390,12 @@ def _check_view(owner: View, key: str, view: object) -> None:
             f" and isn't {TAB_QUERY!r}, which the web's addresses take."
         )
         raise ValueError(msg)
-    # a path names a file of the user's computer or of the server
-    if not isinstance(view, _ADDRESSED) or isinstance(view, PathInputMixin):
+    # a path names a file of the user's computer or of the server. The browser's history, a copied
+    # link and a proxy's log hold an address, so no password
+    if not isinstance(view, _ADDRESSED) or isinstance(view, (PathInputMixin, PasswordInputMixin)):
         msg = (
             f"{where} gives {type(view).__name__} for {key!r}: an address holds only fields of"
-            " one line, dates, choices, check boxes, sliders, tabs and tables."
+            " one line (but no password), dates, choices, check boxes, sliders, tabs and tables."
         )
         raise TypeError(msg)
 

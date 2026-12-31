@@ -40,7 +40,7 @@
 
 - [Widgets](https://ehmoussi.github.io/composeui/widgets.html): the catalog of every view that a backend renders, with screenshots, and the list of these pages
 - [Basic widgets](https://ehmoussi.github.io/composeui/widgets/basic-widgets.html): labels with a role, buttons with an icon or not, progress bars, expanders, and trees with a search
-- [Text, number, and date fields](https://ehmoussi.github.io/composeui/widgets/text-number-and-date-fields.html): text areas, integer inputs, inputs in the app's own format, dates and date ranges, sliders and range sliders
+- [Text, number, and date fields](https://ehmoussi.github.io/composeui/widgets/text-number-and-date-fields.html): text areas, passwords, integer inputs, inputs in the app's own format, dates and date ranges, sliders and range sliders
 - [Choices](https://ehmoussi.github.io/composeui/widgets/choices.html): switches, drop-down lists with a search, check lists and multi-comboboxes of several values
 - [Text editor and console](https://ehmoussi.github.io/composeui/widgets/text-editor-and-console.html): a text editor for a file with its syntax colored, and a console of a process's output, with its colors, a search and a filter of its lines
 - [File and folder paths](https://ehmoussi.github.io/composeui/widgets/file-and-folder-paths.html): fields for the path of a file to read, of a folder, or of a file to write, files on the server (`server_roots`), and relative paths

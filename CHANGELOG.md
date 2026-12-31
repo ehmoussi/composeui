@@ -14,6 +14,10 @@ backends' modules included, can change in any release without an entry here.
 - With `SelectionMode.MULTIPLE`, Shift+click selects the rows of a table from the row clicked last,
   on Qt, Textual and the web. Shift+Space does the same by key. Before, only a `SourceTableView` on
   Qt and Textual did.
+- `PasswordInputView`, and `FormPasswordInputView` in a form, take a password or a token: dots
+  replace the text, and a button shows it. A study never holds the text. On the web, the server
+  never sends it to the page: after a reload, the field says "Already entered". See
+  [Password](https://ehmoussi.github.io/composeui/widgets/text-number-and-date-fields.html#password).
 - The `invalid_text` of a form row replaces the message of a number, date or parsed field that
   refuses its value, such as `invalid_text="From {minimum} to {maximum} fins"`.
 - A page can hold a `Router`: its pages have routes such as `results/charts`, and on the web

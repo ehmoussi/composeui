@@ -51,6 +51,7 @@ from tests.deck import DECK_HEIGHT, EXPORT, DeckMainView, SizedDeckMainView
 from tests.hours import HoursMainView
 from tests.leftpages import LeftPagesMainView
 from tests.memory import MemoryMainView, memory_mb, memory_text
+from tests.passwords import ServerMainView
 from tests.ranges import FIRST_DAY, LAST_DAY, RangesMainView
 from tests.webcore.support import (
     _Browser,
@@ -67,6 +68,7 @@ from tests.webcore.support import (
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator
+    from pathlib import Path
 
     from starlette.testclient import TestClient
 
@@ -751,3 +753,99 @@ def test_a_page_loaded_while_a_field_refuses_its_text_shows_it_with_its_message(
 
     assert _element(page, _field_id(fins)).attributes["value"] == "-"
     assert _element(page, _widget_id(_part(fins, "log"))).text == "Not a whole number"
+
+
+def test_the_page_never_gets_a_password_and_says_that_the_app_has_one() -> None:
+    main_view = ServerMainView()
+    token = main_view.form.token
+    token.placeholder = "hf_..."
+    with _Browser(
+        WebApplication(build_main_view=lambda: main_view).create_starlette_app()
+    ) as browser:
+        page = browser.get("/").text
+        field_id = f"{_field_id(token)}-field"
+        field = _element(page, field_id).attributes
+        assert field["placeholder"] == "hf_..."
+        # nothing the browser would send to a spelling service, nor a password it saved for another
+        assert (field["spellcheck"], field["autocomplete"]) == ("false", "new-password")
+        assert f'for="{field_id}"' in page
+        route = f"/_composeui/widget/{_field_id(token)}"
+        answers = [
+            browser.post(route, data={"event": event, "value": "hf_secret"})
+            for event in ("input", "change")
+        ]
+        assert token.text == "hf_secret"
+        answers.append(browser.get("/"))
+        # the row, drawn again in an answer
+        study = main_view.form.study
+        study.text_edited.connect(lambda text: setattr(token, "log_message", f"Refused: {text}"))
+        study_route = f"/_composeui/widget/{_field_id(study)}"
+        answers.append(browser.post(study_route, data={"event": "input", "value": "beam"}))
+        assert "Refused: beam" in answers[-1].text
+        for path in (route, "/_composeui/jobs", "/_composeui/state"):
+            answers.append(browser.get(path))
+            assert answers[-1].is_success
+        main_view.set_language("fr")
+        token.text = "hf_secret_2"
+        answers.append(browser.get("/"))
+
+        sent = [f"{answer.url} {answer.headers} {answer.content!r}" for answer in answers]
+        assert [answer for answer in sent if "hf_secret" in answer] == []
+        placeholders = [
+            _element(answer.text, field_id).attributes["placeholder"]
+            for answer in (answers[2], answers[-1])
+        ]
+        assert placeholders == ["Already entered", "Déjà saisi"]
+
+
+def test_a_password_field_is_marked_invalid_and_is_disabled_with_its_button() -> None:
+    main_view = ServerMainView()
+    token = main_view.form.token
+    session = WebSession(main_view)
+    token.log_message = "Refused"
+    token.is_enabled = False
+    page = session.page_html()
+    field = _element(page, f"{_field_id(token)}-field").attributes
+    assert (field["aria-invalid"], "disabled" in field) == ("true", True)
+    frame = page[page.index(f'id="{_field_id(token)}"') :]
+    assert " disabled>" in frame[frame.index("<button") : frame.index("</button>")]
+
+
+def test_a_session_saved_on_disk_leaves_a_password_out(tmp_path: Path) -> None:
+    main_view = ServerMainView()
+    main_view.form.study.text = "beam"
+    main_view.form.token.text = "hf_secret"
+    WebSession(main_view).save_to(tmp_path)
+    saved = b"".join(path.read_bytes() for path in tmp_path.rglob("*") if path.is_file())
+    assert (b"beam" in saved, b"hf_secret" in saved) == (True, False)
+
+
+def test_a_password_field_left_without_typing_keeps_the_app_s_text() -> None:
+    main_view = ServerMainView()
+    session = WebSession(main_view)
+    token = main_view.form.token
+    token.text = "hf_secret"
+    session.page_html()
+
+    session.handle_event(_field_id(token), "change", {})  # the page posts no text it doesn't have
+    assert token.text == "hf_secret"
+    session.handle_event(_field_id(token), "change", {"value": ""})  # emptied by the user
+    assert token.text == ""
+
+
+def test_only_another_password_set_by_the_app_replaces_the_one_typed_in_the_page() -> None:
+    main_view = ServerMainView()
+    session = WebSession(main_view)
+    token = main_view.form.token
+
+    def version() -> str | None:
+        return _element(session.page_html(), f"{_field_id(token)}-field").attributes[
+            "data-text-version"
+        ]
+
+    before = version()
+    token.text_edited.connect(lambda text: setattr(token, "text", text.strip()))
+    session.handle_event(_field_id(token), "input", {"value": "hf_1"})
+    assert version() == before  # set again as it was: the field keeps what the user typed
+    session.handle_event(_field_id(token), "input", {"value": "hf_1 "})
+    assert version() != before

@@ -4,8 +4,9 @@ from __future__ import annotations
 
 import datetime
 import json
+import secrets
 from abc import abstractmethod
-from typing import TYPE_CHECKING, Any, NamedTuple, TypeVar, cast
+from typing import TYPE_CHECKING, Any, ClassVar, NamedTuple, TypeVar, cast
 
 from markupsafe import Markup
 from typing_extensions import Protocol, override
@@ -44,6 +45,11 @@ TTextField = TypeVar("TTextField", bound=TextFieldViewLike)
 class _WebTextFieldRenderer(WebRenderer[TTextField]):
     """A text field posting its edits as the user types (`input`) and once done (`change`)."""
 
+    #: the `<input>`'s type
+    _input_type: ClassVar[str] = "text"
+    #: the browser must not refill the field on reload: the server's value wins
+    _autocomplete: ClassVar[str] = "off"
+
     @override
     def to_html(self, *, oob: bool = False) -> Markup:
         return self._field_html(
@@ -60,23 +66,23 @@ class _WebTextFieldRenderer(WebRenderer[TTextField]):
         disabled = "" if self.is_enabled else " disabled"
         return Html(
             "<input {attributes}"
-            ' class="{classes}" type="text"'
+            ' class="{classes}" type="{input_type}"'
             ' name="value" value="{text}"'
             ' placeholder="{placeholder}"{extra_attributes}'
             ' hx-post="/_composeui/widget/{widget_id}"'
             ' data-typed-text data-live-text hx-trigger="typed"'
             ' data-post-event hx-swap="none"'
-            # the browser must not refill the field on reload: the server's value wins
-            ' autocomplete="off"'
+            ' autocomplete="{autocomplete}"'
             "{disabled}>"
         ).format(
             attributes=attributes,
             classes=classes,
-            # also one half typed, such as "-" of "-5", when a view around the field is swapped
-            text=self._posted_text(),
-            placeholder=self._view.placeholder,
+            input_type=self._input_type,
+            text=self._page_text(),
+            placeholder=self._page_placeholder(),
             extra_attributes=self._extra_attributes(),
             widget_id=self.widget_id,
+            autocomplete=self._autocomplete,
             disabled=disabled,
         )
 
@@ -98,6 +104,16 @@ class _WebTextFieldRenderer(WebRenderer[TTextField]):
     @abstractmethod
     def _text(self) -> str:
         """Get the text to show in the field, from the view's state."""
+
+    def _page_text(self) -> str:
+        """Get the text that the page gets: the field's.
+
+        Also one half typed, such as "-" of "-5", when a view around the field is swapped.
+        """
+        return self._posted_text()
+
+    def _page_placeholder(self) -> str:
+        return self._view.placeholder
 
     @abstractmethod
     def _posted_text(self) -> str:
@@ -139,6 +155,107 @@ class WebInputRenderer(_WebTextFieldRenderer[InputViewLike]):
     def _apply_text(self, text: str) -> None:
         with self.stop_refresh():
             self._view.text = text
+
+
+class PasswordInputViewLike(InputViewLike, Protocol):
+    show_text: str
+    hide_text: str
+    entered_text: str
+
+
+class WebPasswordInputRenderer(WebInputRenderer):
+    """A password field, then the button that shows its text, in daisyUI's frame.
+
+    The page never gets the text from the server (OWASP ASVS 5.0, 14.2.6): while the view holds one,
+    the field comes empty, marked `data-entered`, with the view's `entered_text` as its
+    placeholder. The page's script keeps what the user typed when an answer swaps the field,
+    such as at a change of the row around it, and the button's state. `data-text-version` tells
+    it that the app set another text since, which the field then no longer shows. A field that
+    still has its mark posts no text: the user typed none (see `page.js`).
+    """
+
+    _role = "password_input"
+    _input_type = "password"
+    #: browsers ignore "off" here, and fill in a password saved for another app of the same
+    #: address, which the page would post
+    _autocomplete = "new-password"
+
+    def __init__(self, view: PasswordInputViewLike) -> None:
+        super().__init__(view)
+        #: a new one for each text that the app sets. Random: a view that replaces this one has
+        #: a renderer of its own, under the same id
+        self._text_version = secrets.token_hex(4)
+        self._refresh_dispatcher.update(
+            {
+                "text": self._refresh_text,
+                "show_text": self._mark_dirty,
+                "hide_text": self._mark_dirty,
+                "entered_text": self._mark_dirty,
+            }
+        )
+
+    def _refresh_text(self, view: InputViewLike, rendered_object: str, value: str) -> None:
+        self._text_version = secrets.token_hex(4)
+        self._mark_dirty(view, rendered_object, value)
+
+    @property
+    @override
+    def label_target(self) -> str:
+        return self._field_id
+
+    @property
+    def _field_id(self) -> str:
+        """The id of the `<input>` inside the frame."""
+        return f"{self.widget_id}-field"
+
+    @override
+    def to_html(self, *, oob: bool = False) -> Markup:
+        view = cast("PasswordInputViewLike", self._view)
+        field = self._field_html(
+            Html('id="{}"{}').format(self._field_id, self._row_attributes()), "min-w-0 grow"
+        )
+        return Html(
+            '<div {root_attributes} class="input w-full">{field}'
+            '<button type="button" class="btn btn-ghost btn-xs btn-square -me-1"'
+            ' aria-label="{show_text}" title="{show_text}" aria-controls="{field_id}"'
+            ' data-show-password data-show-text="{show_text}" data-hide-text="{hide_text}"'
+            "{disabled}><span>{show_icon}</span><span hidden>{hide_icon}</span></button></div>"
+        ).format(
+            root_attributes=self._root_attributes(oob=oob),
+            field=field,
+            field_id=self._field_id,
+            show_text=view.show_text,
+            hide_text=view.hide_text,
+            disabled="" if self.is_enabled else " disabled",
+            show_icon=_icon("show"),
+            hide_icon=_icon("hide"),
+        )
+
+    @override
+    def _page_text(self) -> str:
+        return ""
+
+    @override
+    def _page_placeholder(self) -> str:
+        view = cast("PasswordInputViewLike", self._view)
+        return view.placeholder if view.text == "" else view.entered_text
+
+    @override
+    def _extra_attributes(self) -> Markup:
+        # a browser can send the text of a field that it checks the spelling of
+        return Html(
+            ' data-text-version="{}" data-placeholder="{}"{} spellcheck="false"'
+            ' autocapitalize="off"'
+        ).format(
+            self._text_version,
+            self._view.placeholder,
+            "" if self._view.text == "" else Markup(" data-entered"),
+        )
+
+    @override
+    def dispatch(self, event: str, form: Mapping[str, str]) -> None:
+        # without a text, the page doesn't show the view's, and the user typed none
+        super().dispatch(event, {"value": self._view.text, **form})
 
 
 class WebTextAreaRenderer(WebInputRenderer):

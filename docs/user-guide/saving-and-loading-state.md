@@ -99,6 +99,9 @@ otherwise:
 - **The `icon` of a [tree node](../widgets/basic-widgets.md#tree):** a study holds the nodes, but
   not their icons. Open replaces the nodes, so they show no icon. Set the icons again in a callback
   of `loaded`. New sets the nodes back, with their icons.
+- **A password:** the `text` of a
+  [password field](../widgets/text-number-and-date-fields.md#password). New and Open set it back to
+  the text that a new study has. A session leaves it out too.
 - **What the app gives again:** the source and the rows of a
   [large table](../widgets/large-tables.md), and the views of a
   [list of views](../widgets/tabs-and-panes.md#a-list-of-views), which belong to the model.

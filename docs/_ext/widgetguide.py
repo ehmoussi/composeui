@@ -79,6 +79,7 @@ _SECTIONS = {
     "MapView": "widgets/maps.md",
     "DrawingView": "widgets/showing-results.md#drawing",
     "InputView": _FIELDS,
+    "PasswordInputView": "widgets/text-number-and-date-fields.md#password",
     "TextAreaView": "widgets/text-number-and-date-fields.md#text-area",
     "TextEditorView": "widgets/text-editor-and-console.md#text-editor",
     "FloatInputView": _FIELDS,

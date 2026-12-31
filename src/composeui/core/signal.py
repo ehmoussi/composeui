@@ -369,7 +369,9 @@ class Signal(Generic[Unpack[Ts]]):
             return
         log_msgs = ["EMIT SIGNAL %s"]
         log_args = [self._name]
-        arguments = ",".join(repr(arg) for arg in args)
+        view = None if self._view is None else self._view()
+        is_hidden = view is not None and view._hides_text  # noqa: SLF001 (what its view asks)
+        arguments = ",".join("***" if is_hidden else repr(arg) for arg in args)
         for callback in self._callbacks:
             log_msgs.append("  -> CALL %s(%s)\n          %s")
             log_args.extend(

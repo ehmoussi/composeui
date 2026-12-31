@@ -38,6 +38,7 @@ from composeui.core.view import (
     define_view,
 )
 from composeui.qtcore.widgets.qdatefield import QDateField, QDateRangeField
+from composeui.qtcore.widgets.qpasswordfield import QPasswordField
 from composeui.qtcore.widgets.qtexteditor import QTextEditorBox
 from composeui.qtcore.widgets.qunitlabel import QUnitLabel
 from tests.bookings import BookingMainView
@@ -45,6 +46,7 @@ from tests.deck import DECK_HEIGHT, EXPORT, DeckMainView, EnlargeDeckMainView, S
 from tests.formdialog import PipeMainView as DialogPipeMainView
 from tests.hours import HoursMainView
 from tests.memory import MemoryMainView
+from tests.passwords import ServerMainView
 from tests.pipeform import PipeMainView
 from tests.ranges import FIRST_DAY, RangesMainView
 
@@ -1325,3 +1327,74 @@ class _TripForm(FormView):
 @define_view
 class _TripMainView(MainView):
     form: _TripForm = child(_TripForm)
+
+
+def test_the_button_of_a_password_field_shows_its_text_then_hides_it(qtbot: QtBot) -> None:
+    view = ServerMainView()
+    view.render(RendererType.QT)
+    token = view.form.token
+    field = _field_widget(token)
+    assert isinstance(field, QPasswordField)
+    window = _widget(view)
+    qtbot.addWidget(window)
+    window.show()
+    field.line_edit.setFocus()
+    finished: list[str] = []
+    token.editing_finished.connect(lambda: finished.append(token.text))
+    qtbot.keyClicks(field.line_edit, "hf_1")
+
+    def shown() -> tuple[str, str]:
+        # what the field draws, and what the button does, as a screen reader says it
+        return field.line_edit.displayText(), field.button.accessibleName()
+
+    hidden = shown()
+    assert ("hf_1" in hidden[0], hidden[1]) == (False, "Show")
+    qtbot.mouseClick(field.button, Qt.MouseButton.LeftButton)
+    assert shown() == ("hf_1", "Hide")
+    view.set_language("fr")
+    assert shown() == ("hf_1", "Masquer")
+    qtbot.keyClicks(field.line_edit, "2")  # typed on, shown
+    qtbot.mouseClick(field.button, Qt.MouseButton.LeftButton)
+    assert (token.text, "hf_12" in shown()[0], shown()[1]) == ("hf_12", False, "Afficher")
+    assert finished == []  # the user is still in the field
+
+    qtbot.mouseClick(field.button, Qt.MouseButton.LeftButton)
+    token.text = "hf_app"  # the user asked to see their own
+    assert ("hf_app" in shown()[0], shown()[1]) == (False, "Afficher")
+
+    for part in (token, view.form):  # disabled, its button can't hide the text
+        qtbot.mouseClick(field.button, Qt.MouseButton.LeftButton)
+        assert shown() == ("hf_app", "Masquer")
+        part.is_enabled = False
+        assert ("hf_app" in shown()[0], shown()[1]) == (False, "Afficher")
+        part.is_enabled = True
+        assert ("hf_app" in shown()[0], shown()[1]) == (False, "Afficher")
+
+
+def test_a_password_field_shows_that_it_is_invalid_and_its_eye_in_the_theme_s_color(
+    qtbot: QtBot,
+) -> None:
+    view = ServerMainView()
+    view.render(RendererType.QT)
+    field = _field_widget(view.form.token)
+    assert isinstance(field, QPasswordField)
+    window = _widget(view)
+    qtbot.addWidget(window)
+    window.show()
+
+    def border() -> str:
+        box = field.line_edit
+        return box.grab().toImage().pixelColor(box.width() // 2, 0).name()
+
+    valid = border()
+    view.form.token.log_message = "Refused"
+    assert border() == "#ff0000" != valid
+    view.form.token.log_message = ""
+    assert border() == valid
+
+    palette = field.palette()
+    palette.setColor(QPalette.ColorRole.ButtonText, QColor("#ff0000"))
+    field.setPalette(palette)
+    icon = field.button.icon().pixmap(16, 16).toImage()
+    pixels = [icon.pixelColor(x, y) for x in range(icon.width()) for y in range(icon.height())]
+    assert {pixel.name() for pixel in pixels if pixel.alpha() == 255} == {"#ff0000"}

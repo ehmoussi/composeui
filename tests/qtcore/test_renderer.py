@@ -70,6 +70,7 @@ from tests.markdown import HelpMainView
 from tests.markup import MARKUP, MarkupMainView
 from tests.menubutton import MenuButtonMainView
 from tests.metrics import JobsMainView
+from tests.passwords import ServerMainView
 from tests.piecharts import PiesMainView
 from tests.pipeform import PipeMainView
 from tests.ranges import RangesMainView
@@ -331,6 +332,7 @@ def _widgets_of(view: View) -> list[object]:
         LinksMainView,
         HeatmapsMainView,
         ZonesMainView,
+        ServerMainView,
     ],
 )
 def test_a_main_view_rendered_again_keeps_every_widget(
