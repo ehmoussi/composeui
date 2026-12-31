@@ -73,6 +73,8 @@ class QtWidgetRenderer(Renderer[TView, TWidget]):
     #: whether it draws a part of a form row other than its field, such as its label: the
     #: row's `tooltip` is its field's
     _is_row_part: ClassVar[bool] = False
+    #: whether the widget has shown the view's values, once at least (`refresh`)
+    _is_shown = False
 
     def __init__(self, view: TView) -> None:
         super().__init__(view)
@@ -141,6 +143,13 @@ class QtWidgetRenderer(Renderer[TView, TWidget]):
         """Call the callbacks of the view's `signal` on each emit of the widget's `qt_signal`."""
         self._connect(qt_signal, signal.call_callbacks)
 
+    @override
+    def render_view(self) -> None:
+        self.render()
+        # a `render` of an app that doesn't call `refresh`: the widget would show its own default
+        if not self._is_shown and self._rendered_object is not None:
+            self.refresh()
+
     @property
     def qt_object(self) -> TWidget | None:
         return self._rendered_object
@@ -149,6 +158,7 @@ class QtWidgetRenderer(Renderer[TView, TWidget]):
     def refresh(self) -> None:
         if self._rendered_object is None:
             raise NoRenderedObjectError
+        self._is_shown = True
         was_blocked = self._rendered_object.blockSignals(True)  # noqa: FBT003 (Qt's API)
         try:
             super().refresh()

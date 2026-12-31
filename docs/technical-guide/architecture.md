@@ -150,6 +150,7 @@ rendered object. It syncs them in both directions:
 | Method | Direction | Does |
 | --- | --- | --- |
 | `render()` | view to toolkit | Creates the rendered object. |
+| `render_view()` | view to toolkit | Calls `render()`. On Qt, it then calls `refresh()` if `render()` didn't. |
 | `refresh()` | view to toolkit | Calls every handler of `_refresh_dispatcher` with the current value of its attribute. |
 | `refresh_attribute(name, value)` | view to toolkit | Calls the handler of one attribute. |
 | `follow_use()` | view to toolkit | Does nothing by default. The view calls it once it holds a new `is_visible` or `is_enabled`: `refresh_attribute` runs before. A renderer that reads the views again overrides it, as Textual's does for the footer. |

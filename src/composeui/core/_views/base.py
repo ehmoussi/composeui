@@ -1323,7 +1323,7 @@ class View:
         if self.renderer is None:
             self._create_renderer(renderer_type)
         if self.renderer is not None:
-            self.renderer.render()
+            self.renderer.render_view()
 
     def _create_renderer(self, renderer_type: RendererType) -> None:
         """Create the renderer of the view."""

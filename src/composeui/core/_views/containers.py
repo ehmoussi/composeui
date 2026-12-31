@@ -42,6 +42,7 @@ from composeui.core._views.base import (
 from composeui.core._views.dialogs import DialogView, dialogs_in
 from composeui.core.model import Model
 from composeui.core.registry import RendererType, renders_on_demand
+from composeui.core.renderer import Renderer
 from composeui.core.signal import Signal
 from composeui.core.translation import (
     T,
@@ -344,7 +345,7 @@ class TabView(View):
             if tab.renderer is None:
                 tab._create_renderer(renderer_type)  # noqa: SLF001 (a tab rendered with the tabs)
             # a backend building tabs once shown renders the tabs themselves
-            assert tab.renderer is not None
+            assert isinstance(tab.renderer, Renderer)  # not a form row's several
             tab.renderer.render()
 
 
