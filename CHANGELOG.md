@@ -133,6 +133,12 @@ backends' modules included, can change in any release without an entry here.
 - On the web, the page shows a dialog once File's Save or Open has taken 0.3 s, the upload included.
   Its Cancel stops the upload. What the user changed in another tab while a study opened no longer
   goes into the study just opened: a notification says that it was not done.
+- **Breaking:** A field's `converter` also runs when code or the user sets the field, before its
+  validators. Before, it ran only as the view was built: with `converter=int`, `view.count = "7"`
+  kept the text. The field's signals report the converted value. A converter that changes its own
+  result, such as one from millimeters to meters, now also changes a value that code sets already
+  converted: give the field the value to convert. A study that opens keeps its values as they were
+  saved. A field with an `on_setattr` of its own runs only that, as before.
 - A view takes a long list of numbers or texts about 10 times faster, also as a study opens.
 - A study with a large table opens about a third faster, and one with a long list of numbers three
   times faster.

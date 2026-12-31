@@ -22,7 +22,13 @@ from hypothesis import strategies as st
 from typing_extensions import override
 
 from composeui.core._views.controls import MAX_SLIDER_STEPS
-from composeui.core._views.main import STATE_FORMAT, _is_omitted_type
+from composeui.core._views.main import (
+    STATE_FORMAT,
+    _apply_state,
+    _is_omitted_type,
+    load_session_data,
+    session_data,
+)
 from composeui.core.application import ModelApplication, _add_reference_to_signals
 from composeui.core.model import InvalidStateError, Model
 from composeui.core.reactivity import reactive, start_reactions
@@ -34,6 +40,7 @@ from composeui.core.translation import T
 from composeui.core.view import (
     CONVERTER,
     OMIT,
+    SESSION,
     ActionView,
     AnySeries,
     Axis,
@@ -4018,3 +4025,38 @@ def test_a_study_that_holds_a_password_opens_without_it() -> None:
     main_view.load_state_data(data)
 
     assert main_view.form.token.text == ""
+
+
+@define_view
+class _PlateMainView(MainView):
+    extension = ".plate"
+
+    #: given in millimeters, held in meters
+    thickness: float = attrs.field(default=12.0, converter=lambda mm: mm / 1000)
+    day: datetime.date = attrs.field(
+        default=cast("Any", "2026-01-02"), converter=datetime.date.fromisoformat
+    )
+    place: float = attrs.field(
+        default=3000.0, converter=lambda mm: mm / 1000, metadata={SESSION: True}
+    )
+
+
+def test_a_study_opened_or_new_and_a_reload_don_t_convert_a_value_again(tmp_path: Path) -> None:
+    view = _PlateMainView()
+    held = (0.012, datetime.date(2026, 1, 2), 3.0)
+    path = tmp_path / "a.plate"
+    view.save_state(path)
+
+    view.load_state(path)
+    assert (view.thickness, view.day, view.place) == held
+    view.reset_state()
+    assert (view.thickness, view.day, view.place) == held
+    _apply_state(view, {}, _PlateMainView())  # a study without the fields
+    assert (view.thickness, view.day, view.place) == held
+
+    other = _PlateMainView()
+    view.place = 5000.0
+    load_session_data(other, session_data(view))
+    assert other.place == 5.0
+    view.thickness = 8.0  # the app's own: converted as ever
+    assert view.thickness == 0.008

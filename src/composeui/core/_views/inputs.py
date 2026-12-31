@@ -33,6 +33,7 @@ from composeui.core._views.base import (
     _check_height,
     _LimitedInput,
     _RefusingInput,
+    _take_value,
     define_view,
     write_view_text,
 )
@@ -655,7 +656,7 @@ class DateRangeInputMixin(_DateTextsMixin, _LimitedDate):
         default=(None, None),
         converter=_date_pair,
         validator=[_check_date_range],
-        on_setattr=[attrs.setters.convert, *_CHECKED_FIELD],
+        on_setattr=[_take_value, *_CHECKED_FIELD],
     )
     minimum: Optional[datetime.date] = attrs.field(default=None, on_setattr=_CHECKED_FIELD)
     maximum: Optional[datetime.date] = attrs.field(default=None, on_setattr=_CHECKED_FIELD)

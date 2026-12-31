@@ -17,6 +17,7 @@ import weakref
 from collections import deque
 from collections.abc import Callable, Sequence
 from collections.abc import Set as AbstractSet
+from contextvars import ContextVar
 from typing import (
     TYPE_CHECKING,
     Any,
@@ -581,6 +582,32 @@ def _fix_collections(instance: View, attribute: Any, value: Any) -> Any:
     return _fixed(value, f"{type(instance).__name__}.{attribute.name}")
 
 
+def _take_value(instance: View, attribute: Any, value: Any) -> Any:
+    """Convert a value as the view's `__init__` does, then fix its lists and dicts."""
+    if attribute.converter is not None and _RESTORED.get() != (id(instance), attribute.name):
+        value = attrs.setters.convert(instance, attribute, value)
+    return _fix_collections(instance, attribute, value)
+
+
+#: the field, by its view's id and its name, that takes a value from a view that converted it
+_RESTORED: ContextVar[Optional[tuple[int, str]]] = ContextVar("restored", default=None)
+
+
+def restore_field(view: View, attribute: attrs.Attribute[Any], value: Any) -> None:
+    """Set a field to a value that a view held, such as a study's, without converting it again.
+
+    A converter can change its own result, such as one from millimeters to meters.
+    """
+    if attribute.converter is None:
+        setattr(view, attribute.name, value)
+        return
+    token = _RESTORED.set((id(view), attribute.name))
+    try:
+        setattr(view, attribute.name, value)
+    finally:
+        _RESTORED.reset(token)
+
+
 #: field metadata key of a signal field made on its first read (see `_LazySignal`): its factory
 _LAZY_SIGNAL = "lazy_signal"
 #: held while a view's signal is made, so two threads reading it first share one
@@ -740,11 +767,21 @@ def _inherit_redeclared(cls: type, fields: list[Any]) -> list[Any]:
                 validator = attrs.validators.and_(base.validator, own)
             # a signal's factory is its own field's: the base's would make the base's signal
             metadata = {k: v for k, v in base.metadata.items() if k != _LAZY_SIGNAL}
+            hooks = base.on_setattr if field.on_setattr is None else field.on_setattr
+            if (
+                field.on_setattr is None
+                and callable(hooks)
+                and hooks is not attrs.setters.frozen
+                and base.converter is None
+                and field.converter is not None
+            ):
+                # the base's hooks convert nothing: they would leave out the new converter
+                hooks = attrs.setters.pipe(_take_value, hooks)
             field = field.evolve(  # noqa: PLW2901 (the field, replaced by its changed copy)
                 validator=validator,
                 converter=base.converter if field.converter is None else field.converter,
                 repr=base.repr and field.repr,  # a password's text stays out
-                on_setattr=base.on_setattr if field.on_setattr is None else field.on_setattr,
+                on_setattr=hooks,
                 metadata={**metadata, **field.metadata},
             )
             redeclared[field.name] = field
@@ -920,9 +957,11 @@ def define_view(
     """Define a view class: an `attrs` class whose field changes reach its renderer.
 
     Use it as ``@define_view``, or as ``@define_view(...)`` with keyword arguments for
-    `attrs.define`. The fields are keyword-only. Hooks of its own (``on_setattr``) run
-    after the validators, before the renderer hears the change. A field whose default makes
-    a `Signal` makes it on its first read, and its `repr` leaves it out.
+    `attrs.define`. The fields are keyword-only. A field's ``converter`` runs each time that the
+    field is set, then its validators. A value that a study, New or a reload gives back is not
+    converted again. Hooks of the class (``on_setattr``) run after them, before
+    the renderer hears the change. A field with an ``on_setattr`` of its own runs only that. A field
+    whose default makes a `Signal` makes it on its first read, and its `repr` leaves it out.
 
     A field that a subclass declares again keeps the validator, converter, hooks and metadata
     of its base's field. Those that it gives replace them, except a validator, which runs
@@ -981,7 +1020,7 @@ def define_view(
         defined = attrs.define(
             cls,
             on_setattr=[
-                _fix_collections,
+                _take_value,
                 attrs.setters.validate,
                 *hooks,
                 notify_renderer,
