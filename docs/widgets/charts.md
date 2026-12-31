@@ -125,8 +125,6 @@ energy = cui.ChartView(
   `ValueError` for a stacked chart with a log y axis.
 - **Not saved.** `bar_mode` belongs to the code of the app, as the axes do.
 
-Textual's legend names the series of a stack from its top.
-
 `bar_chart`, from `composeui.core.dashboard`, gives a view field a chart of categories. It
 takes the chart's `title` and `categories`, and optionally its axes (`x`, `y`) and its
 `height`:

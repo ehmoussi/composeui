@@ -26,6 +26,8 @@ from composeui.textualcore.widgets.composechartimage import ImageSaving
 from composeui.textualcore.widgets.composeenlarge import Enlargeable
 
 if TYPE_CHECKING:
+    from collections.abc import Iterable
+
     from textual.app import RenderResult
 
     class _PlotDefaults(Protocol):
@@ -327,8 +329,7 @@ class ComposeChart(ImageSaving, Enlargeable, PlotextPlot):
         width, height = self.size
         # what plotext draws, read before it draws it, to find its range as it will;
         # textual-plotext's types leave out this state
-        figure = cast("_PlotFigure", self.plt)
-        monitor = figure._active.monitor  # noqa: SLF001 (plotext keeps no other copy of it)
+        monitor = self._monitor
         default = monitor.default
         for index, side in enumerate(default.xside):
             if monitor.xticks[index] is not None:
@@ -471,13 +472,89 @@ class ComposeChart(ImageSaving, Enlargeable, PlotextPlot):
         is_stacked = self.bar_mode is BarMode.STACKED and curve.is_bars
         return curve.key in self.hidden_series and not is_stacked
 
-    def _label_and_marker(self, index: int, marker: str | None) -> tuple[str | None, str | None]:
-        """Get what the legend names a series and what draws it: a gap in a stack has neither.
+    def _name_stacked(
+        self,
+        index: int,
+        starts: list[float],
+        ends: list[float],
+        tops: list[float],
+        color: tuple[int, int, int],
+    ) -> None:
+        """Name a stacked series in the legend by one point in a bar, which it then covers.
 
-        Drawn blank, it covers the values stacked on it, which plotext draws from 0.
+        The point is in the range shown, in the bar that shows most: plotext can't name a series
+        drawn out of it, and stops.
         """
-        is_gap = self.series[index].key in self.hidden_series
-        return (None, " ") if is_gap else (self._label(index), marker)
+        label, curve = self._label(index), self.series[index]
+        if label is None or curve.key in self.hidden_series:
+            return
+        # not the axes' own bounds: a bound past the values shows a range beside it
+        low, high = self._ends_shown(0, vertical=self.horizontal, is_log=self._x_log)
+        if self.horizontal:
+            low, high = -high, -low  # upside down (see `_place`)
+        if self.x_range is not None:
+            low, high = self.x_range
+        elif len(self.categories) > 0:
+            low, high = -math.inf, math.inf
+        # never a log axis: `ChartView` refuses a stack on one
+        bottom, top = self._ends_shown(int(curve.on_y2), vertical=not self.horizontal, is_log=False)
+        drawn = [
+            (max(start, low), min(end, high), max(min(to, 0), bottom), min(max(to, 0), top), to)
+            for start, end, to in zip(starts, ends, tops)
+        ]
+        # at an end of the axis that it only touches, plotext draws a line of a bar, none of a bin
+        is_bar = isinstance(curve, BarSeries)
+        shown = [
+            ((right - left) * (head - foot), to != 0, (left + right) / 2, (foot + head) / 2)
+            for left, right, foot, head, to in drawn
+            if left < right and (foot < head or (foot == head and (is_bar or foot == to)))
+        ]
+        if len(shown) == 0:
+            return
+        _area, has_height, x, y = max(shown)
+        place = self._place(x)
+        bar_marker = "sd" if has_height else " "  # as plotext draws a bar without a height
+        self.plt.scatter(
+            [y if self.horizontal else place],
+            [place if self.horizontal else y],
+            label=label,
+            color=color,
+            marker=bar_marker if is_bar else "braille",
+            yside=_SIDES[curve.on_y2],
+        )
+
+    @property
+    def _monitor(self) -> _PlotMonitor:
+        """Get what plotext was given to draw."""
+        figure = cast("_PlotFigure", self.plt)
+        return figure._active.monitor  # noqa: SLF001 (plotext keeps no other copy of it)
+
+    def _ends_shown(self, side: int, *, vertical: bool, is_log: bool) -> tuple[float, float]:
+        """Get the limits given to one of plotext's axes, as values, infinite without one."""
+        monitor = self._monitor
+        low, high = (monitor.ylim if vertical else monitor.xlim)[side]
+        low, high = -math.inf if low is None else low, math.inf if high is None else high
+        return (10.0**low, 10.0**high) if is_log else (low, high)
+
+    def _drawing_order(self, indexes: Iterable[int]) -> list[int]:
+        """Get the bars or the histograms to draw, in order.
+
+        plotext has no bar's base: stacked, it draws each from 0 to where it ends, the stack's
+        last first, which the others then cover down to their own ends. Its legend follows the
+        order it draws in: `_name_stacked` names a stack's series before, in their own order.
+        """
+        order = list(indexes)
+        return order[::-1] if self.bar_mode is BarMode.STACKED else order
+
+    def _label_and_marker(self, index: int, marker: str | None) -> tuple[str | None, str | None]:
+        """Get what names a bar series in the legend as it is drawn, and what draws it.
+
+        One in a stack is named before (`_name_stacked`). A gap in it is drawn blank: it covers
+        the values stacked on it, which plotext draws from 0.
+        """
+        if self.series[index].key in self.hidden_series:
+            return None, " "
+        return None if self.bar_mode is BarMode.STACKED else self._label(index), marker
 
     def _points(self, curve: Series) -> tuple[list[float], list[float]]:
         """Get the points of a line or of dots as plotext draws them, in its values.
@@ -671,12 +748,12 @@ class ComposeChart(ImageSaving, Enlargeable, PlotextPlot):
         # plotext takes a bar's width as a share of the average room between the x
         spread = (xs[-1] - xs[0]) / (len(xs) - 1) if len(xs) > 1 else 1.0
         slots = ChartView.bar_slots(self.series, self.categories, self.bar_mode)
-        # plotext has no bar's base: stacked, each bar from 0 to where it ends, the stack's
-        # last first, which the others then cover down to their own ends
-        order = list(bars)
         if self.bar_mode is BarMode.STACKED:
-            order.reverse()
-        for index in order:
+            for index, (bar_xs, ends) in bars.items():
+                offset, width = slots[index]
+                starts = [x + offset - width / 2 for x in bar_xs]
+                self._name_stacked(index, starts, [x + width for x in starts], ends, colors[index])
+        for index in self._drawing_order(bars):
             bar_xs, bar_heights = bars[index]
             curve = self.series[index]
             base = self._base(on_y2=curve.on_y2)
@@ -700,15 +777,14 @@ class ComposeChart(ImageSaving, Enlargeable, PlotextPlot):
     def _plot_histograms(self, colors: list[tuple[int, int, int]]) -> None:
         """Draw the histograms, each the outline of its bins, filled down to the base.
 
-        Stacked, the stack's last first, which the others then cover down to their own
-        tops, as `_plot_bars` does. A histogram that overlays another is its outline alone:
-        a terminal can't show one through another.
+        A histogram that overlays another is its outline alone: a terminal can't show one
+        through another.
         """
-        histograms = [
-            (index, curve)
+        histograms = {
+            index: curve
             for index, curve in self._drawn_series()
             if isinstance(curve, HistogramSeries)
-        ]
+        }
         if len(histograms) == 0:
             return
         if self.horizontal:
@@ -727,8 +803,11 @@ class ComposeChart(ImageSaving, Enlargeable, PlotextPlot):
             self.plt.yticks([self._place(x) for x in edges], [f"{x:g}" for x in edges])
         overlaid = ChartView.overlaid(self.series, self.bar_mode)[1:]
         if self.bar_mode is BarMode.STACKED:
-            histograms.reverse()
-        for index, curve in histograms:
+            for index, curve in histograms.items():
+                starts, tops = self._bars(curve)
+                self._name_stacked(index, starts, ChartView.bin_ends(curve), tops, colors[index])
+        for index in self._drawing_order(histograms):
+            curve = histograms[index]
             places, tops = self._bins(curve)
             if len(places) == 0:
                 continue  # not drawn, nor named (see `_points`)

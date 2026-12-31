@@ -17,8 +17,10 @@ from hypothesis import example, given
 from hypothesis import strategies as st
 from rich.style import Style
 from rich.text import Text
+from textual.app import App, ComposeResult
 from textual.widget import Widget
 from textual.widgets import Input
+from typing_extensions import override
 
 from composeui.core import chartimage
 from composeui.core.chartcolors import REST_COLORS, SERIES_COLORS, series_color
@@ -338,16 +340,17 @@ async def test_stacked_bars_are_plotted_to_where_each_ends() -> None:
         chart.render()
         plotted = _plot_monitor(chart)
 
-        # plotext has no base: each bar from 0 to its end, the stack's last first, which
-        # the others then cover
+        # a point per name first, in the legend's order, which the stack then covers
         assert [label for label in plotted.label if label is not None] == [
-            "Guests",
-            "Solar",
-            "Cooling",
             "Heating",
+            "Cooling",
+            "Solar",
+            "Guests",
             "Target",
         ]
-        ends = [max(rectangle, key=abs) for rectangle in plotted.y[:12]]
+        # plotext has no base: each bar from 0 to its end, the stack's last first, which
+        # the others then cover
+        ends = [max(rectangle, key=abs) for rectangle in plotted.y[4:16]]
         assert ends[3:12] == [-40, -20, -60, 150, 0, 140, 120, 80, 95]
 
 
@@ -389,6 +392,57 @@ async def test_a_hidden_series_is_not_plotted_the_others_keeping_their_places() 
         assert 150 in blank  # the cooling's end in the kitchen
 
 
+def _legend_marks(text: str, names: list[str]) -> dict[str, str]:
+    """Get the mark beside each of `names` that the legend shows."""
+    marks = {name: re.search(rf"(\S*) +{name}\b", text) for name in names}
+    return {name: mark.group(1)[-2:] for name, mark in marks.items() if mark is not None}
+
+
+@pytest.mark.asyncio
+async def test_the_legend_names_each_series_of_a_stack_that_the_axes_show() -> None:
+    """Plotext stops the app for the name of a series drawn out of the range shown."""
+    chart = ComposeChart()
+
+    class ChartApp(App[None]):
+        @override
+        def compose(self) -> ComposeResult:
+            yield chart
+
+    years = [2020.0, 2021.0, 2022.0, 2023.0]
+    wind = Series.bars("Wind", [2, 1, 3, 2], x=years)
+    solar = Series.bars("Solar", [3, 4, 5], x=years[1:])
+    solar_from_0 = Series.bars("Solar", [0, 3, 4, 5], x=years)
+    both = {"Solar": "██", "Wind": "██"}
+    async with ChartApp().run_test(size=(80, 24)) as pilot:
+        await pilot.pause()
+        chart.bar_mode = BarMode.STACKED
+        for first, x, y, marks in (
+            (solar, Axis("Year"), Axis(), both),
+            (solar_from_0, Axis("Year"), Axis(), both),
+            # the first year out of the range shown
+            (solar, Axis("Year", minimum=2020.5), Axis(), both),
+            (solar_from_0, Axis("Year", minimum=2020.5), Axis(), both),
+            # both past the range shown, from 4 to 5
+            (Series.bars("Solar", [9] * 4, x=years), Axis("Year"), Axis(maximum=5), both),
+            # a bar that only touches the end of the axis is a line there
+            (solar, Axis("Year"), Axis(minimum=-4, maximum=0), both),
+            # nothing in the range shown
+            (solar, Axis("Year", minimum=2019, maximum=2020.45), Axis(), {"Wind": "██"}),
+        ):
+            stack: list[AnySeries] = [first, wind]
+            chart.x, chart.y, chart.series = x, y, stack
+            assert _legend_marks(str(chart.render()), ["Solar", "Wind"]) == marks
+
+        # zoomed past the first year, then as horizontal bars
+        stack = [solar_from_0, wind]
+        chart.x, chart.series = Axis("Year"), stack
+        chart.chart_region = ChartRegion(x=(2020.5, 2023.5))
+        assert _legend_marks(str(chart.render()), ["Solar", "Wind"]) == both
+        chart.chart_region = None
+        chart.horizontal = True
+        assert _legend_marks(str(chart.render()), ["Solar", "Wind"]) == both
+
+
 @pytest.mark.asyncio
 async def test_histograms_are_plotted_as_the_outlines_of_their_bins() -> None:
     view = ChartPagesMainView()
@@ -414,10 +468,23 @@ async def test_histograms_are_plotted_as_the_outlines_of_their_bins() -> None:
         durations.bar_mode = BarMode.STACKED
         chart.render()
         plotted = _plot_monitor(chart)  # a new figure at each render
+        # a point in each first, for the names in the legend's order, which the stack then covers
+        assert plotted.label == ["Before", "After", None, None]
         # plotext has no base: each to its top, the stack's last first, the others over it
-        assert plotted.label == ["After", "Before"]
-        assert plotted.y[0] == [0, 9, 9, 16, 16, 12, 12, 4.5, 4.5, 0]
-        assert [fill is not False for fill in plotted.fillx] == [True, True]
+        assert plotted.y[2] == [0, 9, 9, 16, 16, 12, 12, 4.5, 4.5, 0]
+        assert [fill is not False for fill in plotted.fillx[2:]] == [True, True]
+
+        # the point in the range shown, inside a bin: plotext can't name a series out of it
+        x, durations.x = durations.x, attrs.evolve(durations.x, minimum=42, maximum=70)
+        text = str(chart.render())
+        assert ("Before" in text, "After" in text) == (True, True)
+        durations.x = x
+
+        # not the first one's name, under the range shown
+        y, durations.y = durations.y, attrs.evolve(durations.y, minimum=12)
+        text = str(chart.render())
+        assert ("Before" in text, "After" in text) == (False, True)
+        durations.y = y
 
         # down to 0 around a bin without a height
         durations.bar_mode = BarMode.GROUPED
