@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+import gc
 import json
 import os
 import shutil
 import threading
 import zipfile
 from contextlib import contextmanager
+from functools import partial
 from typing import TYPE_CHECKING, Any
 
 import pytest
@@ -337,6 +339,65 @@ def test_an_open_canceled_at_any_step_leaves_no_file(tmp_path: Path, steps: int)
 
     assert set(scratch_directory().iterdir()) == before
     assert model.samples == "kept"
+
+
+def test_a_large_file_of_an_app_s_data_stops_being_packed_or_unpacked_once_canceled(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(study, "_COPIED_AT_ONCE", 1)
+    view, model, path = _NoteMainView(), _SamplesModel(), tmp_path / "mine.note"
+    model.set_samples("x" * 100)
+    save_study(view, model, path)
+    before = _files(tmp_path), set(scratch_directory().iterdir())
+
+    steps: list[None] = []
+    study.StudySaving(view, model, tmp_path / "other.note").write(partial(steps.append, None))
+    assert len(steps) > study.unpacked_size(tmp_path / "other.note")  # one for each byte
+    (tmp_path / "other.note").unlink()
+    with pytest.raises(FileWorkCanceledError):  # its last steps pack the data, after the views
+        study.StudySaving(view, model, path).write(_cancel_after(len(steps) - 50))
+    opening = study.StudyOpening(view, model, path)
+    with pytest.raises(FileWorkCanceledError):
+        opening.read(_cancel_after(50))
+    opening.release()
+
+    assert (_files(tmp_path), set(scratch_directory().iterdir())) == before
+
+
+@pytest.mark.parametrize("collects", [False, True])
+def test_an_open_leaves_python_s_garbage_collection_as_it_was(
+    tmp_path: Path, *, collects: bool
+) -> None:
+    view, model = _NoteMainView(), _SamplesModel()
+    save_study(view, model, tmp_path / "mine.note")
+    (gc.enable if collects else gc.disable)()  # the tests' own setting is off
+
+    try:
+        open_study(view, model, tmp_path / "mine.note")
+        assert gc.isenabled() == collects
+    finally:
+        gc.disable()
+
+
+def test_an_open_builds_and_fills_one_new_study_to_check_the_file(tmp_path: Path) -> None:
+    """The user waits for each one: to fill it takes as long as to load the study."""
+    built: list[MainView] = []
+
+    class CountedMainView(_NoteMainView):
+        @override
+        def build_initial_view(self) -> MainView:
+            built.append(super().build_initial_view())
+            return built[-1]
+
+    view, model = CountedMainView(), _SamplesModel()
+    view.note.text = "saved"
+    save_study(view, model, tmp_path / "mine.note")
+    view.note.text = "changed"
+
+    open_study(view, model, tmp_path / "mine.note")
+
+    assert view.note.text == "saved"
+    assert len(built) == 1
 
 
 def test_a_file_that_a_callback_of_loaded_lacks_isn_t_told_as_a_study_that_can_t_open(

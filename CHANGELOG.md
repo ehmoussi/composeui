@@ -134,6 +134,8 @@ backends' modules included, can change in any release without an entry here.
   Its Cancel stops the upload. What the user changed in another tab while a study opened no longer
   goes into the study just opened: a notification says that it was not done.
 - A view takes a long list of numbers or texts about 10 times faster, also as a study opens.
+- A study with a large table opens about a third faster, and one with a long list of numbers three
+  times faster.
 - **Breaking:** A router that an app already has inside a page now shows the entries of its pages,
   below those of the main pages, and `navigation` is `PageNavigation.AUTO` by default, not
   `TOOLBAR`. Set it to `PageNavigation.NONE` to keep them hidden. `navigate` on such a router also

@@ -23,6 +23,7 @@ from hypothesis import given, settings
 from hypothesis import strategies as st
 from typing_extensions import override
 
+from composeui.core import sqlitemodel
 from composeui.core._files import scratch_directory
 from composeui.core.application import ModelApplication
 from composeui.core.jobs import Job
@@ -323,14 +324,14 @@ def test_a_job_that_the_end_of_another_starts_cannot_write_into_the_next_study(
         main_view.jobs.after_workers(over.set)
         assert over.wait(30)
 
-    read = model.data_reader
+    read = model._read_apart  # noqa: SLF001 (what an Open calls)
 
-    def read_apart(data_path: Path) -> Callable[[], None]:
-        replace = read(data_path)
+    def read_apart(data_path: Path, check: Callable[[], None]) -> Callable[[], None]:
+        replace = read(data_path, check)
         assert replace is not None
         return partial(then_write, replace)
 
-    monkeypatch.setattr(model, "data_reader", read_apart)
+    monkeypatch.setattr(model, "_read_apart", read_apart)
     monkeypatch.setattr(model, "new", partial(then_write, model.new))
     if opens:
         open_study(main_view, model, path)
@@ -1277,6 +1278,66 @@ def test_a_study_s_database_read_then_canceled_changes_nothing_and_leaves_no_fil
 
     assert set(scratch_directory().iterdir()) == files
     assert app.model.study.runs.radii() == [80.0, 50.0]
+
+
+class _CanceledError(Exception):
+    pass
+
+
+@pytest.mark.parametrize("saves", [False, True], ids=["open", "save"])
+def test_a_large_database_stops_being_copied_or_checked_once_canceled(
+    app: App, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, *, saves: bool
+) -> None:
+    """At each step: a copy of 200 MiB takes seconds, which the user would wait for."""
+    monkeypatch.setattr(sqlitemodel, "_PAGES_AT_ONCE", 1)
+    with app.model.study.connection(changing=app.model.study.runs) as db:
+        db.executemany("INSERT INTO run (radius) VALUES (?)", [(float(n),) for n in range(6000)])
+    path = tmp_path / "study.hello"
+    _save(app, path)
+    saved, files = path.read_bytes(), set(scratch_directory().iterdir())
+    app.model.study.runs.add(50.0)
+    radii = app.model.study.runs.radii()
+    steps = 0
+    in_integrity_check: list[int] = []
+    check_database = sqlitemodel._Engine._check  # noqa: SLF001 (to count its steps)
+
+    def check_counted(engine: sqlitemodel._Engine, db: sqlite3.Connection) -> None:
+        before = steps
+        check_database(engine, db)
+        in_integrity_check.append(steps - before)
+
+    monkeypatch.setattr(sqlitemodel._Engine, "_check", check_counted)  # noqa: SLF001 (as above)
+
+    def check() -> None:
+        nonlocal steps
+        steps += 1
+        if 0 < stop <= steps:
+            raise _CanceledError
+
+    def run() -> int:
+        nonlocal steps
+        steps = 0
+        if saves:
+            StudySaving(app.main_view, app.model, tmp_path / "other", pins=True).write(check)
+            return steps
+        opening = StudyOpening(app.main_view, app.model, path)
+        try:
+            opening.read(check)
+        finally:
+            opening.release()
+        return steps
+
+    stop = -1
+    count = run()
+    assert count > 20
+    assert saves or in_integrity_check[0] > 0
+    for stop in range(1, count + 1):  # noqa: B007 (which `check` reads)
+        with pytest.raises(_CanceledError):
+            run()
+
+    assert path.read_bytes() == saved
+    assert set(scratch_directory().iterdir()) == files
+    assert app.model.study.runs.radii() == radii
 
 
 @pytest.mark.parametrize("name", ["data_writer", "data_reader"])

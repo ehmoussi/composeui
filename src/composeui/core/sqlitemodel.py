@@ -51,7 +51,7 @@ from urllib.parse import urlsplit
 import attrs
 from typing_extensions import dataclass_transform, override
 
-from composeui.core._files import partial_path, scratch_directory
+from composeui.core._files import go_on, partial_path, scratch_directory
 from composeui.core._turns import Turns
 from composeui.core._views.tables import ColumnKind, column_kind, has_range
 from composeui.core.jobs import TURNS, current_job
@@ -1741,27 +1741,33 @@ class _Engine:
         """Take a study's database that `read_study` read."""
         self._replace_database(database)
 
-    def read_study(self, path: Path) -> _Database:
+    def read_study(self, path: Path, check: Callable[[], None] = go_on) -> _Database:
         """Read a study's database, refused unless it is made as a new one is.
 
         The file may come from anyone (e.g. a web upload): its schema is the file's own,
         whose views and triggers would run in the app. Until it is checked, its views and
         triggers may call no function with side effects (`trusted_schema`), and the whole
-        open is cut after `open_time_limit`.
+        open is cut after `open_time_limit`. `check` is called meanwhile: what it raises
+        stops the read.
         """
         database = _Database(self._pragmas)
         db = database.connection
         try:
             source = sqlite3.connect(str(path))
             try:
-                source.backup(db)
+                _back_up(source, db, check)
             finally:
                 source.close()
             database.start_journal()  # after the backup: it keeps the file's page size
             db.execute("PRAGMA trusted_schema = OFF")
             deadline = time.monotonic() + self._owner.open_time_limit
-            # a true answer interrupts the statement running (`OperationalError`)
-            db.set_progress_handler(lambda: time.monotonic() > deadline, 10_000)
+
+            def is_stopped() -> bool:
+                check()
+                return time.monotonic() > deadline
+
+            # a true answer, or an error, interrupts the statement running (`OperationalError`)
+            db.set_progress_handler(is_stopped, 10_000)
             try:
                 self._check(db)
                 self._upgrade(db)
@@ -1774,6 +1780,7 @@ class _Engine:
             )
         except sqlite3.DatabaseError as error:
             database.close()
+            check()  # interrupted as the user canceled: it isn't invalid
             msg = "its data isn't a valid database"
             raise InvalidStateError(msg) from error
         except BaseException:
@@ -2167,12 +2174,16 @@ class DatabaseModel(Model):
             engine.open_study(path)
 
     @override
-    def data_reader(self, path: Path) -> Callable[[], None] | None:
+    def _read_apart(
+        self, path: Path, check: Callable[[], None] = go_on
+    ) -> Callable[[], None] | None:
+        if type(self).open_data is not DatabaseModel.open_data:
+            return None  # the app reads something else than the database alone
         # called only for a model with data (`data_name`), so with its database
         for engine in self._per_session:
             if engine.can_read_apart(path):
                 # closed with it, if the user cancels: nothing else holds it
-                return functools.partial(engine.replace_with, engine.read_study(path))
+                return functools.partial(engine.replace_with, engine.read_study(path, check))
         return None
 
     @override
@@ -2539,6 +2550,17 @@ class _Handle:
         self._store.release(self)
 
 
+#: the pages that a copy writes between two looks at whether the user canceled: 4 MiB
+_PAGES_AT_ONCE = 1024
+
+
+def _back_up(
+    source: sqlite3.Connection, target: sqlite3.Connection, check: Callable[[], None]
+) -> None:
+    """Copy a database that nothing writes to meanwhile, calling `check` between its parts."""
+    source.backup(target, pages=_PAGES_AT_ONCE, progress=lambda *_counts: check(), sleep=0)
+
+
 class _PinnedDatabase:
     """A database's rows pinned by a reader's transaction (`_Engine.pin`)."""
 
@@ -2547,10 +2569,10 @@ class _PinnedDatabase:
         self._database = database
         self._db = db
 
-    def write(self, path: Path) -> None:
+    def write(self, path: Path, check: Callable[[], None] = go_on) -> None:
         target = sqlite3.connect(str(path))
         try:
-            self._db.backup(target)
+            _back_up(self._db, target, check)
             # as `_Engine.save`: a file another app opens leaves no journal beside it
             target.execute("PRAGMA journal_mode = DELETE")
         finally:

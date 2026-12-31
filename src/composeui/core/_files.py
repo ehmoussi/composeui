@@ -52,6 +52,10 @@ class _Scratch:
     refused: set[Path] = set()  # noqa: RUF012 (as `folders`)
 
 
+def go_on() -> None:
+    """Check nothing: what no one can cancel."""
+
+
 def _root() -> Path:
     # a shared temporary folder (POSIX) has one per user: another user can't remove its files
     name = f"composeui-scratch-{os.getuid()}" if os.name == "posix" else "composeui-scratch"

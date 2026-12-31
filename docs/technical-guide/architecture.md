@@ -499,6 +499,13 @@ be excluded:
     marks nothing, else the next Save would write that study over the file.
   - **An Open changes nothing in its thread** (`StudyOpening.read`). Its `finish` puts the study in
     the model and the views on the main thread, with the dialog still shown.
+  - **A long step works a part at a time.** `write_json` and `digest_json` write 5,000 values at
+    once, as `json.dumps` lets no other thread run meanwhile. A database is copied 4 MiB at a time,
+    and so is a member of the study's archive. Cancel stops the work between two parts. `json.loads`
+    has no parts: an Open reads the views' state in one step.
+  - **An Open fills one new study to check the file,** and loads the file with it
+    (`MainView._checking_once`). Python's garbage collection waits meanwhile, as it would read all
+    the values again and again.
   - **The app's code stays on the main thread:** an overridden `save_state` or `load_state`,
     `Model.save_data` and `open_data`, and the migrations of a database (`_Engine.can_read_apart`).
     A model's `data_writer` and `data_reader` are used only while no subclass overrides `save_data`

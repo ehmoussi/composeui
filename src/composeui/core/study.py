@@ -7,9 +7,12 @@ state (`views.json`) and the model's file, so the two are never saved or opened 
 
 from __future__ import annotations
 
+import gc
+import io
 import os
 import shutil
 import tempfile
+import time
 import zipfile
 import zlib
 from contextlib import ExitStack, contextmanager
@@ -17,7 +20,7 @@ from contextvars import ContextVar
 from pathlib import Path
 from typing import IO, TYPE_CHECKING, Any, Optional
 
-from composeui.core._files import partial_path, scratch_directory
+from composeui.core._files import go_on, partial_path, scratch_directory
 from composeui.core._json import digest_json, read_json, write_json
 from composeui.core._turns import EndlessWaitError
 from composeui.core.jobs import starting_study
@@ -25,7 +28,7 @@ from composeui.core.model import InvalidStateError
 from composeui.core.translation import T
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Iterator
+    from collections.abc import Callable, Generator, Iterator
 
     from composeui.core.model import Model, PinnedData
     from composeui.core.view import MainView
@@ -40,6 +43,8 @@ BAD_ARCHIVE_ERRORS = (zipfile.BadZipFile, zlib.error, EOFError)
 #: unpacks a bzip2 or LZMA member whole, whatever size is read, so a few bytes of one can
 #: unpack into gigabytes; another method it can't unpack at all (`NotImplementedError`)
 _COMPRESSIONS = frozenset({zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED})
+#: the bytes copied between two looks at whether the user canceled: about 0.1 s to compress
+_COPIED_AT_ONCE = 1024**2
 #: a member's flags that `zipfile` won't read: encrypted, without a password, and patched
 #: data or strong encryption, which raise `NotImplementedError`
 _UNREADABLE_FLAGS = 0x1 | 0x20 | 0x40
@@ -119,10 +124,6 @@ def save_study(main_view: MainView, model: Model | None, path: Path) -> None:
     saving.finish()
 
 
-def _go_on() -> None:
-    """Check nothing: what isn't run in a thread can't be canceled."""
-
-
 class StudySaving:
     """A study being saved: read as it is made, written by `write`, saved once `finish` is called.
 
@@ -153,7 +154,7 @@ class StudySaving:
             pinned = model._pin_data() if pins else None  # noqa: SLF001 (the model's data, which only the core reads)
             self._data = (model.data_name, _CopiedData(model) if pinned is None else pinned)
 
-    def write(self, check: Callable[[], None] = _go_on) -> None:
+    def write(self, check: Callable[[], None] = go_on) -> None:
         """Write the file. `check` is called between two steps: what it raises stops them.
 
         Written beside the file, then renamed over it: a save that fails leaves the old one.
@@ -163,9 +164,9 @@ class StudySaving:
         path = self._path.resolve()
         try:
             check()
-            self._digest = digest_json(self._digested)
+            self._digest = digest_json(self._digested, check=check)
             check()
-            views = write_json(self._views, outer=1)
+            views = write_json(self._views, outer=1, check=check)
             check()
             with partial_path(path) as partial:
                 if self._data is None:
@@ -193,12 +194,16 @@ class StudySaving:
     ) -> None:
         with tempfile.TemporaryDirectory(prefix="composeui-", dir=scratch_directory()) as directory:
             data_path = Path(directory, name)
-            data.write(data_path)
+            data.write(data_path, check)
             check()
             with zipfile.ZipFile(partial, "w", zipfile.ZIP_DEFLATED) as archive:
-                archive.writestr(VIEWS_NAME, views)
-                check()
-                archive.write(data_path, name)
+                content = views.encode()
+                member = zipfile.ZipInfo(VIEWS_NAME, time.localtime()[:6])
+                member.compress_type, member.file_size = zipfile.ZIP_DEFLATED, len(content)
+                _pack(archive, member, io.BytesIO(content), check)
+                member = zipfile.ZipInfo.from_file(data_path, name)
+                member.compress_type = zipfile.ZIP_DEFLATED
+                _pack(archive, member, data_path.open("rb"), check)
 
     def finish(self) -> bool:
         """Take the study as saved in its file, as it was read; on the main thread.
@@ -217,6 +222,32 @@ class StudySaving:
         return True
 
 
+def _pack(
+    archive: zipfile.ZipFile,
+    member: zipfile.ZipInfo,
+    source: IO[bytes],
+    check: Callable[[], None],
+) -> None:
+    """Write the content of `source`, which it closes, as a `member` of the archive."""
+    with source, archive.open(member, "w") as target:
+        _copy(source, target, check)
+
+
+def _copy(source: IO[bytes], target: IO[bytes], check: Callable[[], None]) -> None:
+    """Copy a file, calling `check` before each part of it."""
+    while True:
+        check()
+        part = source.read(_COPIED_AT_ONCE)
+        if len(part) == 0:
+            return
+        target.write(part)
+
+
+def _fill_views(main_view: MainView, data: Any) -> None:
+    with _collecting_later():
+        main_view.load_state_data(data)
+
+
 class _CopiedData:
     """The data of a model that only the main thread may read, copied into a file at once."""
 
@@ -229,7 +260,8 @@ class _CopiedData:
             self.release()
             raise
 
-    def write(self, path: Path) -> None:
+    def write(self, path: Path, check: Callable[[], None] = go_on) -> None:
+        del check  # a rename
         self._path.replace(path)
 
     def release(self) -> None:
@@ -324,7 +356,7 @@ class StudyOpening:
         #: what puts the data read in the model; None if its `open_data` reads it, in `finish`
         self._replace_data: Callable[[], None] | None = None
 
-    def read(self, check: Callable[[], None] = _go_on) -> None:
+    def read(self, check: Callable[[], None] = go_on) -> None:
         """Read the file. `check` is called between two steps: what it raises stops them."""
         if self._is_app_s:
             return
@@ -339,7 +371,7 @@ class StudyOpening:
                     check()
                     assert self._directory is not None  # which holds the data
                     data_path = Path(self._directory.name, self._model.data_name)
-                    self._replace_data = self._model._read_apart(data_path)  # noqa: SLF001 (the model's data, which only the core reads)
+                    self._replace_data = self._model._read_apart(data_path, check)  # noqa: SLF001 (the model's data, which only the core reads)
 
     @contextmanager
     def _refusing_damaged(self) -> Iterator[None]:
@@ -382,14 +414,16 @@ class StudyOpening:
                 prefix="composeui-", dir=scratch_directory()
             )
             # the member is named after the model's file, never a path of the archive's
-            archive.extract(data_name, self._directory.name)
+            unpacked = Path(self._directory.name, data_name)
+            with archive.open(data_name) as member, unpacked.open("wb") as target:
+                _copy(member, target, check)
 
     def finish(
         self,
         name: str,
         *,
         saves_in_place: bool | None = None,
-        placed: Callable[[], None] = _go_on,
+        placed: Callable[[], None] = go_on,
     ) -> None:
         """Open what `read` read, on the main thread; see `open_named_study`.
 
@@ -403,23 +437,25 @@ class StudyOpening:
         data = main_view.state_data_from_file(self._views)
         signals: ExitStack[Any] = ExitStack()
         if self._directory is None:
-            main_view.load_state_data(data)
+            _fill_views(main_view, data)
         else:
             assert model is not None  # which the data is of
             assert model.data_name is not None  # as above
-            main_view.check_state_data(data)
-            # before the model's data is replaced: a job writing to it would write into the
-            # study opened (see `Jobs`), so it stops once its open fails too. Until the views
-            # are the opened study's too
-            jobs, mark = main_view.jobs, main_view._mark_saved  # noqa: SLF001 (the main view's study, which only the core and backends keep)
-            with jobs._replacing_study(mark) as signals:  # noqa: SLF001 (the jobs of the study replaced)
-                if self._replace_data is None:
-                    with self._refusing_damaged():
-                        model.open_data(Path(self._directory.name, model.data_name))
-                else:
-                    self._replace_data()
-                # checked above, so it can't fail now that the model has changed
-                main_view.load_state_data(data)
+            with main_view._checking_once():  # noqa: SLF001 (the main view's study, which only the core and backends keep)
+                with _collecting_later():
+                    main_view.check_state_data(data)
+                # before the model's data is replaced: a job writing to it would write into the
+                # study opened (see `Jobs`), so it stops once its open fails too. Until the views
+                # are the opened study's too
+                jobs, mark = main_view.jobs, main_view._mark_saved  # noqa: SLF001 (the main view's study, which only the core and backends keep)
+                with jobs._replacing_study(mark) as signals:  # noqa: SLF001 (the jobs of the study replaced)
+                    if self._replace_data is None:
+                        with self._refusing_damaged():
+                            model.open_data(Path(self._directory.name, model.data_name))
+                    else:
+                        self._replace_data()
+                    # checked above, so it can't fail now that the model has changed
+                    _fill_views(main_view, data)
         main_view.state_filepath = self._path
         main_view._remember_study_file(self._path, self._modified)  # noqa: SLF001 (the main view's study, which only the core and backends keep)
         placed()
@@ -429,6 +465,23 @@ class StudyOpening:
         """Remove what `read` unpacked."""
         if self._directory is not None:
             self._directory.cleanup()
+
+
+@contextmanager
+def _collecting_later() -> Generator[None]:
+    """Pause Python's garbage collection while a study's values are made and set.
+
+    It reads all the values again each time that their number grows by a quarter: half the time
+    that a table of 200,000 rows takes to open. None of them is garbage yet.
+    """
+    was_enabled = gc.isenabled()
+    gc.disable()
+    try:
+        yield
+    finally:
+        # not by a count of the pauses: of two at once, on the web, the first to end resumes it
+        if was_enabled:
+            gc.enable()
 
 
 def _tell_opened(  # noqa: PLR0913 (the study opened, and what to tell of it)
