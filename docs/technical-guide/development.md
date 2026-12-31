@@ -466,13 +466,14 @@ files, and delete `js/vendor/`.
   commit and run `make specs` (see [TLA+ specs](#tla-specs)). For a design that is not settled yet,
   you can write the spec before the code: the model checker finds a bad order of events sooner. A
   new spec adds the module it models to the file filter of the `specs` job in `ci.yml`.
-- The `__all__` of each module of `composeui.core` is its public API. The API reference
-  shows only these names, and `tests/test_docs.py` checks that the docs and the examples
-  import no other name. Add a name that apps use to `__all__`. The other names, also those
-  that the backends import, can change in any release. `composeui/__init__.py` gives the
-  names of the modules that apps use, for `import composeui as cui`: add a new such module
-  there too (`tests/test_package.py`). The user guide, the widget pages and the pages
-  of Deploying write `cui.<name>`.
+- The `__all__` of each module of `composeui.core` is its public API. The API reference shows only
+  these names, and `tests/test_docs.py` checks that the docs and the examples import no other name.
+  Add a name that apps use to `__all__`. The other names, also those that the backends import, can
+  change in any release, except
+  [those that the author of a widget uses](extending.md#the-names-that-you-can-use).
+  `composeui/__init__.py` gives the names of the modules that apps use, for
+  `import composeui as cui`: add a new such module there too (`tests/test_package.py`). The user
+  guide, the widget pages and the pages of Deploying write `cui.<name>`.
 - The docs and new example apps declare a child view with `child(PipeForm)`, or
   `attrs.field(default=child(PipeForm), metadata=...)`, never with `Factory` or `factory=`, so
   that a reader learns one way. Keep `Factory` for a field that is not a view, such as a signal or

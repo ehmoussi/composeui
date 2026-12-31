@@ -258,9 +258,6 @@ holds `my_app`, with `python -m my_app.app --backend qt`, so that Python finds t
 
 Follow the [rules for a widget of your own](#rules-for-a-widget-of-your-own) too.
 
-The renderers' base classes are not in the API and can change in any release. Pin ComposeUI to one
-minor version, such as `composeui>=0.8,<0.9`.
-
 ### Put views in a widget of your own
 
 On the web, a script can place views of ComposeUI, without a renderer class: see
@@ -395,6 +392,24 @@ class AngleField(Horizontal):
   value than the user's. The widget then shows the view's value. Emit that value too:
   `self._view.value_changed.emit(self._view.value)`.
 
+### The names that you can use
+
+These names are public, also those that start with an underscore, which a subclass uses. A release
+that changes one says so in the changelog. Every other name of a backend's modules can change in any
+release, without a word there.
+
+| From | Names |
+| --- | --- |
+| `Renderer`, the base of the three classes below | `_view`, `_rendered_object`, `_refresh_dispatcher`, `render`, `refresh`, `stop_refresh`, `giving_back` |
+| `composeui.qtcore.qtrenderer.QtWidgetRenderer` | `_connect`, `qt_object`, `needs_opengl` |
+| `composeui.textualcore.textualrenderer.TextualWidgetRenderer` | `widget` |
+| `composeui.webcore.webrenderer.WebRenderer` | `_role`, `_mark_dirty`, `_root_attributes`, `_adopt`, `page_files`, `widget_id`, `is_enabled`, `is_drawn_apart`, `to_html`, `dispatch`, `kept_state`, `restore_state` |
+
+`composeui.webcore` also has `webrenderer.is_index`, `markup.Html` and `pagefiles.WebFiles`.
+
+Before 1.0, a minor version can change these names: pin ComposeUI to one, such as
+`composeui>=0.8,<0.9`.
+
 ## Add a widget from another package
 
 A package outside ComposeUI can add a view and its renderers without a change to ComposeUI. For
@@ -490,7 +505,7 @@ The backends then find the view's renderer:
   answer to the one before it. A click elsewhere, such as on a table's row, overtakes it, and the
   button acts on another row than the one that the user chose. Keep `hx-sync="this:queue last"` for
   a value of which only the last one counts, such as a search.
-- **The same rules for the values** as for a widget of an app: see
+- **The same rules for the values,** and the same public names, as for a widget of an app: see
   [Rules for a widget of your own](#rules-for-a-widget-of-your-own).
 
 ### Add scripts to a web renderer

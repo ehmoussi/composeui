@@ -4,8 +4,10 @@ The notable changes of each release of ComposeUI. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the versions follow
 [Semantic Versioning](https://semver.org/). Before 1.0, a minor version can break the API.
 The API is the names in the `__all__` of each module of `composeui.core`, which the
-[API reference](https://ehmoussi.github.io/composeui/api/) shows. The other names, those of the
-backends' modules included, can change in any release without an entry here.
+[API reference](https://ehmoussi.github.io/composeui/api/) shows, and
+[those that the author of a widget uses](https://ehmoussi.github.io/composeui/technical-guide/extending.html#the-names-that-you-can-use).
+The other names, those of the backends' modules included, can change in any release without an entry
+here.
 
 ## [Unreleased]
 
@@ -54,6 +56,10 @@ backends' modules included, can change in any release without an entry here.
   textual="my_app.textual_widgets:TextualAngle")`. `web` can name a renderer class in the same way.
   Each module is imported only on its backend. See
   [Give a view your own Qt and Textual widgets](https://ehmoussi.github.io/composeui/technical-guide/extending.html#give-a-view-your-own-qt-and-textual-widgets).
+- The base classes of a widget's renderers, `QtWidgetRenderer`, `TextualWidgetRenderer` and
+  `WebRenderer`, are public, with the names that a subclass uses, such as `_connect`. A change of
+  one gets an entry here. See
+  [The names that you can use](https://ehmoussi.github.io/composeui/technical-guide/extending.html#the-names-that-you-can-use).
 - On Qt, a view of another package that draws with OpenGL can share an app with a `MeshView`, on the
   same page or on another one. A Qt app now imports the packages of its views before its first
   widget, so that a package can choose how Qt uses OpenGL. Before, such a view could fail once a

@@ -39,6 +39,8 @@ if TYPE_CHECKING:
     from textual.widget import AwaitMount
 
 
+__all__ = ["TextualWidgetRenderer"]
+
 TView = TypeVar("TView", bound=ViewLike)
 
 

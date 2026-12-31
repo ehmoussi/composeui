@@ -1,8 +1,7 @@
 """The scripts and the stylesheets that a package's web renderer adds to the page.
 
 A renderer class names them in its `page_files`. The page loads them once, when it shows the first
-widget that needs them (`widgets.js`). As the renderer classes, this module can change in any
-release.
+widget that needs them (`widgets.js`).
 """
 
 from __future__ import annotations
@@ -33,6 +32,8 @@ if TYPE_CHECKING:
     from collections.abc import Callable
 
     from markupsafe import Markup
+
+__all__ = ["WebFiles"]
 
 _LOGGER = logging.getLogger("COMPOSEUI")
 #: the folders that the page can load files of, by the name that their address holds

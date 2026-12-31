@@ -249,6 +249,56 @@ def test_each_name_that_an_example_imports_from_composeui_is_public(code: str) -
     assert not hidden
 
 
+def test_the_names_promised_to_the_author_of_a_widget_exist_and_the_guide_uses_no_other() -> None:
+    pytest.importorskip("composeui.qtcore.qtrenderer")
+    pytest.importorskip("composeui.textualcore.textualrenderer")
+    pytest.importorskip("composeui.webcore.webrenderer")
+    guide = (DOCS / "technical-guide" / "extending.md").read_text(encoding="utf-8")
+    promised = _section(guide, "the-names-that-you-can-use")
+    classes = {
+        "Renderer": "composeui.core.renderer",
+        "QtWidgetRenderer": "composeui.qtcore.qtrenderer",
+        "TextualWidgetRenderer": "composeui.textualcore.textualrenderer",
+        "WebRenderer": "composeui.webcore.webrenderer",
+    }
+    names: set[str] = set()
+    for row in re.findall(r"^\| [^|]*`[^|]*\| [^|]*`.*\|$", promised, re.MULTILINE):
+        source, listed = (re.findall(r"`([^`]+)`", cell) for cell in row.strip("|").split("|"))
+        class_name = source[0].rpartition(".")[2]
+        renderer = getattr(importlib.import_module(classes.pop(class_name)), class_name)
+        # a field that `__init__` sets, or that a subclass gives, has no value on the class
+        fields = re.findall(r"self\.(\w+)", inspect.getsource(renderer.__init__))
+        known = {*dir(renderer), *renderer.__annotations__, *fields}
+        # read by `getattr`, so that a renderer without it needs none
+        assert set(listed) - known <= {"needs_opengl"}, class_name
+        names.update(listed)
+    assert classes == {}
+
+    outside = guide[guide.index("## Give a view your own") : guide.index("## Add a backend")]
+    used = set()
+    for match in FENCE.finditer(outside):
+        for node in ast.walk(ast.parse(textwrap.dedent(match["code"]))):
+            if isinstance(node, ast.ImportFrom) and re.match(
+                r"composeui\.(qt|textual|web)core", node.module or ""
+            ):
+                public = importlib.import_module(node.module or "").__all__
+                imported = {name.name for name in node.names}
+                assert imported <= set(public)
+                assert all(f"{name}`" in promised for name in imported)
+            if isinstance(node, ast.ClassDef) and "Renderer" in ast.dump(node.bases[0]):
+                own = {name.id for name in ast.walk(node) if isinstance(name, ast.Name)}
+                own |= {part.name for part in node.body if isinstance(part, ast.FunctionDef)}
+                used |= {
+                    part.attr
+                    for part in ast.walk(node)
+                    if isinstance(part, ast.Attribute)
+                    and isinstance(part.value, ast.Name)
+                    and part.value.id == "self"
+                } - own
+    assert "_connect" in used
+    assert used <= names
+
+
 @pytest.mark.parametrize("code", COMPLETE_EXAMPLES)
 def test_each_complete_example_runs(
     code: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
