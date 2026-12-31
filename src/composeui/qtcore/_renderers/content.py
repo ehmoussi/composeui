@@ -45,6 +45,7 @@ from composeui.core.view import (
 from composeui.qtcore._renderers.containers import _place_capped
 from composeui.qtcore._renderers.forms import _widget_of
 from composeui.qtcore.qtrenderer import _QWIDGETSIZE_MAX, QtWidgetRenderer
+from composeui.qtcore.qtslot import connect_slot
 from composeui.qtcore.theme import set_theme_style, theme_color, theme_text_color
 from composeui.qtcore.widgets.qcapped import QCappedTextBrowser
 from composeui.qtcore.widgets.qconsole import QConsoleBox
@@ -248,7 +249,8 @@ class QtConsoleRenderer(QtWidgetRenderer[ConsoleViewLike, QConsoleBox]):
             self._rendered_object = QConsoleBox()
             self._connect(self._rendered_object.save.clicked, self._save)
             self._connect(self._rendered_object.copy.clicked, self._copy)
-            self._connect(self._rendered_object.text.matches_changed, self._show_matches)
+            text = self._rendered_object.text
+            connect_slot(text.matches_changed, text, self._show_matches)  # the code's text too
             self.refresh()
 
     @override

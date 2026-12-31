@@ -249,40 +249,17 @@ holds `my_app`, with `python -m my_app.app --backend qt`, so that Python finds t
   `MissingRefreshAttributeFunctionError`, also a field of the view that yours subclasses, such as
   the `maximum` of a `SliderView`. In two cases, nothing raises and the widget keeps the old value:
   a field that you add to such a view, and any field of a form row.
-- **A value that your code sets.** The view's signals report the user's changes only. While a
-  handler shows a value, Qt blocks the signals of your widget, and Textual the messages defined in
-  its class or in the bases of the class, such as `Input.Changed`. So the widget can't hear its own
-  change either. When it shows the value in a second place, such as a label beside a slider, set
-  both in the handler: `widget.setValue(value)`, then `widget.label.setText(str(value))`.
-- **A widget inside yours.** It is not blocked: a `QSlider` in a `QWidget` of yours would report the
-  value that code sets. Block it in the handler, `with QSignalBlocker(widget.slider):` on Qt or
-  `with widget.field.prevent(Input.Changed):` for an `Input` on Textual. A composeui `Signal` such
-  as `turned` above is not blocked either: don't emit it from the method that shows the value. A
-  report that your widget sends later, from a timer, counts as the user's.
-- **A value that the view refuses.** Give the limits to the field, such as
-  `value: int = attrs.field(default=0, validator=attrs.validators.le(360))`. When the user passes
-  one, the widget shows the view's value again, the log has the error, and no callback runs. This
-  needs a renderer that sets the field inside `stop_refresh()`. On Qt, connect the widget with
-  `_connect` as above: with Qt's own `connect`, the other slots of the signal still run, so a
-  callback can get the refused value, and Qt reports the error. Code that sets such a value gets the
-  `ValueError`. Without a validator, a widget with limits of its own can show 360 while the view
-  holds 500.
-- **A text that the user types.** `stop_refresh()` gives a refused text back at once: with a minimum
-  of 10, the user can't type the 2 of 25. Set the field once the edit ends, from Qt's
-  `editingFinished` or Textual's `Input.Submitted`. On Textual, `Input.Changed` arrives after the
-  key: the field can show another text by then, such as the view's. Skip the message when
-  `event.value != self.value`.
-- **A value that the view changes.** With a `converter` on the field, the view can hold another
-  value than the user's. The widget then shows the view's value. Emit that value too:
-  `self._view.value_changed.emit(self._view.value)`.
 - **OpenGL and slow imports, on Qt.** A Qt app imports the module as it starts, also for a view on a
   page that the user never opens. The rules on OpenGL and on slow libraries of
   [a package](#add-a-widget-from-another-package) apply to your class too.
 - **Wrong names.** `define_view` raises `ValueError` for a string that doesn't name a module and a
   class. A module or a class that can't be imported raises `ImportError`, with the name of the view,
   once the view shows or `renders` checks it.
-- **One minor version.** The renderers' base classes are not in the API and can change in any
-  release. Pin ComposeUI to one minor version, such as `composeui>=0.8,<0.9`.
+
+Follow the [rules for a widget of your own](#rules-for-a-widget-of-your-own) too.
+
+The renderers' base classes are not in the API and can change in any release. Pin ComposeUI to one
+minor version, such as `composeui>=0.8,<0.9`.
 
 ### Put views in a widget of your own
 
@@ -328,6 +305,96 @@ class WebCards(WebRenderer[cui.VerticalView]):
 - **Put a form row in a form.** A form row alone, such as `FormInputView`, has several renderers, so
   it has no card here. A `FormView` that holds it has one.
 
+## Rules for a widget of your own
+
+These rules hold for the renderers of an app and of a package, on Qt and Textual. On the web, a
+renderer writes HTML from the view, so only the rules on a refused and on a converted value apply.
+
+### Show the value that code sets
+
+A view's signals report the user's changes only, on every backend. While a renderer shows a value
+that code set, ComposeUI keeps your widget from reporting it:
+
+- **On Qt,** the widget's own signals are blocked. The signals of a widget inside it still reach the
+  slots of your widget, but not the methods connected with `_connect`. With Qt's own `connect`, your
+  renderer would take the value for the user's.
+- **On Textual,** the messages that the class of the widget and its bases define are blocked, such
+  as `Input.Changed`, and those of the widgets inside it. A widget of Textual still hears its own
+  parts, as a `RadioSet` its buttons.
+
+So your widget can miss its own change. When it shows the value in a second place, set both in the
+method that shows the value, and where the widget takes the user's change: the view doesn't show
+that value back. This Textual widget holds a field and a label. Its renderer is `TextualAngle`
+above, with `submitted` in place of `turned`, and `int(text)` inside `stop_refresh()`:
+
+```python
+from textual.app import ComposeResult
+from textual.containers import Horizontal
+from textual.widgets import Input, Static
+
+import composeui as cui
+
+
+class AngleField(Horizontal):
+    """An angle typed in a field, with its unit in a label beside it."""
+
+    DEFAULT_CSS = """
+    AngleField { height: auto; }
+    AngleField Input { width: 1fr; }
+    AngleField Static { width: auto; }
+    """
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.field = Input()
+        self.label = Static(markup=False)
+        self.submitted: cui.Signal[str] = cui.Signal()
+
+    def compose(self) -> ComposeResult:
+        yield self.field
+        yield self.label
+
+    def show(self, angle: int) -> None:
+        self.field.value = str(angle)
+        self.label.update(f"{angle}°")
+
+    def on_input_submitted(self, event: Input.Submitted) -> None:
+        self.label.update(f"{event.value}°")
+        self.submitted.emit(event.value)
+```
+
+- **Use the value that the handler gets.** `_refresh_value(view, widget, value)` runs before the
+  view holds the new value: `view.value` is still the old one, and the screen would show it.
+- **Don't emit a composeui `Signal` from the method that shows the value,** such as `submitted`
+  above: it is not blocked.
+- **A report that comes later counts as the user's,** such as one that your widget sends from a
+  timer. Stop the timer in the method that shows the value.
+- **On Textual, mount a field inside `prevent`.** A field that the method itself mounts reports its
+  first text: write `with self.prevent(Input.Changed): self.mount(Input(text))`.
+- **On Textual, a `Static` reads `[...]` in a text as markup.** A text such as "[/x]" stops the app.
+  Give it `markup=False`, as above.
+
+### Take the user's change
+
+- **A value that the view refuses.** Give the limits to the field, such as
+  `value: int = attrs.field(default=0, validator=attrs.validators.le(360))`. When the user passes
+  one, the widget shows the view's value again, the log has the error, and no callback runs. This
+  needs a renderer that sets the field inside `stop_refresh()`, or `giving_back()` when the widget
+  must also show the view's new value, as on the web. Read the user's text before `giving_back()`:
+  it gives back only what a field refuses, not the error of `int(text)`. On Qt, connect the widget
+  with `_connect`: with Qt's own `connect`, the other slots of the signal still run, so a callback
+  can get the refused value, and Qt reports the error. Code that sets such a value gets the
+  `ValueError`. Without a validator, a widget with limits of its own can show 360 while the view
+  holds 500.
+- **A text that the user types.** `stop_refresh()` gives a refused text back at once: with a minimum
+  of 10, the user can't type the 2 of 25. Set the field once the edit ends, from Qt's
+  `editingFinished` or Textual's `Input.Submitted`. On Textual, `Input.Changed` arrives after the
+  key: the field can show another text by then, such as the view's. Skip the message when
+  `event.value != self.value`.
+- **A value that the view changes.** With a `converter` on the field, the view can hold another
+  value than the user's. The widget then shows the view's value. Emit that value too:
+  `self._view.value_changed.emit(self._view.value)`.
+
 ## Add a widget from another package
 
 A package outside ComposeUI can add a view and its renderers without a change to ComposeUI. For
@@ -344,8 +411,10 @@ example, a view of CAD files needs a large native library that ComposeUI doesn't
        path: Optional[Path] = None
    ```
 
-2. For each backend that shows the view, write a renderer as in [Add a widget](#add-a-widget).
-   Put it in a module that only that backend imports, with a mapping like `RENDERERS`:
+2. For each backend that shows the view, write a renderer as in
+   [Give a view your own Qt and Textual widgets](#give-a-view-your-own-qt-and-textual-widgets), or
+   as in [Add scripts to a web renderer](#add-scripts-to-a-web-renderer) for the web. Put it in a
+   module that only that backend imports, with a mapping like `RENDERERS`:
 
    ```python
    RENDERERS = {"composeui_cad.geometry": QtGeometryRenderer}
@@ -421,12 +490,8 @@ The backends then find the view's renderer:
   answer to the one before it. A click elsewhere, such as on a table's row, overtakes it, and the
   button acts on another row than the one that the user chose. Keep `hx-sync="this:queue last"` for
   a value of which only the last one counts, such as a search.
-- **The same rules for the values** as for a widget of an app: see the points from "A value that
-  your code sets" to "A value that the view changes" in
-  [Give a view your own Qt and Textual widgets](#give-a-view-your-own-qt-and-textual-widgets).
-- **One minor version.** The renderers' base classes, such as `QtWidgetRenderer` and
-  `WebRenderer`, are not in the API and can change in any release. Pin ComposeUI to one minor
-  version, such as `composeui>=0.8,<0.9`.
+- **The same rules for the values** as for a widget of an app: see
+  [Rules for a widget of your own](#rules-for-a-widget-of-your-own).
 
 ### Add scripts to a web renderer
 

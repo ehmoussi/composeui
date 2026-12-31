@@ -21,6 +21,7 @@ from composeui.core._views.inputs import date_hint, parse_decimal
 from composeui.core.renderer import ViewLike
 from composeui.core.view import DateRangeInputMixin
 from composeui.qtcore.qtrenderer import QtWidgetRenderer
+from composeui.qtcore.qtslot import connect_slot
 from composeui.qtcore.widgets.qdatefield import QDateField, QDateRangeField
 from composeui.qtcore.widgets.qdecimaledit import QDecimalEdit
 from composeui.qtcore.widgets.qdecimalvalidator import QDecimalValidator
@@ -291,7 +292,7 @@ class QtTextEditorRenderer(_TextReports, QtWidgetRenderer[TextEditorViewLike, QT
             )
             self._connect(self._rendered_object.save.clicked, self._save)
             self._connect(self._rendered_object.copy.clicked, self._copy)
-            self._connect(editor.matches_changed, self._show_matches)
+            connect_slot(editor.matches_changed, editor, self._show_matches)  # the code's text too
             self.refresh()
 
     @staticmethod
