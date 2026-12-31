@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any, Optional, TypeVar, cast
 
-from qtpy.QtCore import Qt
+from qtpy.QtCore import QObject, Qt
 from qtpy.QtGui import QColor, QPalette
 from qtpy.QtWidgets import (
     QApplication,
@@ -28,6 +28,7 @@ from composeui.core._views.base import FilledView, filled_view, filled_views, ma
 from composeui.core._views.dialogs import dialogs_in
 from composeui.core._views.navigation import outer_router
 from composeui.core.registry import RendererType
+from composeui.core.renderer import RendererContainer
 from composeui.core.view import (
     Align,
     DialogView,
@@ -481,10 +482,11 @@ class QtListRenderer(QtWidgetRenderer["ListView[Any]", QScrollArea]):
 
     @staticmethod
     def _refresh_item_views(
-        _view: ListView[Any], rendered_object: QScrollArea, value: list[View]
+        view: ListView[Any], rendered_object: QScrollArea, value: list[View]
     ) -> None:
         column = rendered_object.widget()
         widgets: list[QWidget] = []
+        removed: set[QWidget] = set()
         for item_view in value:
             if item_view.renderer is None:
                 item_view.render(RendererType.QT)  # a record's view built since
@@ -501,11 +503,40 @@ class QtListRenderer(QtWidgetRenderer["ListView[Any]", QScrollArea]):
             item = layout.takeAt(0)
             widget = None if item is None else item.widget()
             if widget is not None and widget not in widgets:
-                # its record is gone
-                widget.setParent(None)
+                # its record is gone. It stays the column's until Qt deletes it: PyQt gives a
+                # widget without a parent back to Python, which deletes it with its renderer
+                widget.hide()
                 widget.deleteLater()
+                removed.add(widget)
         for index, widget in enumerate(widgets):
             layout.insertWidget(index, widget)
+        if len(removed) > 0:
+            shown = {id(item_view) for item_view in value}
+            gone = [each for each in view.item_views if id(each) not in shown]
+            _forget_removed(gone, removed)
+
+
+def _forget_removed(views: list[View], removed: set[QWidget]) -> None:
+    """Drop the renderers of `views` and of those under them that go with the `removed` widgets.
+
+    The app can still hold one, and set its fields. A view that another record's view took
+    stays: its widget is no longer under a removed one.
+    """
+    for view in views:
+        _forget_removed(view.children_views, removed)
+        parent: QObject | None = _object_of(view)
+        while parent is not None and parent not in removed:
+            parent = parent.parent()
+        if parent is not None:
+            view._drop_renderer()  # noqa: SLF001 (View's hook for this)
+
+
+def _object_of(view: View) -> QObject | None:
+    """Get the Qt object that shows `view`, such as an action's; None without one."""
+    renderer = view.renderer
+    if isinstance(renderer, RendererContainer):  # a form row's
+        renderer = renderer.renderers[0]
+    return renderer.qt_object if isinstance(renderer, QtWidgetRenderer) else None
 
 
 def _tab_of(widget: QWidget) -> tuple[QTabWidget, int] | None:

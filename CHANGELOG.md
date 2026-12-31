@@ -253,6 +253,8 @@ backends' modules included, can change in any release without an entry here.
   `MenuButtonView` disabled while it is open. Before, only a click outside closed them.
 - On Textual, a `MarkdownView` shows the HTML in its text as text, as Qt and the web do. Before, it
   left out the tags, and a whole paragraph that started with one: `Vec<int>` showed `Vec`.
+- On Qt, the app can change the view of a record that a `ListView` no longer shows, such as from a
+  job that ends later. Before, it raised `RuntimeError`.
 - On Qt, a `MeshView` shows the whole mesh when its deformation grows after the user turned it.
   Before, the part that came nearer to the viewer was cut.
 - On the web, a map shows its points and its streets on both sides of the date line. Of two points

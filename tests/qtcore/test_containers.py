@@ -23,14 +23,21 @@ from qtpy.QtWidgets import (
     QToolButton,
     QWidget,
 )
+from typing_extensions import override
 
 from composeui.core.registry import RendererType
 from composeui.core.theme import Palette, Theme
 from composeui.core.view import (
+    FormInputView,
+    FormView,
     Frame,
     LabelView,
+    ListView,
     TabView,
     Tone,
+    VerticalView,
+    child,
+    define_view,
 )
 from composeui.qtcore._renderers.actions import QtActionRenderer
 from composeui.qtcore.qtrenderer import QtWidgetRenderer
@@ -1007,3 +1014,64 @@ def test_a_view_uncapped_while_enlarged_takes_its_row_s_height_once_back(qtbot: 
 
     # back, as tall as the row, not the cap that it had before
     assert rooms.height() >= tall.height()
+
+
+@define_view
+class _HolderView(VerticalView):
+    """A record's view, holding the one view that all the records share."""
+
+    shared: LabelView = child(LabelView)
+
+
+@define_view
+class _HoldersView(ListView[str]):
+    shared: LabelView = child(LabelView)
+
+    @override
+    def build_item(self, item: str) -> _HolderView:
+        return _HolderView(shared=self.shared)
+
+
+def test_a_view_that_a_new_record_takes_from_a_removed_one_still_shows_its_changes(
+    qtbot: QtBot,
+) -> None:
+    view = _HoldersView()
+    view.items = ["a"]
+    view.render(RendererType.QT)
+    qtbot.addWidget(_widget(view))
+    view.items = ["b"]
+    view.shared.text = "Still shown"
+    label = _widget(view.shared)
+    assert isinstance(label, QLabel)
+    assert label.text() == "Still shown"
+
+
+@define_view
+class _OrderView(FormView):
+    """A record's form: its rows show a label and a field each."""
+
+    client: FormInputView = child(FormInputView)
+    note: FormInputView = child(FormInputView)
+
+
+@define_view
+class _OrdersView(ListView[str]):
+    @override
+    def build_item(self, item: str) -> _OrderView:
+        order = _OrderView()
+        order.client.label = "Client"  # the note has none
+        order.client.text = item
+        return order
+
+
+def test_the_app_can_change_the_form_of_a_record_taken_off_the_list(qtbot: QtBot) -> None:
+    orders = _OrdersView()
+    orders.items = ["Ada", "Bob"]
+    orders.render(RendererType.QT)
+    qtbot.addWidget(_widget(orders))
+    order = orders.item_views[0]
+    assert isinstance(order, _OrderView)
+    orders.items = ["Bob"]
+    QApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
+    order.client.text = order.note.text = "Eve"  # e.g. from a job that ends later
+    order.client.label = order.note.label = "Name"

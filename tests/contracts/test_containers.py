@@ -542,6 +542,24 @@ async def test_a_list_shows_a_view_per_record_in_order_as_the_records_change(
 
 
 @pytest.mark.asyncio
+async def test_the_app_can_change_the_view_of_a_record_taken_off_the_list(driver: Driver) -> None:
+    view = _TasksMainView()
+    tasks = view.tasks
+    tasks.items = ["Cut", "Weld"]
+
+    async with driver.open(view):
+        cut = tasks.item_views[0]
+        assert isinstance(cut, _TaskRow)
+        await driver.toggle(cut.done)  # its own box takes it off
+        async with driver.by_code():
+            tasks.items = ["Weld", "Paint"]
+        async with driver.by_code():
+            cut.name.text = "Cut again"  # e.g. from a job that the app started for it
+            cut.is_enabled = False
+        assert driver.shown_lines(tasks) == [["Weld"], ["Paint"]]
+
+
+@pytest.mark.asyncio
 async def test_a_record_changed_in_a_list_shows_it_in_the_view_that_the_user_opened(
     driver: Driver,
 ) -> None:
