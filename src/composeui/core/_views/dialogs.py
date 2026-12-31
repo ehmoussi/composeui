@@ -83,6 +83,9 @@ class DialogView(View):
     _is_laid_out = False
     #: whether a study saves the view it shows (`ContentDialogView.content`), and that alone
     _saves_content: ClassVar[bool] = False
+    #: whether it asks before the study is replaced: accepting can open another one, which can take
+    #: long
+    _guards_study: ClassVar[bool] = False
 
     title: str = attrs.field(default="", metadata={UI_TEXT: True})
     text: str = attrs.field(default="", metadata={UI_TEXT: True})
@@ -209,6 +212,8 @@ class DiscardChangesDialogView(DialogView):
     it is.
     """
 
+    _guards_study = True
+
     kind: DialogKind = attrs.field(default=DialogKind.CONFIRM)
     text: str = attrs.field(
         default=T("The study has unsaved changes. Discard them?"), metadata={UI_TEXT: True}
@@ -233,6 +238,8 @@ class StopRunDialogView(DialogView):
     The main view's own, which `MainView.ask_discard_changes` asks while a task built with
     `asks_before_close` runs. Cancel leaves the calculation running.
     """
+
+    _guards_study = True
 
     kind: DialogKind = attrs.field(default=DialogKind.CONFIRM)
     accept_text: str = attrs.field(default=T("Stop"), metadata={UI_TEXT: True})

@@ -192,7 +192,7 @@ class WebDialogRenderer(WebRenderer[DialogView]):
         labelledby = Html(' aria-labelledby="{}"').format(title_id) if view.title else ""
         return Html(
             '<dialog {root_attributes} class="modal" data-dialog'
-            '{labelledby} aria-describedby="{text_id}"{cancel} hx-swap="none">'
+            '{labelledby} aria-describedby="{text_id}"{cancel}{guard} hx-swap="none">'
             '<div class="modal-box">{title}'
             '<p id="{text_id}" class="py-4 whitespace-pre-line">{text}</p>'
             '<div class="modal-action">{reject}{accept}</div></div></dialog>'
@@ -201,6 +201,11 @@ class WebDialogRenderer(WebRenderer[DialogView]):
             labelledby=labelledby,
             text_id=text_id,
             cancel=cancel,
+            guard=(
+                Markup(" data-guards-study")
+                if view._guards_study  # noqa: SLF001 (its own choice, for renderers)
+                else ""
+            ),
             title=title,
             text=view.text,
             reject=reject,

@@ -11008,6 +11008,239 @@ def test_a_progress_dialog_stays_open_in_the_browser_until_the_work_asked_to_sto
         context.close()
 
 
+@define_view
+class _SlowStudyMainView(MainView):
+    """Its Save, and its Open once the file is read, wait for the test."""
+
+    extension = ".slow"
+
+    name: InputView = child(InputView)
+
+    @override
+    def __attrs_post_init__(self) -> None:
+        super().__attrs_post_init__()
+        self.go_on = threading.Event()
+        self.is_opened = threading.Event()
+        self.file_menu.save.triggered.connect(self._wait)
+        self.loaded.connect(self._wait_opened)
+
+    def _wait(self) -> None:
+        assert self.go_on.wait(30)
+
+    def _wait_opened(self) -> None:
+        if self.state_filepath is not None:  # not as the session starts
+            self.is_opened.set()
+            self._wait()
+
+
+@pytest.fixture
+def slow_study(browser: Browser) -> Iterator[tuple[Page, _SlowStudyMainView]]:
+    built: list[_SlowStudyMainView] = []
+
+    def build() -> _SlowStudyMainView:
+        built.append(_SlowStudyMainView())
+        return built[-1]
+
+    with _serve(WebApplication(build_main_view=build).create_starlette_app()) as url:
+        context = browser.new_context(base_url=url)
+        page = context.new_page()
+        page.goto("/")
+        try:
+            yield page, built[-1]
+        finally:
+            built[-1].go_on.set()
+        context.close()
+
+
+def _choose_study(page: Page, *, size: int = 0) -> None:
+    study = json.dumps({"name": {"text": "Zoe"}}) + " " * size
+    page.get_by_label("Open").set_input_files(
+        {"name": "zoe.slow", "mimeType": "application/json", "buffer": study.encode()}
+    )
+
+
+@pytest.mark.parametrize("asks_first", [False, True])
+def test_the_page_waits_in_a_dialog_while_a_study_takes_long_to_open(
+    slow_study: tuple[Page, _SlowStudyMainView], *, asks_first: bool
+) -> None:
+    page, main_view = slow_study
+    field = page.get_by_role("textbox")
+    if asks_first:
+        with _posted(page):
+            field.press_sequentially("Ada")
+    _choose_study(page)
+    if asks_first:
+        page.get_by_role("button", name="Discard").click()
+
+    dialog = page.get_by_role("dialog", name="Opening zoe.slow…")
+    expect(dialog).to_be_visible()
+    for _ in range(3):  # the browser refuses only the first `cancel` by itself
+        page.keyboard.press("Escape")
+    expect(dialog).to_have_js_property("open", value=True)
+    cancel = dialog.get_by_role("button", name="Cancel")
+    if asks_first:  # the file is there already
+        expect(cancel).to_be_hidden()
+    else:
+        expect(cancel).to_be_disabled()
+
+    main_view.go_on.set()
+    expect(dialog).to_be_hidden()
+    expect(field).to_have_value("Zoe")
+
+
+def test_cancel_stops_the_upload_of_a_study_and_the_next_change_goes_at_once(
+    slow_study: tuple[Page, _SlowStudyMainView],
+) -> None:
+    page, main_view = slow_study
+    network = page.context.new_cdp_session(page)
+    slow = {"offline": False, "latency": 0, "downloadThroughput": -1, "uploadThroughput": 50_000}
+    network.send("Network.enable")
+    network.send("Network.emulateNetworkConditions", slow)
+    page.evaluate(
+        """() => {
+          window.cuiToasts = 0;
+          new MutationObserver(() => {
+            if (document.querySelector("body > [data-cui=connection]")) window.cuiToasts += 1;
+          }).observe(document.body, {childList: true});
+        }"""
+    )
+    _choose_study(page, size=2_000_000)
+    dialog = page.get_by_role("dialog", name="Opening zoe.slow…")
+    with page.expect_response("**/_composeui/jobs") as poll:
+        dialog.get_by_role("button", name="Cancel").click()
+    expect(dialog).to_be_hidden()
+    network.send("Network.emulateNetworkConditions", {**slow, "uploadThroughput": -1})
+
+    with _posted(page):
+        page.get_by_role("textbox").press_sequentially("Ada")
+    assert main_view.name.text.startswith("A")
+    # the later posts don't wait for the one that won't come, and nothing says that it is lost
+    assert poll.value.request.header_value("x-composeui-failed") is not None
+    assert page.evaluate("window.cuiToasts") == 0
+
+
+def test_an_open_canceled_once_the_server_has_the_file_still_shows_the_study(
+    slow_study: tuple[Page, _SlowStudyMainView],
+) -> None:
+    """The click can come before the page hears that the whole file left: the study is open."""
+    page, main_view = slow_study
+    page.evaluate(
+        """() => {
+          const listen = XMLHttpRequestUpload.prototype.addEventListener;
+          XMLHttpRequestUpload.prototype.addEventListener = function (type, ...rest) {
+            if (type !== "load") listen.call(this, type, ...rest);
+          };
+        }"""
+    )
+    _choose_study(page)
+    dialog = page.get_by_role("dialog", name="Opening zoe.slow…")
+    expect(dialog).to_be_visible()
+    assert main_view.is_opened.wait(30)
+    dialog.get_by_role("button", name="Cancel").click()
+    expect(dialog).to_be_hidden()
+
+    main_view.go_on.set()
+    expect(page.get_by_role("textbox")).to_have_value("Zoe")
+
+
+def test_the_page_waits_in_a_dialog_while_a_study_takes_long_to_save(
+    slow_study: tuple[Page, _SlowStudyMainView],
+) -> None:
+    page, main_view = slow_study
+    # Playwright's locators wait for Save's answer: the page tells what it shows
+    page.evaluate(
+        """() => {
+          const show = HTMLDialogElement.prototype.showModal;
+          HTMLDialogElement.prototype.showModal = function () {
+            show.call(this);
+            this.addEventListener("close", () => console.log("closed"));
+            console.log("shown: " + this.ariaLabel);
+          };
+        }"""
+    )
+    save = page.get_by_role("button", name="Save", exact=True)
+
+    def is_shown(message: ConsoleMessage) -> bool:
+        return message.text == "shown: Saving the study…"
+
+    def is_closed(message: ConsoleMessage) -> bool:
+        return message.text == "closed"
+
+    with page.expect_download():
+        with page.expect_console_message(is_shown):
+            save.click(no_wait_after=True)
+        with page.expect_console_message(is_closed):
+            main_view.go_on.set()
+
+    main_view.go_on.clear()
+    with page.expect_download():
+        with page.expect_console_message(is_shown):
+            save.click(no_wait_after=True)
+        # the user can leave it, as an answer that the browser stopped never comes
+        with page.expect_console_message(is_closed):
+            page.keyboard.press("Tab")
+            page.keyboard.press("Enter")  # Close, its only button
+        main_view.go_on.set()
+
+
+def test_a_new_study_after_an_open_canceled_doesn_t_say_that_the_study_opens(
+    slow_study: tuple[Page, _SlowStudyMainView],
+) -> None:
+    """New asks its question in the dialog that asked Open's."""
+    page, main_view = slow_study
+    with _posted(page):
+        page.get_by_role("textbox").press_sequentially("Ada")
+    _choose_study(page)
+    with _posted(page):
+        page.get_by_role("button", name="Cancel").click()
+    is_new = threading.Event()
+
+    def hold() -> None:
+        is_new.set()
+        assert main_view.go_on.wait(30)
+
+    main_view.loaded.connect(hold)
+    # the page's time stands still, however slow the machine is
+    page.clock.install()
+    page.clock.pause_at(
+        datetime.datetime.now(tz=datetime.timezone.utc) + datetime.timedelta(minutes=1)
+    )
+    page.get_by_role("button", name="New", exact=True).click()
+    page.get_by_role("button", name="Discard").click()
+    assert is_new.wait(30)
+    page.clock.run_for(5000)
+    expect(page.get_by_role("dialog", name="Opening zoe.slow…")).to_have_count(0)
+
+    main_view.go_on.set()
+    expect(page.get_by_role("textbox")).to_have_value("")
+
+
+def test_a_study_quick_to_open_shows_no_dialog(
+    slow_study: tuple[Page, _SlowStudyMainView],
+) -> None:
+    page, main_view = slow_study
+    main_view.go_on.set()
+    page.evaluate(
+        """() => {
+          window.cuiOpened = 0;
+          const show = HTMLDialogElement.prototype.showModal;
+          HTMLDialogElement.prototype.showModal = function () {
+            window.cuiOpened += 1;
+            show.call(this);
+          };
+        }"""
+    )
+    # the page's time stands still, however slow the machine is, until the study shows
+    page.clock.install()
+    page.clock.pause_at(
+        datetime.datetime.now(tz=datetime.timezone.utc) + datetime.timedelta(minutes=1)
+    )
+    _choose_study(page)
+    expect(page.get_by_role("textbox")).to_have_value("Zoe")
+    page.clock.run_for(5000)
+    assert page.evaluate("window.cuiOpened") == 0
+
+
 def test_a_table_row_is_selected_by_click_or_enter_and_keeps_the_focus(
     horizontal_page: Page,
 ) -> None:

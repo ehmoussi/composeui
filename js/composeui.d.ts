@@ -48,13 +48,15 @@ declare global {
     composeuiPost?: number;
     /* whether it holds a typed text, which the page sends again before its next post */
     composeuiTyped?: boolean;
+    /* whether the user stopped it: its page says nothing of it */
+    composeuiCanceled?: boolean;
   }
 
   /* the events of htmx that the scripts handle: their `detail`, in part */
   interface HtmxRequestDetail {
     elt: HTMLElement;
     xhr: XMLHttpRequest;
-    requestConfig: { verb: string; path: string };
+    requestConfig: { verb: string; path: string; parameters: Record<string, unknown> };
     target: Element;
   }
   interface DocumentEventMap {

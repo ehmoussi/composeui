@@ -616,6 +616,7 @@ async def widget_event(request: Request) -> Response:
     session = await _session_off_loop(request)
     if session is None:
         return _gone_reload(request)
+    studies_opened = session.studies_opened
     with session.held(), _answering(request):
         fields = await read_fields(request)
         event = fields.pop("event", "")
@@ -626,7 +627,8 @@ async def widget_event(request: Request) -> Response:
             async with session.post_order.turn(request.headers):
                 # view callbacks are plain sync code: keep them off the event loop
                 if lost is None or session.post_order.take_over(request.headers, lost):
-                    result = await run_in_threadpool(session.handle_event, widget_id, event, fields)
+                    handle = functools.partial(session.handle_event, studies_opened=studies_opened)
+                    result = await run_in_threadpool(handle, widget_id, event, fields)
                 else:  # its answer alone was lost
                     result = await run_in_threadpool(session.show_again, widget_id, event)
         except UnsupportedEventError as e:
@@ -774,6 +776,7 @@ async def widget_file(request: Request) -> Response:
 
 async def _receive_file(request: Request, session: WebSession) -> Response:
     widget_id = request.path_params["widget_id"]
+    studies_opened = session.studies_opened
     main_view = session.main_view
     async with receive_upload(request, upload_limit(main_view), main_view.min_free_disk) as (
         upload,
@@ -811,9 +814,8 @@ async def _receive_file(request: Request, session: WebSession) -> Response:
                         len(upload.files),
                     )
                 else:
-                    result = await run_in_threadpool(
-                        session.pick_files, widget_id, upload.files, fields
-                    )
+                    pick = functools.partial(session.pick_files, studies_opened=studies_opened)
+                    result = await run_in_threadpool(pick, widget_id, upload.files, fields)
         except UnsupportedEventError as e:
             return PlainTextResponse(str(e), status_code=400)
     if result is None:
@@ -1166,11 +1168,14 @@ async def state_save(request: Request) -> Response:
             return notice_response(request, ENDED_HEADING, ENDED_MESSAGE)
         return notice_response(request, OUTDATED_HEADING, NOT_SAVED_MESSAGE)
     order = form_order(form)
+    studies_opened = session.studies_opened
     # after the page's posts sent before it, e.g. a field's value as Save took the focus
     with session.held():
         try:
             async with session.post_order.turn(order):
-                study = await run_in_threadpool(session.save, form.get("trigger"))
+                study = await run_in_threadpool(
+                    session.save, form.get("trigger"), studies_opened=studies_opened
+                )
         except SessionEndedError:  # while it waited, such as by Exit in another tab
             await run_in_threadpool(_drop_leaving, request, tab)
             user_id = _user_id(_user(request))

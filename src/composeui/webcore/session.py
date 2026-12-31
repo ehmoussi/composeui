@@ -84,7 +84,7 @@ from composeui.webcore.changes import collect_dirty
 from composeui.webcore.downloads import downloads_marker
 from composeui.webcore.markup import Html
 from composeui.webcore.order import AnswerOrder, AnswerReport, PostOrder, SentChanges
-from composeui.webcore.page import NO_LINKS, jobs_poller, page_marker
+from composeui.webcore.page import NO_LINKS, file_progress, jobs_poller, page_marker
 from composeui.webcore.rendertarget import (
     FieldIds,
     RenderTarget,
@@ -578,6 +578,8 @@ class WebSession(RenderTarget):
         self.departure: Departure | None = None
         #: the order of each page's posts, which the routes handle in it
         self.post_order = PostOrder()
+        #: how many studies the user opened: a post read before one, handled after it, is late
+        self.studies_opened = 0
         #: the requests that take a while outside the session's lock (an upload's body, a
         #: CSV's stream): the session isn't saved to disk under them (`can_hibernate`)
         self._held = 0
@@ -924,7 +926,9 @@ class WebSession(RenderTarget):
                     self.pending.update(dirty)
                 return True
 
-    def save(self, widget_id: str | None) -> tuple[str, bytes, str] | None:
+    def save(
+        self, widget_id: str | None, *, studies_opened: int | None = None
+    ) -> tuple[str, bytes, str] | None:
         """Fire Save's own `triggered`, then return `save_state`'s study; None if it is refused.
 
         Once the study is ready, the main view emits `saved`. A study that Open would refuse
@@ -932,9 +936,16 @@ class WebSession(RenderTarget):
 
         Under one hold of the lock: Exit in another tab can't close the model between them.
         Refused too while a job's transaction waits for the page (`EndlessWaitError`), or when a
-        field holds a value that a study can't: a notification says so.
+        field holds a value that a study can't: a notification says so. And refused when a study
+        opened while the post waited (`studies_opened`, as in `handle_event`).
         """
         with self.lock:
+            self._check_not_ended()
+            if self._is_late(studies_opened):
+                with collect_dirty() as dirty:
+                    self._tell_late()
+                self.pending.update(dirty)
+                return None
             try:
                 if not self.trigger_save(widget_id):
                     return None
@@ -1158,15 +1169,27 @@ class WebSession(RenderTarget):
             if found is not None:
                 yield found
 
-    def handle_event(self, widget_id: str, event: str, form: Mapping[str, str]) -> Answer | None:
+    def handle_event(
+        self,
+        widget_id: str,
+        event: str,
+        form: Mapping[str, str],
+        *,
+        studies_opened: int | None = None,
+    ) -> Answer | None:
         """Apply a browser event to one of this session's widgets; None if it isn't one.
 
         Returns the fragments the event changed, with those changed outside any request
         since the last response, and the address of the page it navigated to, if it did
         (e.g. a toolbar link, or an app's own `navigate`).
+
+        `studies_opened` is the session's as the post came: one that waited while a study opened
+        is about the study before, and changes nothing (`_refuse_late`).
         """
         with self.lock:
             self._check_not_ended()
+            if self._is_late(studies_opened):
+                return self._refuse_late(widget_id)
             renderer = self._acting(widget_id, event)
             if renderer is None:
                 return None
@@ -1177,8 +1200,32 @@ class WebSession(RenderTarget):
         with self.lock:
             # the session may have ended meanwhile, and what the page lets act may have changed
             self._check_not_ended()
+            if self._is_late(studies_opened):
+                return self._refuse_late(widget_id)
             is_there = self._acting(widget_id, event) is not None
             return self._respond(act) if is_there else None
+
+    def _is_late(self, studies_opened: int | None) -> bool:
+        return studies_opened is not None and studies_opened != self.studies_opened
+
+    def _refuse_late(self, widget_id: str) -> Answer | None:
+        """Leave the study just opened as it is, and show the widget again as it is there.
+
+        Its new value could go unseen: the user acted on the study before, such as in another tab.
+        """
+        renderer = self._known(widget_id)
+        if renderer is None:
+            return None
+
+        def tell() -> None:
+            renderer.show_again()
+            self._tell_late()
+
+        return self._respond(tell)
+
+    def _tell_late(self) -> None:
+        message = self.main_view.tr("A study was opened: your last action was not done.")
+        self.main_view.notify(message, LogType.WARNING)
 
     def show_again(self, widget_id: str, event: str) -> Answer | None:
         """Answer an `event` that the widget had already, whose answer the page lost."""
@@ -1188,16 +1235,24 @@ class WebSession(RenderTarget):
             return None if renderer is None else self._respond(renderer.show_again)
 
     def pick_files(
-        self, widget_id: str, files: Sequence[ReceivedFile], form: Mapping[str, str] | None = None
+        self,
+        widget_id: str,
+        files: Sequence[ReceivedFile],
+        form: Mapping[str, str] | None = None,
+        *,
+        studies_opened: int | None = None,
     ) -> Answer | None:
         """Hand the files of one upload to their widget, as `pick_file` does for one file.
 
         Several files go to a `FileUploadView` with `multiple` only, which takes one file this
         way too: they go to one folder that the field holds, each under its own name
-        (`_own_name`), and are refused together. Returns what `handle_event` does.
+        (`_own_name`), and are refused together. Returns what `handle_event` does, and refuses
+        those sent before a study opened (`studies_opened`) as it does.
         """
         with self.lock:
             self._check_not_ended()
+            if self._is_late(studies_opened):
+                return self._refuse_late(widget_id)
             # read only: `pick_file` checks that the page lets one file's widget act
             renderer = self._known(widget_id)
             takes_several = isinstance(renderer, WebFileUploadRenderer) and renderer.takes_several
@@ -1833,6 +1888,7 @@ class WebSession(RenderTarget):
             body += renderer.user_menu_html(oob=True)  # its Log out's text
             body += theme_menu_html(main_view.tr, oob=True)
             body += connection_notice(main_view.tr, oob=True)
+            body += file_progress(main_view.tr, oob=True)
         if poller and self._page_parts[2] != shown_poller:
             body += jobs_poller(main_view.jobs, oob=True)
         return body
@@ -1982,6 +2038,7 @@ class WebSession(RenderTarget):
                     # open, also when `loaded` raised: the user's file, not our copy, unless
                     # a callback of `loaded` put another study in its place
                     if opened:
+                        self.studies_opened += 1
                         if self.main_view.state_filepath == path:
                             self.main_view.state_filepath = Path(Path(filename).name)
                         self._note_loaded_sources()

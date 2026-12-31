@@ -283,6 +283,25 @@ def test_an_icon_is_served_from_its_content_and_only_when_a_view_names_it(
     assert toolbar_client.get(run_url).status_code == 404
 
 
+def test_the_page_holds_the_dialog_of_a_long_open_or_save_in_its_language(
+    pipe_main_view: PipeMainView, pipe_client: TestClient
+) -> None:
+    own = _element(pipe_client.get("/").text, "cui-file-progress")
+    assert "hidden" in own.attributes
+    assert own.attributes["data-opening"] == "Opening {name}…"
+    assert own.attributes["data-saving"] == "Saving the study…"
+    assert pipe_main_view.file_progress.renderer is None  # the other backends' one, not sent
+
+    response = pipe_client.post(
+        f"/_composeui/widget/{_action_id(pipe_main_view.language_menu.action('fr'))}",
+        data={"event": "triggered"},
+    )
+
+    own = _element(response.text, "cui-file-progress")
+    assert own.attributes["hx-swap-oob"] == "true"
+    assert own.attributes["data-opening"] == "Ouverture de {name}…"
+
+
 def test_the_page_is_in_the_app_s_source_language_until_set(
     pipe_main_view: PipeMainView, pipe_client: TestClient
 ) -> None:

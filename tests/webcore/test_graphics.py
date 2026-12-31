@@ -1222,7 +1222,9 @@ def test_a_click_makes_the_surfaces_again_without_holding_the_session(
     assert was_free == [True]
 
 
-@pytest.mark.parametrize("change", ["disabled", "mesh", "gone", "ended", "leaving"])
+@pytest.mark.parametrize(
+    "change", ["disabled", "mesh", "gone", "opened", "opened without it", "ended", "leaving"]
+)
 def test_a_click_acts_on_what_the_view_is_once_the_surfaces_are_made(
     beam: BeamMainView, beam_client: TestClient, monkeypatch: pytest.MonkeyPatch, change: str
 ) -> None:
@@ -1243,6 +1245,11 @@ def test_a_click_acts_on_what_the_view_is_once_the_surfaces_are_made(
         elif change == "gone":  # as a list that drops its record's view
             assert isinstance(view.renderer, graphics.WebMeshRenderer)
             session.drop(view.renderer)
+        elif change.startswith("opened"):
+            session.studies_opened += 1  # as the Open of another tab does
+            if change == "opened without it":
+                assert isinstance(view.renderer, graphics.WebMeshRenderer)
+                session.drop(view.renderer)
         elif change == "ended":
             url, data = f"/_composeui/widget/{exit_id}", {"event": "click"}
             other = threading.Thread(target=lambda: other_tab.post(url, data=data))
@@ -1258,7 +1265,9 @@ def test_a_click_acts_on_what_the_view_is_once_the_surfaces_are_made(
     picks: list[MeshPick] = []
     view.clicked.connect(picks.append)
     answer = _click(beam_client, view)
-    assert answer.status_code == {"disabled": 400, "gone": 404}.get(change, 200)
+    refusals = {"disabled": 400, "gone": 404, "opened without it": 404}
+    assert answer.status_code == refusals.get(change, 200)
+    assert ("your last action was not done" in answer.text) == (change == "opened")
     reason = answer.headers.get("x-composeui-reloaded")
     assert reason == ("ended" if change in {"ended", "leaving"} else None)
     assert picks == []

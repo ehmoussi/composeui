@@ -100,6 +100,19 @@ request order and session lifetime, see [Sessions on the web](web-sessions.md).
   nothing. Open leaves `min_free_disk` free, also once the archive is unpacked, only when the app
   raised `max_study_size` (`study_free_disk`). A small study opens on a small disk too, and a server
   of one user fills the user's own disk.
+- **The dialog of a long Open or Save.** The server's answer comes once the work is over, so
+  `page.js` shows the dialog itself, 0.3 s after the post: a copy of a hidden one that the page
+  holds in the user's language (`file_progress`). An Open's Cancel stops the request while the file
+  leaves. The page then names the post to the server, as one without an answer, so that the later
+  posts don't wait for it. A post that answers a question about the study (`data-guards-study`),
+  such as Discard, can open it, and shows the dialog too. The browser doesn't tell a script that it
+  stopped a form's post: the user can close a Save's dialog, which would else stay for good. The
+  posts sent meanwhile still wait for Save's.
+- **A change sent before a study opened.** Another tab, or a click just before the dialog, can post
+  a change that waits for the session's lock while a study opens. The routes of an event, of a file
+  and of Save read `WebSession.studies_opened` as the post comes. Once it has the lock, the session
+  refuses the post if another study opened since: it sends the widget as it now is, and a
+  notification. Save then downloads nothing.
 - **The action's own `triggered`.** Open and Save fire it first, as the other backends do.
   Their post names the action (`trigger`), which must be an Open or a Save action that the
   page lets act. Otherwise, Open answers 400 and loads nothing. Save answers 204 without the

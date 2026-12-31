@@ -5,6 +5,7 @@ from __future__ import annotations
 import contextlib
 import errno
 import itertools
+import json
 import logging
 import math
 import re
@@ -12,6 +13,7 @@ import sys
 import threading
 import time
 import types
+from concurrent.futures import ThreadPoolExecutor
 from html import unescape
 from typing import TYPE_CHECKING, Any, Optional, Protocol, cast
 from unittest import mock
@@ -71,7 +73,7 @@ from composeui.webcore.page import (
     ReloadReason,
     jobs_poller,
 )
-from composeui.webcore.rendertarget import call_in_session
+from composeui.webcore.rendertarget import PageLock, call_in_session
 from composeui.webcore.session import (
     Hibernation,
     SessionEndedError,
@@ -96,6 +98,10 @@ if TYPE_CHECKING:
     from collections.abc import Callable, Iterator, Mapping
     from pathlib import Path
 
+    if sys.version_info >= (3, 11):
+        import httpx2 as httpx
+    else:
+        import httpx
     from markupsafe import Markup
     from starlette.applications import Starlette
 
@@ -111,6 +117,7 @@ from tests.webcore.support import (
     _count,
     _element,
     _field_id,
+    _find,
     _HelloApp,
     _Note,
     _open_tab,
@@ -828,6 +835,8 @@ def test_a_session_that_ends_as_its_page_asks_is_neither_followed_nor_kept() -> 
     assert session is not None
     store.drop(session_id)
 
+    with pytest.raises(SessionEndedError):  # rather than a notification that no page shows
+        session.save(None, studies_opened=session.studies_opened - 1)
     with pytest.raises(SessionEndedError):
         session.follow()
     store.visit(session_id)  # the ask's count of a use, once the session is gone: nothing
@@ -2891,3 +2900,99 @@ def test_save_tells_the_user_simply_and_the_log_which_field_can_t_be_saved(
     assert UNSAVABLE_MESSAGE in unescape(told)
     assert "form.name.text can't be saved: bytes isn't" in caplog.text
     session.close()
+
+
+@define_view
+class _SlowOpenMainView(MainView):
+    """Its Open, once the file is read, waits for the test."""
+
+    extension = ".slow"
+
+    name: InputView = child(InputView)
+    file: FileUploadView = child(FileUploadView)
+
+    @override
+    def __attrs_post_init__(self) -> None:
+        super().__attrs_post_init__()
+        self.is_opening = threading.Event()
+        self.go_on = threading.Event()
+        self.loaded.connect(self._wait_opened)
+
+    def _wait_opened(self) -> None:
+        if self.state_filepath is not None:  # not as the session starts
+            self.is_opening.set()
+            assert self.go_on.wait(30)
+
+
+class _Asked:
+    """A session's lock that tells when a request asks for it."""
+
+    def __init__(self, lock: PageLock) -> None:
+        self._lock = lock
+        self.asked = threading.Event()
+
+    def __enter__(self) -> None:
+        self.asked.set()
+        self._lock.acquire()
+
+    def __exit__(self, *_error: object) -> None:
+        self._lock.release()
+
+
+@pytest.mark.parametrize("sent", ["value", "file", "save"])
+def test_what_was_sent_before_a_study_opened_is_not_done_on_that_study(sent: str) -> None:
+    """Its route read it while the study was opening: it is about the study before."""
+    starlette_app = WebApplication(build_main_view=_SlowOpenMainView).create_starlette_app()
+    study = json.dumps({"name": {"text": "Zoe"}}).encode()
+    with _Browser(starlette_app) as client:
+        client.get("/")
+        client.get("/")  # with the cookie that the first one gave
+        session = _session_of(starlette_app, client)
+        main_view = session.main_view
+        assert isinstance(main_view, _SlowOpenMainView)
+        widget_id = _widget_id((main_view.file if sent == "file" else main_view.name).renderer)
+
+        def change() -> httpx.Response:
+            if sent == "save":
+                trigger = {"trigger": _action_id(main_view.file_menu.save)}
+                response: httpx.Response = client.post("/_composeui/state/download", data=trigger)
+            elif sent == "file":
+                files = {"file": ("late.txt", b"late")}
+                response = client.post(f"/_composeui/widget/{widget_id}/file", files=files)
+            else:
+                data = {"event": "input", "value": "Late"}
+                response = client.post(f"/_composeui/widget/{widget_id}", data=data)
+            return response
+
+        with ThreadPoolExecutor(2) as pool:
+            try:
+                opening = pool.submit(
+                    client.post,
+                    "/_composeui/state",
+                    files={"file": ("zoe.slow", study)},
+                    data={"trigger": _action_id(main_view.file_menu.open_file)},
+                )
+                assert main_view.is_opening.wait(30)
+                with mock.patch.object(session, "lock", _Asked(session.lock)) as lock:
+                    late = pool.submit(change)
+                    assert lock.asked.wait(30)  # the route has the change, and waits
+                    main_view.go_on.set()
+                    answer = late.result(30)
+                opening.result(30)
+            finally:
+                main_view.go_on.set()
+
+        if sent == "save":
+            assert answer.status_code == 204  # no file
+            poll = client.get("/_composeui/jobs")
+            assert "A study was opened: your last action was not done." in poll.text
+            assert change().status_code == 200
+            return
+        assert main_view.name.text == "Zoe"
+        assert main_view.file.file is None
+        assert "A study was opened: your last action was not done." in answer.text
+        assert _find(answer.text, widget_id) is not None  # as the study has it
+        change()
+        assert (
+            (main_view.file.file is not None) if sent == "file" else (main_view.name.text == "Late")
+        )

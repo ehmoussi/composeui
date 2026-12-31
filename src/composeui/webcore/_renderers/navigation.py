@@ -48,6 +48,7 @@ from composeui.webcore.icons import icon_url
 from composeui.webcore.markup import Html
 from composeui.webcore.page import (
     NO_LINKS,
+    file_progress,
     get_page,
     jobs_poller,
     reload_poller,
@@ -973,7 +974,9 @@ class WebMainRenderer(MainRenderer[MainView, str]):
                 self.downloads.tickets(), url=str if target is None else target.url
             ),
             style_links=style_links,
-            notices=reloaded_notice(self._view.tr) + connection_notice(self._view.tr),
+            notices=reloaded_notice(self._view.tr)
+            + connection_notice(self._view.tr)
+            + file_progress(self._view.tr),
         )
 
     def _app_icon_url(self) -> str | None:

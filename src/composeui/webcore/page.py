@@ -10,12 +10,15 @@ from markupsafe import Markup, escape
 
 from composeui import __version__
 from composeui.core._views.files import MAX_DROP_ENTRIES
+from composeui.core.translation import T
 from composeui.webcore.markup import Html
 from composeui.webcore.rendertarget import TAB_QUERY
 from composeui.webcore.staticfiles import static_digest
 from composeui.webcore.uploads import MAX_UPLOAD_FILES
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
+
     from composeui.core.jobs import Jobs
 
 _STATIC = Path(__file__).parent / "static"
@@ -115,10 +118,39 @@ _STATIC_URLS = {
 }
 
 
+#: what the page's own dialog says during a long Open or Save (`file_progress`)
+OPENING_TEXT = T("Opening {name}…")
+SAVING_TEXT = T("Saving the study…")
+CANCEL_TEXT = T("Cancel")
+CLOSE_TEXT = T("Close")
+
 #: a page without stylesheets of the app's
 NO_LINKS: Final = Markup()
 #: a page that says nothing once reloaded (`get_page`)
 NO_NOTICE: Final = Markup()
+
+
+def file_progress(translate: Callable[[str], str], *, oob: bool = False) -> Markup:
+    """Get the dialog that the page shows during a long Open or Save, hidden.
+
+    `page.js` shows a copy, with one of the two texts: the server can't, as its answer comes
+    once the work is over. With `oob`, swapped in, as the language changes.
+    """
+    return Html(
+        '<div id="cui-file-progress" data-opening="{opening}" data-saving="{saving}" hidden{swap}>'
+        '<dialog class="modal" data-cui="file_progress" data-keep-open>'
+        '<div class="modal-box flex flex-col gap-4" tabindex="-1" autofocus>'
+        '<p role="status"></p><progress class="progress progress-primary w-full"></progress>'
+        '<div class="modal-action"><button type="button" class="btn" data-stop>{cancel}</button>'
+        '<button type="button" class="btn" data-leave>{close}</button></div>'
+        "</div></dialog></div>"
+    ).format(
+        opening=translate(OPENING_TEXT),
+        saving=translate(SAVING_TEXT),
+        cancel=translate(CANCEL_TEXT),
+        close=translate(CLOSE_TEXT),
+        swap=Markup(' hx-swap-oob="true"') if oob else "",
+    )
 
 
 def page_marker(language: str, title: str, *, oob: bool = False) -> Markup:
