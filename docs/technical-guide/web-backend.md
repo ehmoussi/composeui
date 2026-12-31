@@ -71,10 +71,13 @@ This is the click of [A button click](architecture.md#a-button-click) on the web
    view field, calls the renderer's `refresh_attribute("text", ...)`. The handler in the
    `_refresh_dispatcher` of `WebLabelRenderer` is `_mark_dirty`. It only adds the renderer to
    the dirty set: the renderer renders nothing yet.
-7. **The session renders the dirty fragments.** `_respond` adds the renderers that a thread
-   changed since the last response (`take_pending`) to the dirty ones. `render_dirty` calls
+7. **The session renders the dirty fragments.** `_respond` adds the renderers that a thread changed
+   since the last response (`take_pending`) to the dirty ones. `render_dirty` calls
    `to_html(oob=True)` on each, which adds `hx-swap-oob="true"` to the root element. It drops a
-   fragment that another dirty fragment contains, else htmx would swap it twice.
+   fragment that another dirty fragment contains, else htmx would swap it twice. When a `to_html`
+   raises, the request fails once the others are drawn, and the next response brings them all. The
+   next response leaves out a renderer that raises again, and tells the user once. Each later event
+   draws it again until it succeeds, but a poll does so only when it changed (`_render_changes`).
 8. **The session adds the page's fragments.** When the event changed the main view's title,
    language, or running jobs, `_respond` adds their fragments too. When the browser's
    address no longer matches what the page shows, `_respond` also returns the new address. The

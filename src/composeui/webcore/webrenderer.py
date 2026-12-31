@@ -87,7 +87,10 @@ _WHOLE: Final[Mapping[str, Any]] = {}
 
 
 def render_dirty(
-    dirty: Mapping[str, WebRenderer[Any]], *, tell_outdated: Callable[[], None] | None = None
+    dirty: Mapping[str, WebRenderer[Any]],
+    *,
+    tell_outdated: Callable[[], None] | None = None,
+    leaves_out: Callable[[str], bool] = lambda _widget_id: False,
 ) -> Markup:
     """Render every dirty fragment as an out-of-band swap.
 
@@ -98,9 +101,13 @@ def render_dirty(
     Drawing a table can read its rows. When an upgraded database refuses them, the page keeps
     the table as it is, and gets the other fragments with what `tell_outdated` changes. Without
     it, the `DatabaseVersionError` is raised.
+
+    `leaves_out` gets the id of each widget whose drawing raises, and tells whether to leave it
+    out. Else its error is raised, once the others are drawn.
     """
     fragments: dict[str, Markup] = {}
     is_refused = False
+    failure: Exception | None = None
     left_out = () if tell_outdated is None else (DatabaseVersionError,)
     for widget_id, renderer in dirty.items():
         if renderer.is_in_page:
@@ -109,12 +116,22 @@ def render_dirty(
                 fragments[widget_id] = renderer.to_html(oob=True)
             except left_out:
                 is_refused = True
+            except Exception as error:  # noqa: BLE001 (raised below, once the others are drawn)
+                if not leaves_out(widget_id):
+                    failure = failure or error
+    if failure is not None:
+        raise failure
     if is_refused and tell_outdated is not None:
         with collect_dirty() as told:
             tell_outdated()
         fragments.update(
             {widget_id: renderer.to_html(oob=True) for widget_id, renderer in told.items()}
         )
+    return _joined(fragments)
+
+
+def _joined(fragments: Mapping[str, Markup]) -> Markup:
+    """Join the fragments that no other one holds."""
     nested: set[str] = set()
     for widget_id, fragment in fragments.items():
         # only a fragment with an `id="` besides its own can hold another: the search of the

@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import contextlib
 import sys
 import threading
 import time
+from html import unescape
 from types import SimpleNamespace
 from typing import TYPE_CHECKING, Callable
 
@@ -20,7 +22,9 @@ from composeui.core.jobs import DisplayDelay
 from composeui.core.model import Model
 from composeui.core.view import (
     ButtonView,
+    DialogView,
     LabelView,
+    ListView,
     MainView,
     TableView,
     VerticalView,
@@ -35,6 +39,9 @@ from composeui.webcore.webrenderer import (
 )
 
 if TYPE_CHECKING:
+    from collections.abc import Generator, Iterator
+
+    from markupsafe import Markup
     from starlette.testclient import TestClient
 
     from composeui.core.jobs import Job, Jobs
@@ -641,3 +648,218 @@ def test_what_a_thread_changes_comes_with_the_session_s_next_response(
     assert (
         _find(pages_client.get(f"/_composeui/widget/{bar_id}").text, total_id) is None
     )  # shown already
+
+
+@define_view
+class _ReadingView(VerticalView):
+    """A record's view, with a dialog, which the page holds apart from it."""
+
+    details: DialogView = child(DialogView, title="Details")
+
+
+@define_view
+class _ReadingsView(ListView[str]):
+    @override
+    def build_item(self, item: str) -> _ReadingView:
+        return _ReadingView()
+
+
+@define_view
+class _ReadingsMainView(MainView):
+    measure: ButtonView = child(ButtonView, text="Measure")
+    readings: _ReadingsView = child(_ReadingsView)
+    level: LabelView = child(LabelView)
+    chart: LabelView = child(LabelView)
+    map: LabelView = child(LabelView)
+
+
+class _Page:
+    """A page whose widgets raise the errors that a test gives, each at one drawing."""
+
+    def __init__(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        self.main_view = _ReadingsMainView()
+        self.main_view.readings.items = ["a", "b"]
+        self.session = WebSession(self.main_view)
+        self._monkeypatch = monkeypatch
+
+    def fail(self, view: LabelView, times: int) -> list[Exception]:
+        """Have the next `times` drawings of `view` raise; get the errors left."""
+        errors: list[Exception] = [ValueError(f"no data {number}") for number in range(times)]
+        renderer = view.renderer
+        assert isinstance(renderer, WebRenderer)
+        draw = renderer.to_html
+
+        def draw_or_raise(*, oob: bool = False) -> Markup:
+            if errors:
+                raise errors.pop(0)
+            return draw(oob=oob)
+
+        self._monkeypatch.setattr(renderer, "to_html", draw_or_raise)
+        return errors
+
+    def click(self) -> str:
+        button = _widget_id(self.main_view.measure.renderer)
+        answer = self.session.handle_event(button, "click", {})
+        assert answer is not None
+        return answer.body
+
+    def poll(self) -> str:
+        return self.session.poll_jobs().body
+
+    def text(self, body: str, view: LabelView) -> str | None:
+        """Read what `body` brings of `view`; None if it brings nothing."""
+        if _find(body, _widget_id(view.renderer)) is None:
+            return None
+        return _swapped(body, _widget_id(view.renderer)).text
+
+
+@pytest.fixture
+def readings(monkeypatch: pytest.MonkeyPatch) -> Iterator[_Page]:
+    page = _Page(monkeypatch)
+    yield page
+    page.session.close()
+
+
+@contextlib.contextmanager
+def _outside_a_request(session: WebSession) -> Generator[None]:
+    """Change the views as a job's callback does: the next answer brings it."""
+    with collect_dirty() as dirty:
+        yield
+    session.pending.update(dirty)
+
+
+_STALE = "Part of the page can't be updated: it shows its previous values."
+
+
+def test_an_answer_that_a_widget_stops_comes_with_the_next_one(readings: _Page) -> None:
+    view = readings.main_view
+    readings.fail(view.chart, 1)
+    view.measure.clicked.connect(lambda: setattr(view.level, "text", "3 m"))
+    view.measure.clicked.connect(lambda: setattr(view.chart, "text", "Drawn"))
+    with pytest.raises(ValueError, match="no data"):
+        readings.click()
+
+    body = readings.click()
+    assert (readings.text(body, view.level), readings.text(body, view.chart)) == ("3 m", "Drawn")
+    assert _STALE not in unescape(body)  # nothing to tell: it's up to date
+    assert readings.text(readings.click(), view.level) is None  # once
+
+
+def test_widgets_that_can_t_be_drawn_fail_one_answer_and_are_told_once(
+    readings: _Page, caplog: pytest.LogCaptureFixture
+) -> None:
+    view = readings.main_view
+    levels = iter(["1 m", "2 m", "3 m", "4 m", "5 m", "6 m"])
+    readings.fail(view.chart, 3)
+    readings.fail(view.map, 3)
+    view.measure.clicked.connect(lambda: setattr(view.level, "text", next(levels)))
+    view.measure.clicked.connect(lambda: setattr(view.chart, "text", "Drawn"))
+    view.measure.clicked.connect(lambda: setattr(view.map, "text", "Mapped"))
+    with pytest.raises(ValueError, match="no data 0"):
+        readings.click()
+
+    body = readings.click()
+    assert readings.text(body, view.level) == "2 m"
+    assert (readings.text(body, view.chart), readings.text(body, view.map)) == (None, None)
+    assert _STALE in unescape(body)
+    body = readings.click()
+    assert readings.text(body, view.level) == "3 m"
+    assert _STALE not in unescape(body)  # told already
+    names = [_widget_id(each.renderer) for each in (view.chart, view.map)]
+    logged = [record.getMessage() for record in caplog.records]
+    assert logged == [f"label {name} can't be drawn" for name in names]
+
+    body = readings.click()  # they can now
+    assert (readings.text(body, view.chart), readings.text(body, view.map)) == ("Drawn", "Mapped")
+    view.notification.message = ""  # closed by the user
+    view.chart.text = ""
+    readings.fail(view.chart, 2)
+    with pytest.raises(ValueError, match="no data 0"):  # a new failure
+        readings.click()
+    assert _STALE in unescape(readings.click())  # told of again
+
+
+def test_a_poll_doesn_t_draw_again_a_widget_told_until_it_changes(readings: _Page) -> None:
+    view = readings.main_view
+    with _outside_a_request(readings.session):
+        view.chart.text = "Drawn"
+    errors = readings.fail(view.chart, 5)
+    with pytest.raises(ValueError, match="no data 0"):
+        readings.poll()
+    assert _STALE in unescape(readings.poll())
+    for _ in range(3):
+        readings.poll()
+    assert len(errors) == 3
+
+    errors.clear()
+    assert readings.text(readings.poll(), view.chart) is None
+    with _outside_a_request(readings.session):  # e.g. a job's result
+        view.chart.text = "Drawn again"
+    assert readings.text(readings.poll(), view.chart) == "Drawn again"
+    assert readings.text(readings.click(), view.chart) is None  # once
+
+
+def test_a_page_loaded_again_starts_without_the_widgets_that_couldn_t_be_drawn(
+    readings: _Page,
+) -> None:
+    view = readings.main_view
+    readings.fail(view.chart, 1)
+    view.measure.clicked.connect(lambda: setattr(view.chart, "text", view.chart.text + "+"))
+    with pytest.raises(ValueError, match="no data 0"):
+        readings.click()
+    readings.session.page_html()  # draws it
+    readings.fail(view.chart, 1)
+    with pytest.raises(ValueError, match="no data 0"):
+        readings.click()
+
+
+def test_the_dialog_of_a_record_gone_leaves_the_page_after_an_answer_that_failed(
+    readings: _Page,
+) -> None:
+    view = readings.main_view
+    record = view.readings.item_views[0]
+    assert isinstance(record, _ReadingView)
+    dialog = _widget_id(record.details.renderer)
+    readings.fail(view.chart, 1)
+    view.measure.clicked.connect(lambda: setattr(view.readings, "items", ["b"]))
+    view.measure.clicked.connect(lambda: setattr(view.chart, "text", "Drawn"))
+    with pytest.raises(ValueError, match="no data 0"):
+        readings.click()
+    deleted = f'<div id="{dialog}" hx-swap-oob="delete"></div>'
+    assert readings.click().count(deleted) == 1
+    assert deleted not in readings.click()
+
+
+def test_a_widget_whose_parts_can_t_be_read_keeps_the_others_changes(
+    readings: _Page, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    view = readings.main_view
+
+    def unreadable() -> None:
+        msg = "no points"
+        raise ValueError(msg)
+
+    # as a map's, which reads its points
+    monkeypatch.setattr(view.map.renderer, "changed_parts", unreadable)
+    readings.fail(view.map, 1)
+    view.measure.clicked.connect(lambda: setattr(view.level, "text", "3 m"))
+    view.measure.clicked.connect(lambda: setattr(view.map, "text", "Mapped"))
+    with pytest.raises(ValueError, match="no data 0"):
+        readings.click()
+    body = readings.click()
+    assert (readings.text(body, view.level), readings.text(body, view.map)) == ("3 m", "Mapped")
+
+
+def test_a_widget_that_fetched_itself_comes_with_the_answer_after_one_that_failed(
+    readings: _Page,
+) -> None:
+    """E.g. the status bar, which asks once for its message to go."""
+    view = readings.main_view
+    with _outside_a_request(readings.session):
+        view.level.text = "3 m"
+        view.chart.text = "Drawn"
+    readings.fail(view.chart, 1)
+    with pytest.raises(ValueError, match="no data 0"):
+        readings.session.fragment(_widget_id(view.level.renderer))
+    body = readings.poll()
+    assert (readings.text(body, view.level), readings.text(body, view.chart)) == ("3 m", "Drawn")

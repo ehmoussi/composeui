@@ -130,6 +130,7 @@
   "No match": "Aucun résultat",
   "Line {line}, column {column}": "Ligne {line}, colonne {column}",
   "Saved the output to {name}.": "Sortie enregistrée dans {name}.",
+  "Part of the page can't be updated: it shows its previous values.": "Une partie de la page ne peut pas être mise à jour : elle montre ses valeurs précédentes.",
   "The study can't be saved: the app has a problem that its developer must fix.": "L'étude ne peut pas être enregistrée : l'application a un problème que son développeur doit corriger.",
   "Can't save to {name}: {error}.": "Impossible d'enregistrer dans {name} : {error}.",
   "Saved {name}.": "{name} enregistré.",
