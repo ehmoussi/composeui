@@ -15,7 +15,7 @@ import json
 import re
 from html import unescape
 from pathlib import Path
-from typing import TYPE_CHECKING, Annotated, Any, Generic, Literal, Optional, TypeVar
+from typing import TYPE_CHECKING, Annotated, Any, Generic, Literal, Optional, TypeVar, cast
 
 import attrs
 from typing_extensions import override
@@ -29,7 +29,7 @@ from composeui.webcore._renderers.forms import WebFormLabelRenderer
 from composeui.webcore._renderers.webwidget import (
     RefusedValueError,
     WebWidgetRenderer,
-    cell_json,
+    value_json,
 )
 from composeui.webcore.changes import collect_dirty
 from composeui.webcore.headers import page_policy
@@ -366,7 +366,7 @@ def test_a_field_that_json_can_t_hold_and_a_view_that_holds_views_say_so(tmp_pat
 
     @cui.define_view(renderer_key="tests_box.ratio", web=widget)
     class _RatioView(cui.View):
-        ratio: float = float("nan")
+        ratio: Any = attrs.field(default=b"1")
 
     @cui.define_view(renderer_key="tests_box.box", web=widget)
     class _BoxView(cui.View):
@@ -388,6 +388,17 @@ def test_a_field_that_json_can_t_hold_and_a_view_that_holds_views_say_so(tmp_pat
         _LampView().render(RendererType.WEB)
     with pytest.raises(TypeError, match=r"_TagsView\.set: the page gives the script its own"):
         _TagsView().render(RendererType.WEB)
+
+
+def test_a_missing_measure_reaches_the_script_as_null_and_the_page_still_loads() -> None:
+    main_view = KnobMainView()
+    app = WebApplication(build_main_view=lambda: main_view)
+    with _Browser(app.create_starlette_app()) as client:
+        client.get("/")
+        main_view.knob.maximum = cast("int", float("nan"))
+        page = client.get("/")
+    assert page.status_code == 200
+    assert _sent(page.text, main_view.knob)["maximum"] is None
 
 
 def _row_field(row: cui.FormRowView) -> WebWidgetRenderer:
@@ -886,10 +897,12 @@ def test_a_cell_of_a_sorted_table_holds_the_value_of_its_own_row() -> None:
 def test_a_cell_s_script_gets_numpy_s_values() -> None:
     """Records often come from a frame, whose cells hold NumPy's numbers and arrays."""
     np = pytest.importorskip("numpy")
-    assert cell_json(np.int64(3)) == "3"
-    assert cell_json({"values": np.array([1.5, np.nan])}) == '{"values":[1.5,null]}'
+    assert value_json(np.int64(3)) == "3"
+    assert value_json({np.int64(1): 2}) == '{"1":2}'
+    assert value_json({10, 9}) == "[10,9]"
+    assert value_json({"values": np.array([1.5, np.nan])}) == '{"values":[1.5,null]}'
     with pytest.raises(TypeError, match="bytes is not JSON serializable"):
-        cell_json({"values": b"1"})
+        value_json({"values": b"1"})
 
 
 def test_a_cell_shows_its_text_until_the_app_agrees_to_what_its_script_needs(

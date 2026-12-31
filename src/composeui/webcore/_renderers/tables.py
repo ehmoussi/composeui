@@ -42,10 +42,10 @@ from composeui.webcore._renderers.actions import _between_items
 from composeui.webcore._renderers.files import _PATH_KINDS, _FilesTexts, _ServerFiles
 from composeui.webcore._renderers.webwidget import (
     RefusedValueError,
-    cell_json,
     files_html,
     posted_value,
     set_field_html,
+    value_json,
 )
 from composeui.webcore.changes import _DIRTY
 from composeui.webcore.markup import Html
@@ -1562,7 +1562,7 @@ class WebTableRenderer(WebFilterBarRenderer[TableViewLike]):
         """Render a cell that a script draws, with the field that it sets in an editable column."""
         script = looks.scripts[column]
         # the text shows until the script draws, and stays if it can't
-        value = cell_json(self._view._web_value(row, column))  # noqa: SLF001 (its renderer)
+        value = value_json(self._view._web_value(row, column))  # noqa: SLF001 (its renderer)
         if column not in looks.editable:
             drawn = Html('<div data-web-cell class="{}"{} data-value="{}">{}</div>').format(
                 _TEXT_CELL, script, value, text
@@ -2145,7 +2145,7 @@ class WebTableRenderer(WebFilterBarRenderer[TableViewLike]):
         value, shown = found
         before = self._view.rows
         # the page can post a value again, e.g. after a post that failed: emitted once
-        if shown == cell_json(self._view._web_value(row, column)):  # noqa: SLF001 (its renderer)
+        if shown == value_json(self._view._web_value(row, column)):  # noqa: SLF001 (its renderer)
             return
         named = self._named_rows[row]
         was_applied = False

@@ -103,9 +103,11 @@ Only the web runs the script. On Qt and Textual, this view doesn't show and the 
   timer or a listener on `window`.
 - **`view`** holds the view's fields, as JSON values, and `view.is_enabled`. The fields that every
   view has, such as `tooltip`, stay on the server, and so does a field whose name starts with `_`. A
-  list or a tuple is an array. A dict or an `attrs` class is an object. A value that JSON can't
-  hold, such as NaN, raises `TypeError` in Python. The page has the fields even when the view is
-  hidden.
+  list or a tuple is an array. A dict or an `attrs` class is an object. A NumPy array is an array
+  too. A number that isn't finite, such as a NaN for a missing measure, is `null`: a list that the
+  script sets with a `null` in it needs a type such as `list[Optional[float]]`. A value that JSON
+  can't hold, such as `bytes`, raises `TypeError` in Python. The page has the fields even when the
+  view is hidden.
 - **`view.is_dark`** is `true` while the page shows its dark theme: the one picked in the Theme
   menu, else the browser's preference. Use it for a library that takes its theme as an option, such
   as `view.is_dark ? "dark" : "light"`. A drawing in `currentColor` follows the theme without it.
@@ -597,9 +599,9 @@ if __name__ == "__main__":
 ```
 
 The script, `static/sparkline.js`, exports `mount(element, cell)`. `cell.value` holds the value of
-the record's field as JSON: a list or a NumPy array is an array, and an `attrs` class an object. A
-value that JSON can't hold, such as a set, raises `TypeError` in Python. `cell.text` holds the text
-of the cell:
+the record's field as JSON: a list, a `set` or a NumPy array is an array, and an `attrs` class an
+object. A value that JSON can't hold, such as `bytes`, raises `TypeError` in Python. `cell.text`
+holds the text of the cell:
 
 ```javascript
 /* static/sparkline.js */
