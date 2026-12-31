@@ -44,10 +44,13 @@ from qtpy.QtWidgets import (
     QVBoxLayout,
     QWidget,
 )
+from textual.message import Message
+from textual.widgets import Input
 from typing_extensions import override
 
 from composeui.qtcore.qtrenderer import QtWidgetRenderer
 from composeui.textualcore._renderers.navigation import TextualMainRenderer
+from composeui.textualcore.textualrenderer import TextualWidgetRenderer
 from composeui.webcore.webrenderer import WebRenderer
 from tests.angle_qt import QtAngle
 from tests.angle_textual import AngleWidget
@@ -73,12 +76,18 @@ RENDERERS = {"fake_widgets.note": Note, "fake_widgets.own": Note}
 @cui.define_view(
     renderer_key="tests_plain.level",
     qt="tests.test_ownrenderers:QtLevel",
+    textual="tests.test_ownrenderers:TextualLevel",
 )
 class LevelView(cui.View):
     """A level whose renderers use the toolkit alone, without ComposeUI's helpers."""
 
     value: int = 0
     value_changed: cui.Signal[int] = attrs.field(factory=cui.Signal)
+
+
+@cui.define_view
+class LevelMainView(cui.MainView):
+    level: LevelView = cui.child(LevelView, value=30)
 
 
 class QtLevel(QtWidgetRenderer[LevelView, QSlider]):
@@ -129,6 +138,53 @@ class QtDock(QtWidgetRenderer[LevelView, QDockWidget]):
 
     def _tell(self, is_visible: bool) -> None:
         self._view.value_changed.emit(int(is_visible))
+
+
+class LevelReports:
+    """A mixin that defines a message, as those that several widgets share."""
+
+    class Turned(Message):
+        """The user turned the widget."""
+
+
+class LevelInput(LevelReports, Input):
+    """A field that hears its own message, as Textual's guide shows."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.typed: cui.Signal[str] = cui.Signal()
+
+    def watch_value(self, value: str) -> None:
+        if value == "7":
+            self.post_message(self.Turned())
+
+    def on_level_reports_turned(self) -> None:
+        self.typed.emit("0")
+
+    def on_input_changed(self, event: Input.Changed) -> None:
+        if event.value == self.value:  # else a newer text, or the view's, has replaced it
+            self.typed.emit(event.value)
+
+
+class TextualLevel(TextualWidgetRenderer[LevelView, LevelInput]):
+    def __init__(self, view: LevelView) -> None:
+        super().__init__(view)
+        self._refresh_dispatcher["value"] = self._refresh_value
+
+    @override
+    def render(self) -> None:
+        if self._rendered_object is None:
+            self._rendered_object = LevelInput()
+            self._rendered_object.typed.connect(self._update_value)
+
+    @staticmethod
+    def _refresh_value(_view: LevelView, field: LevelInput, value: int) -> None:
+        field.value = str(value)
+
+    def _update_value(self, text: str) -> None:
+        with self.stop_refresh():
+            self._view.value = int(text)
+        self._view.value_changed.emit(self._view.value)
 
 
 @cui.define_view(renderer_key="fake_widgets.note")
@@ -301,6 +357,34 @@ async def test_textual_shows_the_app_s_own_widget() -> None:
         assert (main_view.angle.value, turned) == (50, [50])
         main_view.angle.value = 10
         assert (widget.angle, turned) == (10, [50])
+
+
+@pytest.mark.asyncio
+async def test_a_textual_renderer_of_an_app_reports_only_the_user_s_changes() -> None:
+    main_view = LevelMainView()
+    level = main_view.level
+    levels: list[int] = []
+    level.value_changed.connect(levels.append)
+    main_view.render(RendererType.TEXTUAL)
+    assert isinstance(main_view.renderer, TextualMainRenderer)
+    app = main_view.renderer.app
+    assert app is not None
+    async with app.run_test() as pilot:
+        await pilot.pause()
+        field = app.query_one(LevelInput)
+        assert (field.value, levels) == ("30", [])
+        level.value = 4
+        await pilot.pause()
+        assert (field.value, levels) == ("4", [])
+        level.value = 7
+        await pilot.pause()
+        assert (field.value, levels) == ("7", [])
+        level.value = 4
+
+        field.focus()
+        await pilot.press("end", "5")
+        await pilot.pause()
+        assert (level.value, levels) == (45, [45])
 
 
 def test_the_web_shows_the_app_s_own_class_and_imports_no_other_backend_s() -> None:

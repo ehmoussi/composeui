@@ -148,6 +148,15 @@ async def test_a_disabled_tab_can_t_be_picked_and_a_hidden_one_doesn_t_show(
 
 
 @pytest.mark.asyncio
+async def test_a_tab_disabled_before_the_app_starts_shows_as_disabled(driver: Driver) -> None:
+    view = TabsMainView()
+    view.tabs.history.is_enabled = False
+
+    async with driver.open(view):
+        assert driver.tabs(view.tabs) == ["> Details", "History (off)", "Notes"]
+
+
+@pytest.mark.asyncio
 async def test_an_expander_shows_its_views_once_clicked_and_reports_it_not_the_code_s_change(
     driver: Driver,
 ) -> None:

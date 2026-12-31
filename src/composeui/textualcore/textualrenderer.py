@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import functools
 import sys
 import threading
@@ -12,18 +13,27 @@ from typing import TYPE_CHECKING, Any, ClassVar, TypeVar, cast
 
 from textual.app import App
 from textual.content import Content
+from textual.message import Message
 from textual.types import NoActiveAppError
+from textual.widget import Widget
 from typing_extensions import override
 
 from composeui.core._views.base import _RefusingInput
-from composeui.core.renderer import Renderer, RendererContainer, ViewLike
+from composeui.core.renderer import (
+    USE_FIELDS,
+    NoRenderedObjectError,
+    Renderer,
+    RendererContainer,
+    ViewLike,
+)
 from composeui.core.view import EnlargeMixin, FormRowView, View
 from composeui.textualcore.widgets.composeenlarge import Enlargeable, put_back_inside
 
 if TYPE_CHECKING:
     from collections.abc import Callable
+    from contextlib import AbstractContextManager
 
-    from textual.widget import AwaitMount, Widget
+    from textual.widget import AwaitMount
 
 
 TView = TypeVar("TView", bound=ViewLike)
@@ -64,6 +74,22 @@ def _call_on_app_thread(app: App[Any] | None, callback: Callable[[], None]) -> N
         if started:
             raise
         callback()
+
+
+@functools.cache
+def _own_messages(widget_type: type[Widget]) -> tuple[type[Message], ...]:
+    """Get the messages that the class of a widget and its bases define, such as `Input.Changed`.
+
+    Not those of `Widget`, which every widget shares. Textual blocks a message by its exact class.
+    """
+    owners = (base for base in widget_type.__mro__ if base not in Widget.__mro__)
+    found = {
+        value: None  # each once, in order
+        for owner in owners
+        for value in vars(owner).values()
+        if isinstance(value, type) and issubclass(value, Message)
+    }
+    return tuple(found)
 
 
 #: whether `asyncio.Lock` binds the current event loop when built (Python 3.9), not when used
@@ -200,13 +226,26 @@ class TextualWidgetRenderer(Renderer[TView, TWidget]):
         widget = self._rendered_object
         return widget is not None and not (widget.is_attached and widget.is_mounted)
 
+    def _quieting(self) -> AbstractContextManager[None]:
+        """Keep the widget from posting its own messages: they report the user's changes."""
+        widget = self._rendered_object
+        if widget is None:
+            raise NoRenderedObjectError
+        return widget.prevent(*_own_messages(type(widget)))
+
     def _refresh_if_mounted(self) -> None:
         if not self._is_waiting_to_mount():
-            super().refresh()
+            for name in USE_FIELDS:  # heard, as in `_refresh_attribute_if_mounted`
+                super().refresh_attribute(name, getattr(self._view, name))
+            with self._quieting():
+                super().refresh()
 
     def _refresh_attribute_if_mounted(self, attr_name: str, value: Any) -> None:
         if not self._is_waiting_to_mount():
-            super().refresh_attribute(attr_name, value)
+            # the tabs hear from a pane that it is disabled
+            is_value = attr_name not in USE_FIELDS
+            with self._quieting() if is_value else contextlib.nullcontext():
+                super().refresh_attribute(attr_name, value)
             app = self._get_app()
             if attr_name == "is_enabled" and isinstance(app, SharedKeysApp):
                 app.refresh_shared_keys()  # an action's button can be in the widget
