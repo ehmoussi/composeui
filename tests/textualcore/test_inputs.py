@@ -16,6 +16,7 @@ from rich.text import Text
 from textual.events import AppBlur, AppFocus, Key, MouseDown, MouseUp
 from textual.geometry import Region
 from textual.widgets import (
+    Button,
     Input,
     TextArea,
 )
@@ -51,12 +52,14 @@ from composeui.textualcore.widgets.composedateinput import (
     ComposeMonth,
 )
 from composeui.textualcore.widgets.composeinput import ComposeInput
+from composeui.textualcore.widgets.composepasswordinput import ComposePasswordInput
 from composeui.textualcore.widgets.composerange import ComposeDateRangeInput
 from composeui.textualcore.widgets.composetexteditor import ComposeTextEditorBox
 from tests.bookings import BookingMainView
 from tests.deck import DECK_HEIGHT, EXPORT, DeckMainView, EnlargeDeckMainView, SizedDeckMainView
 from tests.hours import HoursMainView
 from tests.memory import MemoryMainView, memory_mb, memory_text
+from tests.passwords import ServerMainView
 from tests.pipeform import PipeMainView
 from tests.ranges import FIRST_DAY, RangesMainView
 from tests.textualform import TextualDemoMainView
@@ -1185,3 +1188,68 @@ async def test_a_text_editor_takes_the_lines_of_its_height_until_enlarged() -> N
         await _wait_until(pilot, lambda: box.editor.region.height == 5)
         view.deck.height = None
         await _wait_until(pilot, lambda: box.editor.region.height > lines)
+
+
+@pytest.mark.asyncio
+async def test_a_password_field_shows_and_copies_its_text_only_after_its_button() -> None:
+    view = ServerMainView()
+    app = _app_of(view)
+    token = view.form.token
+    token.show_text = "[Show]"
+    finished: list[str] = []
+    token.editing_finished.connect(lambda: finished.append(token.text))
+    field = _field_widget(token.renderer)
+    assert isinstance(field, ComposePasswordInput)
+    box = field.input
+
+    def drawn() -> str:
+        return "".join(strip.text for strip in box.render_lines(box.region.reset_offset))
+
+    async with app.run_test(size=(80, 40)) as pilot:
+        app.copy_to_clipboard("before")
+        field.input.focus()
+        await pilot.press(*"hf[1", "ctrl+shift+a", "ctrl+c", "ctrl+x")
+        assert ("hf[1" in drawn(), app.clipboard, str(field.button.label)) == (
+            False,
+            "before",
+            "[Show]",
+        )
+
+        await _click_laid_out(pilot, field.button)
+        await _wait_until(pilot, lambda: str(field.button.label) == "Hide")
+        await pilot.press("ctrl+shift+a", "ctrl+c")  # still in the field
+        assert ("hf[1" in drawn(), app.clipboard, token.text) == (True, "hf[1", "hf[1")
+        app.copy_to_clipboard("before")
+        await _click_laid_out(pilot, field.button)
+        await _wait_until(pilot, lambda: str(field.button.label) == "[Show]")
+        await pilot.press("ctrl+c")
+        assert ("hf[1" in drawn(), app.clipboard, finished) == (False, "before", [])
+
+        await _click_laid_out(pilot, field.button)
+        await _wait_until(pilot, lambda: str(field.button.label) == "Hide")
+        await pilot.press("ctrl+x")
+        assert token.text == ""
+        token.text = "hf_app"  # the user asked to see their own
+        assert ("hf_app" in drawn(), str(field.button.label)) == (False, "[Show]")
+
+        for part in (token, view.form):  # disabled, its button can't hide the text
+            await _click_laid_out(pilot, field.button)
+            await _wait_until(pilot, lambda: str(field.button.label) == "Hide")
+            assert "hf_app" in drawn()
+            part.is_enabled = False
+            await _wait_until(pilot, lambda: str(field.button.label) == "[Show]")
+            assert "hf_app" not in drawn()
+            part.is_enabled = True
+            await pilot.pause()
+            assert "hf_app" not in drawn()
+        pressed = Button.Pressed(field.button)
+        view.form.is_enabled = False
+        field.on_button_pressed(pressed)  # a press on its way as the app disabled the form
+        assert "hf_app" not in drawn()
+        view.form.is_enabled = True
+
+        valid = box.styles.border_top
+        token.log_message = "Refused"
+        await _wait_until(pilot, lambda: box.styles.border_top != valid)
+        token.log_message = ""
+        await _wait_until(pilot, lambda: box.styles.border_top == valid)

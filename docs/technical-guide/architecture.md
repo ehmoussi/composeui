@@ -436,6 +436,8 @@ be excluded:
   does now are not [study](../user-guide/core-concepts.md#studies) data.
 - Other fields that cannot be serialized, such as `Validator` fields, and the app's setup,
   such as a shortcut or a number field's `decimals`, take the `OMIT` metadata key.
+- A password's `text` takes `OMIT` too, but New and Open set it back to a new study's
+  (`View._start_again`). They leave the other `OMIT` fields as they are.
 - A field that a study leaves out but a session keeps, such as the tab shown, takes `SESSION` with
   `OMIT`, and what the app shows now, such as a progress bar or a badge, `SESSION` with `UI_TEXT`.
   `save_reloaded_state` saves these fields apart from the study (`session_data`), for a reload and

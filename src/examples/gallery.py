@@ -33,6 +33,7 @@ WINGS = {"North": "north", "South": "south"}
 #: the options of each field: the Fields page shows the field, and the Forms page its form row
 FIELDS: dict[str, dict[str, Any]] = {
     "InputView": {"text": "Meeting room"},
+    "PasswordInputView": {"text": "north-wing"},
     "TextAreaView": {"text": "Windows face the courtyard.\nOpen weekdays from 9 to 5."},
     "ParsedInputView": {"parse": int, "format": str, "value": 12},
     "FloatInputView": {"value": 21.5, "unit": "°C"},

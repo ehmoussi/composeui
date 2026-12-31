@@ -48,6 +48,10 @@ class WebInputs(WebBase):
     def shown_text(self, view: View, *, part: int = 0) -> str:
         return _shown_text(self._text_boxes(view)[part])
 
+    def hides_text(self, view: View) -> bool:
+        ((_, attributes, _),) = self._text_boxes(view)
+        return attributes["type"] == "password"
+
     def edits(self, text: str) -> list[str]:
         return [text]  # posted once, as a page whose answers are slow does
 

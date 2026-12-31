@@ -197,6 +197,8 @@ def _comparable(session: WebSession, page: str) -> str:
     numbers: dict[str, str] = {}
     # a chart built again takes another number for its points: another tab can have the last one
     page = re.sub(r'(data-chart-points="[^"]*") data-number="\d+"', r"\1", page)
+    # a password field built again takes another version: the page drops the text it showed
+    page = re.sub(r' data-text-version="\w+"', "", page)
     return re.sub(
         r"\b(cui|item)-0\d+",
         lambda found: numbers.setdefault(found[0], f"{found[1]}-{len(numbers)}"),

@@ -338,6 +338,9 @@ See https://ehmoussi.github.io/composeui/user-guide/building-views.html#structur
   replacing a file that exists, once per file, then calls `write(path)`. Bind the data when
   the user saves: `functools.partial(write, data=...)`.
   See https://ehmoussi.github.io/composeui/widgets/dialogs.html#replacing-a-file
+- **Ask for a password or a token in a `FormPasswordInputView`**, never in a `FormInputView`, whose
+  text a study saves. Empty it once the app no longer needs it: `self.token.text = ""`. See
+  https://ehmoussi.github.io/composeui/widgets/text-number-and-date-fields.html#password
 - **Keep the state saveable.** `MainView.save_state` writes the views' fields with `cattrs`, which
   handles `datetime.date` and `datetime.datetime` as ISO 8601 text, and NumPy's numbers and arrays
   of numbers. A `set` is saved as a list. A new field must be serializable, or carry the `OMIT`

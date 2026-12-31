@@ -16,6 +16,7 @@ from composeui.core.view import DateRangeInputMixin
 from composeui.textualcore.textualrenderer import PIXELS_PER_ROW, TextualWidgetRenderer
 from composeui.textualcore.widgets.composedateinput import ComposeDateInput
 from composeui.textualcore.widgets.composeinput import ComposeInput
+from composeui.textualcore.widgets.composepasswordinput import ComposePasswordInput
 from composeui.textualcore.widgets.composerange import ComposeDateRangeInput
 from composeui.textualcore.widgets.composetextarea import ComposeTextArea
 from composeui.textualcore.widgets.composetexteditor import ComposeTextEditorBox
@@ -27,6 +28,7 @@ if TYPE_CHECKING:
 
     from composeui.core._views.inputs import Lexer
     from composeui.core.signal import Signal, SignalNoArgs
+    from composeui.core.view import View
 
 
 class InputViewLike(ViewLike, Protocol):
@@ -65,6 +67,73 @@ class TextualInputRenderer(TextualWidgetRenderer[InputViewLike, ComposeInput]):
         _view: InputViewLike, rendered_object: ComposeInput, value: str
     ) -> None:
         rendered_object.placeholder = value
+
+    def _update_text(self, text: str) -> None:
+        with self.stop_refresh():
+            self._view.text = text
+        self._view.text_changed.emit(text)
+        self._view.text_edited.emit(text)
+
+    def _editing_finished(self) -> None:
+        finish_edit(self._view)
+        self._view.editing_finished.emit()
+
+
+class PasswordInputViewLike(InputViewLike, Protocol):
+    show_text: str
+    hide_text: str
+
+
+class TextualPasswordInputRenderer(
+    TextualWidgetRenderer[PasswordInputViewLike, ComposePasswordInput]
+):
+    _marks_invalid = True
+
+    def __init__(self, view: PasswordInputViewLike) -> None:
+        super().__init__(view)
+        self._refresh_dispatcher.update(
+            {
+                "text": self._refresh_text,
+                "placeholder": self._refresh_placeholder,
+                "show_text": self._refresh_show_text,
+                "hide_text": self._refresh_hide_text,
+                # only a page of the web hides what the app holds
+                "entered_text": lambda _view, _rendered_object, _value: None,
+            }
+        )
+
+    @override
+    def render(self) -> None:
+        if self._rendered_object is None:
+            self._rendered_object = ComposePasswordInput()
+            # the log of the signals hides what this one carries too, as the view asks
+            self._rendered_object.input.value_changed.set_view(cast("View", self._view))
+            self._rendered_object.input.value_changed.connect(self._update_text)
+            self._rendered_object.input.value_submitted.connect(self._editing_finished)
+
+    @staticmethod
+    def _refresh_text(
+        _view: PasswordInputViewLike, rendered_object: ComposePasswordInput, value: str
+    ) -> None:
+        rendered_object.set_text(value)
+
+    @staticmethod
+    def _refresh_placeholder(
+        _view: PasswordInputViewLike, rendered_object: ComposePasswordInput, value: str
+    ) -> None:
+        rendered_object.input.placeholder = value
+
+    @staticmethod
+    def _refresh_show_text(
+        view: PasswordInputViewLike, rendered_object: ComposePasswordInput, value: str
+    ) -> None:
+        rendered_object.set_button_texts(value, view.hide_text)
+
+    @staticmethod
+    def _refresh_hide_text(
+        view: PasswordInputViewLike, rendered_object: ComposePasswordInput, value: str
+    ) -> None:
+        rendered_object.set_button_texts(view.show_text, value)
 
     def _update_text(self, text: str) -> None:
         with self.stop_refresh():

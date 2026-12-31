@@ -6,17 +6,16 @@ from typing import TYPE_CHECKING
 
 from qtpy.QtCore import QEvent, QSize, Qt
 from qtpy.QtCore import Signal as QtSignal
-from qtpy.QtGui import QIcon, QPalette, QPixmap
+from qtpy.QtGui import QPalette
 from qtpy.QtWidgets import QButtonGroup, QHBoxLayout, QToolButton, QWidget
 from typing_extensions import assert_never, override
 
 from composeui.core._toolicons import TOOL_ICONS
 from composeui.core.view import DragMode
+from composeui.qtcore.widgets.qlineicon import line_icon
 from composeui.qtcore.widgets.qplaintext import plain_tool_tip
 
 if TYPE_CHECKING:
-    from qtpy.QtGui import QColor
-
     from composeui.qtcore.widgets.qplotbox import QPlotBox
 
 #: the height that the buttons take over a chart, in pixels
@@ -107,18 +106,4 @@ class QChartToolbar(QWidget):
     def _draw_icons(self) -> None:
         color = self.palette().color(QPalette.ColorGroup.Active, QPalette.ColorRole.ButtonText)
         for button, name in self._icons.items():
-            button.setIcon(_tool_icon(name, color, self.devicePixelRatioF()))
-
-
-def _tool_icon(name: str, color: QColor, ratio: float) -> QIcon:
-    """Draw a tool's icon in `color`, for a screen of `ratio` pixels per point."""
-    side = round(_ICON_SIZE * ratio)
-    svg = (
-        f'<svg xmlns="http://www.w3.org/2000/svg" width="{side}" height="{side}"'
-        f' viewBox="0 0 24 24" fill="none" stroke="{color.name()}" stroke-width="2"'
-        f' stroke-linecap="round" stroke-linejoin="round">{TOOL_ICONS[name]}</svg>'
-    )
-    pixmap = QPixmap()
-    pixmap.loadFromData(svg.encode())
-    pixmap.setDevicePixelRatio(ratio)
-    return QIcon(pixmap)
+            button.setIcon(line_icon(TOOL_ICONS[name], color, _ICON_SIZE, self.devicePixelRatioF()))

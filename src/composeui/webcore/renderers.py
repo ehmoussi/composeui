@@ -85,6 +85,7 @@ from composeui.webcore._renderers.inputs import (
     WebFloatInputRenderer,
     WebInputRenderer,
     WebIntInputRenderer,
+    WebPasswordInputRenderer,
     WebTextAreaRenderer,
     WebTextEditorRenderer,
 )
@@ -137,6 +138,7 @@ RENDERERS: Final[dict[str, Callable[[Any], Renderer[Any, Any]]]] = {
     "group_form": WebGroupFormRenderer,
     "horizontal": WebHorizontalRenderer,
     "input": WebInputRenderer,
+    "password_input": WebPasswordInputRenderer,
     "label": WebLabelRenderer,
     "list": WebListRenderer,
     "log": WebLogRenderer,

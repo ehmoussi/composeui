@@ -44,6 +44,11 @@ class TextualInputs(TextualBase):
         box = _text_boxes(view)[part]
         return box.text if isinstance(box, TextArea) else box.value
 
+    def hides_text(self, view: View) -> bool:
+        (box,) = _text_boxes(view)
+        assert isinstance(box, Input)
+        return box.password
+
     def edits(self, text: str) -> list[str]:
         return [text[:end] for end in range(1, len(text) + 1)]  # a report per key
 

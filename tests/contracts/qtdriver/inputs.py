@@ -51,6 +51,11 @@ class QtInputs(QtBase):
         box = _text_boxes(view)[part]
         return box.toPlainText() if isinstance(box, QPlainTextEdit) else box.text()
 
+    def hides_text(self, view: View) -> bool:
+        (box,) = _text_boxes(view)
+        assert isinstance(box, QLineEdit)
+        return box.echoMode() == QLineEdit.EchoMode.Password
+
     def edits(self, text: str) -> list[str]:
         return [text[:end] for end in range(1, len(text) + 1)]  # a report per key
 

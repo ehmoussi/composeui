@@ -25,6 +25,7 @@ from composeui.core.view import (
     MainView,
     MultiComboBoxView,
     PageView,
+    PasswordInputView,
     Router,
     TableView,
     TextAreaView,
@@ -813,6 +814,7 @@ class _OneViewMainView(MainView):
     area: TextAreaView = child(TextAreaView)
     tree: TreeView = child(TreeView)
     path: FilePathInputView = child(FilePathInputView)
+    token: PasswordInputView = child(PasswordInputView)
     pages: EventPages = child(EventPages)
 
     @override
@@ -831,6 +833,7 @@ class _OneViewMainView(MainView):
         ("area", "area", TypeError, "gives TextAreaView for 'area'"),
         ("tree", "tree", TypeError, "gives TreeView"),
         ("path", "path", TypeError, "gives FilePathInputView"),
+        ("token", "token", TypeError, "gives PasswordInputView"),
     ],
 )
 def test_address_views_refuses_a_key_or_a_view_that_no_address_takes(

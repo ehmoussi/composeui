@@ -18,8 +18,10 @@ from composeui.core.reactivity import reactive, start_reactions
 from composeui.core.signal import Signal, SignalNoArgs
 from composeui.core.view import (
     ButtonView,
+    InputView,
     LabelView,
     MainView,
+    PasswordInputView,
     StatusBar,
     TableView,
     View,
@@ -665,3 +667,21 @@ def test_a_view_replacing_a_signal_with_another_kind_of_field_is_refused() -> No
     counted = type("_CountedButton", (ButtonView,), namespace)
     with pytest.raises(TypeError, match="replaces a signal"):
         define_view(counted)
+
+
+@pytest.mark.parametrize("call", ["emit", "call_callbacks"])
+def test_the_log_of_the_signals_hides_a_password(
+    call: str, caplog: pytest.LogCaptureFixture
+) -> None:
+    token, study = PasswordInputView(), InputView()
+    typed: list[str] = []
+    with caplog.at_level(logging.DEBUG, logger="COMPOSEUI_SIGNAL"):
+        for view in (token, study):
+            view.text_edited.connect(typed.append)
+            getattr(view.text_edited, call)("hf_secret")
+
+    hidden, shown = (record.getMessage() for record in caplog.records)
+    assert "list.append(***)" in hidden
+    assert "hf_secret" not in hidden
+    assert "list.append('hf_secret')" in shown
+    assert typed == ["hf_secret"] * 2

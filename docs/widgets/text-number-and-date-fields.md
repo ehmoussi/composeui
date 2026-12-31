@@ -1,7 +1,7 @@
 # Text, number, and date fields
 
-These fields take what a one-line text field can't: a long text, a number, a value in the app's own
-format, a date, or a number picked with a handle.
+These fields take what a one-line text field can't: a long text, a text to hide, a number, a value
+in the app's own format, a date, or a number picked with a handle.
 [Forms](../user-guide/forms.md#forms-and-their-fields) lists every field.
 
 ## Text area
@@ -21,6 +21,94 @@ is four lines high.
 The comment of a sequence's annotation in
 [`src/examples/earthquakes/application.py`](../../src/examples/earthquakes/application.py) is a text
 area.
+
+## Password
+
+A `PasswordInputView` takes a text that nobody else must read, for example a password or the token
+of a service. Dots replace the text. A button beside the field shows it, then hides it again. The
+view's `text` holds what the user typed. It has the fields and the signals of an `InputView`. In a
+form, use `FormPasswordInputView`.
+
+| Qt | Textual | Web |
+| --- | --- | --- |
+| ![Dots replace a password, before a button with an eye](../images/widgets/PasswordInputView-qt.png) | ![Dots replace a password in a terminal, before a Show button](../images/widgets/PasswordInputView-textual.png) | ![A browser field says Already entered, before a button with an eye](../images/widgets/PasswordInputView-web.png) |
+
+```python
+from __future__ import annotations
+
+import composeui as cui
+
+
+def connect(token: str) -> bool:
+    """Log in to the service with the token: here, any token passes."""
+    return token != ""
+
+
+@cui.define_view
+class ServerForm(cui.FormView):
+    token: cui.FormPasswordInputView = cui.child(cui.FormPasswordInputView, label="Token")
+
+
+@cui.define_view
+class ServerMainView(cui.MainView):
+    form: ServerForm = cui.child(ServerForm)
+    log_in: cui.ButtonView = cui.child(cui.ButtonView, text="Log in")
+    state: cui.LabelView = cui.child(cui.LabelView)
+
+    def __attrs_post_init__(self) -> None:
+        super().__attrs_post_init__()
+        self.log_in.clicked.connect(self._log_in)
+
+    def _log_in(self) -> None:
+        if connect(self.form.token.text):
+            self.state.text = "Connected"
+            self.form.token.text = ""  # the app no longer needs it
+
+
+main_view = cui.Application(build_main_view=ServerMainView).main_view
+main_view.form.token.text = "hf_1"
+main_view.log_in.clicked.emit()
+print(main_view.state.text)  # Connected
+assert main_view.form.token.text == ""
+```
+
+- **A study never holds the text.** Save leaves it out, and typing it is no unsaved change. New and
+  Open set it back to the text that a new study has, most often an empty text. They leave as it is
+  a field in a view that the app tags
+  [`OMIT`](../user-guide/saving-and-loading-state.md#what-a-session-keeps).
+- **ComposeUI writes the text in no log.** The `repr` of the view leaves it out, and `--log-signals`
+  and `--debug` write `***` in its place. A callback that gives the text to another signal, or
+  prints it, shows it. On Textual, when a callback raises, the error shown in the terminal gives the
+  callback's local variables: read it before you share it.
+- **The app keeps the text in memory** until the user empties the field, New or Open sets it back,
+  or the app closes. On the web, it stays in the server's memory until the session ends or goes to
+  disk. Empty the field once the app no longer needs the text, as in the example.
+- **On the web, the server never sends the text to the page.** When the page shows the field again,
+  for example after a reload or when the user comes back to its page, the field is empty and says
+  "Already entered" (`entered_text`): the app still has the text. It says so too for a text that the
+  app sets. The button can't show such a text. What the user types replaces it.
+- **An idle session loses the text.** When the server saves a session to disk (`session_idle` or
+  `session_folder`, see
+  [Keep sessions on disk](../deploying/serving-the-app.md#keep-sessions-on-disk)), it leaves the
+  text out: the user types it again.
+- **An address never holds the text.** The app raises `TypeError` for a password field in
+  [`address_views`](organizing-the-window.md#links-that-keep-the-state).
+- **Serve the app over HTTPS.** The browser sends the text to the server as it is typed. Over plain
+  HTTP, anyone on the network can read it (see
+  [Deploy behind nginx](../deploying/deploying-behind-a-proxy.md#deploy-behind-nginx)).
+
+The user can paste a text, and a browser can offer to remember it. While the text is hidden, the
+user can't copy it. A click on the button doesn't end the edit: `editing_finished` comes when the
+user leaves the field or presses Enter. The text is hidden again when the
+app sets another one, or disables the field or its form.
+
+Qt shows a `QLineEdit` in its password mode and a `QToolButton`, Textual an `Input` in its password
+mode and a `Button`, and the web an `<input type="password">` with a button in its frame. On Qt and
+the web, the button shows an eye, and `show_text` and `hide_text` are its tooltip and its name for a
+screen reader. On Textual, they are its text.
+
+The widget gallery ([`src/examples/gallery.py`](../../src/examples/gallery.py)) shows a password
+field.
 
 ## Integer input
 

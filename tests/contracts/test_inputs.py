@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import datetime
+import logging
 import math
 from pathlib import Path
 from typing import TYPE_CHECKING, NamedTuple
@@ -10,21 +11,28 @@ from typing import TYPE_CHECKING, NamedTuple
 import pytest
 from attrs import Factory
 
+from composeui.core.reload import save_reloaded_state
 from composeui.core.view import (
     DateInputView,
     DateRangeInputView,
     FilePathInputView,
     FloatInputView,
     FolderPathInputView,
+    FormPasswordInputView,
+    FormRowView,
+    FormView,
     InputView,
     IntInputView,
     MainView,
     ParsedInputView,
+    PasswordInputView,
     SavePathInputView,
     TextAreaView,
     TextEditorView,
+    child,
     define_view,
 )
+from tests.contracts.support import row_part
 from tests.memory import memory_mb, memory_text
 from tests.ranges import FIRST_DAY, LAST_DAY
 
@@ -574,3 +582,88 @@ async def test_a_date_range_reports_the_user_s_dates_not_the_code_s(driver: Driv
             days.maximum = datetime.date(2014, 9, 15)
         assert [driver.shown_text(days, part=part) for part in (0, 1)] == ["", "09/09/2014"]
         assert changes == [(august, august)]
+
+
+@define_view
+class _TokenMainView(MainView):
+    token: PasswordInputView = child(PasswordInputView)
+
+
+@define_view
+class _SecretForm(FormView):
+    token: FormPasswordInputView = child(FormPasswordInputView, label="Token")
+
+
+@define_view
+class _SecretsMainView(MainView):
+    extension = ".run"
+
+    token: PasswordInputView = child(PasswordInputView)
+    form: _SecretForm = child(_SecretForm)
+
+
+def _bytes_in(folder: Path) -> bytes:
+    return b"".join(path.read_bytes() for path in folder.rglob("*") if path.is_file())
+
+
+@pytest.mark.asyncio
+async def test_a_password_typed_is_in_no_log_no_repr_no_study_and_no_saved_session(
+    driver: Driver, caplog: pytest.LogCaptureFixture, tmp_path: Path
+) -> None:
+    """With every message on, and each signal connected, as an app can do."""
+    view = _SecretsMainView()
+    for token in (view.token, view.form.token):
+        token.text_changed.connect(lambda _text: None)
+        token.text_edited.connect(lambda _text: None)
+        token.editing_finished.connect(lambda: None)
+    caplog.set_level(logging.DEBUG)
+    for name in ("COMPOSEUI", "COMPOSEUI_SIGNAL", "COMPOSEUI_REACTIVITY", "COMPOSEUI_VIEW"):
+        caplog.set_level(logging.DEBUG, logger=name)
+
+    async with driver.open(view):
+        for token in (view.token, view.form.token):
+            field = row_part(token, "field") if isinstance(token, FormRowView) else token
+            await driver.visit(field)
+            await driver.type(field, "hf_secret")
+            await driver.leave(field)
+            assert token.text == "hf_secret"
+        async with driver.by_code():
+            save_reloaded_state(view, None, tmp_path)
+            view.save_state(tmp_path / "beam.run")
+
+    log = "\n".join(record.getMessage() for record in caplog.records)
+    assert "text_edited" in log  # the log was on
+    saved = _bytes_in(tmp_path)
+    assert b"token" in saved  # the view is in the study, without its text
+    # its first keys too: each one is a text of its own
+    for where in (log, repr(view), saved.decode()):
+        assert "hf" not in where
+
+
+@pytest.mark.asyncio
+async def test_a_password_field_hides_its_text_and_reports_the_user_s_not_the_code_s(
+    driver: Driver,
+) -> None:
+    view = _TokenMainView()
+    token = view.token
+    changes: list[str] = []
+    edits: list[str] = []
+    finished: list[str] = []
+    token.text_changed.connect(changes.append)
+    token.text_edited.connect(edits.append)
+    token.editing_finished.connect(lambda: finished.append(token.text))
+
+    async with driver.open(view):
+        async with driver.by_code():
+            token.text = "hf_app"
+        assert driver.hides_text(token)
+        await driver.visit(token)
+        await driver.leave(token)
+        assert (token.text, changes, edits, finished) == ("hf_app", [], [], [])
+
+        await driver.type(token, "hf_1")
+        await driver.leave(token)
+
+        typed = driver.edits("hf_1")
+        assert driver.hides_text(token)
+        assert (token.text, changes, edits, finished) == ("hf_1", typed, typed, ["hf_1"])

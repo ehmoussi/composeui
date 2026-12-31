@@ -18,6 +18,7 @@ VIEWS = frozenset(
         "folder_path_input",
         "input",
         "int_input",
+        "password_input",
         "save_path_input",
         "text_area",
         "text_editor",
@@ -48,6 +49,10 @@ class InputsDriver(Protocol):
 
     def shown_text(self, view: View, *, part: int = 0) -> str:
         """Read the text that `view`'s field shows, in its text box `part`."""
+        ...
+
+    def hides_text(self, view: View) -> bool:
+        """Read whether `view`'s field, a password's, hides its text from who sees the screen."""
         ...
 
     def edits(self, text: str) -> list[str]:

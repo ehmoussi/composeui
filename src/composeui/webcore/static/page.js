@@ -649,6 +649,8 @@
         timer: undefined};
       typedTexts.set(field.id, text);
     }
+    /* the server's text, which the page doesn't have, is no longer the field's */
+    if ("entered" in field.dataset) forgetEntered(field);
     text.typedAt = performance.now();
     editNumber += 1;
     text.edit = editNumber;
@@ -656,6 +658,61 @@
     text.isComposing = /** @type {InputEvent} */ (event).isComposing;
     postAfterPause(field.id, text);
   });
+  /* A password's field: the server never sends its text. The field comes empty, marked
+     `data-entered` while the server has one (see `WebPasswordInputRenderer`). */
+  /** @param {HTMLInputElement} field */
+  function forgetEntered(field) {
+    delete field.dataset.entered;
+    field.placeholder = field.dataset.placeholder || "";
+  }
+  /* whether a swap has a button's state to keep, even with no text typed */
+  var hasShownPassword = false;
+  /** @param {HTMLInputElement} field @param {boolean} isShown */
+  function showPassword(field, isShown) {
+    var button = /** @type {HTMLElement} */ (
+      /** @type {HTMLElement} */ (field.parentElement).querySelector("[data-show-password]")
+    );
+    var text = (isShown ? button.dataset.hideText : button.dataset.showText) || "";
+    field.type = isShown ? "text" : "password";
+    /* the browser can keep a text field's text on disk, unless "off", which it ignores for a
+       password (see `WebPasswordInputRenderer`) */
+    field.autocomplete = isShown ? "off" : "new-password";
+    button.title = text;
+    button.setAttribute("aria-label", text);
+    button.querySelectorAll("span").forEach(function (icon, index) {
+      icon.hidden = isShown !== (index === 1);
+    });
+  }
+  document.addEventListener("click", function (event) {
+    var button = /** @type {Element} */ (event.target).closest("[data-show-password]");
+    if (button === null) return;
+    var field = /** @type {HTMLInputElement} */ (
+      /** @type {HTMLElement} */ (button.parentElement).querySelector("input")
+    );
+    var start = field.selectionStart;
+    var end = field.selectionEnd;
+    showPassword(field, field.type === "password");
+    hasShownPassword = true;
+    if (document.activeElement === field) {
+      /* The browser puts the caret at the start as it lays out the field of another type: the
+         user would type before their text. So the layout comes first. */
+      field.getBoundingClientRect();
+      field.setSelectionRange(start, end);
+    }
+  });
+  /* the field keeps the focus and its caret: a click on its button doesn't end the edit */
+  document.addEventListener("mousedown", function (event) {
+    var pressed = /** @type {Element} */ (event.target);
+    if (pressed.closest("[data-show-password]") !== null) event.preventDefault();
+  });
+  /* `next` replaces `field`: it takes the text typed, which the answer doesn't have. As its
+     value only: its attribute would show the text in the page's markup. */
+  /** @param {HTMLInputElement} next @param {HTMLInputElement} field */
+  function keepPassword(next, field) {
+    if ("entered" in field.dataset) return;
+    next.value = field.value;
+    forgetEntered(next);
+  }
   /* after the last `input` of the characters composed */
   document.addEventListener("compositionend", function (event) {
     var id = /** @type {Element} */ (event.target).id;
@@ -774,8 +831,11 @@
       @param {number} [lost] the number of the post without an answer that this one repeats */
   function postTypedCopy(field, type, lost) {
     var copy = document.createElement("input");
-    copy.type = "hidden";
-    copy.name = field.name;
+    /* the markup shows the value of a hidden type, not a password's */
+    copy.type = "textVersion" in field.dataset ? "password" : "hidden";
+    copy.hidden = true;
+    /* without a name, no text goes: the user typed none over the server's */
+    if (!("entered" in field.dataset)) copy.name = field.name;
     copy.value = field.value;
     ["hx-post", "hx-vals", "hx-swap", "data-post-event"].forEach(function (name) {
       var value = field.getAttribute(name);
@@ -877,7 +937,7 @@
        one that only removes elements. */
     queueMicrotask(function () { isSwapping = false; });
     var known = swapped === null ? 0 : swapped.composeuiPost || 0;
-    if (typedTexts.size === 0) return;
+    if (typedTexts.size === 0 && !hasShownPassword) return;
     /** @type {HTMLInputElement[]} */
     var kept = [];
     event.detail.fragment.querySelectorAll("[data-typed-text]").forEach(function (element) {
@@ -885,22 +945,45 @@
       var id = next.id;
       var field = typedField(id);
       var text = typedTexts.get(id);
+      var version = next.dataset.textVersion; /* a password's */
+      /* the app set no other password since */
+      var isSamePassword = field !== null && version !== undefined &&
+        version === field.dataset.textVersion;
+      /* a disabled one hides: its button is disabled too, and couldn't */
+      if (field !== null && isSamePassword) {
+        showPassword(next, field.type === "text" && !next.disabled);
+      }
       if (text === undefined) return;
-      if (field === null || next.disabled || next.readOnly) {
-        /* `field` is null on a page left and shown again: the server's text, not one typed */
+      if (field === null) {
+        /* a page left and shown again: the server's text, not one typed */
         typedTexts.delete(id);
         return;
       }
       /* one whose post failed stays too, while the server has the text before it */
-      var isLost = text.hasFailed && next.value === text.known;
+      var isLost = text.hasFailed &&
+        (version === undefined ? next.value === text.known : isSamePassword);
       text.known = next.value;
       var isKnown = field.value === text.sent && !isLost &&
         text.posts.every(function (post) { return (post.composeuiPost || 0) <= known; });
+      if (next.disabled || next.readOnly) {
+        /* the server's text, not one typed. A password stays only if the server has it: the
+           answer doesn't say which one it has. */
+        if (isSamePassword && isKnown) {
+          keepPassword(next, field);
+          text.isEdited = false; /* the server refuses the end of its edit, as of any field's */
+        } else typedTexts.delete(id);
+        return;
+      }
       if (isKnown) {
+        if (isSamePassword) keepPassword(next, field);
         /* as the browser reads it: a decimal slider's "3.0" is "3" there */
         text.sent = next.value;
       } else {
-        next.defaultValue = field.value;
+        if (version === undefined) next.defaultValue = field.value;
+        else {
+          showPassword(next, field.type === "text");
+          keepPassword(next, field);
+        }
         showClearButton(next);
         fieldsToSettle.add(id);
         kept.push(next);

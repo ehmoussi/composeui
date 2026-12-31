@@ -24,6 +24,7 @@ from composeui.qtcore.qtrenderer import QtWidgetRenderer
 from composeui.qtcore.widgets.qdatefield import QDateField, QDateRangeField
 from composeui.qtcore.widgets.qdecimaledit import QDecimalEdit
 from composeui.qtcore.widgets.qdecimalvalidator import QDecimalValidator
+from composeui.qtcore.widgets.qpasswordfield import QPasswordField
 from composeui.qtcore.widgets.qplaintext import plain_tool_tip
 from composeui.qtcore.widgets.qtextarea import QTextArea
 from composeui.qtcore.widgets.qtexteditor import QTextEditorBox
@@ -111,6 +112,72 @@ class QtInputRenderer(QtLineRenderer[InputViewLike, QLineEdit]):
     @staticmethod
     def _refresh_placeholder(_view: InputViewLike, rendered_object: QLineEdit, value: str) -> None:
         rendered_object.setPlaceholderText(value)
+
+    def _update_text(self, text: str) -> None:
+        with self.stop_refresh():
+            self._view.text = text
+
+
+class PasswordInputViewLike(InputViewLike, Protocol):
+    show_text: str
+    hide_text: str
+
+
+class QtPasswordInputRenderer(QtLineRenderer[PasswordInputViewLike, QPasswordField]):
+    _invalid_style = "QLineEdit {{ border: 1px solid {error}; }}"
+
+    def __init__(self, view: PasswordInputViewLike) -> None:
+        super().__init__(view)
+        self._refresh_dispatcher.update(
+            {
+                "text": self._refresh_text,
+                "placeholder": self._refresh_placeholder,
+                "show_text": self._refresh_show_text,
+                "hide_text": self._refresh_hide_text,
+                # only a page of the web hides what the app holds
+                "entered_text": lambda _view, _rendered_object, _value: None,
+            }
+        )
+
+    @override
+    def render(self) -> None:
+        if self._rendered_object is None:
+            self._rendered_object = QPasswordField()
+            line_edit = self._rendered_object.line_edit
+            # not its `textChanged`: it also reports the text set by code
+            self._connect(
+                line_edit.textEdited,
+                self._mark_edited,
+                self._update_text,
+                self._view.text_changed.call_callbacks,
+                self._view.text_edited.call_callbacks,
+            )
+            self._connect(line_edit.editingFinished, self._finish_editing)
+            self.refresh()
+
+    @staticmethod
+    def _refresh_text(
+        _view: PasswordInputViewLike, rendered_object: QPasswordField, value: str
+    ) -> None:
+        rendered_object.set_text(value)
+
+    @staticmethod
+    def _refresh_placeholder(
+        _view: PasswordInputViewLike, rendered_object: QPasswordField, value: str
+    ) -> None:
+        rendered_object.line_edit.setPlaceholderText(value)
+
+    @staticmethod
+    def _refresh_show_text(
+        view: PasswordInputViewLike, rendered_object: QPasswordField, value: str
+    ) -> None:
+        rendered_object.set_button_texts(value, view.hide_text)
+
+    @staticmethod
+    def _refresh_hide_text(
+        view: PasswordInputViewLike, rendered_object: QPasswordField, value: str
+    ) -> None:
+        rendered_object.set_button_texts(view.show_text, value)
 
     def _update_text(self, text: str) -> None:
         with self.stop_refresh():

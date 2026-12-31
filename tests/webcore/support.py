@@ -87,6 +87,7 @@ from tests.markdown import HelpMainView, LongHelpMainView
 from tests.menubutton import MenuButtonMainView
 from tests.metrics import JobsMainView
 from tests.pages import InputsPage, PagesMainView
+from tests.passwords import ServerMainView
 from tests.piecharts import PiesMainView
 from tests.pipechart import PipeChartMainView
 from tests.pipeform import PipeMainView
@@ -441,6 +442,7 @@ _MAIN_VIEW_TYPES: list[type[MainView]] = [
     DrawingMainView,
     PipeCatalogueMainView,
     BookingMainView,
+    ServerMainView,
     SiteMainView,
     SitePlanMainView,
     ChartPagesMainView,

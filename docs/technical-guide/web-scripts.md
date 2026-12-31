@@ -503,6 +503,18 @@ swaps that the scripts handle.
   when another answer replaces the field meanwhile. The browser's own `change` is not enough: a
   field swapped in as the user types has none, and a swap that takes away the field typed in sends
   one. So `page.js` also listens to `focusout` and Enter, and posts one `change` per edit.
+- **A password's text.** The server never sends it (`WebPasswordInputRenderer`), as OWASP's ASVS 5.0
+  (14.2.6) asks to return only the sensitive data that the app needs. The field comes empty. While
+  the server has a text, it has the mark `data-entered`, and its placeholder says so. The first key
+  removes the mark. A field with the mark posts its `change` without a text, so that the end of an
+  edit doesn't empty the server's text.
+- **A password's field that an answer replaces.** `page.js` puts the text typed in the new field,
+  and keeps it shown or hidden, while `data-text-version` is the same. A new version means that the
+  app set another text: the field then comes empty, unless the server didn't get the text typed yet.
+  A disabled field comes hidden, as its button can't hide it. It takes the text only when the
+  server has it, so that the page shows no text that the app never got. The script sets the field's
+  value, not its attribute, which would show the text in the page's markup. The copy that posts the
+  text is a hidden `<input type="password">` for the same reason.
 - **A table's search.** A renderer marks the search above a table with `data-typed-text` too,
   without `data-live-text`: it posts 300 ms after the last key, as `search`. New rows swap the whole
   table, its search included, and the text typed stays. As the server does nothing at the end of its

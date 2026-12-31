@@ -85,6 +85,7 @@ from composeui.qtcore._renderers.inputs import (
     QtFloatInputRenderer,
     QtInputRenderer,
     QtIntInputRenderer,
+    QtPasswordInputRenderer,
     QtTextAreaRenderer,
     QtTextEditorRenderer,
 )
@@ -139,6 +140,7 @@ RENDERERS: dict[str, Callable[[Any], Renderer[Any, Any]]] = {
     "group_form": QtGroupFormRenderer,
     "horizontal": QtHorizontalRenderer,
     "input": QtInputRenderer,
+    "password_input": QtPasswordInputRenderer,
     "label": QtLabelRenderer,
     "list": QtListRenderer,
     "log": QtLogRenderer,

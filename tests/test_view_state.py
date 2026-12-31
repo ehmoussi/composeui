@@ -78,6 +78,7 @@ from composeui.core.view import (
     NodeMark,
     NotificationBar,
     PageView,
+    PasswordInputView,
     ProgressBarView,
     RadioGroupView,
     RangeSliderView,
@@ -117,6 +118,7 @@ from tests.memory import MemoryMainView
 from tests.metrics import JobsMainView
 from tests.pages import PagesMainView
 from tests.pagestatus import ReportMainView
+from tests.passwords import ServerMainView
 from tests.pipechart import PipeChartMainView
 from tests.ranges import FIRST_DAY, RangesMainView
 from tests.statuszones import ZonesMainView
@@ -3962,3 +3964,57 @@ def test_a_study_holds_a_view_that_the_class_makes_itself() -> None:
     view.notes.value, view.more.value = 9, 9
     view.load_state_data(data)
     assert (view.notes.value, view.more.value) == (5, 6)
+
+
+def test_a_password_is_in_no_study_nor_log_and_new_and_open_empty_it(tmp_path: Path) -> None:
+    main_view = ServerMainView()
+    main_view.form.study.text = "beam"
+    path = tmp_path / "beam.run"
+    save_study(main_view, None, path)
+    token = main_view.form.token
+
+    token.text = "hf_secret"
+    assert not main_view.has_unsaved_changes()  # nothing that Save would write
+    assert "hf_secret" not in json.dumps(main_view.state_data())
+    assert "hf_secret" not in repr(main_view)
+
+    open_study(main_view, None, path)
+    assert (main_view.form.study.text, token.text) == ("beam", "")
+
+    token.text = "hf_secret"
+    new_study(main_view, None)
+    assert (main_view.form.study.text, token.text) == ("", "")
+
+
+@define_view
+class _TrialMainView(MainView):
+    token: PasswordInputView = child(PasswordInputView, text="hf_trial")
+
+
+@define_view
+class _TrialPasswordInputView(PasswordInputView):
+    text: str = "hf_trial"
+
+
+def test_new_and_open_give_a_password_the_text_that_a_new_study_has() -> None:
+    main_view = _TrialMainView()
+    data = main_view.state_data()
+    for start_again in (main_view.reset_state, lambda: main_view.load_state_data(data)):
+        main_view.token.text = "hf_secret"
+        start_again()
+        assert main_view.token.text == "hf_trial"
+
+
+def test_a_password_whose_default_an_app_changes_stays_out_of_its_repr() -> None:
+    assert "hf_trial" not in repr(_TrialPasswordInputView())
+
+
+def test_a_study_that_holds_a_password_opens_without_it() -> None:
+    """As one saved while the app still asked for it in a text field."""
+    main_view = ServerMainView()
+    data = main_view.state_data()
+    data["form"]["token"]["text"] = "hf_secret"
+
+    main_view.load_state_data(data)
+
+    assert main_view.form.token.text == ""

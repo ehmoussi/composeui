@@ -249,6 +249,7 @@ from tests.meshpicks import PICK_CASES, TEXT_CASES, PickCase, on_screen
 from tests.notifications import runs_main_view
 from tests.opening import OpeningMainView
 from tests.pages import PagesMainView, SectionsMainView, WidePageMainView
+from tests.passwords import ServerMainView
 from tests.piecharts import PiesMainView
 from tests.pipechart import PipeChartMainView
 from tests.pipeform import PipeMainView
@@ -23363,3 +23364,263 @@ def test_a_value_of_the_wrong_type_is_refused_and_the_console_says_why(
         ):
             page.get_by_role("button", name="Dial").click()
         expect(page.get_by_text("none", exact=True)).to_be_visible()
+
+
+def test_a_password_stays_as_typed_through_a_swap_and_a_reload_never_shows_it(
+    browser: Browser,
+) -> None:
+    main_view = ServerMainView()
+    token = main_view.form.token
+    # each edit swaps the field, as the app changes its row
+    token.text_edited.connect(lambda text: setattr(token, "placeholder", f"{len(text)} letters"))
+    finished: list[str] = []
+    token.editing_finished.connect(lambda: finished.append(token.text))
+    with _page_of(browser, main_view) as page:
+        page.goto("/")
+        field = page.get_by_label("Token")
+        with _posted(page):
+            field.press_sequentially("hf")
+        _eventually(lambda: _assert_in(token.placeholder, ["2 letters"]))
+        expect(field).to_have_attribute("data-placeholder", "2 letters")
+        expect(field).to_have_value("hf")
+        expect(field).to_have_attribute("type", "password")
+
+        page.get_by_role("button", name="Show").click()
+        expect(field).to_have_attribute("type", "text")
+        with _posted(page):
+            field.press_sequentially("_1")
+        expect(field).to_have_attribute("data-placeholder", "4 letters")
+        expect(field).to_have_value("hf_1")
+        expect(field).to_have_attribute("type", "text")  # still shown
+        expect(field).to_have_attribute("value", "")  # not in the page's markup
+        page.get_by_role("button", name="Hide").click()
+        expect(field).to_have_attribute("type", "password")
+        assert finished == []  # still in the field
+
+        # with the keyboard, the focus stays on the button
+        with _posted(page):
+            field.press("Tab")
+        page.keyboard.press("Enter")
+        expect(field).to_have_attribute("type", "text")
+        expect(page.get_by_role("button", name="Hide")).to_be_focused()
+        assert (token.text, finished) == ("hf_1", ["hf_1"])
+
+        page.reload()
+        expect(field).to_have_value("")
+        expect(field).to_have_attribute("type", "password")
+        expect(field).to_have_attribute("placeholder", "Already entered")
+
+
+def test_a_password_typed_over_the_app_s_replaces_it_and_one_emptied_is_forgotten(
+    browser: Browser,
+) -> None:
+    main_view = ServerMainView()
+    token = main_view.form.token
+    token.text = "hf_app"
+    study = main_view.form.study
+    study.text_edited.connect(lambda text: setattr(token, "text", f"hf_{text}"))
+    finished: list[str] = []
+    token.editing_finished.connect(lambda: finished.append(token.text))
+
+    def refuse_blank(text: str) -> None:
+        if text == " ":
+            token.text = "hf_beam"
+
+    token.text_edited.connect(refuse_blank)
+    with _page_of(browser, main_view) as page:
+        page.goto("/")
+        field = page.get_by_label("Token")
+        expect(field).to_have_attribute("placeholder", "Already entered")
+        with _posted(page):
+            field.press_sequentially("x")
+        _eventually(lambda: _assert_in(token.text, ["x"]))
+
+        with _posted(page):
+            page.get_by_label("Study").fill("beam")  # the app then sets its own
+        expect(field).to_have_value("")
+        expect(field).to_have_attribute("placeholder", "Already entered")
+        assert token.text == "hf_beam"
+
+        field.press_sequentially(" ")  # the app keeps its own instead
+        expect(field).to_have_value("")
+        with _posted(page):
+            field.blur()  # the end of the edit, without a text
+        assert (token.text, finished) == ("hf_beam", ["x", "hf_beam"])
+
+        field.press_sequentially("y")
+        field.press("Backspace")
+        field.blur()
+        _eventually(lambda: _assert_in(token.text, [""]))
+        page.reload()
+        expect(field).to_have_attribute("placeholder", "")
+
+
+def test_a_password_typed_while_the_app_sets_another_stays_and_reaches_the_app(
+    browser: Browser,
+) -> None:
+    main_view = ServerMainView()
+    token = main_view.form.token
+
+    def replace(text: str) -> None:
+        if text == "a":
+            token.text = "hf_app"
+
+    token.text_edited.connect(replace)
+    with _page_of(browser, main_view) as page:
+        page.goto("/")
+        field = page.get_by_label("Token")
+        held = _hold_the_first(page)
+        field.press_sequentially("a")
+        _wait_for_held(page, held, 1)
+        assert token.text == "hf_app"
+        field.press_sequentially("b")
+        _let_go(page, held)
+        expect(field).to_have_value("ab")
+        field.blur()
+        _eventually(lambda: _assert_in(token.text, ["ab"]))
+        expect(field).to_have_value("ab")
+
+
+def test_a_disabled_password_field_shows_only_a_text_that_the_app_has(browser: Browser) -> None:
+    main_view = ServerMainView()
+    token = main_view.form.token
+
+    def disable(text: str) -> None:
+        if text in ("a", "done"):
+            token.is_enabled = False
+
+    token.text_edited.connect(disable)
+    main_view.form.study.text_edited.connect(
+        lambda text: setattr(token, "is_enabled", text.strip() == "on")
+    )
+    with _page_of(browser, main_view) as page:
+        page.goto("/")
+        refused: list[str] = []
+        page.on(
+            "response", lambda answer: refused.append(answer.url) if answer.status >= 400 else None
+        )
+        field, study = page.get_by_label("Token"), page.get_by_label("Study")
+        held = _hold_the_first(page)
+        field.press_sequentially("a")
+        _wait_for_held(page, held, 1)
+        field.press_sequentially("b")  # too late: the app refuses it
+        _let_go(page, held)
+        page.unroute("**/_composeui/widget/**")
+        expect(field).to_be_disabled()
+        expect(field).to_have_value("")
+        expect(field).to_have_attribute("placeholder", "Already entered")
+        assert token.text == "a"
+
+        study.fill("on")
+        expect(field).to_be_enabled()
+        field.press_sequentially("xy")
+        _eventually(lambda: _assert_in(token.text, ["xy"]))
+        study.fill("off")
+        expect(field).to_be_disabled()
+        expect(field).to_have_value("xy")
+        study.fill("on")
+        expect(field).to_be_enabled()
+        expect(field).to_have_value("xy")
+        field.press("End")
+        field.press("Backspace")
+        field.press("Backspace")
+        _eventually(lambda: _assert_in(token.text, [""]))
+
+        field.press_sequentially("done")  # disabled while the user is in it
+        expect(field).to_be_disabled()
+        expect(field).to_have_value("done")
+        # back from another window: Playwright's pages never lose it
+        page.evaluate("window.dispatchEvent(new Event('focus'))")
+        study.fill("on ")
+        expect(field).to_be_enabled()
+        assert refused == []
+
+
+def test_a_password_is_never_in_the_page_s_markup_its_address_nor_the_browser_s_storage(
+    browser: Browser,
+) -> None:
+    """What a saved page, a copied link or another script of the address would show."""
+    main_view = ServerMainView()
+    token = main_view.form.token
+    token.text_edited.connect(lambda text: setattr(token, "placeholder", f"{len(text)} letters"))
+    with _page_of(browser, main_view) as page:
+        page.goto("/")
+
+        def check() -> None:
+            kept = page.evaluate(
+                "[location.href, document.cookie, ...Object.values(localStorage),"
+                " ...Object.values(sessionStorage)].join(' ')"
+            )
+            assert "hf_" not in page.content() + kept
+            # the browser doesn't keep a shown text either
+            field = page.locator("input[data-text-version]")
+            is_shown = field.get_attribute("type") == "text"
+            assert field.get_attribute("autocomplete") == ("off" if is_shown else "new-password")
+
+        field = page.get_by_label("Token")
+        field.press_sequentially("hf_1")
+        expect(field).to_have_attribute("data-placeholder", "4 letters")
+        check()
+        page.get_by_role("button", name="Show").click()
+        check()
+        held = _hold_the_first(page)
+        field.press("Enter")
+        _wait_for_held(page, held, 1)
+        assert page.locator("[data-typed-copy]").count() == 1  # what posts the text
+        check()
+        _let_go(page, held)
+        expect(page.locator("[data-typed-copy]")).to_have_count(0)
+        assert token.text == "hf_1"
+        check()
+
+
+@define_view
+class _CheckedServerMainView(ServerMainView):
+    check: ButtonView = child(ButtonView, text="Check")
+
+
+def test_a_password_field_shown_before_any_text_stays_shown_through_a_swap(
+    browser: Browser,
+) -> None:
+    main_view = _CheckedServerMainView()
+    token = main_view.form.token
+    main_view.check.clicked.connect(lambda: setattr(token, "placeholder", "hf_..."))
+    with _page_of(browser, main_view) as page:
+        page.goto("/")
+        field = page.get_by_label("Token")
+        page.get_by_role("button", name="Show").click()
+        page.get_by_role("button", name="Check").click()
+        expect(field).to_have_attribute("placeholder", "hf_...")
+        expect(field).to_have_attribute("type", "text")
+        expect(page.get_by_role("button", name="Hide")).to_be_visible()
+
+
+def test_a_shown_password_hides_once_its_field_or_its_form_is_disabled(browser: Browser) -> None:
+    main_view = _CheckedServerMainView()
+    form, token = main_view.form, main_view.form.token
+    parts = iter([token, token, form, form])
+
+    def switch() -> None:
+        part = next(parts)
+        part.is_enabled = not part.is_enabled
+
+    main_view.check.clicked.connect(switch)
+    with _page_of(browser, main_view) as page:
+        page.goto("/")
+        field = page.get_by_label("Token")
+        show, check = (
+            page.get_by_role("button", name="Show"),
+            page.get_by_role("button", name="Check"),
+        )
+        field.press_sequentially("hf_1")
+        for _ in range(2):
+            show.click()
+            expect(field).to_have_attribute("type", "text")
+            check.click()
+            expect(field).to_be_disabled()
+            expect(field).to_have_attribute("type", "password")
+            expect(field).to_have_value("hf_1")
+            expect(show).to_be_disabled()
+            check.click()
+            expect(field).to_be_enabled()
+            expect(field).to_have_attribute("type", "password")
