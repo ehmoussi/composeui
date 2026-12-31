@@ -123,28 +123,30 @@ To review a change, or to say whether the web backend is secure, read both files
    first: it means `frame-ancestors 'self'` and `SAMEORIGIN` instead.
 
 10. **The server enforces what the page shows.** HTML that disables or hides a control is not a
-    check: a stale or crafted post from the same origin still arrives. Every post that acts
-    finds its widget with `WebSession._acting`, which refuses it when `WebRenderer.takes_events`
-    is false: an event, a file, Open's and Save's action. A request that only reads uses
-    `_widget` (`tests/test_code_rules.py`). `_acting`, and `_known` for a request whose answer
-    htmx reads, raise `FreedWidgetError` for a widget of a page that the session freed: the route
-    answers with a reload (`freed_widget`), and the post acts on nothing. A new method of
-    `WebSession` that acts, or reads the model, for a request calls `_check_not_ended` first, under
-    the lock: another tab's Exit can end the session while the request waits
-    (`SessionEndedError`). A renderer that overrides `takes_events`, as a table that still scrolls
-    while disabled or a chart that asks for its points, checks each event in its `dispatch`.
-11. **Expect a post twice, late, or out of order.** `PostOrder` serves a page's posts in order
-    and answers a number that it has seen with 204: don't repeat an effect. A page that got no
-    answer to the end of an edit sends it again under a new number, with the first one's as
-    `lost`: `PostOrder.take_over` tells whether that one came. It keeps up to 64 numbers that
-    have not come yet, however far below the highest one: the post of a large upload arrives
-    after hundreds of keys, a post each. The session numbers its answers to each page
-    (`ANSWER_HEADER`), and the page shows them in this order: a route that answers fragments
-    renders them inside `_answering(request)` and sends them with `_answered`, else its answer shows
-    as it comes. A page names the answers that it lost (`LOST_HEADER`), and the session sends
-    their widgets again. A poll names the posts that got no answer (`FAILED_HEADER`), and the server
-    refuses from then on those that never came. This GET changes state, so the server refuses them
-    only for a poll of its own origin (`is_same_origin`). See the `state-machines` skill.
+    check: a stale or crafted post from the same origin still arrives. Every post that acts finds
+    its widget with `WebSession._acting`, which refuses it when `WebRenderer.takes_events` is false:
+    an event, a file, Open's and Save's action. A request that only reads uses `_widget`
+    (`tests/test_code_rules.py`). `_acting`, and `_known` for a request whose answer htmx reads,
+    raise `FreedWidgetError` for a widget of a page that the session freed: the route answers with a
+    reload (`freed_widget`), and the post acts on nothing. A new method of `WebSession` that acts,
+    or reads the model, for a request calls `_check_not_ended` first, under the lock: another tab's
+    Exit can end the session while the request waits (`SessionEndedError`). A renderer that
+    overrides `takes_events`, as a table that still scrolls while disabled or a chart that asks for
+    its points, checks each event in its `dispatch`. A dialog's renderer takes only the answers that
+    its page can send (`WebDialogRenderer._answers`).
+11. **Expect a post twice, late, or out of order.** `PostOrder` serves a page's posts in order and
+    answers a number that it has seen with 204: don't repeat an effect. A page that got no answer to
+    the end of an edit sends it again under a new number, with the first one's as `lost`:
+    `PostOrder.take_over` tells whether that one came. It keeps up to 64 numbers that have not come
+    yet, however far below the highest one: the post of a large upload arrives after hundreds of
+    keys, a post each. The session numbers its answers to each page (`ANSWER_HEADER`), and the page
+    shows them in this order: a route that answers fragments renders them inside
+    `_answering(request)` and sends them with `_answered`, else its answer shows as it comes. A page
+    names the answers that it lost (`LOST_HEADER`), and the session sends their widgets again. A
+    poll names the posts that got no answer (`FAILED_HEADER`), and the server refuses from then on
+    those that never came. This GET changes state, so the server refuses them only for a poll of its
+    own origin (`is_same_origin`). See the `state-machines` skill. An event, a file or a Save that
+    waited while a study opened is refused (`WebSession.studies_opened`).
 12. **Check what a restored session names.** A saved state holds paths: the session owns a
     folder only after `_saved_uploads` checks that it is ComposeUI's: in the session folder's
     `uploads/`, in a reload's saved sessions' `uploads/`, or else in the process's own folder
@@ -154,6 +156,9 @@ To review a change, or to say whether the web backend is secure, read both files
     widget id's last part), named by no other field, with no `..` and no link on the way.
     A path that the user copied from one field to another, or from a table's cell, is in
     the folder, but is not the field's own: its next upload would remove the other's file.
+    `StudyOpening.read` unpacks and reads the data (`Model.data_reader`) before the views' state is
+    checked: nothing changes until `finish`. An archive's error from the model's own reader is
+    refused as an invalid study too.
 13. **A posted field can hold any text.** Check an index (a row, a place in a list) with
     `is_index` (`webrenderer.py`) before `int`, then check its range. `isdigit` alone takes "²" and
     thousands of digits, which `int` refuses. For another number, such as `Content-Length`, catch

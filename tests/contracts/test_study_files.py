@@ -6,6 +6,7 @@ import json
 import os
 import shutil
 import threading
+import zipfile
 from contextlib import contextmanager
 from typing import TYPE_CHECKING, Any
 
@@ -13,9 +14,11 @@ import pytest
 from typing_extensions import override
 
 from composeui.core import study
+from composeui.core._files import scratch_directory
 from composeui.core._filework import FileWorkCanceledError
-from composeui.core.application import Application
-from composeui.core.study import new_study, open_study
+from composeui.core.application import Application, ModelApplication
+from composeui.core.model import InvalidStateError, Model
+from composeui.core.study import new_study, open_study, save_study
 from composeui.core.view import InputView, MainView, child, define_view
 
 if TYPE_CHECKING:
@@ -303,16 +306,37 @@ def _cancel_after(steps: int) -> Callable[[], None]:
     return check
 
 
-@pytest.mark.parametrize("steps", range(4))
-def test_a_save_canceled_at_any_step_leaves_the_file_as_it_was(path: Path, steps: int) -> None:
+@pytest.mark.parametrize(
+    ("has_data", "steps"), [(False, 0), (False, 1), (False, 2), (False, 3), (True, 5)]
+)
+def test_a_save_canceled_at_any_step_leaves_the_file_as_it_was(
+    path: Path, *, has_data: bool, steps: int
+) -> None:
     """Its last step is before the file written beside it takes its place."""
     view = _started()
-    before = _files(path.parent)
+    model = _SamplesModel() if has_data else None
+    before = _files(path.parent), set(scratch_directory().iterdir())
 
     with pytest.raises(FileWorkCanceledError):
-        study.StudySaving(view, None, path).write(_cancel_after(steps))
+        study.StudySaving(view, model, path, pins=True).write(_cancel_after(steps))
 
-    assert _files(path.parent) == before
+    assert (_files(path.parent), set(scratch_directory().iterdir())) == before
+
+
+@pytest.mark.parametrize("steps", [0, 1])
+def test_an_open_canceled_at_any_step_leaves_no_file(tmp_path: Path, steps: int) -> None:
+    view, model = _NoteMainView(), _SamplesModel()
+    save_study(view, model, tmp_path / "mine.note")
+    model.set_samples("kept")
+    before = set(scratch_directory().iterdir())
+    opening = study.StudyOpening(view, model, tmp_path / "mine.note")
+
+    with pytest.raises(FileWorkCanceledError):
+        opening.read(_cancel_after(steps))
+    opening.release()
+
+    assert set(scratch_directory().iterdir()) == before
+    assert model.samples == "kept"
 
 
 def test_a_file_that_a_callback_of_loaded_lacks_isn_t_told_as_a_study_that_can_t_open(
@@ -489,6 +513,11 @@ async def test_a_save_without_a_thread_left_raises_and_the_next_one_works(
     driver: Driver, path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     view = _started(path)
+    model = _SamplesModel()
+    released: list[bool] = []
+    monkeypatch.setattr(
+        "composeui.core.model._CopiedByApp.release", lambda _copy: released.append(True)
+    )
 
     def refuse(_thread: threading.Thread) -> None:
         msg = "can't start new thread"
@@ -501,7 +530,269 @@ async def test_a_save_without_a_thread_left_raises_and_the_next_one_works(
                 patched.setattr(threading.Thread, "start", refuse)
                 with pytest.raises(RuntimeError, match="new thread"):
                     view.file_menu.save.triggered.emit()
+                with pytest.raises(RuntimeError, match="new thread"):
+                    view.file_menu._save_study(view, model, path)  # noqa: SLF001 (as Save does)
             assert not view.jobs.has_workers
+            assert released == [True]  # e.g. a database's connection
             view.file_menu.save.triggered.emit()
         await driver.wait_until(lambda: not view.has_unsaved_changes())
         assert _note_in(path) == "typed"
+
+
+class _SamplesModel(Model):
+    """Data of the app's own, which it writes and reads apart from the main thread."""
+
+    data_name = "samples.txt"
+
+    def __init__(self) -> None:
+        self.samples = "saved"
+        #: the thread of each step
+        self.threads: dict[str, threading.Thread] = {}
+        self.changes = 0
+
+    @property
+    @override
+    def data_version(self) -> int:
+        return self.changes
+
+    def set_samples(self, samples: str) -> None:
+        self.samples = samples
+        self.changes += 1
+
+    @override
+    def data_writer(self) -> Callable[[Path], None]:
+        self.threads["copy"] = threading.current_thread()
+        samples = self.samples
+
+        def write(path: Path) -> None:
+            self.threads["write"] = threading.current_thread()
+            path.write_text(samples)
+
+        return write
+
+    @override
+    def data_reader(self, path: Path) -> Callable[[], None]:
+        self.threads["read"] = threading.current_thread()
+        samples = path.read_text()
+        if samples == "refused":
+            msg = "its samples are refused"
+            raise InvalidStateError(msg)
+
+        def replace() -> None:
+            self.threads["replace"] = threading.current_thread()
+            self.set_samples(samples)
+
+        return replace
+
+
+@_ON_THE_COMPUTER
+@pytest.mark.asyncio
+async def test_an_app_s_own_data_is_written_and_read_apart_if_it_says_how(
+    driver: Driver, tmp_path: Path
+) -> None:
+    app = ModelApplication(build_main_view=_NoteMainView, build_model=_SamplesModel)
+    view, model = app.main_view, app.model
+    path = tmp_path / "mine.note"
+    view.state_filepath = path
+    view._mark_saved()  # noqa: SLF001 (as the app's start does)
+    main = threading.current_thread()
+    async with driver.open(view):
+        async with driver.by_code():
+            model.set_samples("measured")
+            view.file_menu.save.triggered.emit()
+        await driver.wait_until(lambda: not view.has_unsaved_changes())
+        async with driver.by_code():
+            model.set_samples("changed")
+            view._mark_saved()  # noqa: SLF001 (opened without a question)
+            # as an Open that the user agreed to just before
+            view.file_menu._open_study(view, model, path)  # noqa: SLF001
+        await driver.wait_until(lambda: model.samples == "measured")
+
+    is_main = {step: thread is main for step, thread in model.threads.items()}
+    assert is_main == {"copy": True, "write": False, "read": False, "replace": True}
+
+
+def test_an_app_s_own_data_goes_through_the_same_code_without_a_window(tmp_path: Path) -> None:
+    """As in a script or on the web, where a request does the work."""
+    view, model = _NoteMainView(), _SamplesModel()
+    model.set_samples("measured")
+    save_study(view, model, tmp_path / "mine.note")
+    model.set_samples("changed")
+
+    open_study(view, model, tmp_path / "mine.note")
+
+    assert model.samples == "measured"
+    model.set_samples("refused")
+    save_study(view, model, tmp_path / "refused.note")
+    model.set_samples("kept")
+    with pytest.raises(InvalidStateError, match="its samples are refused"):
+        open_study(view, model, tmp_path / "refused.note")
+    assert model.samples == "kept"
+
+
+class _FullDiskModel(Model):
+    """A model whose data the main thread copies, once the disk is full."""
+
+    data_name = "samples.txt"
+
+    @override
+    def save_data(self, path: Path) -> None:
+        msg = "No space left on device"
+        raise OSError(msg)
+
+
+def test_a_save_that_can_t_copy_the_data_is_told_and_leaves_the_file(path: Path) -> None:
+    view, before = _started(), path.read_bytes()
+    view.state_filepath = path
+    view.note.text = "typed"
+
+    view.file_menu._save_study(view, _FullDiskModel(), path)  # noqa: SLF001 (as Save does)
+
+    assert view.notification.message == "Can't save to mine.note: No space left on device."
+    assert path.read_bytes() == before
+    assert view.has_unsaved_changes()
+
+
+class _NamedModel(Model):
+    """A field beside the samples, which `save_data` and `open_data` alone know."""
+
+    samples: str
+    name = "tank"
+
+    @override
+    def save_data(self, path: Path) -> None:
+        path.write_text(json.dumps([self.samples, self.name]))
+
+    @override
+    def open_data(self, path: Path) -> None:
+        self.samples, self.name = json.loads(path.read_text())
+
+
+class _NamedSamplesModel(_NamedModel, _SamplesModel):
+    """The field added above the samples."""
+
+
+class _SamplesNamedModel(_SamplesModel, _NamedModel):
+    """The field added below them: their `data_writer` comes first, and doesn't know it."""
+
+
+@pytest.mark.parametrize("model_type", [_NamedSamplesModel, _SamplesNamedModel])
+def test_save_data_and_open_data_win_over_a_writer_and_a_reader_that_don_t_know_them(
+    tmp_path: Path, model_type: type[_NamedSamplesModel | _SamplesNamedModel]
+) -> None:
+    app = ModelApplication(build_main_view=_NoteMainView, build_model=model_type)
+    view, model = app.main_view, app.model
+    path = tmp_path / "mine.note"
+    model.samples, model.name = "measured", "pump"
+
+    view.file_menu._save_study(view, model, path)  # noqa: SLF001 (as Save does)
+    model.samples, model.name = "", ""
+    view.file_menu._open_study(view, model, path)  # noqa: SLF001 (as Open does)
+
+    assert (model.samples, model.name) == ("measured", "pump")
+    assert isinstance(model, _SamplesModel)
+    assert model.threads == {}
+
+
+class _NoteModel(Model):
+    """A model that adds a note to the file of the class above, whichever way that one writes."""
+
+    data_name = "samples.txt"
+    note = ""
+
+    @override
+    def save_data(self, path: Path) -> None:
+        super().save_data(path)
+        with path.open("a") as file:
+            file.write(f"|{self.note}")
+
+    @override
+    def open_data(self, path: Path) -> None:
+        super().open_data(path)
+        self.note = path.read_text().rpartition("|")[2]
+
+
+class _NotedSamplesModel(_NoteModel, _SamplesModel):
+    pass
+
+
+@pytest.mark.parametrize("model_type", [_NoteModel, _NotedSamplesModel])
+def test_a_class_that_adds_to_the_file_calls_the_method_above(
+    path: Path, model_type: type[_NoteModel]
+) -> None:
+    model, opened = model_type(), model_type()
+    model.note = "kept"
+    save_study(_started(), model, path)
+
+    open_study(_started(), opened, path)
+
+    assert opened.note == "kept"
+    if isinstance(opened, _SamplesModel):
+        assert opened.samples == "saved|kept"
+
+
+class _FirstModel(Model):
+    """A model written before `data_writer`, whose file has another format."""
+
+    data_name = "samples.txt"
+    samples = "saved"
+
+    @override
+    def save_data(self, path: Path) -> None:
+        path.write_text(json.dumps([self.samples]))
+
+    @override
+    def open_data(self, path: Path) -> None:
+        (self.samples,) = json.loads(path.read_text())
+
+
+class _MovedModel(_FirstModel):
+    """It then writes and reads its data apart, in a new format."""
+
+    @override
+    def data_writer(self) -> Callable[[Path], None]:
+        samples = self.samples
+
+        def write(path: Path) -> None:
+            path.write_text(samples)
+
+        return write
+
+    @override
+    def data_reader(self, path: Path) -> Callable[[], None]:
+        samples = path.read_text()
+        return lambda: setattr(self, "samples", samples)
+
+
+def test_the_web_writes_the_data_with_the_writer_whose_reader_opens_it(tmp_path: Path) -> None:
+    """It saves without a thread, as a script does: not with the `save_data` of the base."""
+    view, model = _NoteMainView(), _MovedModel()
+    model.samples = "measured"
+
+    save_study(view, model, tmp_path / "mine.note")
+    model.samples = ""
+    open_study(view, model, tmp_path / "mine.note")
+
+    assert model.samples == "measured"
+
+
+@pytest.mark.parametrize("apart", [False, True])
+def test_a_study_whose_own_data_is_damaged_is_refused_as_one(
+    tmp_path: Path, *, apart: bool
+) -> None:
+    """Data that is an archive too, such as NumPy's `.npz`, raises its own errors."""
+
+    def refuse(*_args: object) -> None:
+        raise zipfile.BadZipFile
+
+    model = _SamplesModel()
+    view = _started()
+    save_study(view, model, tmp_path / "mine.note")
+    model.set_samples("kept")
+    model_type: type[Any] = type(
+        "Damaged", (_SamplesModel,), {"data_reader" if apart else "open_data": refuse}
+    )
+    damaged = model_type()
+
+    with pytest.raises(InvalidStateError, match=r"isn't a valid \.note file"):
+        open_study(view, damaged, tmp_path / "mine.note")

@@ -488,6 +488,22 @@ be excluded:
   it reads the study at the first write of a field that the study holds, and again after the
   callback. Without such a write, it reads nothing. A write that `watch_writes` doesn't hear, such
   as an object changed in place, leaves the study with unsaved changes, never the reverse.
+- **Save and Open leave the main thread on Qt and Textual.** File's Save and Open give the work to
+  the main view's `FileWork` (`core/_filework.py`), which does one work at a time. The main thread
+  waits 0.3 s for it, so that a small study shows no dialog, then opens `MainView.file_progress`.
+  Meanwhile, New, Open and Exit do nothing.
+  - **A Save reads the study on the main thread** (`StudySaving`): the views' state and
+    `data_version`, then the data that `Model._pin_data` pins. Its `write` runs in a thread that the
+    app's exit waits for (`Jobs._work_apart`). Its `finish` marks the study saved as it was read: a
+    change made meanwhile stays unsaved. When the app's code opened another study meanwhile, it
+    marks nothing, else the next Save would write that study over the file.
+  - **An Open changes nothing in its thread** (`StudyOpening.read`). Its `finish` puts the study in
+    the model and the views on the main thread, with the dialog still shown.
+  - **The app's code stays on the main thread:** an overridden `save_state` or `load_state`,
+    `Model.save_data` and `open_data`, and the migrations of a database (`_Engine.can_read_apart`).
+    A model's `data_writer` and `data_reader` are used only while no subclass overrides `save_data`
+    or `open_data` alone, whose data they don't know (`Model._is_used`).
+  - **On the web,** the request does the work at once, in its own thread.
 
 ## Temporary files and the exit
 

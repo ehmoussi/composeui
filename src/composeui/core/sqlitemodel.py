@@ -1723,7 +1723,26 @@ class _Engine:
             target.close()
 
     def open_study(self, path: Path) -> None:
-        """Open a study's database, refused unless it is made as a new one is.
+        """Open a study's database, as `read_study` reads it."""
+        self.replace_with(self.read_study(path))
+
+    def can_read_apart(self, path: Path) -> bool:
+        """Tell whether `read_study` runs none of the app's migrations, for the study in `path`.
+
+        They are the app's code, which may read its views: for the main thread.
+        """
+        with contextlib.closing(sqlite3.connect(f"{path.as_uri()}?mode=ro", uri=True)) as db:
+            try:
+                return _version(db) == self._owner.schema_version
+            except sqlite3.DatabaseError:
+                return True  # damaged: `read_study` refuses it
+
+    def replace_with(self, database: _Database) -> None:
+        """Take a study's database that `read_study` read."""
+        self._replace_database(database)
+
+    def read_study(self, path: Path) -> _Database:
+        """Read a study's database, refused unless it is made as a new one is.
 
         The file may come from anyone (e.g. a web upload): its schema is the file's own,
         whose views and triggers would run in the app. Until it is checked, its views and
@@ -1760,7 +1779,7 @@ class _Engine:
         except BaseException:
             database.close()
             raise
-        self._replace_database(database)
+        return database
 
     def open_kept(self, *, read_only: bool) -> None:
         """Bring the file of a shared database, kept from a previous run, up to date.
@@ -1998,6 +2017,16 @@ class DatabaseModel(Model):
     @override
     def __init_subclass__(cls, **kwargs: Any) -> None:
         super().__init_subclass__(**kwargs)
+        # its own copy and read the database apart: an app's would leave the database out
+        if (
+            cls.data_writer is not DatabaseModel.data_writer
+            or cls.data_reader is not DatabaseModel.data_reader
+        ):
+            msg = (
+                f"{cls.__name__} overrides data_writer or data_reader, which its database doesn't"
+                " go through: override save_data and open_data, and call super()'s"
+            )
+            raise TypeError(msg)
         tables = _declared(cls, _DeclaredTable)
         if len(tables) > 0:
             msg = (
@@ -2136,6 +2165,15 @@ class DatabaseModel(Model):
         """
         for engine in self._per_session:
             engine.open_study(path)
+
+    @override
+    def data_reader(self, path: Path) -> Callable[[], None] | None:
+        # called only for a model with data (`data_name`), so with its database
+        for engine in self._per_session:
+            if engine.can_read_apart(path):
+                # closed with it, if the user cancels: nothing else holds it
+                return functools.partial(engine.replace_with, engine.read_study(path))
+        return None
 
     @override
     def loaded(self) -> None:

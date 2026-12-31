@@ -67,9 +67,13 @@ backends' modules included, can change in any release without an entry here.
   from using the app meanwhile. `Task.show_progress` opens it once a run has taken 0.3 s, moves its
   bar, and closes it as the run ends. Its Cancel asks the run to stop. See
   [Progress dialog](https://ehmoussi.github.io/composeui/widgets/dialogs.html#progress-dialog).
-- On the web, `width=PageWidth.WIDE` or `FULL` on a form or content dialog gives its content more
-  room, such as for a table of many columns or a chart. Before, every dialog was at most 32rem wide.
-  See [Dialog width](https://ehmoussi.github.io/composeui/widgets/dialogs.html#dialog-width).
+- A `Model` with data of its own can write and read it apart from the main thread, so that Save,
+  Open and the autosave don't freeze the window. Its `data_writer` copies the data, and returns what
+  writes the copy. Its `data_reader` reads the file, and returns what replaces the data. See
+  [Write and read your own data without freezing the window](https://ehmoussi.github.io/composeui/user-guide/saving-and-loading-state.html#write-and-read-your-own-data-without-freezing-the-window).
+- On the web, `width=PageWidth.WIDE` or `FULL` on a form, content or blank dialog gives its content
+  more room, such as for a table of many columns or a chart. Before, every dialog was at most 32rem
+  wide. See [Dialog width](https://ehmoussi.github.io/composeui/widgets/dialogs.html#dialog-width).
 - `MapView.point_opacity` sets the opacity of a map's points, on Qt and the web. With 1, each point
   has the color that the legend gives to its value. By default, the points stay translucent, at
   0.55, as before.
