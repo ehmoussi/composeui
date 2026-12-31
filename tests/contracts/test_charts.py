@@ -13,6 +13,7 @@ import pytest
 from composeui.core.colorscale import ColorScale
 from composeui.core.view import (
     Axis,
+    BarMode,
     ChartRegion,
     ChartView,
     ColorLegendView,
@@ -96,6 +97,23 @@ async def test_a_chart_shows_its_texts_as_they_are(driver: Driver) -> None:
         assert driver.figure_title(view.fan) == _PLAIN
         assert driver.axis_titles(view.fan) == (f"{_PLAIN} (<i>)", "a < b")
         assert driver.series_shown(view.fan) == [_PLAIN]
+
+
+@pytest.mark.asyncio
+async def test_the_legend_names_the_series_of_a_stack_in_their_order(driver: Driver) -> None:
+    view = _FanMainView()
+    async with driver.open(view):
+        for series in (
+            [Series.bars("Day", [3, 2]), Series.bars("Night", [2, 4])],
+            [
+                Series.histogram("Day", [0, 1, 2], [3, 2]),
+                Series.histogram("Night", [0, 1, 2], [2, 4]),
+            ],
+        ):
+            async with driver.by_code():
+                view.fan.bar_mode = BarMode.STACKED
+                view.fan.series = [*series]
+            assert driver.series_shown(view.fan) == ["Day", "Night"]
 
 
 @pytest.mark.asyncio

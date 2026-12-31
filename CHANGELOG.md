@@ -217,6 +217,9 @@ backends' modules included, can change in any release without an entry here.
 - On Qt, a `ChartView` and a `HeatmapView` show their title, and the titles and units of their axes,
   as they are. A `ChartView` shows the names of its series so too. Before, "a <b> c" lost its "<b>":
   Qt took it for HTML. Several spaces in a row showed as one.
+- On Textual, the legend of a `ChartView` names stacked bars and histograms in the order of its
+  `series`, as Qt and the web do. Before, it named them from the last to the first, and an axis
+  whose bounds left out some of the bars could stop the app with an `IndexError`.
 - The saved image of a chart, a pie chart or a heatmap shows a `$` in its texts as it is. Before,
   "US$ against CA$" showed "againstCA" as a formula, and a text such as "$\frac$" raised
   `ValueError`. The legend of the image also names a series or a slice whose name
