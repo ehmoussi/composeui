@@ -24,9 +24,9 @@ from qtpy.QtWidgets import (
 )
 from typing_extensions import assert_never, override
 
-from composeui.core._views.base import FilledView, filled_view, filled_views, may_fill
+from composeui.core._views.base import may_fill
 from composeui.core._views.dialogs import dialogs_in
-from composeui.core._views.navigation import outer_router
+from composeui.core.backend import FilledView, filled_view, filled_views, outer_router
 from composeui.core.registry import RendererType
 from composeui.core.renderer import RendererContainer
 from composeui.core.view import (

@@ -8,9 +8,9 @@ from typing import TYPE_CHECKING, Any, cast
 from textual.content import Content
 from typing_extensions import Protocol, override
 
-from composeui.core._views.base import finish_edit, is_unread, take_typed
+from composeui.core._views.base import is_unread
 from composeui.core._views.content import matches_text
-from composeui.core._views.inputs import date_hint, parse_decimal
+from composeui.core.backend import date_hint, finish_edit, parse_decimal, take_typed
 from composeui.core.renderer import ViewLike
 from composeui.core.view import DateRangeInputMixin
 from composeui.textualcore.textualrenderer import PIXELS_PER_ROW, TextualWidgetRenderer
@@ -26,8 +26,8 @@ if TYPE_CHECKING:
     from collections.abc import Callable
     from pathlib import Path
 
-    from composeui.core._views.inputs import Lexer
-    from composeui.core.signal import Signal, SignalNoArgs
+    from composeui.core.backend import Lexer, SignalNoArgs
+    from composeui.core.signal import Signal
     from composeui.core.view import View
 
 

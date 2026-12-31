@@ -26,17 +26,17 @@ from qtpy.QtWidgets import (
 )
 from typing_extensions import assert_never, override
 
-from composeui.core._views.base import filled_view, filled_views
 from composeui.core._views.files import save_download
-from composeui.core._views.navigation import (
-    NavigationHistory,
+from composeui.core._views.navigation import NavigationHistory, shown_rows
+from composeui.core.backend import (
     entries_place,
+    filled_view,
+    filled_views,
     inner_routers,
     lists_pages,
     outer_router,
     outermost_router,
     path_inside,
-    shown_rows,
 )
 from composeui.core.jobs import FOLLOW_SECONDS
 from composeui.core.registry import RendererType

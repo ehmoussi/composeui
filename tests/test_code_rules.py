@@ -3,11 +3,15 @@
 from __future__ import annotations
 
 import ast
+import importlib
 import re
 from pathlib import Path
+from types import ModuleType
 from typing import TYPE_CHECKING
 
 import pytest
+
+from composeui.core import backend as core_backend
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -718,3 +722,217 @@ def test_a_decision_on_a_core_enum_is_a_function_that_names_each_value() -> None
     assert tables == ENUM_TABLES_LEFT
     assert groups >= ENUM_ORDERS
     assert groups - ENUM_ORDERS == ENUM_GROUPS_LEFT
+
+
+#: the names of the public module `chartimage` that every backend reads from the module itself, as
+#: the tests replace them there
+SHARED_BY_MODULE = {"chartimage.image_name", "chartimage.is_available"}
+#: the other internal names that a backend takes from a module of the core, by module. Those that
+#: every backend needs are in `core/backend.py`.
+INTERNAL_NAMES_LEFT = {
+    "_chartarea": ["area_outlines", "line_parts", "turns_back"],
+    "_files": ["folder_file", "hold_scratch", "partial_path", "scratch_directory"],
+    "_json": ["UnsavableStateError", "plain_number", "read_json", "write_json"],
+    "_selectedids": ["compact_ids"],
+    "_stylesheets": ["COMMENT", "IMPORT", "SCHEME", "URL"],
+    "_toolicons": ["HIDE_ICON", "SHOW_ICON", "TOOL_ICONS"],
+    "_turns": ["EndlessWaitError", "waiting_for_page"],
+    "_views.actions": [
+        "ExitAppAction",
+        "NewAction",
+        "OpenFileAction",
+        "SaveAction",
+        "SaveAsAction",
+        "THEME_TEXT",
+        "scheme_text",
+    ],
+    "_views.base": [
+        "abandon_edit",
+        "is_edited",
+        "is_refusing",
+        "is_unread",
+        "made_signals",
+        "may_fill",
+        "view_fields",
+    ],
+    "_views.charts": ["GridLabel"],
+    "_views.choices": ["walk_tree"],
+    "_views.content": ["follow_match", "matches_text"],
+    "_views.dialogs": ["dialogs_in"],
+    "_views.files": [
+        "DOWNLOAD_CHUNK_SIZE",
+        "DownloadCanceledError",
+        "DownloadSink",
+        "MAX_DROP_ENTRIES",
+        "PathInputMixin",
+        "_publish",
+        "dropped_files",
+        "save_download",
+    ],
+    "_views.graphics": [
+        "DrawingPlacement",
+        "MAP_POINT_COLOR",
+        "MAP_POINT_RADIUS",
+        "area_marks",
+        "map_marks",
+        "selected_indexes",
+    ],
+    "_views.inputs": ["HIGHLIGHT_COLORS", "ISO_DATE_FORMAT", "MAX_HIGHLIGHT_SIZE"],
+    "_views.main": ["LOG_OUT_TEXT", "session_views"],
+    "_views.mapareas": ["MapHexagon", "MapOutline", "area_at", "mercator_y", "outlines_differ"],
+    "_views.mapbackground": ["country_polygons"],
+    "_views.meshes": [
+        "FieldColoring",
+        "FieldColorings",
+        "MESH_AMBIENT",
+        "MESH_AXIS_COLORS",
+        "MESH_BAND_ENTRIES",
+        "MESH_DRAG_DISTANCE",
+        "MESH_EDGE_COLOR",
+        "MESH_HOVER_GAP",
+        "MESH_LIGHT_POSITION",
+        "MESH_LINE_REACH",
+        "MESH_LINE_SLANT",
+        "MESH_LINE_WIDTH",
+        "MESH_OTHER_GREY",
+        "MESH_OTHER_OPACITY",
+        "MESH_REST_DELAY",
+        "MESH_SAME_DEPTH",
+        "MESH_VIEW_ANGLE",
+        "MeshDisplacements",
+        "MeshFit",
+        "MeshHoverText",
+        "MeshMove",
+        "MeshSpot",
+        "PartFaces",
+        "cells_outside",
+        "corner_numbers",
+        "first_values",
+        "has_point",
+        "has_same_cells",
+        "mesh_faces",
+        "mesh_fit",
+        "mesh_pick",
+        "mesh_surfaces",
+        "mesh_table",
+        "position_inputs",
+    ],
+    "_views.navigation": [
+        "NavigationHistory",
+        "ROUTE_PATH_PATTERN",
+        "TAB_QUERY",
+        "address_of",
+        "shown_routers",
+        "shown_rows",
+    ],
+    "_views.tables": ["FILTER_PATTERNS_VARIABLE", "reports_click"],
+    "application": [
+        "_ConnectDecorator",
+        "_ConnectModelDecorator",
+        "_add_reference_to_signals",
+        "check_writable",
+        "logs_in_file",
+        "take_allowed_hosts",
+    ],
+    "autosave": ["Autosave"],
+    "chartcolors": ["OVERLAID_OPACITY", "SERIES_COLORS", "is_dashed", "slice_color"],
+    "chartimage": ["FORMATS", "MEDIA_TYPES", "chart_image_bytes"],
+    "client": ["building_for_browser"],
+    "jobs": [
+        "FOLLOW_SECONDS",
+        "TURNS",
+        "current_job",
+        "owned_by",
+        "starting_study",
+        "stop_running_processes",
+    ],
+    "model": ["DATABASE_VERSION_MESSAGE"],
+    "reactivity": ["batch"],
+    "registry": ["has_renderer", "needs_opengl", "web_widget", "web_widget_key"],
+    "renderer": ["USE_FIELDS"],
+    "signal": ["_positional_count"],
+    "sqlitemodel": ["wait_for_closed_writes"],
+    "study": [
+        "UNSAVABLE_MESSAGE",
+        "has_data",
+        "noting_opened",
+        "open_named_study",
+        "unpacked_size",
+    ],
+    "theme": [
+        "DEFAULT_FONT",
+        "MIN_CONTRAST",
+        "colors_of",
+        "contrast",
+        "font_families",
+        "hex_color",
+        "shapes_of",
+    ],
+    "translation": ["CATALOGS_DIR", "Translate", "no_translation"],
+    "webwidget": [
+        "NO_NEEDS",
+        "WIDGET_SUFFIXES",
+        "_names",
+        "_resolved",
+        "check_files",
+        "joined_needs",
+        "missing_needs",
+        "needs_code",
+    ],
+}
+
+
+def _internal_names(path: Path) -> Iterator[tuple[str, str]]:
+    """Give each name out of an `__all__` that `path` takes from a module of the core."""
+    tree = ast.parse(path.read_text(encoding="utf-8"))
+    taken: list[tuple[str, str]] = []
+    modules: dict[str, str] = {}
+    for node in ast.walk(tree):
+        # these forms reach every name of the core: a backend names the module it imports from
+        if isinstance(node, ast.Import):
+            taken.extend((alias.name, "*") for alias in node.names if "composeui" in alias.name)
+        elif isinstance(node, ast.ImportFrom) and node.module == "composeui":
+            taken.extend(("composeui", a.name) for a in node.names if a.name != "__version__")
+        elif isinstance(node, ast.ImportFrom) and f"{node.module}.".startswith("composeui.core."):
+            for name in node.names:
+                given = getattr(importlib.import_module(node.module or ""), name.name, None)
+                if isinstance(given, ModuleType):
+                    modules[name.asname or name.name] = given.__name__
+                else:
+                    taken.append((node.module or "", name.name))
+    taken.extend(
+        (modules[node.value.id], node.attr)
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Attribute)
+        and isinstance(node.value, ast.Name)
+        and modules.get(node.value.id, "").startswith("composeui.core")
+    )
+    for module, attribute in taken:
+        if module == "composeui" or attribute not in getattr(
+            importlib.import_module(module), "__all__", ()
+        ):
+            yield module.replace("composeui.core.", ""), attribute
+
+
+def test_a_backend_takes_the_internal_names_of_the_core_from_its_backend_module() -> None:
+    users: dict[str, set[str]] = {}
+    for backend in BACKENDS:
+        for path in _python_files(SOURCE / "composeui" / backend):
+            for module, name in _internal_names(path):
+                users.setdefault(f"{module}.{name}", set()).add(backend)
+            for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+                if isinstance(node, ast.ImportFrom) and node.module == "composeui.core.backend":
+                    for alias in node.names:
+                        users.setdefault(f"backend.{alias.name}", set()).add(backend)
+    gathered = {f"backend.{name}" for name in core_backend.__all__}
+    left = {f"{module}.{name}" for module, names in INTERNAL_NAMES_LEFT.items() for name in names}
+    shared = {name for name, backends in users.items() if backends == set(BACKENDS)}
+
+    new = sorted(users.keys() - gathered - left - SHARED_BY_MODULE)
+    assert not new, f"use public names, or say in the review why the core must hold {new}"
+    gone = sorted(left - users.keys())
+    assert not gone, f"no backend takes them any more, remove them from the list: {gone}"
+    spread = sorted(shared & left)
+    assert not spread, f"every backend takes them now, move them to `core/backend.py`: {spread}"
+    unshared = sorted((gathered | SHARED_BY_MODULE) - shared)
+    assert not unshared, f"not every backend takes them, they are not shared: {unshared}"

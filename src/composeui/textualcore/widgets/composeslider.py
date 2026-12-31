@@ -15,7 +15,7 @@ if TYPE_CHECKING:
     from textual.app import RenderResult
     from textual.timer import Timer
 
-    from composeui.core._views.controls import StepRules
+    from composeui.core.backend import StepRules
 
 
 class DragReportMixin(Widget):

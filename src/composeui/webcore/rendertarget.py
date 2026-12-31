@@ -13,9 +13,10 @@ from contextvars import ContextVar
 from typing import TYPE_CHECKING, Any, Callable, NamedTuple
 
 from composeui.core._turns import waiting_for_page
-from composeui.core._views.base import View, view_fields
+from composeui.core._views.base import view_fields
 from composeui.core._views.navigation import TAB_QUERY as _TAB_QUERY
 from composeui.core.jobs import TURNS, current_job
+from composeui.core.view import View
 from composeui.core.webwidget import NO_NEEDS
 from composeui.webcore.changes import collect_dirty
 

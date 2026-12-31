@@ -13,8 +13,9 @@ from textual_fspicker.parts import DirectoryNavigation
 from textual_fspicker.path_filters import Filter, Filters
 from typing_extensions import override
 
-from composeui.core._views.files import path_of_text, text_of_path, with_extension
-from composeui.core.signal import Signal, SignalNoArgs
+from composeui.core.backend import SignalNoArgs, with_extension
+from composeui.core.signal import Signal
+from composeui.core.view import path_of_text, text_of_path
 from composeui.textualcore.widgets.composefilesopen import ComposeFilesOpen
 from composeui.textualcore.widgets.composeinput import ComposeInput
 

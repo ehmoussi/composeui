@@ -60,13 +60,13 @@ from composeui.core.application import (
     _add_reference_to_signals,
     take_allowed_hosts,
 )
+from composeui.core.backend import RunningServices
 from composeui.core.client import ClientCapabilities
 from composeui.core.jobs import owned_by, starting_study, stop_running_processes
 from composeui.core.model import DatabaseVersionError
 from composeui.core.reactivity import start_reactions
 from composeui.core.registry import RendererType
 from composeui.core.reload import has_change_events
-from composeui.core.services import RunningServices
 from composeui.core.study import open_named_study
 from composeui.core.translation import CATALOGS_DIR, translator
 from composeui.core.view import View

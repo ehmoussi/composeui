@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING, Any, ClassVar, Final
 from markupsafe import Markup
 from typing_extensions import Protocol, override
 
-from composeui.core._views.controls import RANGE_DASH
+from composeui.core.backend import RANGE_DASH
 from composeui.core.renderer import ViewLike
 from composeui.core.view import (
     DRAG_REPORT_DELAY_MS,
@@ -26,8 +26,8 @@ from composeui.webcore.webrenderer import WebRenderer, _file_icon
 if TYPE_CHECKING:
     from collections.abc import Mapping
 
-    from composeui.core._views.controls import StepRules
-    from composeui.core.signal import Signal, SignalNoArgs
+    from composeui.core.backend import SignalNoArgs, StepRules
+    from composeui.core.signal import Signal
 
 
 class CheckBoxViewLike(ViewLike, Protocol):

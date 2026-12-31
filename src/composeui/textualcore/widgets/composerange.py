@@ -10,7 +10,7 @@ from textual.containers import Horizontal
 from textual.widgets import Label
 from typing_extensions import override
 
-from composeui.core._views.controls import RANGE_DASH
+from composeui.core.backend import RANGE_DASH
 from composeui.core.signal import Signal
 from composeui.core.view import SliderMixin
 from composeui.textualcore.widgets.composedateinput import ComposeDateInput
@@ -22,7 +22,7 @@ if TYPE_CHECKING:
     from textual import events
     from textual.app import ComposeResult, RenderResult
 
-    from composeui.core._views.controls import StepRules
+    from composeui.core.backend import StepRules
 
 
 class ComposeRangeSlider(DragReportMixin, can_focus=True):

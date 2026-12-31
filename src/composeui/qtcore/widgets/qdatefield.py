@@ -14,8 +14,8 @@ from qtpy.QtWidgets import (
     QWidget,
 )
 
-from composeui.core._views.controls import RANGE_DASH
 from composeui.core._views.inputs import ISO_DATE_FORMAT
+from composeui.core.backend import RANGE_DASH
 from composeui.core.view import format_date, parse_date
 
 #: a calendar's own range, Qt's default, for a limit the view leaves out

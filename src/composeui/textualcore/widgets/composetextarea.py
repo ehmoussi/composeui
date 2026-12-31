@@ -5,8 +5,8 @@ from typing import TYPE_CHECKING, Any
 
 from textual.widgets import TextArea
 
-from composeui.core.renderer import GivenBackError
-from composeui.core.signal import Signal, SignalNoArgs
+from composeui.core.backend import GivenBackError, SignalNoArgs
+from composeui.core.signal import Signal
 
 if TYPE_CHECKING:
     from textual import events

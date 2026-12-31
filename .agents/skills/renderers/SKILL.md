@@ -29,6 +29,9 @@ that you change:
 - **`core/view.py` only exports, and a backend's `renderers.py` only maps keys.** A family
   module imports another family's module directly, never `renderers.py`, and a module of `_views/`
   never imports `core/view.py`. Else the imports make a cycle (`tests/test_code_rules.py`).
+- **A backend takes an internal name of the core from `core/backend.py`,** which holds those that
+  the three use. `INTERNAL_NAMES_LEFT` lists the others, and refuses a new one
+  (`tests/test_code_rules.py`).
 - **A base treats none of its families apart.** `core/_views/base.py` names no concrete view, and a
   backend's base (`qtrenderer.py`, `textualrenderer.py`, `webrenderer.py`) imports no module of
   `_renderers/` at run time (`tests/test_code_rules.py`). To treat one view or renderer apart, add a

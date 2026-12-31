@@ -16,7 +16,8 @@ from composeui.core._views.mapbackground import country_polygons
 if TYPE_CHECKING:
     from collections.abc import Sequence
 
-    from composeui.core._views.mapareas import MapArea, MapOutline
+    from composeui.core._views.mapareas import MapOutline
+    from composeui.core.view import MapArea
 
 #: the world's width in the paths' coordinates: `QPainterPath` merges the points of a smaller one
 _WORLD = 2.0**20

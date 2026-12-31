@@ -9,14 +9,15 @@ from qtpy.QtGui import QColor, QPainter, QPalette, QSyntaxHighlighter, QTextChar
 from qtpy.QtWidgets import QPlainTextEdit, QWidget
 from typing_extensions import override
 
-from composeui.core._views.inputs import HIGHLIGHT_COLORS, highlight_lines
+from composeui.core._views.inputs import HIGHLIGHT_COLORS
+from composeui.core.backend import highlight_lines
 from composeui.qtcore.widgets.qconsole import QSearchBox, QSearchText
 from composeui.qtcore.widgets.qplaintext import plain_label
 
 if TYPE_CHECKING:
     from qtpy.QtGui import QFocusEvent, QKeyEvent, QPaintEvent, QResizeEvent
 
-    from composeui.core._views.inputs import Lexer
+    from composeui.core.backend import Lexer
 
 #: the spaces that Tab inserts
 INDENT = "    "

@@ -29,7 +29,6 @@ from composeui.core._views.graphics import (
     selected_indexes,
 )
 from composeui.core._views.mapareas import MapHexagon, outlines_differ
-from composeui.core._views.mapbackground import OPEN_STREET_MAP, TileServer
 from composeui.core._views.meshes import (
     MESH_AMBIENT,
     MESH_AXIS_COLORS,
@@ -55,9 +54,10 @@ from composeui.core._views.meshes import (
     mesh_table,
     position_inputs,
 )
-from composeui.core.chartcolors import series_color
+from composeui.core.backend import series_color
 from composeui.core.renderer import ViewLike
 from composeui.core.view import (
+    OPEN_STREET_MAP,
     ArrowShape,
     CameraPreset,
     CameraSide,
@@ -79,6 +79,7 @@ from composeui.core.view import (
     PolygonShape,
     TextAnchor,
     TextShape,
+    TileServer,
     UndeformedEdges,
     UndeformedSurface,
 )
@@ -99,12 +100,10 @@ if TYPE_CHECKING:
 
     from numpy.typing import NDArray
 
-    from composeui.core._views.mapareas import MapArea, MapKey
-    from composeui.core._views.mapbackground import MapBackground
-    from composeui.core._views.tables import SelectionMode
+    from composeui.core.backend import SignalNoArgs
     from composeui.core.colorscale import ColorScale
-    from composeui.core.signal import Signal, SignalNoArgs
-    from composeui.core.view import Shape
+    from composeui.core.signal import Signal
+    from composeui.core.view import MapArea, MapBackground, MapKey, SelectionMode, Shape
 
 
 class MapViewLike(ViewLike, Protocol):

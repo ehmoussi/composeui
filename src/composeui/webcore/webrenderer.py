@@ -28,7 +28,8 @@ from markupsafe import Markup
 from typing_extensions import override
 
 from composeui.core._toolicons import HIDE_ICON, SHOW_ICON, TOOL_ICONS
-from composeui.core._views.base import _RefusingInput, finish_edit, is_edited, is_refusing
+from composeui.core._views.base import is_edited, is_refusing
+from composeui.core.backend import RefusingInput, finish_edit
 from composeui.core.model import DatabaseVersionError
 from composeui.core.renderer import (
     NoRenderedObjectError,
@@ -58,7 +59,7 @@ from composeui.webcore.rendertarget import (
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable, Mapping
 
-    from composeui.core._views.base import FilledView
+    from composeui.core.backend import FilledView
     from composeui.core.webwidget import PageNeeds
     from composeui.webcore._renderers.forms import WebFormLabelRenderer
     from composeui.webcore.pagefiles import WebFiles
@@ -194,7 +195,7 @@ class WebRenderer(Renderer[TView, str]):
             self._refresh_dispatcher["tooltip"] = self._mark_dirty
         #: whether the field, outside a form, was last drawn as refusing its value
         self._shows_refusal = False
-        if isinstance(cast("object", view), _RefusingInput) and not isinstance(view, FormRowView):
+        if isinstance(cast("object", view), RefusingInput) and not isinstance(view, FormRowView):
             self._refresh_dispatcher["_refused_text"] = self._refresh_refused_text
         # a mixin of views that mypy can't see a view of the type variable take
         if isinstance(cast("object", view), EnlargeMixin):

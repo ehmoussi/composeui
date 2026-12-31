@@ -12,15 +12,17 @@ from typing import TYPE_CHECKING, Any, ClassVar, NamedTuple, TypeVar, cast
 from markupsafe import Markup
 from typing_extensions import Protocol, override
 
-from composeui.core._views.base import abandon_edit, is_unread, take_typed
-from composeui.core._views.controls import RANGE_DASH
-from composeui.core._views.inputs import (
-    MAX_HIGHLIGHT_SIZE,
+from composeui.core._views.base import abandon_edit, is_unread
+from composeui.core._views.inputs import MAX_HIGHLIGHT_SIZE
+from composeui.core.backend import (
+    RANGE_DASH,
+    GivenBackError,
     date_hint,
     highlight_lines,
     parse_decimal,
+    take_typed,
 )
-from composeui.core.renderer import GivenBackError, ViewLike
+from composeui.core.renderer import ViewLike
 from composeui.core.view import DateRangeInputMixin, parse_date
 from composeui.webcore.changes import _DIRTY
 from composeui.webcore.markup import Html
@@ -30,8 +32,8 @@ if TYPE_CHECKING:
     from collections.abc import Mapping
     from contextlib import AbstractContextManager
 
-    from composeui.core._views.inputs import Lexer
-    from composeui.core.signal import Signal, SignalNoArgs
+    from composeui.core.backend import Lexer, SignalNoArgs
+    from composeui.core.signal import Signal
 
 
 class TextFieldViewLike(ViewLike, Protocol):

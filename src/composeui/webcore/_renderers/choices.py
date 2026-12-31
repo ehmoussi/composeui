@@ -9,8 +9,8 @@ from markupsafe import Markup
 from typing_extensions import assert_never, override
 
 from composeui.core._json import read_json
-from composeui.core._views.base import emit_if_made
 from composeui.core._views.choices import walk_tree
+from composeui.core.backend import emit_if_made
 from composeui.core.renderer import ViewLike
 from composeui.core.view import Orientation, TreeView
 from composeui.webcore.changes import _DIRTY
@@ -37,8 +37,9 @@ from composeui.webcore.webrenderer import (
 if TYPE_CHECKING:
     from collections.abc import Mapping
 
-    from composeui.core._views.choices import ChoicesShown, OptionsShown, TreeFound
+    from composeui.core.backend import ChoicesShown, OptionsShown
     from composeui.core.signal import Signal
+    from composeui.core.view import TreeFound
     from composeui.webcore._renderers.forms import WebFormLabelRenderer
 
 

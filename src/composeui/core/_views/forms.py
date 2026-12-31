@@ -19,8 +19,8 @@ from composeui.core._views.base import (
     OMIT,
     UI_TEXT,
     LogType,
+    RefusingInput,
     View,
-    _RefusingInput,
     define_view,
     emit_if_made,
     notify_renderer,
@@ -237,7 +237,7 @@ def _check_invalid_text(view: Any, _attribute: attrs.Attribute[Any], text: str) 
 
 
 @define_view
-class _RefusingRowView(FormRowView, _RefusingInput):
+class _RefusingRowView(FormRowView, RefusingInput):
     """A form row of a field that can refuse a value: the row's message says why.
 
     The row's `validator` comes first: the message of the field's own check shows only while the
@@ -264,7 +264,7 @@ class _RefusingRowView(FormRowView, _RefusingInput):
     def _find_refusal(self) -> str:
         if not (self.is_visible and self.is_enabled):
             return ""
-        return _RefusingInput._find_refusal(self)  # noqa: SLF001 (its base, after `View`)
+        return RefusingInput._find_refusal(self)  # noqa: SLF001 (its base, after `View`)
 
     @override
     def _refusal_text(self, reason: str) -> str:
@@ -310,7 +310,7 @@ class _RefusingRowView(FormRowView, _RefusingInput):
 
     @override
     def _end_typed(self) -> None:
-        _RefusingInput._end_typed(self)  # noqa: SLF001 (its base, after `View`)
+        RefusingInput._end_typed(self)  # noqa: SLF001 (its base, after `View`)
 
 
 @define_view

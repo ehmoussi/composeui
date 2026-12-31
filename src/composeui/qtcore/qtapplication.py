@@ -39,9 +39,10 @@ if TYPE_CHECKING:
     from types import TracebackType
 
     from composeui.core.autosave import Autosave
+    from composeui.core.backend import RunningServices
     from composeui.core.model import Model
     from composeui.core.qtstyle import QtStyle
-    from composeui.core.services import RunningServices, Service
+    from composeui.core.services import Service
     from composeui.core.theme import Theme
     from composeui.core.view import MainView, View
 

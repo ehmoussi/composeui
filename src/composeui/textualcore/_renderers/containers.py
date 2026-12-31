@@ -11,7 +11,7 @@ from textual.widget import Widget
 from textual.widgets import TabPane
 from typing_extensions import override
 
-from composeui.core._views.base import FilledView, filled_view, filled_views
+from composeui.core.backend import FilledView, filled_view, filled_views
 from composeui.core.registry import RendererType
 from composeui.core.view import (
     Align,

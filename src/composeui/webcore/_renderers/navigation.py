@@ -10,18 +10,16 @@ from markupsafe import Markup
 from typing_extensions import assert_never, override
 
 from composeui.core._views.actions import THEME_TEXT, scheme_text
-from composeui.core._views.base import filled_view
 from composeui.core._views.main import LOG_OUT_TEXT
-from composeui.core._views.navigation import (
-    address_of,
+from composeui.core._views.navigation import address_of, shown_routers, shown_rows
+from composeui.core.backend import (
     entries_place,
+    filled_view,
     inner_routers,
     lists_pages,
     outer_router,
     outermost_router,
     path_inside,
-    shown_routers,
-    shown_rows,
 )
 from composeui.core.renderer import MainRenderer
 from composeui.core.view import (

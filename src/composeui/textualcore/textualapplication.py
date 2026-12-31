@@ -32,8 +32,9 @@ from composeui.textualcore.theme import apply_theme
 if TYPE_CHECKING:
     from collections.abc import Callable, Sequence
 
+    from composeui.core.backend import RunningServices
     from composeui.core.model import Model
-    from composeui.core.services import RunningServices, Service
+    from composeui.core.services import Service
     from composeui.core.theme import Theme
     from composeui.core.view import MainView
 

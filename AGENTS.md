@@ -167,10 +167,10 @@ check that holds each.
 - Read JSON that the app didn't write itself, such as a study file or a page's post, with
   `read_json` (`core/_json.py`), never `json.loads`: it refuses JSON nested too deep, which can
   stop the whole process.
-- The public API is the `__all__` of each `composeui.core` module: the docs and examples import
-  nothing else (`tests/test_docs.py`). Add a name that apps use to it. The other names can change in
-  any release. `composeui/__init__.py` gives the names of the modules that apps use, for
-  `import composeui as cui`: a new such module goes there too (`tests/test_package.py`).
+- The public API is the `__all__` of each `composeui.core` module except `backend`: the docs and
+  examples import nothing else (`tests/test_docs.py`). Add a name that apps use to it. The other
+  names can change in any release. `composeui/__init__.py` gives the names of the modules that apps
+  use, for `import composeui as cui`: a new such module goes there too (`tests/test_package.py`).
 - The docs and new example apps declare a child view with `child(PipeForm)`, or
   `attrs.field(default=child(PipeForm), metadata=...)`, never with `Factory` or `factory=`. Keep
   `Factory` for a field that is not a view, such as a signal or a list.

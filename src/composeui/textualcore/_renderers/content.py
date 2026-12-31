@@ -8,13 +8,8 @@ from textual.content import Content
 from textual.widgets import Static
 from typing_extensions import Protocol, override
 
-from composeui.core._views.content import (
-    image_content,
-    matches_text,
-    shown_index,
-    shown_last_line,
-    shown_lines_after,
-)
+from composeui.core._views.content import matches_text
+from composeui.core.backend import image_content, shown_index, shown_last_line, shown_lines_after
 from composeui.core.renderer import ViewLike
 from composeui.core.view import (
     ConsoleView,

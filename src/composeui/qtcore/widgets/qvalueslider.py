@@ -13,7 +13,7 @@ from composeui.core.view import DRAG_REPORT_DELAY_MS, SliderMixin
 if TYPE_CHECKING:
     from collections.abc import Callable
 
-    from composeui.core._views.controls import StepRules
+    from composeui.core.backend import StepRules
 
 #: pixels between the track and the value
 _GAP = 8

@@ -20,7 +20,7 @@ from composeui.webcore.markup import Html
 if TYPE_CHECKING:
     from collections.abc import Mapping
 
-    from composeui.core._views.dialogs import _HoldingDialogView
+    from composeui.core.backend import HoldingDialogView
 
 from composeui.webcore.changes import _DIRTY
 from composeui.webcore.webrenderer import _WHOLE, WebRenderer, _view_html
@@ -259,7 +259,7 @@ class WebBlankDialogRenderer(WebDialogRenderer):
 
     _role = "blank_dialog"
 
-    def __init__(self, view: _HoldingDialogView) -> None:
+    def __init__(self, view: HoldingDialogView) -> None:
         super().__init__(view)
         self._holding_view = view
         self._refresh_dispatcher.update(

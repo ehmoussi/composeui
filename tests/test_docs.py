@@ -198,6 +198,8 @@ def _is_public(module_name: str, name: str) -> bool:
     """Tell whether a module gives `name` to apps: in its `__all__`, if it has one."""
     module = pytest.importorskip(module_name)  # a backend's, without its extra
     public = getattr(module, "__all__", None)
+    if module_name == "composeui.core.backend":  # internal names, for ComposeUI's backends
+        return False
     return hasattr(module, name) if public is None else name in public
 
 
@@ -618,7 +620,9 @@ def test_each_public_module_has_its_page_in_the_api_reference() -> None:
     public = {
         f"composeui.core.{path.stem}"
         for path in core.glob("*.py")
+        # `backend` gathers internal names for ComposeUI's backends
         if not path.stem.startswith("_")
+        and path.stem != "backend"
         and getattr(importlib.import_module(f"composeui.core.{path.stem}"), "__all__", None) != []
     }
     applications = {backend.value.applications for backend in RendererType}

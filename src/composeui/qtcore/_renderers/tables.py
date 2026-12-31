@@ -10,7 +10,7 @@ from qtpy.QtCore import QPoint, Qt
 from qtpy.QtWidgets import QApplication, QFileDialog, QMenu
 from typing_extensions import Protocol, override
 
-from composeui.core._views.tables import SourceTableByPosition, click_action
+from composeui.core.backend import SourceTableByPosition, click_action
 from composeui.core.registry import RendererType
 from composeui.core.renderer import ViewLike
 from composeui.core.view import CellKind, NodeMark, SelectionMode

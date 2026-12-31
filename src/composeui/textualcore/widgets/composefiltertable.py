@@ -8,8 +8,8 @@ from textual.content import Content
 from textual.widgets import Button, Input, Select, Static
 from typing_extensions import override
 
-from composeui.core._views.tables import split_pattern
-from composeui.core.signal import Signal, SignalNoArgs
+from composeui.core.backend import SignalNoArgs, split_pattern
+from composeui.core.signal import Signal
 from composeui.core.view import as_pattern
 from composeui.textualcore.widgets.composeenlarge import Enlargeable
 from composeui.textualcore.widgets.composesearchinput import CLEAR, ComposeSearchInput

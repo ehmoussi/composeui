@@ -11,7 +11,7 @@ from qtpy.QtCore import QSignalBlocker
 from qtpy.QtWidgets import QFileDialog, QMessageBox, QWidget
 from typing_extensions import Protocol, override
 
-from composeui.core._views.files import upload_summary, with_extension
+from composeui.core.backend import upload_summary, with_extension
 from composeui.core.renderer import ViewLike
 from composeui.core.view import UploadedFile
 from composeui.qtcore._renderers.inputs import InputViewLike, QtLineRenderer, _TextReports
@@ -23,7 +23,8 @@ from composeui.qtcore.widgets.qplaintext import plain_title, plain_tool_tip
 if TYPE_CHECKING:
     from collections.abc import Iterable
 
-    from composeui.core.signal import Signal, SignalNoArgs
+    from composeui.core.backend import SignalNoArgs
+    from composeui.core.signal import Signal
 
 
 def _file_filters(extensions: dict[str, tuple[str, ...]]) -> str:

@@ -14,7 +14,7 @@ from qtpy.QtWidgets import QLabel, QVBoxLayout, QWidget
 from typing_extensions import override
 
 from composeui.core._views.mapareas import area_at
-from composeui.core._views.mapbackground import TileServer
+from composeui.core.view import TileServer
 from composeui.qtcore.widgets.qcolorlegend import QColorLegend
 from composeui.qtcore.widgets.qmapareas import QMapAreas, QMapCountries
 from composeui.qtcore.widgets.qplaintext import plain_label
@@ -25,8 +25,7 @@ if TYPE_CHECKING:
     from qtpy.QtGui import QResizeEvent
     from qtpy.QtQuick import QQuickItem
 
-    from composeui.core._views.mapareas import MapArea
-    from composeui.core._views.mapbackground import MapBackground
+    from composeui.core.view import MapArea, MapBackground
 
 
 def _tiles_folder(address: str) -> str:

@@ -11,7 +11,7 @@ from qtpy.QtCore import Signal as QtSignal
 from qtpy.QtWidgets import QDialog, QMainWindow, QSizePolicy, QWidget
 from typing_extensions import TypeVarTuple, Unpack, override
 
-from composeui.core._views.base import _RefusingInput
+from composeui.core.backend import RefusingInput
 from composeui.core.renderer import USE_FIELDS, NoRenderedObjectError, Renderer, ViewLike
 from composeui.core.view import EnlargeMixin, FormRowView
 from composeui.qtcore.qtslot import connect_slot, ending_edits
@@ -98,7 +98,7 @@ class QtWidgetRenderer(Renderer[TView, TWidget]):
                     for name in ("log_message", "log_type", "has_form_error")
                 }
             )
-        elif self._invalid_style is not None and isinstance(cast("object", view), _RefusingInput):
+        elif self._invalid_style is not None and isinstance(cast("object", view), RefusingInput):
             # outside a form, a field has no message: it only shows as invalid
             self._refresh_dispatcher["_refused_text"] = self._refresh_refused_text
         self._main_thread_invoker = _main_thread_invoker()  # made here, on the main thread

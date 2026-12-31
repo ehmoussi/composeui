@@ -10,7 +10,7 @@ from typing import TYPE_CHECKING, ClassVar
 
 from qtpy.QtCore import QObject
 
-from composeui.core.renderer import GivenBackError
+from composeui.core.backend import GivenBackError
 from composeui.core.signal import _positional_count
 
 if TYPE_CHECKING:

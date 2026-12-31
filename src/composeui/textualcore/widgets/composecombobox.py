@@ -11,7 +11,8 @@ from textual.widgets._select import NoSelection, SelectCurrent, SelectOverlay
 from textual.widgets.option_list import Option
 from typing_extensions import override
 
-from composeui.core.signal import Signal, SignalNoArgs
+from composeui.core.backend import SignalNoArgs
+from composeui.core.signal import Signal
 
 if TYPE_CHECKING:
     from textual import events
