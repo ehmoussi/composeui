@@ -35,6 +35,7 @@ from typing import (
 
 import attrs
 import cattrs
+from cattrs.cols import list_structure_factory
 from typing_extensions import (
     Format,
     ParamSpec,
@@ -545,6 +546,11 @@ def _unstructure_fixed_list(value: FixedList[Any]) -> list[Any]:
 CONVERTER.register_unstructure_hook(FixedList, _unstructure_fixed_list)
 
 
+#: the types that hold no list and no dict: a list of these alone is copied at once, 10 times
+#: faster than one looked at item by item
+_PLAIN_TYPES = frozenset({float, int, str, bool, type(None)})
+
+
 def _fixed(value: Any, field: str) -> Any:
     """Get `value` as `FixedList` or `FixedDict`, the lists and dicts it holds too.
 
@@ -556,6 +562,8 @@ def _fixed(value: Any, field: str) -> Any:
     if type(value) is dict or isinstance(value, FixedDict):
         return FixedDict({key: _fixed(item, field) for key, item in value.items()}, field)
     if isinstance(value, list):
+        if _PLAIN_TYPES.issuperset(map(type, value)):
+            return FixedList(value, field)
         return FixedList((_fixed(item, field) for item in value), field)
     return value
 
@@ -1649,7 +1657,28 @@ def _structure_array(value: Any, tp: Any) -> Any:
     return np.array(value, dtype=of[0] if is_sized else None)
 
 
+def _is_plain_list(tp: Any) -> bool:
+    return get_origin(tp) is list and get_args(tp)[0] in _PLAIN_TYPES
+
+
+def _plain_list_hook(tp: Any, converter: cattrs.BaseConverter) -> Callable[[Any, Any], Any]:
+    """Read a list whose items are of its type already, as JSON gives them, at once.
+
+    A million numbers, read twice as a study opens, took 300 ms each time item by item.
+    """
+    read_each = list_structure_factory(tp, converter)
+    item_type = {get_args(tp)[0]}
+
+    def read(value: Any, _tp: Any) -> Any:
+        if type(value) is list and item_type.issuperset(map(type, value)):
+            return value.copy()
+        return read_each(value, tp)
+
+    return read
+
+
 # before the hooks by type: cattrs asks the last one registered first
+CONVERTER.register_structure_hook_factory(_is_plain_list, _plain_list_hook)
 CONVERTER.register_structure_hook_func(is_numpy_number_type, _structure_numpy_number)
 CONVERTER.register_unstructure_hook_func(is_array_type, _unstructure_array)
 CONVERTER.register_structure_hook_func(_is_array_field, _structure_array)
