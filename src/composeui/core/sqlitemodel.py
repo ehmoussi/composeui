@@ -26,6 +26,7 @@ import operator
 import os
 import re
 import sqlite3
+import sys
 import tempfile
 import threading
 import time
@@ -52,6 +53,7 @@ import attrs
 from typing_extensions import dataclass_transform, override
 
 from composeui.core._files import go_on, partial_path, scratch_directory
+from composeui.core._json import is_numpy_number_type, plain_number
 from composeui.core._turns import Turns
 from composeui.core._views.tables import ColumnKind, column_kind, has_range
 from composeui.core.jobs import TURNS, current_job
@@ -1386,6 +1388,7 @@ class SqliteDatabase:
         database opened `read_only` reads here as `reading` does, and refuses a write
         (`ReadOnlyDatabaseError`).
         """
+        _adapt_numpy_numbers()
         with self._started().connection(changing=changing) as db:
             yield db
 
@@ -1408,6 +1411,7 @@ class SqliteDatabase:
         Once another version of the app updated the file of a `shared` database, raises
         `DatabaseVersionError`: before the block, or after it if the update came meanwhile.
         """
+        _adapt_numpy_numbers()
         with self._started().reading() as db:
             yield db
 
@@ -1439,6 +1443,35 @@ class SqliteDatabase:
         database kept in a file (`location`).
         """
         self._started().forget()
+
+
+#: the types of NumPy's numbers given to `sqlite3`; empty until NumPy is imported
+_ADAPTED: set[type] = set()
+
+
+def _adapt_numpy_numbers() -> None:
+    """Have `sqlite3` write NumPy's numbers as Python's, if the app imported NumPy.
+
+    It wrote the bytes of an `int64`, without an error: no query on numbers found them again. The
+    adapters are the process's, so the app's own connections have them too. A type that the app
+    gave an adapter keeps it.
+    """
+    if len(_ADAPTED) > 0 or "numpy" not in sys.modules:
+        return
+    # imported already: this waits for another thread that imports it now
+    import numpy as np  # noqa: PLC0415
+
+    adapted = {cls for cls in np.sctypeDict.values() if is_numpy_number_type(cls)}
+    for cls in adapted:
+        number: Any = cls(1)
+        if plain_number(number) is None:
+            continue  # a duration, or a `longdouble`, which gives itself
+        try:
+            sqlite3.adapt(number, sqlite3.PrepareProtocol)
+        except sqlite3.ProgrammingError:
+            sqlite3.register_adapter(cls, cls.item)
+    # once they all are: another thread's query comes meanwhile
+    _ADAPTED.update(adapted)
 
 
 class ReadOnlyDatabaseError(sqlite3.OperationalError):
@@ -2672,6 +2705,7 @@ class _Database:
     def _open(self, name: str, *, uri: bool) -> sqlite3.Connection:
         db = sqlite3.connect(name, uri=uri, check_same_thread=False, timeout=WAIT_SECONDS)
         db.row_factory = sqlite3.Row
+        _adapt_numpy_numbers()  # for the migrations, which get this connection
         for statement in self.pragma_statements:
             db.execute(statement)
         return db

@@ -1,9 +1,11 @@
-"""Tests of the numbers and the arrays of NumPy that a study holds."""
+"""Tests of the numbers and the arrays of NumPy that a study or its database holds."""
 
 from __future__ import annotations
 
 import json
 import logging
+import subprocess
+import sys
 from typing import TYPE_CHECKING, Any, Optional
 
 import attrs
@@ -181,3 +183,76 @@ def test_a_number_that_misses_is_the_same_whatever_its_bits() -> None:
     missing = [np.float64("nan"), -np.float64("nan")]
     first, second = (_json.digest_json([1.0] * 10_000 + [number]) for number in missing)
     assert first == second
+
+
+#: NumPy is imported once a database is open, as an app's job can do
+_NUMBERS_IN_SQLITE = """
+import sqlite3
+import sys
+from pathlib import Path
+from types import MappingProxyType
+
+from composeui.core.sqlitemodel import (
+    DatabaseModel, SqliteDatabase, SqliteTable, per_session, table
+)
+from composeui.core.study import open_study, save_study
+from composeui.core.view import MainView
+
+class Runs(SqliteTable):
+    create = "CREATE TABLE run(value);"
+
+class Database(SqliteDatabase):
+    runs = table(Runs)
+
+class RunsModel(DatabaseModel):
+    study = per_session(Database)
+
+def migrate(db):
+    db.execute("INSERT INTO run VALUES (?)", (np.int64(5),))
+
+class NewerDatabase(Database):
+    schema_version = 2
+    migrations = MappingProxyType({1: migrate})
+
+class NewerModel(DatabaseModel):
+    study = per_session(NewerDatabase)
+
+path = Path(sys.argv[1])
+model = RunsModel()
+save_study(MainView(), model, path)
+assert "numpy" not in sys.modules
+
+import numpy as np
+
+sqlite3.register_adapter(np.int16, lambda number: f"the app's {number}")
+if sys.argv[2] == "migration":
+    newer = NewerModel()
+    open_study(MainView(), newer, path)
+    print(newer.study.runs.fetch_column("SELECT value FROM run"))
+    newer.close()
+
+values = [np.int64(3), np.uint8(3), np.float32(0.5), np.float64(0.25), np.bool_(1), np.int16(7)]
+with model.study.connection() as db:
+    db.executemany("INSERT INTO run VALUES (?)", [(value,) for value in values])
+with model.study.reading() as db:
+    print([value for (value,) in db.execute("SELECT value FROM run")])
+    print(*db.execute("SELECT count(*) FROM run WHERE value = ?", (np.int32(3),)).fetchone())
+model.close()
+"""
+
+
+@pytest.mark.parametrize("first", ["query", "migration"])
+def test_a_database_holds_the_numbers_of_numpy_as_numbers(tmp_path: Path, first: str) -> None:
+    """SQLite takes the bytes of an ``int64`` without an error, and finds it no more."""
+    # in a process of its own: an adapter of `sqlite3` stays for the tests that follow
+    run = subprocess.run(  # noqa: S603 (this file's own script)
+        [sys.executable, "-c", _NUMBERS_IN_SQLITE, str(tmp_path / "study"), first],
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=60,
+    )
+
+    assert run.returncode == 0, run.stderr
+    lines = ['[3, 3, 0.5, 0.25, 1, "the app\'s 7"]', "2"]
+    assert run.stdout.splitlines() == (["[5]", *lines] if first == "migration" else lines)

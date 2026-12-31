@@ -85,6 +85,9 @@ The methods of a table read and write its rows in SQL, on a connection of the da
   `cattrs` converter of the views. `fetch_column` gives the first column of a query, for
   example a list of names. `as_parameters(row)` gives the fields of an instance as the named
   parameters of a query.
+- **NumPy's numbers.** An integer, a float or a truth value of NumPy goes in a query as Python's.
+  This holds for every connection of `sqlite3` in the app's process. A type that has an adapter of
+  the app's own keeps it. An array has no such form: write its `tolist()`.
 - **Batch inserts.** `insert_batches(sql, rows, batch_size=100_000, limit=None)` inserts
   `rows`, an iterable of the positional or named parameters of `sql`, a batch at a time.
   - It is a generator. After each batch, it yields the number of rows sent so far, the last

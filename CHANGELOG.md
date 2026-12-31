@@ -221,6 +221,9 @@ backends' modules included, can change in any release without an entry here.
 - A study saves NumPy's numbers, such as the `int64` that `argmax` gives, NumPy's arrays of numbers
   or texts, and a `set`. Each one opens as the type of its field. Before, Save raised `TypeError`,
   and on Qt the window closed without asking about the unsaved changes.
+- A `SqliteTable` writes NumPy's integers, 32-bit floats and truth values as numbers. Before, SQLite
+  got their bytes, without an error, and a query didn't find them. A row written before keeps its
+  bytes: write its value again.
 - As it starts, an app logs a warning for each field that can hold a value that a study can't, such
   as a dataframe. While a field holds one, Save and the autosave tell the user in a short
   notification, the log names the field, and New, Open and Exit ask before they discard the changes.
