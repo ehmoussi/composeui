@@ -172,8 +172,8 @@ skill: each test must fail without the fix, for the intended reason.
   that a failure shows the stacks and does not hang the test run, as
   `test_a_job_reporting_inside_a_transaction_and_a_callback_reading_the_model_both_end` does.
 - **Test an event against each state that it can reach,** not only the normal order.
-- **Use a `RuleBasedStateMachine` when states combine.** See "Property-based tests" in the
-  `test-audit` skill.
+- **Use a `RuleBasedStateMachine` when states combine.** See `property-tests.md` in
+  the `test-audit` skill.
 - **A cell answered "ignore" or "refuse" needs a test too.** It must fail if the guard goes away.
 
 ## Make it explicit when it pays

@@ -377,122 +377,25 @@ labels:
 
 ## Testing
 
-- Every behavior change needs a test in `tests/`. Backend tests should exercise real rendered
-  widgets (`qtbot` for Qt, `App.run_test()` for Textual, the Starlette test client for web).
-  The test client runs on `httpx2`, or on `httpx` before Python 3.11, as `httpx2` needs 3.11.
-  A test that imports it writes `import httpx2 as httpx` under
-  `if sys.version_info >= (3, 11):`, and `import httpx` under its `else:`
-  (`tests/test_code_rules.py`).
-- A backend's tests are in `tests/qtcore/`, `tests/textualcore/` or `tests/webcore/`, a
-  module per family of `_renderers/` or per other module, such as `test_session.py`. A
-  folder's `support.py` holds the helpers that several of its modules use, and its
-  `conftest.py` the fixtures.
-- A rule that every backend follows, such as "a field reports the user's text, not the text
-  code sets", is tested once in `tests/contracts/`, a module per family. Its `driver`
-  fixture runs each test on each backend, through a driver per backend that works the real
-  widgets. A rule that one backend alone can break, such as an order of a toolkit's events,
-  stays in that backend's folder.
-- A new view gets an action in each driver's module of its family, such as `qtdriver/tables.py`,
-  its key in the `VIEWS` of `driver/tables.py`, and a shared test
-  (`tests/contracts/test_driver.py`).
-- In `tests/contracts/`, test for every view the rule that a view's signals report the user's
-  changes only, and what the user reads: a title, a name, a legend. What a drawing paints stays in
-  each backend's folder.
-- A test of an optional backend skips without its extra: `pytest.importorskip(...)` on a
-  module only the extra installs, or `collect_ignore_glob` in `tests/conftest.py` for a
-  folder. CI's `without-extras` job checks it.
-- `make test` runs the tests in parallel, a worker per CPU (pytest-xdist): a test must not
-  depend on another's state or order. Without `-n`, `pytest` runs them one after another.
-  Set fewer workers on a machine short of memory: `make test PYTEST_WORKERS=8`.
-- `tests/conftest.py` turns off automatic garbage collection, and collects on the main thread
-  after each test: PySide can crash when a job's thread collects a main view that a test dropped.
-- A test that runs mypy inside the tests' process calls `run_mypy` (`tests/typechecking.py`), never
-  `mypy.api` (`tests/test_code_rules.py`): mypy leaves Python's recursion limit at 16384 for the
-  tests that run after it.
-- A test that runs 5 minutes has hung: pytest prints the stack of each of its threads
-  (`faulthandler_timeout` in `pyproject.toml`), which names the test and the wait that holds it.
-  CI stops the Windows and macOS jobs after 30 minutes: their log shows the stack.
-- A test that reads what a worker thread or a job does waits for that work, not for a fixed
-  number of pauses: `await app.workers.wait_for_complete()` after a Textual file action,
-  `main_view.jobs.wait()` for a job, `qtbot.waitUntil(...)` on Qt. On the web, a test reads
-  the views only after a request that follows the job's result (`GET /_composeui/jobs`): the
-  job's thread sets a flag such as `has_result` before its reactive methods fill the views. A
-  slow CI runner (Windows, Python 3.9) fails a fixed wait. See the `test-audit` skill ("Waiting for
-  work on another thread").
-- Concurrency coverage must not depend on scheduling. Explicitly arrange and verify the
-  waiting, cancellation, or cleanup state that a test protects. Do not rely on incidental
-  execution, elapsed time, or a fixed number of event-loop turns. Required coverage must
-  remain exercised on platforms where other tests are skipped.
-- Fix a flaky test from a failure that you cause. Stretch the timer or delay the work that the
-  test races, show that the test then fails each time, and show that the fix passes in the
-  same condition. A fix of a guessed cause lets the failure come back. Toolkits have timers
-  too: a Textual `Button` ignores a click for 0.2 s after a press.
-- `make slow-test` runs the tests as a slow runner does, three times: with the test's own
-  steps late, with every thread late, and with every Textual timer late (`--slow-runner`,
-  `tests/slow_runner.py`). A test that waits by chance fails there each time, on any machine.
-  Run it on a test that you add or change: `make slow-test SLOW_TESTS=tests/<module>.py`.
-  It doesn't slow Qt's own timers.
-- `make test` runs Qt offscreen, which has no OpenGL widget for VTK: it leaves out the mesh
-  view's VTK renderer, `qtcore/meshrenderer.py` and `qtcore/widgets/qmesh.py`. `make mesh-test`
-  runs its tests in a window and measures them, on a display: on Linux, X or Wayland, or Xvfb,
-  with Mesa's software OpenGL. CI's `mesh` job runs it on Linux, Windows and macOS, for a
-  change of the mesh view, its tests or its dependencies, and for each push to `main`.
-- Don't wait for a value that later work replaces, such as a repeating task's result or a
-  progress report: hold that work with an event until the test has read the value. On
-  Textual, wait for what a timer or a thread makes with `_wait_until`, and click a button
-  that may not take a click yet with `_click_laid_out` (`tests/textualcore/support.py`).
-- What only a browser shows (the page's scripts, htmx swaps) goes in `tests/test_browser.py`,
-  marked `browser`. It needs the `browser` group and a Chromium:
-  `uv run --group browser playwright install chromium` once, then `make browser-test`.
-- A new web route that acts, such as a post or a poll, gets a row in `_ACTING` of
-  `tests/webcore/test_routes.py`: a fake browser follows its answer, as htmx does, and checks
-  that the page shows what the app's code changed (a view, the page, the language). A route
-  that only reads gets its reason in `_READING`. A test fails on a route in neither. A route
-  that answers fragments renders them inside `_answering(request)` and sends them with `_answered`,
-  which number the answer and send again what the page lost: the fake browser checks the number.
-- Preserve the browser tests' `_no_browser_error` guard. It checks every page in each context
-  for unhandled JavaScript errors and unexpected Content Security Policy (CSP) violations,
-  even when visible assertions pass. An expected exception needs a narrow, explained
-  allowance in its test, not a disabled guard.
-- A change that makes work grow more slowly with its size gets a test of `growth`
-  (`tests/growth.py`) when the old cost is a clear part of what the user waits for, at the
-  sizes that apps reach: the ratio of the work's times at a size and at 4 times the size
-  (16 times for work that must not grow), which doesn't depend on the machine. A smaller gain
-  gets its measurement in the pull request, not a test. Never compare a time with a fixed
-  limit. See the `performance` skill ("Test").
-- Use a Hypothesis property test when two implementations must agree (`SqliteSource` or
-  `DataFrameSource` and `ListSource`) or for a rule of a pure function; not for rendered
-  widgets or the browser, too slow for many inputs. Draw from small pools of values, so that
-  cells are often equal (wide random values rarely fail); pin each input that found a bug
-  with `@example(...)`; `reject()` only for the reason the test expects; and break the code
-  to show the property fails. On CI (`CI` set), `tests/conftest.py` loads Hypothesis's `ci`
-  profile: the same inputs each run. Locally, new ones each run, without a time limit. See
-  the `test-audit` skill ("Property-based tests (Hypothesis)").
-- `make test` fails below 100% coverage of lines and branches (`fail_under` in
-  `pyproject.toml`, child processes included). A new line comes with its test, or with a
-  `# pragma: no cover` that says why no test reaches it. A line only POSIX runs gets a
-  `# posix only` comment, which coverage leaves out on Windows (`make.ps1`). A line only
-  Windows runs gets a `# windows only` comment, which coverage leaves out elsewhere
-  (`Makefile`).
-- `make check test` must be clean before committing; CI (`.github/workflows/ci.yml`) runs the same
-  checks on Python 3.9 to 3.14 for every pull request and push to `main`, and the tests on Windows
-  (`.\make.ps1 translations test`) on Python 3.9 and 3.14. On macOS (`make translations test`), a
-  pull request runs them on Python 3.14 only, and not at all for a change that can't act otherwise
-  on macOS (the `changes` job of `ci.yml` lists its files). A push to `main` runs them on 3.9 too.
-  To check a pushed branch before its pull request, run `gh workflow run ci.yml --ref <branch>`: it
-  runs the checks of a pull request but `repeat` and `slow`, on Python 3.9 and 3.14 on Linux and on
-  3.9 on Windows and macOS, and doesn't count for the merge. A change of only the documentation
-  (`docs/`, Markdown files) and benchmark results (`benchmarks/results/`) runs only the docs job:
-  the site build, docs lint, and documentation tests. The existing mypy matrix also checks tests.
-  Separate CI jobs run Pyright, Pyrefly and ty on tests on Python 3.9. The `repeat` job runs each
-  test module that a pull request adds or changes 20 times on Windows with Python 3.9, fewer when
-  many modules change: a test that passes by chance fails there before it reaches `main`. The `slow`
-  job runs the same modules with `make slow-test`.
-- CI chooses the `macos`, `mesh` and `specs` jobs from the files that the branch changes. When it
-  leaves one out and your change can still break it, run it with
-  `gh workflow run ci.yml --ref <branch> -f only=macos` (or `mesh`, or `specs`). Examples for macOS
-  are how the app stops, a process, a file's path, or a keyboard shortcut. On macOS, this run tests
-  Python 3.9 only. GitHub doesn't wait for it: tell the user to wait for it before the merge.
+Load the `test-audit` skill before you write, change or review a test. It holds the gate that a new
+test passes, and says where to read the rules of each kind of test. The rules of every change:
+
+- Every behavior change needs a test in `tests/`. A backend's test exercises real rendered widgets
+  (`qtbot` for Qt, `App.run_test()` for Textual, the Starlette test client for the web). A rule
+  that every backend follows is tested once, in `tests/contracts/`.
+- A test must fail without the change that it protects. Break the code to see it.
+- A test waits for the work that it reads, such as a job, never for a fixed time or number of
+  pauses. It must not depend on another test's state or order.
+- `make test` fails below 100% coverage of lines and branches. A new line comes with its test, or
+  with a `# pragma: no cover` that says why no test reaches it.
+- A new web route gets a row in `_ACTING`, or its reason in `_READING`
+  (`tests/webcore/test_routes.py`).
+- Run `make slow-test SLOW_TESTS=tests/<module>.py` on a test module that you add or change, and
+  `make browser-test` for what only a browser shows.
+
+`make check test` must be clean before committing. CI (`.github/workflows/ci.yml`) runs the same
+checks on Python 3.9 to 3.14, and the tests on Windows and macOS. "Continuous integration" in
+`docs/technical-guide/docs-site-ci-and-releases.md` says which job runs when.
 
 ## Documentation
 
