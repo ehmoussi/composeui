@@ -1,6 +1,6 @@
 ---
 name: state-machines
-description: "Use before adding, changing or reviewing a state machine in ComposeUI, explicit or implicit: code that holds state over time, even when nobody calls it one. Signs: a flag or optional field that says where something is in its life; a thread, job, timer or callback that ends later than the code that started it; open/close, start/stop or setup/teardown; what a control or screen allows in each state; a stack or queue; numbered or retried requests; a file being replaced; a lock. Also when fixing a bug in such code."
+description: "Use before adding, changing or reviewing a state machine in ComposeUI, explicit or implicit: code that holds state over time, even when nobody calls it one. Signs: a flag or optional field that says where something is in its life; a thread, job, timer or callback that ends later than the code that started it; open/close, start/stop or setup/teardown; what a control or screen allows in each state; a stack or queue; numbered or retried requests; a file being replaced; a lock. Also when fixing a bug in such code, or changing a TLA+ spec of specs/."
 ---
 
 # State Machines
@@ -175,6 +175,25 @@ skill: each test must fail without the fix, for the intended reason.
 - **Use a `RuleBasedStateMachine` when states combine.** See `property-tests.md` in
   the `test-audit` skill.
 - **A cell answered "ignore" or "refuse" needs a test too.** It must fail if the guard goes away.
+
+## Keep the TLA+ specs true
+
+`specs/` holds TLA+ specs, which everystate checks in every state that they can reach (`make
+specs`). "TLA+ specs" in the [technical
+guide](../../../docs/technical-guide/development.md#tla-specs) explains them. `RepeatingTasks.tla`
+models `Task`'s repeats in `core/jobs.py`, and `LogOut.tla` the web's Log out in `webcore/routes.py`
+and `webcore/session.py`.
+
+- **Change the spec in the commit that changes the code that it models,** and run `make specs`. The
+  spec can come before the code, for a design that is not settled yet.
+- **Change the numbers of its `.cfg` with it** (`\* checked: N distinct states, depth D`). A checker
+  that misses states finds fewer, and passes a broken spec. CI checks the same numbers with TLC when
+  `EVERYSTATE_VERSION` changes.
+- **Change the recorder too** when the spec's variables, or the code that they read, change.
+  `make specs` records runs of the real code (`specs/log_out_traces.py` for `LogOut.tla`) and checks
+  that the spec allows each. A run that it doesn't allow means that the spec no longer describes the
+  code: fix the spec or the code, not the run.
+- **Add the module that a new spec models** to the file filter of the `specs` job in `ci.yml`.
 
 ## Make it explicit when it pays
 

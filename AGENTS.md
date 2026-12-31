@@ -98,66 +98,24 @@ tests/           # pytest suite (pytest-qt, pytest-asyncio, Textual run_test pil
 docs/            # user guide, widget pages, deploying, examples guide, technical guide; Sphinx site (conf.py, api/, _ext/)
 ```
 
+## Skills
+
+Load the skill of `.agents/skills/` before you start the work that it covers, and again in a new
+session. It holds rules that this file doesn't repeat.
+
+| Before you | Load |
+| --- | --- |
+| Change a view, a renderer, a page's script or a style, or add a widget or a backend | `renderers` |
+| Change anything that a browser reaches: a route, a header, a cookie, a form, an upload, a script | `web-security` |
+| Change code that holds state over time: jobs, threads and timers, `SqliteDatabase` locking, web sessions and post order, `page.js` loaders and swaps, reload, dialogs and screens, a file being replaced, or a TLA+ spec of `specs/` | `state-machines` |
+| Change code whose cost grows with the data or the events (work per row, point or session, per keystroke, mouse move or poll, a refresh, a query, an import at startup, data kept in memory), speed something up, or change what a user's action on the web costs, even when that cost is fixed | `performance` |
+| Write, change or review a test | `test-audit` |
+| Write or review documentation: `README.md`, `docs/`, a docstring, `CHANGELOG.md`, `ROADMAP.md`, this file or a skill | `documentation-style` |
+
 ## Architecture rules
 
 - **`composeui.core` must never import a backend** (Qt, Textual, Starlette) at import time.
   Backends are resolved lazily through `composeui.core.registry`.
-- **Backend registration:** each `RendererType` member's value is a `Backend`: the dotted
-  paths of the backend's renderers module, exposing a
-  `RENDERERS: dict[str, Callable[[Any], Renderer]]` mapping, and of its application module,
-  exposing `APPLICATION` and `MODEL_APPLICATION` (what `core.application.run` starts),
-  plus the extra that installs its dependencies and their top-level modules (`run` names
-  the extra when one is missing). A view picks its renderer by its `_renderer_key` class variable. A
-  backend that doesn't register a key simply doesn't render that view (returns `None`), so partial
-  backends are fine. A package outside ComposeUI adds renderers with an entry point of the
-  `composeui.renderers` group per backend (`core/registry.py`); a backend loads a package's
-  renderers only for a key it lacks whose first part names that package. On the
-  web, a view defined with `define_view(web=WebWidget(...))` gets the `"web_widget"` renderer
-  before its package's renderers are searched, and one that names its own renderer class, such as
-  `define_view(qt="my_app.qt_widgets:QtAngle")`, gets that class. On a backend without a renderer
-  for its key, such a view, as a form row, gets the renderer of the view that it subclasses, such
-  as `SliderView`.
-- **Adding a widget:** define the view in the `core/_views/` module of its family (set
-  `_renderer_key`) and export it in the `__all__` of `core/view.py`, then add a
-  renderer + `RENDERERS` entry in each backend that should support it, plus tests per backend.
-  The tests go in the backend's test module of the family, such as `tests/qtcore/test_tables.py`.
-  In each backend, the renderer goes in the backend's `_renderers/` module of its
-  family (a new module for a new family), and its entry in the backend's `renderers.py`.
-- **Qt renderer modules:** `qtrenderer.py` holds only `QtWidgetRenderer`, the shared
-  main-thread invoker, type variables and the widget-size constant. Each module of
-  `qtcore/_renderers/` holds one family, as on the web. `forms.py` owns `_widget_of` and the
-  form-row widget cache; `containers.py` owns shared layout and dialog-parent helpers.
-  `navigation.py` holds the main renderer, window, router and sidebar. `maprenderer.py`
-  stays lazy: `graphics.py` loads it only when a map is rendered, not with the backend.
-- **Textual renderer modules:** `textualrenderer.py` holds only `TextualWidgetRenderer` and
-  shared thread and mount helpers. Each module of `textualcore/_renderers/` holds one family,
-  as on the web. `forms.py` owns `_widget_of` and the form-row widget cache; `actions.py`
-  owns `_ComposeUIApp` with its action dispatch and key bindings. `navigation.py` holds the
-  main renderer, router and sidebar.
-- **Web renderer modules:** `webrenderer.py` holds only the base `WebRenderer` and the helpers
-  that several families share. A module of `_renderers/` holds one family: split one that
-  starts to mix two, whatever its length. The base names no concrete renderer: to treat one
-  apart, add a hook with a default, as `is_drawn_apart` and `shows` do.
-- **Imports between modules:** a family module imports another family's module directly, never
-  `renderers.py`, which only maps keys; a module of `_views/` never imports `core/view.py`,
-  which only exports. Both would make import cycles (`tests/test_code_rules.py`).
-- **View modules:** `core/_views/base.py` holds `View`, `define_view`, the converter and the helpers
-  that several families share; `_views/main.py` holds `MainView` and the state code, which may
-  name any view. A module of `_views/` holds one family, as on the web. The base names no
-  concrete view: add a method with a default to `View`, as `_check_again` and `_keep_model` do.
-- **Adding a backend:** add one `RendererType` member in `core/registry.py` (with its extra
-  in `pyproject.toml`), one
-  `RENDERERS` mapping in the new backend's renderers module, and its application classes
-  (built from `build_main_view=`, plus `build_model=`/`setup_model=` for the model one) as
-  `APPLICATION`/`MODEL_APPLICATION`. The views (`core/view.py`, `core/_views/`) should not
-  need changes.
-- **Renderer contract:** implement `render`, `refresh_attribute` and the
-  `_refresh_dispatcher` (one handler per view attribute the renderer cares about; a missing
-  handler raises `MissingRefreshAttributeFunctionError`, except for a field that a subclass
-  adds without a `_renderer_key` of its own, which holds data: `_added_fields` in
-  `core/_views/base.py`). So a view of ComposeUI that adds fields to another sets
-  `_renderer_key` again (`tests/test_renderer_registry.py`). The user's changes reach the view
-  from the widget's signals, set inside `stop_refresh()`.
 - Views are reactive: setting a view attribute pushes the change to its renderer. Don't add
   manual `update()`/`refresh()` calls.
 - `Signal.connect` injects its owning `view` and the app's `main_view` and `model` as keyword
@@ -165,47 +123,35 @@ docs/            # user guide, widget pages, deploying, examples guide, technica
   `Application.connect` supplies its explicit `view` instead, which need not own the signal.
 - View state is (de)serialized with `cattrs` (`MainView.save_state` / `load_state`); new view
   fields must remain serializable, or be excluded like `Signal`/`Renderer`/`Validator` fields.
-- A view makes each signal on the first read of its field. Code that walks a view's fields uses
-  `view_fields`, which leaves the signals out: a `getattr` on every field makes them all. Emit a
-  signal that often has no callback, such as `checked`, with `emit_if_made`.
 
 ## Code style
 
 - `ruff` with `select = ["ALL"]` and line length 100; see `pyproject.toml` for the ignore list.
   Fix lint properly rather than adding `noqa`. A justified one says why, e.g.
   `# noqa: SLF001 (shared task lifecycle)`, or in a comment above it.
-- `tests/test_code_rules.py` and `tests/test_docs.py` check the rules of this file that a
-  script can. Make a new such rule a test, and keep its sentence here for its intent.
-- `mypy` must pass in strict mode, with the extra checks in `pyproject.toml`. Fully
-  type-annotate new code; the package ships `py.typed`. Mark each method that
-  overrides a base class's method with `@override` from `typing_extensions`, below
-  `@property` when the method has one.
+- `tests/test_code_rules.py` and `tests/test_docs.py` check the rules of this file and of the
+  skills that a script can. Make a new such rule a test, and keep its sentence for its intent.
+- `mypy` must pass in strict mode. Fully type-annotate new code. Mark each method that overrides a
+  base class's method with `@override` from `typing_extensions`, below `@property` when the method
+  has one.
 - Every Python module starts with `from __future__ import annotations` (after its docstring).
-  Ruff enforces it (`required-imports`, rule I002) and `make lint` adds it to a new file.
   Annotations are then strings, so: don't quote them; define views at module level, where
   `attrs` resolves their field types (a test may define one in its function to use its
   `tmp_path`, typing fields with the module's names only). Give `cattrs` hooks
   their type explicitly (`CONVERTER.register_structure_hook(cls, func)`) rather than as a
   bare decorator, which reads the annotation.
-- Import a view field's type at run time in the module that defines the view, not under
-  `TYPE_CHECKING`: `attrs` resolves it there. Ruff knows (`runtime-evaluated-decorators` lists
-  `define_view` and `attrs.frozen`). A module of `core/_views/` that `main.py` imports can't
-  name `MainView` in a field: only `base.py` gets it, from `main.py`.
+- Put imports only needed for typing under `if TYPE_CHECKING:`, but import a view field's type at
+  run time in the module that defines the view: `attrs` resolves it there.
 - Stay compatible with Python 3.9: use `Optional[...]`/`Union[...]`, not `X | Y`, in
-  annotations that `attrs`/`cattrs` evaluate at runtime (view fields), since `X | Y` fails
-  there on 3.9 (ruff's `keep-runtime-typing` stops pyupgrade from rewriting them).
+  annotations that `attrs`/`cattrs` evaluate at runtime (view fields), since `X | Y` fails there.
 - **Make an invalid state impossible to write; test only what a type can't see.** A test checks
-  the cases it builds; mypy refuses the bad value everywhere. Three forms:
+  the cases it builds; mypy refuses the bad value everywhere. "Code style" in
+  `docs/technical-guide/development.md` gives the reasons. Three forms:
   - **A decision on an enum of `composeui.core` names each value, then calls `assert_never`**
-    (`typing_extensions`), not a `dict` of its values, such as a renderer's table of each
-    `ButtonVariant` or `Align`, nor a module's group of some values, such as `_DRAWN_KINDS`.
-    mypy doesn't check that a `dict` has every key: a value added to the view raises `KeyError`
-    in the backend that no one updated, at run time, and a group leaves it out without a word.
-    Python 3.9 has no `match`: write one `if value is X:` per value. Coverage skips the
-    `assert_never` line. A sequence whose order is what it says, such as the order to parse in,
-    is not a group: the test lists it apart. `tests/test_code_rules.py` refuses a new table or
-    group, and lists those of today. When you change a module that has one, propose to convert
-    it; don't convert it unasked.
+    (`typing_extensions`), with one `if value is X:` per value. Never a `dict` of its values, nor a
+    module's group of some values: a value added later is missed without a word from mypy.
+    `tests/test_code_rules.py` refuses a new table or group, and lists those of today. When you
+    change a module that has one, propose to convert it; don't convert it unasked.
   - **Prefer one field for fields that are set together:** one `Optional` class whose fields are
     required, not two `Optional` fields that must agree.
   - **Prefer other classes for kinds with other fields,** not one class with `Optional` fields.
@@ -214,82 +160,19 @@ docs/            # user guide, widget pages, deploying, examples guide, technica
 
   When code that you change breaks the second or third form, say so and propose the change.
   A type change to a public class changes the API: weigh it, let the user decide, say so in its
-  commit, and mark its changelog line `**Breaking:**`. A type sees one process and one
-  language. The browser's JavaScript, the order of events between the main thread and a job,
-  and a widget's life still need the `state-machines` table and their tests.
-- Use `qtpy` imports, never `PySide6`/`PyQt*` directly, in `qtcore`.
-- In `qtcore`, give a button, a check box, a menu, an action, a tab or a group box its text through
-  `plain_title` (`qtcore/widgets/qplaintext.py`). Else Qt takes the `&` of "R&D" for the mark of a
-  shortcut's letter, and shows "RD". A label (`plain_label`), a tooltip (`plain_tool_tip`) and an
-  accessible name need no `plain_title`. A label of a pyqtgraph plot (a title, an axis' title or
-  unit, a legend's name) takes its text through `plain_html`: it always reads HTML.
-- A Qt renderer connects a widget's signal to its own methods with `_connect`, e.g.
-  `self._connect(widget.toggled, self._update_checked)`, and to a view's signal with
-  `_relay`, e.g. `self._relay(self._view.toggled, widget.toggled)`. Both build a `QtSlot`
-  (`qtcore/qtslot.py`), a `QObject` child of the widget, that PySide connects as a Qt slot.
-  PySide searches its whole table of other connections, such as to a lambda, each time a
-  sender is deleted: keep those for a widget that a page has few of, such as a table.
-  Each `QtSlot` takes time to make: pass all the methods of one signal to one `_connect`, in
-  order, e.g.
-  `self._connect(widget.toggled, self._update_checked, self._view.toggled.call_callbacks)`.
-  A widget's own slots, methods of a `QObject`, need no `QtSlot`.
-- A view's signals report the user's changes only: a renderer shows a value set by code
-  without the widget reporting it. Qt blocks the widget's signals in `refresh_attribute`, but
-  not a child widget's, such as a date field's line edit. Textual sets the value
-  through a widget method: under `prevent(...)`, as `ComposeInput.set_value` does, or by
-  remembering the text set, as `ComposeTextArea.set_text` does, so that the widget reports only
-  another text.
-- Set a view's field without its hooks with `set_value` (`core/reactivity.py`) only, never with
-  `object.__setattr__` or the view's `__dict__`: a write that `watch_writes` doesn't hear leaves
-  a saved study with unsaved changes after a callback that isn't the user's.
-- In `webcore`, build HTML with `Html(template).format(...)` (`webcore/markup.py`), which
-  escapes every value, never an f-string (see the `web-security` skill). `Html` is a `Markup`
-  that reads each template once: `Markup(template).format` reads it again at each call.
-- In `webcore`, a request that acts finds the widget it names with `WebSession._acting`,
-  which refuses one that the page doesn't let act (disabled or hidden), and a request that
-  only reads with `_widget`. No other code looks up `renderers` by id
-  (`tests/test_code_rules.py`).
+  commit, and mark its changelog line `**Breaking:**`. A type doesn't see the browser's JavaScript,
+  the order of events between threads, or a widget's life: these still need the `state-machines`
+  table and their tests.
 - Read JSON that the app didn't write itself, such as a study file or a page's post, with
   `read_json` (`core/_json.py`), never `json.loads`: it refuses JSON nested too deep, which can
-  stop the whole process. No code of `webcore` calls `json.loads` (`tests/test_code_rules.py`).
-- The page's scripts in `webcore/static/` are classic scripts with JSDoc types, each one
-  closure that shares only `window.ComposeUI`. Put a feature's
-  code in the script of its domain (`page.js`, `tables.js`, `charts.js`, `maps.js`,
-  `meshes.js`, `widgets.js`).
-  `make js-check` must pass: type what you add, with a JSDoc cast rather than a runtime check
-  that changes what the code does.
-- Put imports only needed for typing under `if TYPE_CHECKING:`.
-- Load the `state-machines` skill before you change code that holds state over time: jobs,
-  threads and timers, `SqliteDatabase` locking, web sessions and post order, `page.js` loaders and
-  swaps, reload, dialogs and screens, or a file being replaced.
-- Load the `performance` skill before you change code whose cost grows with the data or the
-  events: work per row, point or session, per keystroke, mouse move or poll, a renderer's
-  refresh, a query, an import at startup, data kept in memory. Load it before a speed-up too, and
-  before you change what a user's action on the web costs, even when that cost is fixed: a request,
-  what the server sends, or what the page does without a request.
-- When you change code that a TLA+ spec of `specs/` models, change the spec in the same
-  commit and run `make specs`. `RepeatingTasks.tla` models `Task`'s repeats in `core/jobs.py`,
-  and `LogOut.tla` the web's Log out in `webcore/routes.py` and `webcore/session.py`.
-  The spec can come before the code, for a design that is not settled yet. A new spec adds the
-  module it models to the file filter of the `specs` job in `ci.yml`.
-- A spec's `.cfg` records what checking it finds (`\* checked: N distinct states, depth D`):
-  change the line with the spec. A checker that misses states finds fewer and passes a broken
-  spec. CI checks the same numbers with TLC when `EVERYSTATE_VERSION` changes.
-- `make specs` also records runs of the real code and checks that the spec allows each
-  (`everystate conform`): `specs/log_out_traces.py` for `LogOut.tla`. When the spec's variables
-  or the code they read change, change the recorder too. A run that the spec doesn't allow means
-  that the spec no longer describes the code: fix the spec or the code, not the run.
-- The public API is the `__all__` of each `composeui.core` module: the API reference shows
-  only it, and `tests/test_docs.py` checks that the docs and examples import nothing else.
-  Add a name that apps use to it. The other names, also those the backends import, can
-  change in any release. `composeui/__init__.py` gives the names of the modules that apps
-  use, for `import composeui as cui`: a new such module goes there too
-  (`tests/test_package.py`). The user guide, the widget pages and the pages
-  of Deploying write `cui.<name>`.
+  stop the whole process.
+- The public API is the `__all__` of each `composeui.core` module: the docs and examples import
+  nothing else (`tests/test_docs.py`). Add a name that apps use to it. The other names can change in
+  any release. `composeui/__init__.py` gives the names of the modules that apps use, for
+  `import composeui as cui`: a new such module goes there too (`tests/test_package.py`).
 - The docs and new example apps declare a child view with `child(PipeForm)`, or
-  `attrs.field(default=child(PipeForm), metadata=...)`, never with `Factory` or `factory=`, so
-  that a reader learns one way. Keep `Factory` for a field that is not a view, such as a signal or
-  a list. `tests/test_docs.py` checks the docs.
+  `attrs.field(default=child(PipeForm), metadata=...)`, never with `Factory` or `factory=`. Keep
+  `Factory` for a field that is not a view, such as a signal or a list.
 - Match the existing comment density: brief docstrings, comments explain *why*.
 
 ## Plan before you change the code
