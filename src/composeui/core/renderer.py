@@ -40,6 +40,11 @@ class ViewLike(Protocol):
     tooltip: str
 
 
+#: the fields that say whether the user can use a view, not what it holds: a widget may report what
+#: changing them does, such as the end of an edit
+USE_FIELDS = ("is_visible", "is_enabled")
+
+
 TView = TypeVar("TView", bound=ViewLike)
 TObject = TypeVar("TObject")
 

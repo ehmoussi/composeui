@@ -2,16 +2,17 @@
 
 from __future__ import annotations
 
+import contextlib
 import functools
 import weakref
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, ClassVar
 
 from qtpy.QtCore import QObject
 
 from composeui.core.signal import _call_reporting, _positional_count
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import Callable, Generator
 
     from qtpy.QtCore import SignalInstance
 
@@ -31,6 +32,10 @@ class QtSlot(QObject):
     method was a slot of its own.
     """
 
+    #: whether code is disabling or hiding the field that the user is in (`ending_edits`)
+    ends_edits: ClassVar[bool] = False
+    _is_running = False
+
     def __init__(self, parent: QObject, methods: tuple[Callable[..., object], ...]) -> None:
         super().__init__(parent)
         self._methods = [
@@ -39,10 +44,29 @@ class QtSlot(QObject):
         ]
 
     def call(self, *args: object) -> None:
-        for reference, count in self._methods:
-            method = reference()
-            if method is not None:
-                _call_reporting(method, args[:count])
+        if self._is_running and QtSlot.ends_edits:
+            return  # a callback of this end of an edit disables the field: it's told already
+        was_running, self._is_running = self._is_running, True
+        try:
+            for reference, count in self._methods:
+                method = reference()
+                if method is not None:
+                    _call_reporting(method, args[:count])
+        finally:
+            self._is_running = was_running
+
+
+@contextlib.contextmanager
+def ending_edits() -> Generator[None]:
+    """Disable or hide the field that the user is in, which may report the end of the edit.
+
+    Not again from a callback of that same report, such as one that disables the field at Enter.
+    """
+    ended, QtSlot.ends_edits = QtSlot.ends_edits, True
+    try:
+        yield
+    finally:
+        QtSlot.ends_edits = ended
 
 
 def connect_slot(signal: SignalInstance, parent: QObject, *methods: Callable[..., object]) -> None:

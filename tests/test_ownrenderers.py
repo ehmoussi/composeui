@@ -34,7 +34,16 @@ if TYPE_CHECKING:
 pytest.importorskip("composeui.qtcore.renderers")
 pytest.importorskip("composeui.textualcore.renderers")
 pytest.importorskip("composeui.webcore.renderers")
-from qtpy.QtWidgets import QDial, QSlider
+from qtpy.QtCore import Qt
+from qtpy.QtWidgets import (
+    QDial,
+    QDockWidget,
+    QLineEdit,
+    QSlider,
+    QSpinBox,
+    QVBoxLayout,
+    QWidget,
+)
 from typing_extensions import override
 
 from composeui.qtcore.qtrenderer import QtWidgetRenderer
@@ -94,6 +103,32 @@ class QtLevel(QtWidgetRenderer[LevelView, QSlider]):
         with self.stop_refresh():
             self._view.value = value
         self._view.value_changed.emit(value)
+
+
+class QtSpin(QtWidgetRenderer[LevelView, QSpinBox]):
+    """A spin box that tells the end of an edit, whose callback can disable it."""
+
+    @override
+    def render(self) -> None:
+        if self._rendered_object is None:
+            self._rendered_object = QSpinBox()
+            self._connect(self._rendered_object.editingFinished, self._finish)
+            self.refresh()
+
+    def _finish(self) -> None:
+        self._view.value_changed.emit(0)
+
+
+class QtDock(QtWidgetRenderer[LevelView, QDockWidget]):
+    @override
+    def render(self) -> None:
+        if self._rendered_object is None:
+            self._rendered_object = QDockWidget()
+            self._connect(self._rendered_object.visibilityChanged, self._tell)
+            self.refresh()
+
+    def _tell(self, is_visible: bool) -> None:
+        self._view.value_changed.emit(int(is_visible))
 
 
 @cui.define_view(renderer_key="fake_widgets.note")
@@ -169,6 +204,48 @@ def test_a_qt_renderer_of_an_app_shows_the_view_and_reports_only_the_user_s_chan
 
     slider.setValue(45)
     assert (view.value, levels) == (45, [45])
+
+
+def test_a_qt_widget_of_an_app_tells_the_end_of_an_edit_once_and_not_that_code_hides_it(
+    qtbot: QtBot,
+) -> None:
+    view = LevelView(value=30)
+    ends: list[int] = []
+
+    @view.value_changed.connect
+    def disable(value: int) -> None:
+        ends.append(value)
+        view.is_enabled = False
+
+    window = QWidget()
+    qtbot.addWidget(window)
+    layout = QVBoxLayout(window)
+    renderer = QtSpin(view)
+    view.renderer = renderer
+    renderer.render()
+    spin = renderer.qt_object
+    assert spin is not None
+    layout.addWidget(spin)
+    layout.addWidget(QLineEdit())  # Qt gives it the focus
+    window.show()
+    window.activateWindow()
+    spin.setFocus()
+    qtbot.waitUntil(spin.hasFocus)
+    qtbot.keyClick(spin, Qt.Key.Key_Return)
+    assert (ends, spin.isEnabled()) == ([0], False)
+
+    panel = LevelView()
+    told: list[int] = []
+    panel.value_changed.connect(told.append)
+    dock = QtDock(panel)
+    panel.renderer = dock
+    dock.render()
+    assert dock.qt_object is not None
+    qtbot.addWidget(dock.qt_object)
+    dock.qt_object.show()
+    told.clear()
+    panel.is_visible = False
+    assert (dock.qt_object.isVisible(), told) == (False, [])
 
 
 def test_each_renderer_of_a_row_shows_the_view_s_values_from_the_start(qtbot: QtBot) -> None:

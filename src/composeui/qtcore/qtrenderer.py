@@ -12,9 +12,9 @@ from qtpy.QtWidgets import QDialog, QMainWindow, QSizePolicy, QWidget
 from typing_extensions import TypeVarTuple, Unpack, override
 
 from composeui.core._views.base import _RefusingInput
-from composeui.core.renderer import NoRenderedObjectError, Renderer, ViewLike
+from composeui.core.renderer import USE_FIELDS, NoRenderedObjectError, Renderer, ViewLike
 from composeui.core.view import EnlargeMixin, FormRowView
-from composeui.qtcore.qtslot import connect_slot
+from composeui.qtcore.qtslot import connect_slot, ending_edits
 from composeui.qtcore.theme import set_theme_style, theme_color, theme_text_color
 from composeui.qtcore.widgets.qenlarger import VIEW_HIDDEN, QEnlarger
 from composeui.qtcore.widgets.qleastheight import QLeastHeight
@@ -167,9 +167,18 @@ class QtWidgetRenderer(Renderer[TView, TWidget]):
 
     @override
     def refresh_attribute(self, attr_name: str, value: Any) -> None:
-        """Show `value`, the new value of `attr_name`, without the widget emitting signals."""
+        """Show `value`, the new value of `attr_name`, without the widget emitting signals.
+
+        Not for `is_visible` and `is_enabled` of the widget that the user is in: a field that they
+        must leave reports the end of the edit.
+        """
         if self._rendered_object is None:
             raise NoRenderedObjectError
+        shown: object = self._rendered_object
+        if attr_name in USE_FIELDS and isinstance(shown, QWidget) and shown.hasFocus():
+            with ending_edits():
+                super().refresh_attribute(attr_name, value)
+            return
         was_blocked = self._rendered_object.blockSignals(True)  # noqa: FBT003 (Qt's API)
         try:
             super().refresh_attribute(attr_name, value)

@@ -61,6 +61,32 @@ if TYPE_CHECKING:
 from tests.qtcore.support import _field_widget, _widget
 
 
+@pytest.mark.parametrize("name", ["is_enabled", "is_visible"])
+@pytest.mark.parametrize("view_type", [InputView, TextAreaView])
+def test_a_field_disabled_or_hidden_as_the_user_types_ends_the_edit(
+    qtbot: QtBot, view_type: type[InputView | TextAreaView], name: str
+) -> None:
+    view = view_type()
+    finished: list[str] = []
+    view.editing_finished.connect(lambda: finished.append(view.text))
+    view.render(RendererType.QT)
+    field = _widget(view)
+    window = QWidget()
+    qtbot.addWidget(window)
+    layout = QVBoxLayout(window)
+    layout.addWidget(field)
+    layout.addWidget(QLineEdit())  # Qt gives it the focus
+    window.show()
+    window.activateWindow()
+    field.setFocus()
+    qtbot.waitUntil(field.hasFocus)
+    qtbot.keyClicks(field, "Pipe A")
+    assert finished == []
+
+    setattr(view, name, False)
+    assert finished == ["Pipe A"]
+
+
 def test_input_renderer_round_trips_typed_text(qtbot: QtBot) -> None:
     view = PipeMainView()
     view.render(RendererType.QT)
