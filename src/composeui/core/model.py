@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any, ClassVar, Protocol
 
+from composeui.core._files import go_on
 from composeui.core.signal import Signal
 from composeui.core.translation import T
 
@@ -50,8 +51,11 @@ class DatabaseVersionError(RefusedError):
 class PinnedData(Protocol):
     """A model's data as it was at an instant, to copy from another thread (`Model._pin_data`)."""
 
-    def write(self, path: Path) -> None:
-        """Write the pinned data into the file `path`, as `Model.save_data` does."""
+    def write(self, path: Path, check: Callable[[], None] = go_on) -> None:
+        """Write the pinned data into the file `path`, as `Model.save_data` does.
+
+        `check` is called between its steps: what it raises stops them.
+        """
 
     def release(self) -> None:
         """Release what pins the data; called once, written or not."""
@@ -63,7 +67,8 @@ class _CopiedByApp:
     def __init__(self, write: Callable[[Path], None]) -> None:
         self._write: Callable[[Path], None] | None = write
 
-    def write(self, path: Path) -> None:
+    def write(self, path: Path, check: Callable[[], None] = go_on) -> None:
+        del check  # the app's own code, in one step
         assert self._write is not None  # not released yet
         self._write(path)
 
@@ -160,8 +165,15 @@ class Model:
         """Get what `data_writer` returns, unless `save_data` must write the file."""
         return self.data_writer() if self._is_used("data_writer", "save_data") else None
 
-    def _read_apart(self, path: Path) -> Callable[[], None] | None:
-        """Get what `data_reader` returns, unless `open_data` must read the file."""
+    def _read_apart(
+        self, path: Path, check: Callable[[], None] = go_on
+    ) -> Callable[[], None] | None:
+        """Get what `data_reader` returns, unless `open_data` must read the file.
+
+        `check` stops it once the user canceled, by what it raises: only ComposeUI's own reader
+        calls it.
+        """
+        del check
         return self.data_reader(path) if self._is_used("data_reader", "open_data") else None
 
     def _write_data(self, path: Path) -> None:

@@ -12,8 +12,11 @@ add its data to the study (see [A SQLite model](sqlite-model.md)).
 On Qt and Textual, Save and Open don't freeze the window while they write or read the file. After
 0.3 s, a dialog with Cancel shows, and the user can't use or close the app until the work ends:
 
-- **Cancel** leaves the file of a Save as it was, or keeps the study shown. It can take a moment, as
-  the work stops between two of its steps.
+- **Cancel** leaves the file of a Save as it was, or keeps the study shown. The work stops within a
+  moment, also in the middle of a large file. Only the app's own code has to end first, and one step
+  of an Open, which reads the state of the views at once.
+- **A table of a million rows kept in the views** still freezes the window for a second or two as
+  its study opens. Keep such data in a [SQLite model](sqlite-model.md).
 - **What changes during a Save,** such as by a job that ends, isn't in the file, and counts as an
   unsaved change.
 - **The app's code runs on the main thread,** as before: `Model.save_data`, `Model.open_data`,

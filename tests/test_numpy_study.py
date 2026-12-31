@@ -161,3 +161,23 @@ def test_the_start_warns_of_the_values_of_numpy_that_json_can_t_hold(
         "_DatesMainView.day can hold a datetime64",
         "_DatesMainView.masked can hold a MaskedArray",
     ]
+
+
+@pytest.mark.parametrize("dtype", ["float64", "float32", "int64"])
+def test_a_list_set_again_with_numpy_s_numbers_is_no_change(dtype: str) -> None:
+    """The file would be the same, so New must not ask to discard changes."""
+    numbers = np.linspace(0, 1000, 20_000).astype(dtype)
+    main_view = _MeasuresMainView(anything=numbers.tolist())
+    main_view._mark_saved()  # noqa: SLF001 (as Save does)
+
+    main_view.anything = list(numbers)
+    assert not main_view.has_unsaved_changes()
+
+    main_view.anything = [*numbers[:-1], numbers[-1] + 1]
+    assert main_view.has_unsaved_changes()
+
+
+def test_a_number_that_misses_is_the_same_whatever_its_bits() -> None:
+    missing = [np.float64("nan"), -np.float64("nan")]
+    first, second = (_json.digest_json([1.0] * 10_000 + [number]) for number in missing)
+    assert first == second

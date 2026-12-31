@@ -5,6 +5,8 @@ from __future__ import annotations
 import json
 import sys
 import tracemalloc
+import uuid
+from functools import partial
 from typing import TYPE_CHECKING, Any
 
 import pytest
@@ -12,10 +14,16 @@ from hypothesis import example, given
 from hypothesis import strategies as st
 
 from composeui.core import _json
-from composeui.core._json import MAX_NESTING, UnsavableStateError, read_json, write_json
+from composeui.core._json import (
+    MAX_NESTING,
+    UnsavableStateError,
+    digest_json,
+    read_json,
+    write_json,
+)
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator
+    from collections.abc import Callable, Iterator
 
 #: texts whose brackets, quotes and escapes could be taken for the JSON's own
 _TEXTS = st.text(alphabet='[]{}"\\a\n', max_size=6)
@@ -25,6 +33,18 @@ _VALUES = st.recursive(
         st.lists(values, max_size=3), st.dictionaries(_TEXTS, values, max_size=3)
     ),
     max_leaves=8,
+)
+
+
+#: what a study holds: equal floats and integers, and keys that JSON writes as texts
+_STUDIES = st.recursive(
+    st.sampled_from([None, True, 0, 1, 0.0, 1.0, 1.5, "a", 'b"é']),
+    lambda values: st.one_of(
+        st.lists(values, max_size=7),
+        st.tuples(values, values),
+        st.dictionaries(st.sampled_from(["a", "b", 'c"', 1, None, True]), values, max_size=6),
+    ),
+    max_leaves=25,
 )
 
 
@@ -102,6 +122,85 @@ def test_a_long_text_of_short_lines_takes_no_memory_for_each_of_its_escapes() ->
         tracemalloc.stop()
 
     assert peak < 10 * len(text)  # a few copies of it
+
+
+@given(_STUDIES, _STUDIES)
+@example([0.0, 1.0, 1.5], [0.0, 1.0, 1.0])
+@example([0.0, 1.0, 1.5], [0, 1, 1.5])
+def test_a_study_written_a_part_at_a_time_is_the_same(study: Any, other: Any) -> None:
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(_json, "_VALUES_AT_ONCE", 3)
+        assert write_json(study) == json.dumps(study)
+        # the digests differ when the files do: else a change would count as saved
+        is_same = json.dumps(study) == json.dumps(other)
+        assert (digest_json(study) == digest_json(other)) == is_same
+
+
+def test_a_deep_tree_of_long_lists_is_written_as_deep_as_a_study_opens(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(_json, "_VALUES_AT_ONCE", 3)
+    tree: list[Any] = []
+    for _ in range(MAX_NESTING - 1):
+        tree = [1, 2, 3, tree]
+
+    text = write_json(tree)
+
+    assert text == "[1, 2, 3, " * (MAX_NESTING - 1) + "[]" + "]" * (MAX_NESTING - 1)
+    assert read_json(text) == tree
+
+
+@pytest.mark.parametrize("write", [write_json, digest_json])
+def test_what_check_raises_stops_the_write_of_a_long_list(write: Callable[..., str]) -> None:
+    items = [float(number) for number in range(20_000)]
+    steps: list[None] = []
+    write({"items": items}, check=partial(steps.append, None))
+    assert len(steps) > 3
+
+    def cancel() -> None:
+        steps.pop()
+        if len(steps) == 1:
+            raise InterruptedError
+
+    with pytest.raises(InterruptedError):
+        write({"items": items}, check=cancel)
+
+
+@pytest.mark.parametrize("kind", ["numbers", "rows", "names", "matrix", "curves"])
+def test_a_long_list_never_holds_the_other_threads_for_long(
+    monkeypatch: pytest.MonkeyPatch, kind: str
+) -> None:
+    """`json.dumps` lets no other thread run: the window would freeze during a Save."""
+    items: Any = [float(number) for number in range(20_000)]
+    if kind == "rows":
+        items = [{"id": number} for number in items]
+    elif kind == "names":
+        items = {str(number): number for number in items}
+    elif kind == "matrix":
+        items = [items[:200]] * 100
+    elif kind == "curves":
+        items = {"first": {"y": items}, "second": {"y": items}}
+    written: list[int] = []
+    marks: list[object] = []
+    dumps, uuid4 = json.dumps, uuid.uuid4
+
+    def dumps_noted(data: Any, **options: Any) -> str:
+        text = dumps(data, **options)
+        written.append(len(text))
+        return text
+
+    def uuid4_noted() -> uuid.UUID:
+        marks.append(None)
+        return uuid4()
+
+    monkeypatch.setattr(json, "dumps", dumps_noted)
+    monkeypatch.setattr(uuid, "uuid4", uuid4_noted)
+
+    text = write_json({"views": {"items": items}})
+
+    assert max(written) < len(text) / 3
+    # a call that lets go of Python's lock for an instant, at each part, keeps the others waiting
+    assert len(marks) == 1
 
 
 def test_a_study_s_numbers_of_numpy_are_written_as_python_s() -> None:

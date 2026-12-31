@@ -825,6 +825,10 @@ class MainView(View):
     #: the dialog shown while Save or Open takes more than 0.3 s; its Cancel stops the work.
     #: Theirs only: give a task another one (`Task.show_progress`)
     file_progress: ProgressDialogView = attrs.Factory(ProgressDialogView)
+    #: the data checked and the new study it was applied to, within `_checking_once`
+    _checked_studies: Optional[dict[int, tuple[Any, MainView]]] = attrs.field(
+        default=None, init=False, repr=False, eq=False, metadata={OMIT: True}
+    )
     #: what runs Save and Open, apart from the main thread
     _file_work: FileWork = attrs.field(
         factory=FileWork, init=False, repr=False, eq=False, metadata={OMIT: True}
@@ -1093,7 +1097,7 @@ class MainView(View):
         lacks takes its value in a new study (`build_initial_view`).
         """
         # the check's new study gives the fields that the data lacks
-        initial = self._checked_initial(data)
+        initial = self._checked_initial(data, reuses=True)
         # after the check: a saved value that no longer fits drops the study, even if edited
         adapt = _RELOADED_STATE.get()
         if adapt is not None:
@@ -1153,8 +1157,23 @@ class MainView(View):
         """
         self._checked_initial(data)
 
-    def _checked_initial(self, data: Any) -> MainView:
+    @contextlib.contextmanager
+    def _checking_once(self) -> Generator[None]:
+        """Have `load_state_data` take the check that `check_state_data` made in the block.
+
+        To build a new study and fill it takes as long as to load the data.
+        """
+        self._checked_studies = {}
+        try:
+            yield
+        finally:
+            self._checked_studies = None
+
+    def _checked_initial(self, data: Any, *, reuses: bool = False) -> MainView:
         """Check the data as `check_state_data` does: get the new study that it applied it to."""
+        checked = (self._checked_studies or {}).get(id(data)) if reuses else None
+        if checked is not None:
+            return checked[1]
         if not isinstance(data, dict):
             msg = f"it isn't a valid {self.extension} file"
             raise InvalidStateError(msg)
@@ -1167,6 +1186,9 @@ class MainView(View):
             raise InvalidStateError(msg) from error
         finally:
             _left_out.reset(token)
+        if self._checked_studies is not None:
+            # with the data: the id stays its own
+            self._checked_studies[id(data)] = (data, initial)
         return initial
 
     def state_data(self) -> Any:

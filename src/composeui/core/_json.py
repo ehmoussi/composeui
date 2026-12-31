@@ -2,16 +2,20 @@
 
 from __future__ import annotations
 
+import array
 import hashlib
 import itertools
 import json
+import math
 import operator
 import re
 import uuid
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, NamedTuple
+
+from composeui.core._files import go_on
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable, Iterator
+    from collections.abc import Callable, Iterable, Iterator, Sequence
 
 __all__: list[str] = []
 
@@ -63,38 +67,147 @@ class UnsavableStateError(TypeError):
     """The error of a field whose value a study can't hold: its message names the field."""
 
 
-def write_json(data: Any, *, outer: int = 0) -> str:
+def write_json(data: Any, *, outer: int = 0, check: Callable[[], None] = go_on) -> str:
     """Write what a study holds as JSON; raise `UnsavableStateError` for a value it can't hold.
 
     A number of NumPy, such as the `int64` that `argmax` gives, is written as Python's, a set as a
     list (`list_of_set`), and an array of numbers as lists. The error leaves out the first `outer`
-    names that lead to the value, which aren't fields.
+    names that lead to the value, which aren't fields. `check` is called before each part of a
+    large study: what it raises stops the write.
     """
-    texts, arrays = _write_apart(data, outer)
-    pieces = [texts[0]]
-    for array, text in zip(arrays, texts[1:]):
-        pieces.extend(_array_pieces(array))
-        pieces.append(text)
+    pieces: list[str] = []
+    for piece in _write_apart(data, outer, check):
+        if isinstance(piece, str):
+            pieces.append(piece)
+        else:
+            for text in _array_pieces(piece):
+                check()
+                pieces.append(text)
     return "".join(pieces)
 
 
-def digest_json(data: Any) -> str:
+def digest_json(data: Any, *, check: Callable[[], None] = go_on) -> str:
     """Get a digest of what `write_json` writes of `data`.
 
-    From the bytes of its arrays, not from their text, which takes 50 times longer to write.
+    From the bytes of its arrays, and of its long lists of floats, not from their text, which takes
+    50 times longer to write. `check` is called as by `write_json`.
     """
-    texts, arrays = _write_apart(data, 0)
-    digest = hashlib.blake2b(texts[0].encode(), digest_size=16)
-    for array, text in zip(arrays, texts[1:]):
-        digest.update(f"\0{array.dtype.str}{array.shape}\0".encode())
-        digest.update(array.tobytes())
-        digest.update(text.encode())
+    digest = hashlib.blake2b(digest_size=16)
+    for piece in _write_apart(data, 0, check, digests=True):
+        if isinstance(piece, str):
+            digest.update(piece.encode())
+        elif isinstance(piece, array.array):
+            digest.update(piece)
+        else:
+            digest.update(f"\0{piece.dtype.str}{piece.shape}\0".encode())
+            digest.update(piece.tobytes())
     return digest.hexdigest()
 
 
-def _write_apart(data: Any, outer: int) -> tuple[list[str], list[Any]]:
-    """Write `data` as JSON without its arrays of numbers: the texts around them, and the arrays."""
-    mark = uuid.uuid4().hex  # which no text of the app holds
+def _write_apart(
+    data: Any, outer: int, check: Callable[[], None], *, digests: bool = False
+) -> list[Any]:
+    """Write `data` as JSON without its arrays of numbers: the texts around them, and the arrays.
+
+    With `digests`, each part of a long list that holds floats only is an `array.array`.
+    """
+    # which no text of the app holds. Made once: it is a call of the system, which lets go of
+    # Python's lock for an instant. Made for each part, the window's thread never got the lock
+    mark = uuid.uuid4().hex
+    try:
+        try:
+            return _pieces(data, mark, check, digests=digests)
+        except (TypeError, ValueError, RecursionError):
+            # a value that JSON can't hold, or a key of NumPy, which `default` never gets
+            return _pieces(_plain(data), mark, check, digests=digests)
+    except _RefusedValueError as error:
+        path = ".".join(reversed(error.names[: len(error.names) - outer]))
+        msg = f"{path} can't be saved: {error}"
+        raise UnsavableStateError(msg) from error
+    except (ValueError, RecursionError) as error:  # it holds itself, or is nested too deep
+        msg = f"the study can't be saved: {error}"
+        raise UnsavableStateError(msg) from error
+
+
+#: how many values `json.dumps` writes at once, those of the lists and objects inside included.
+#: Python runs no other thread meanwhile: a million numbers at once froze the window for 450 ms
+_VALUES_AT_ONCE = 5_000
+_CONTAINERS = (dict, list, tuple)
+
+
+class _Part(NamedTuple):
+    """Some items of a list, or some pairs of an object, still to write."""
+
+    items: Sequence[Any]
+    is_object: bool
+    #: the lists and the objects that hold them
+    depth: int
+
+
+def _pieces(
+    data: Any, mark: str, check: Callable[[], None], *, digests: bool
+) -> list[str | array.array[float] | Any]:
+    """Get the texts and the arrays that make the JSON of `data`, in their order.
+
+    `mark` stands for an array in the text of what holds it, until then.
+    """
+    pieces: list[Any] = []
+    # a stack, not calls: a tree can be as deep as Python's calls
+    left: list[_Part | str] = [_Part([data], is_object=False, depth=0)]
+    while len(left) > 0:
+        part = left.pop()
+        if isinstance(part, str):
+            pieces.append(part)
+            continue
+        check()
+        items, is_object, depth = part
+        values = [value for _, value in items] if is_object else items
+        if _is_short(values):
+            floats = _floats(items) if digests and not is_object else None
+            if floats is None:
+                pieces.extend(_dumped(dict(items) if is_object else items, mark))
+            else:
+                pieces.extend((f"\0{len(floats)}\0", floats))
+        elif len(items) > 1:
+            size = min(_VALUES_AT_ONCE, (len(items) + 1) // 2)
+            for start in reversed(range(0, len(items), size)):
+                left.extend((_Part(items[start : start + size], is_object, depth), ", "))
+            left.pop()  # no comma before the first
+        else:
+            if depth > MAX_NESTING:  # or it holds itself
+                msg = "it is nested too deep"
+                raise RecursionError(msg)
+            (value,) = values
+            name = json.dumps({items[0][0]: 0})[1:-2] if is_object else ""
+            if isinstance(value, dict):
+                pieces.append(name + "{")
+                left.extend(("}", _Part([*value.items()], is_object=True, depth=depth + 1)))
+            else:
+                pieces.append(name + "[")
+                left.extend(("]", _Part(value, is_object=False, depth=depth + 1)))
+    return pieces
+
+
+def _is_short(values: Sequence[Any]) -> bool:
+    """Tell whether `values`, with all that they hold, are few enough to write at once."""
+    count = len(values)
+    # in C for each level, as far as possible: a table has as many lists as rows
+    while count <= _VALUES_AT_ONCE:
+        kinds = {*map(type, values)}
+        if kinds.isdisjoint(_CONTAINERS):
+            return True
+        held = values
+        if not kinds.issubset(_CONTAINERS):
+            held = [value for value in values if type(value) in _CONTAINERS]
+        count += sum(map(len, held))
+        if count <= _VALUES_AT_ONCE:
+            lists = [value.values() if type(value) is dict else value for value in held]
+            values = [*itertools.chain.from_iterable(lists)]
+    return False
+
+
+def _dumped(items: Any, mark: str) -> list[Any]:
+    """Write a list or an object without its brackets: the texts, and the arrays between them."""
     arrays: list[Any] = []
 
     def savable(value: Any) -> Any:
@@ -103,21 +216,21 @@ def _write_apart(data: Any, outer: int) -> tuple[list[str], list[Any]]:
             return mark
         return _savable(value)
 
-    try:
-        try:
-            text = json.dumps(data, default=savable)
-        except (TypeError, ValueError, RecursionError):
-            # a value that JSON can't hold, or a key of NumPy, which `default` never gets
-            arrays.clear()
-            text = json.dumps(_plain(data), default=savable)
-    except _RefusedValueError as error:
-        path = ".".join(reversed(error.names[: len(error.names) - outer]))
-        msg = f"{path} can't be saved: {error}"
-        raise UnsavableStateError(msg) from error
-    except (ValueError, RecursionError) as error:  # it holds itself, or is nested too deep
-        msg = f"the study can't be saved: {error}"
-        raise UnsavableStateError(msg) from error
-    return text.split(f'"{mark}"'), arrays
+    first, *texts = json.dumps(items, default=savable)[1:-1].split(f'"{mark}"')
+    return [first, *itertools.chain.from_iterable(zip(arrays, texts))]
+
+
+def _floats(items: Sequence[Any]) -> array.array[float] | None:
+    """Get the items as an array if they all are floats, NumPy's too; else None."""
+    kinds = {*map(type, items)}
+    if kinds != {float}:
+        if not all(kind is float or is_numpy_number_type(kind) for kind in kinds):
+            return None
+        items = [value if type(value) is float else plain_number(value) for value in items]
+        if {*map(type, items)} != {float}:
+            return None
+    # the text of each NaN is the same, not its bytes
+    return None if math.isnan(sum(items)) else array.array("d", items)
 
 
 #: how many numbers `_array_pieces` writes at once. Python runs no other thread meanwhile: a
