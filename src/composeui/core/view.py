@@ -147,6 +147,7 @@ from composeui.core._views.dialogs import (
     DialogView,
     FormDialogView,
     OkCancelDialogView,
+    ProgressDialogView,
     TypedFormDialogView,
 )
 from composeui.core._views.files import (
@@ -475,6 +476,7 @@ __all__ = [
     "PolygonShape",
     "PolylineShape",
     "ProgressBarView",
+    "ProgressDialogView",
     "RadioGroupMixin",
     "RadioGroupView",
     "RangeSliderMixin",

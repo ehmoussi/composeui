@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import threading
 from typing import TYPE_CHECKING
 
 import pytest
@@ -14,6 +15,7 @@ from composeui.core.view import (
     LabelView,
     MainView,
     PageWidth,
+    ProgressDialogView,
     VerticalView,
     child,
     define_view,
@@ -28,6 +30,7 @@ from tests.settingsdialog import NO_FOLDER, SettingsMainView
 from tests.studydialog import StudyDialogMainView
 
 if TYPE_CHECKING:
+    from composeui.core.jobs import Job
     from composeui.core.view import DialogView
     from tests.contracts.driver import Driver
 
@@ -510,6 +513,77 @@ async def test_escape_keeps_the_work_to_restore_for_later(driver: Driver) -> Non
         await driver.press_escape(question)
         assert driver.shown_dialog(question) is None
         assert answers == ["later"]  # not discarded: the work isn't lost
+
+
+@define_view
+class _ImportMainView(MainView):
+    name: InputView = child(InputView)
+    importing: ProgressDialogView = child(
+        ProgressDialogView, title="Import", text="Reading measures.csv"
+    )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("by_key", [False, True])
+async def test_a_long_run_shows_its_dialog_until_it_is_over_and_cancel_asks_it_to_stop(
+    driver: Driver, *, by_key: bool
+) -> None:
+    view = _ImportMainView()
+    dialog = view.importing
+    release = threading.Event()
+
+    def read(job: Job[None, int]) -> None:
+        job.report_progress(40)
+        assert release.wait(10)  # it goes on after Cancel, until the test lets it notice
+
+    task = view.jobs.task(read)
+    task.show_progress(dialog, delay=0)
+    try:
+        async with driver.open(view):
+            async with driver.by_code():
+                task.start()
+            await driver.wait_until(lambda: dialog.is_visible and dialog.content.maximum == 100)
+            # on Textual, a dialog opened by itself mounts its buttons a moment later
+            await driver.wait_until(lambda: driver.dialog_buttons(dialog) == ["Cancel"])
+            assert driver.shown_dialog(dialog) == ("Import", "Reading measures.csv")
+            assert dialog.content.value == 40
+
+            await driver.press_enter(dialog)  # typed for a field, as the dialog opened by itself
+            assert not task.is_canceled
+
+            if by_key:
+                await driver.press_escape(dialog)
+            else:
+                await driver.click_answer(dialog, "Cancel")
+            assert task.is_canceled
+            assert driver.shown_dialog(dialog) is not None
+            assert driver.dialog_buttons(dialog) == ["Cancel (off)"]
+
+            async with driver.by_code():
+                release.set()
+            await driver.wait_until(lambda: not task.is_running)
+            assert driver.shown_dialog(dialog) is None
+    finally:
+        release.set()
+
+
+@pytest.mark.asyncio
+async def test_the_cancel_of_a_progress_dialog_works_at_each_opening(driver: Driver) -> None:
+    view = _ImportMainView()
+    dialog = view.importing
+    answers = _answers(dialog)
+    async with driver.open(view):
+        for count in (1, 2):
+            async with driver.by_code():
+                dialog.open()
+            await driver.press_enter(dialog)  # the focus isn't left on Cancel, pressed before
+            assert len(answers) == count - 1
+            await driver.click_answer(dialog, "Cancel")
+            assert answers == ["rejected"] * count
+            assert dialog.is_visible  # until the app's work is over
+            async with driver.by_code():
+                dialog.forget()
+            assert driver.shown_dialog(dialog) is None
 
 
 @pytest.mark.asyncio

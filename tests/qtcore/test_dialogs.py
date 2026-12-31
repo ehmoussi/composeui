@@ -2,17 +2,19 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Optional
 
 from qtpy.QtCore import Qt
 from qtpy.QtWidgets import (
     QApplication,
     QMessageBox,
+    QWidget,
 )
 
 from composeui.core.registry import RendererType
 from composeui.core.view import (
     DialogKind,
+    ProgressDialogView,
 )
 from composeui.qtcore.widgets.qformdialog import QFormDialog
 from composeui.qtcore.widgets.qwindowrelease import release_when_hidden
@@ -133,3 +135,22 @@ def test_a_dialog_shown_again_at_once_keeps_its_native_window(qtbot: QtBot) -> N
     QApplication.processEvents()  # the release the hide queued
 
     assert dialog.testAttribute(Qt.WidgetAttribute.WA_WState_Created)
+
+
+def test_a_progress_dialog_opens_without_the_focus_on_cancel_which_the_last_opening_had(
+    qtbot: QtBot,
+) -> None:
+    """It opens by itself: a space or Enter typed at that moment isn't an answer."""
+    view = ProgressDialogView()
+    view.render(RendererType.QT)
+    dialog = _widget(view)
+    assert isinstance(dialog, QFormDialog)
+    qtbot.addWidget(dialog)
+    for _ in range(2):
+        view.open()
+        for key in (Qt.Key.Key_Space, Qt.Key.Key_Return):
+            focused: Optional[QWidget] = dialog.focusWidget()
+            qtbot.keyClick(dialog if focused is None else focused, key)
+            assert view.cancel.is_enabled  # not asked to stop
+        _widget(view.cancel).setFocus()
+        view.forget()

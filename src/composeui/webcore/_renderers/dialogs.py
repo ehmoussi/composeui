@@ -318,12 +318,18 @@ class WebBlankDialogRenderer(WebDialogRenderer):
         return Html(
             '<dialog {root_attributes} class="modal" data-dialog'
             '{labelledby}{describedby}{cancel} hx-swap="none">'
-            '<div class="modal-box flex flex-col gap-4{box_width}">'
+            '<div class="modal-box flex flex-col gap-4{box_width}"{box_attributes}>'
             "{title}{text}{form_html}{log_html}"
             "{actions}</div></dialog>"
         ).format(
             root_attributes=self._root_attributes(oob=oob),
             box_width=_box_width(view.width),
+            # its box takes the focus, not a button: the user may be typing
+            box_attributes=(
+                Markup(' tabindex="-1" autofocus')
+                if view._opens_by_itself  # noqa: SLF001 (its own choice, for renderers)
+                else ""
+            ),
             labelledby=labelledby,
             describedby=describedby,
             cancel=cancel,

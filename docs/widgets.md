@@ -34,7 +34,7 @@ These pages show how to use each widget:
 - [Tabs, panes, and a list of views](widgets/tabs-and-panes.md): views that share a page
 - [Menus and toolbars](widgets/menus-and-toolbars.md): menus, a button with a menu, toolbars, and a
   ribbon
-- [Dialogs](widgets/dialogs.md): form, content and blank dialogs, their width on the web,
+- [Dialogs](widgets/dialogs.md): form, content, blank and progress dialogs, their width on the web,
   their buttons, and replacing a file
 
 [Forms](user-guide/forms.md) lists every field of a form, and explains how to check them.

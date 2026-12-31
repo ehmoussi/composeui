@@ -46,7 +46,14 @@ if TYPE_CHECKING:
     from composeui.core.model import Model
     from composeui.core.renderer import Renderer, RendererContainer
     from composeui.core.services import RunningServices
-    from composeui.core.view import ActionView, ButtonView, LabelView, MainView, View
+    from composeui.core.view import (
+        ActionView,
+        ButtonView,
+        LabelView,
+        MainView,
+        ProgressDialogView,
+        View,
+    )
 
 __all__ = [
     "CalledInJobError",
@@ -578,6 +585,8 @@ class Task(Generic[R, P, ProgressT]):
         # set the views of `disables`, `cancel_with` and `show_state`: New and Open set the
         # fields to the study's (`View._leave_to_task`), then `Jobs._set_views` calls these
         self._setters: list[Callable[[], None]] = []
+        #: what `show_progress` made, for each dialog
+        self._openers: list[_ProgressOpener] = []
         # whether the views of `show_state` are visible as the study opened saved them, until
         # the next run: the study may hold the result that they show
         self._is_shown_as_saved = False
@@ -819,6 +828,22 @@ class Task(Generic[R, P, ProgressT]):
         # as a reactive method of `status`: the task's state is its input
         follow(status, "show_state", show_state)
 
+    def show_progress(
+        self, dialog: ProgressDialogView, *, delay: float = 0.3, maximum: int = 100
+    ) -> None:
+        """Open `dialog` while this task runs, from now on, e.g. an import the user waits for.
+
+        The app can't be used meanwhile. The dialog opens once a run has taken `delay` seconds,
+        so that a short run shows nothing, and closes with the run. Its Cancel asks the run to
+        stop, as `cancel` does. Its bar only shows that the run goes on, until the run reports
+        an `int` (`Job.report_progress`): the steps done, out of `maximum`. Tasks can share a
+        dialog: it stays open until none of them runs, and its Cancel asks each to stop.
+        """
+        dialog.rejected.connect(self.cancel)
+        opener = _ProgressOpener(self, dialog, delay, maximum)
+        self._openers.append(opener)
+        self.changed.connect(opener.update, now=True)
+
     def _set_views(self) -> None:
         """Set the views of `disables`, `cancel_with` and `show_state` for this task's state."""
         for set_views in self._setters:
@@ -928,6 +953,93 @@ class Task(Generic[R, P, ProgressT]):
         self._schedule_next(failed=True)
         self.changed.emit()
         self.failed.emit(error)
+
+
+class _ProgressOpener:
+    """What opens and closes the dialog of `Task.show_progress`, as its task's runs go."""
+
+    def __init__(
+        self, task: Task[Any, ..., Any], dialog: ProgressDialogView, delay: float, maximum: int
+    ) -> None:
+        # weak: the task holds this, by its `changed`
+        self._task = weakref.ref(task)
+        self._dialog = dialog
+        self._delay = delay
+        self._maximum = maximum
+        #: the opening in the timer, while a run hasn't taken `delay` seconds yet
+        self._due: _Due | None = None
+        #: changed each time an opening is scheduled or forgotten: one that the timer had
+        #: already posted then sees it isn't the current one any more
+        self._generation = 0
+
+    def update(self) -> None:
+        """Show the task's state: called at each change of it."""
+        task, dialog = self._task(), self._dialog
+        assert task is not None  # its own signal calls this
+        if not task.is_running:
+            self.close()
+            return
+        dialog._runs.add(self._can_cancel)  # noqa: SLF001 (the dialog's runs, which only this keeps)
+        progress = task.progress
+        has_steps = isinstance(progress, int)
+        dialog.content.value = progress if isinstance(progress, int) else 0
+        dialog.content.maximum = self._maximum if has_steps else None
+        if dialog.is_visible:
+            self._show_cancel()  # a newer run can have replaced the one canceled
+        elif self._due is None:
+            jobs = task._bound_jobs()  # noqa: SLF001 (shared task lifecycle)
+            self._due = _TIMER.schedule(
+                time.monotonic() + self._delay,
+                functools.partial(
+                    _post_opening, weakref.ref(jobs), weakref.ref(self), self._generation
+                ),
+            )
+
+    def close(self) -> None:
+        """Close the dialog with the run, unless another task's still needs it."""
+        self._forget_opening()
+        runs = self._dialog._runs  # noqa: SLF001 (the dialog's runs, which only this keeps)
+        runs.discard(self._can_cancel)
+        if len(runs) == 0:
+            self._dialog.forget()
+
+    def _forget_opening(self) -> None:
+        self._generation += 1
+        if self._due is not None:
+            _TIMER.unschedule(self._due)
+            self._due = None
+
+    def open_due(self, generation: int) -> None:
+        """Open the dialog, on the main thread, unless its run ended meanwhile."""
+        task = self._task()
+        if generation != self._generation or task is None:
+            return
+        self._due = None
+        self._dialog.open()
+        self._show_cancel()
+
+    def _show_cancel(self) -> None:
+        """Enable Cancel while a run of the dialog can still be asked to stop."""
+        self._dialog.cancel.is_enabled = any(
+            can_cancel()
+            for can_cancel in self._dialog._runs  # noqa: SLF001 (the dialog's runs, which only this keeps)
+        )
+
+    def _can_cancel(self) -> bool:
+        task = self._task()
+        return task is not None and not task.is_canceled
+
+
+def _post_opening(
+    jobs: weakref.ReferenceType[Jobs],
+    opener: weakref.ReferenceType[_ProgressOpener],
+    generation: int,
+) -> None:
+    """Have the main thread open the dialog of `opener`, if its jobs and it are still there."""
+    owner, due = jobs(), opener()
+    # a main view freed while its task ran: no test can see that nothing then happens
+    if owner is not None and due is not None:  # pragma: no branch
+        owner._post(functools.partial(due.open_due, generation))  # noqa: SLF001 (the task's own timer)
 
 
 class JobSlots:
@@ -1619,6 +1731,8 @@ class Jobs:
         task._reset()  # noqa: SLF001 (shared task lifecycle)
         task._jobs = None  # noqa: SLF001 (shared task lifecycle)
         self._tasks.pop(id(task), None)
+        for opener in task._openers:  # noqa: SLF001 (shared task lifecycle)
+            opener.close()  # the dialog can be the main view's, which stays
         if job is not None:  # a task's run is running until its outcome resets it
             self._forget(job)
             if not self.is_running:

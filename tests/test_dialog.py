@@ -19,6 +19,7 @@ from composeui.core.view import (
     LabelView,
     LogType,
     MainView,
+    ProgressDialogView,
     child,
     define_view,
 )
@@ -434,3 +435,22 @@ def test_a_form_dialog_s_buttons_wait_for_its_form_s_checks_and_its_own(
     assert dialog.log_view.is_visible is (dialog_message is not None)  # the form shows its own
     dialog.accept()
     assert dialog.is_visible is not passes
+
+
+def test_a_progress_dialog_asks_its_work_to_stop_once_and_only_its_work_closes_it() -> None:
+    dialog = ProgressDialogView()
+    asked: list[str] = []
+    dialog.rejected.connect(lambda: asked.append("rejected"))
+    dialog.ask(lambda: asked.append("accept"), lambda: asked.append("stop"))
+
+    dialog.accept()
+    dialog.reject()
+    dialog.dismiss()  # Escape, after Cancel
+
+    assert asked == ["stop", "rejected"]
+    assert dialog.is_visible
+    dialog.open()  # open already: the work was asked to stop
+    assert not dialog.cancel.is_enabled
+    dialog.forget()
+    dialog.open()
+    assert dialog.cancel.is_enabled

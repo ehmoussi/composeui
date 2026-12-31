@@ -497,6 +497,10 @@ class Dialogs(Family):
     def blank_dialog_view(self) -> cui.BlankDialogView[cui.LabelView]:
         return PlanDialog(title="Floor plan", content=cui.LabelView(text="Ground floor: 12 rooms"))
 
+    def progress_dialog_view(self) -> cui.ProgressDialogView:
+        bar = cui.ProgressBarView(value=40)
+        return cui.ProgressDialogView(title="Import", text="Reading rooms.csv", content=bar)
+
     def color_scale_dialog(self) -> cui.ColorScaleDialog:
         return cui.ColorScaleDialog()
 
