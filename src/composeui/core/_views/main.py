@@ -6,8 +6,7 @@ import contextlib
 import contextvars
 import datetime
 import functools
-import hashlib
-import json
+import inspect
 import mimetypes
 import re
 import subprocess
@@ -28,12 +27,19 @@ from typing import (
 )
 
 import attrs
+from cattrs.fns import identity
 from cattrs.gen import make_dict_unstructure_fn
 from cattrs.gen import override as attribute_override
 from typing_extensions import override
 
 from composeui.core._files import partial_path
-from composeui.core._json import read_json
+from composeui.core._json import (
+    UnsavableStateError,
+    digest_json,
+    is_numpy_number_type,
+    read_json,
+    write_json,
+)
 from composeui.core._views import base
 from composeui.core._views.actions import FileMenu, LanguageMenu, ThemeMenu
 from composeui.core._views.address import ViewsAddress
@@ -123,6 +129,8 @@ if TYPE_CHECKING:
 STATE_FORMAT = 1
 #: `MainView._saved_study` of a study changed whatever it holds: no study has its mark
 _UNSAVED_STUDY = ("", -1)
+#: the mark of a study with a field that holds a value that no file can: no saved study has it
+_UNSAVABLE_STUDY = ("", -2)
 #: the text of the web's Log out entry (`MainView.on_log_out`), which the renderer shows
 LOG_OUT_TEXT = T("Log out")
 
@@ -251,6 +259,7 @@ def _unstructure_hook_of(cls: type[AttrsInstance]) -> Callable[[Any], dict[str, 
         for f in attrs.fields(view_cls)
         if not _is_state_field(view_cls, f) or (not f.init and _is_view_type(f.type))
     }
+    _warn_of_unsavable_fields(view_cls)
     unstructure_fields = make_dict_unstructure_fn(
         cls,
         CONVERTER,
@@ -297,6 +306,77 @@ def _unstructure_hook_of(cls: type[AttrsInstance]) -> Callable[[Any], dict[str, 
         return data
 
     return unstructure_choices
+
+
+#: the warnings that `_warn_once` logged
+_WARNED: set[str] = set()
+
+
+def _warn_once(message: str) -> None:
+    """Warn the app's developer: once, not for each session of the web."""
+    if message not in _WARNED:
+        _WARNED.add(message)
+        base.LOGGER.warning(message)
+
+
+def _unsavable_type(tp: Any) -> Optional[type]:
+    """Find in the type of a field a class whose objects a study can't hold; None without one.
+
+    A type that says nothing of what the field holds, such as `Any` or a base class with
+    abstract methods, has none.
+    """
+    origin = get_origin(tp)
+    if origin is Callable or origin is type:
+        return cast("type", origin)
+    if origin is not None:
+        if attrs.has(origin):  # a view's or a record's own hook reads its fields
+            return None
+        # e.g. an array's: of numbers, or of dates
+        found = (_unsavable_type(arg) for arg in (origin, *get_args(tp)))
+        return next((each for each in found if each is not None), None)
+    is_plain = (
+        not isinstance(tp, type)
+        or tp is object
+        # a `NamedTuple` or a `TypedDict` too
+        or issubclass(tp, (str, int, float, type(None), tuple, list, dict))
+        or attrs.has(tp)
+        or inspect.isabstract(tp)
+        or getattr(tp, "_is_protocol", False)
+        or is_numpy_number_type(tp)
+        or (tp.__module__ == "numpy" and tp.__name__ == "dtype")
+    )
+    if is_plain or CONVERTER.get_unstructure_hook(tp) is not identity:
+        return None
+    return cast("type", tp)
+
+
+def _warn_of_unsavable_fields(view_cls: type[AttrsInstance]) -> None:
+    """Warn of each study field of `view_cls` whose type names what a study can't hold."""
+    for f in attrs.fields(view_cls):
+        held = _unsavable_type(f.type) if _is_state_field(view_cls, f) else None
+        if held is not None:
+            _warn_once(
+                f"{view_cls.__name__}.{f.name} can hold a {held.__name__}, which a study can't:"
+                " Save then fails. Give the field another type, or tag it with `OMIT`."
+            )
+
+
+def _unsavable_field(view: View) -> Optional[str]:
+    """Find the field under `view` whose value can't be unstructured; None if each one can."""
+    for field in attrs.fields(cast("type[AttrsInstance]", type(view))):
+        if not _is_state_field(type(view), field):
+            continue
+        value = getattr(view, field.name)
+        if isinstance(value, View):
+            inner = _unsavable_field(value)
+            if inner is not None:
+                return f"{field.name}.{inner}"
+        else:
+            try:
+                CONVERTER.unstructure(value, unstructure_as=field.type)
+            except Exception:  # noqa: BLE001 (the study's own failure is the one told)
+                return str(field.name)
+    return None
 
 
 #: what a `RecordTableView`'s records and columns set, which loading leaves to them
@@ -939,7 +1019,7 @@ class MainView(View):
         return {
             "composeui": {"format": STATE_FORMAT},
             "app": {"version": self.state_version},
-            "views": self.state_data(),
+            "views": self._savable_state(),
         }
 
     def state_data_from_file(self, data: Any) -> Any:
@@ -1103,11 +1183,15 @@ class MainView(View):
         self.jobs._set_views()  # noqa: SLF001
 
     def save_state(self, filepath: Path) -> None:
-        """Save the current state into a json file, with its versions (`file_data`)."""
+        """Save the current state into a json file, with its versions (`file_data`).
+
+        Raises a `TypeError` that names the field whose value a study can't hold: the file stays
+        as it was.
+        """
         path = filepath.resolve()
         with partial_path(path) as partial:
             with partial.open("w") as f:
-                json.dump(self.file_data(), f)
+                f.write(write_json(self.file_data(), outer=1))
             _publish(partial, path)
         self.state_filepath = filepath
 
@@ -1117,9 +1201,13 @@ class MainView(View):
         It compares what Save would write: the views' state and the model's data (see
         `Model.data_version`). A change undone is no change; nor is UI text, a dialog but for
         the choices of a `ColorScaleDialog`, the status bar's message and zones, a notification,
-        or the study's file name.
+        or the study's file name. A study that can't be saved, as a field holds a value that JSON
+        can't, counts as changed.
         """
-        return self._saved_study is not None and self._saved_study != self._study_mark()
+        if self._saved_study is None:
+            return False
+        mark = self._mark_to_lose()
+        return mark == _UNSAVABLE_STUDY or mark != self._saved_study
 
     def _remember_study_file(self, path: Path) -> None:
         """Remember the study file `path`, as opened or saved now: its modification time.
@@ -1214,7 +1302,11 @@ class MainView(View):
         gave its result (`starting_study`).
         """
         is_start = self._saved_study is None
-        self._saved_study = self._study_mark()
+        try:
+            self._saved_study = self._study_mark()
+        except UnsavableStateError as error:  # the app works all the same, but for Save
+            _warn_once(f"The study of {type(self).__name__} can't be saved: {error}")
+            self._saved_study = _UNSAVABLE_STUDY
         address = self._views_address()
         if is_start:  # the app's own code may have navigated before, and set the views since
             address.take_start()
@@ -1268,16 +1360,34 @@ class MainView(View):
         """Get the study's mark: its views' digest and its data's version."""
         return self._views_digest(), self._data_version()
 
+    def _savable_state(self) -> Any:
+        """Get `state_data`; raise `UnsavableStateError` for a value that it can't write.
+
+        E.g. a date of NumPy in a field of a `datetime.date`.
+        """
+        try:
+            return self.state_data()
+        except Exception as error:
+            msg = f"{_unsavable_field(self) or 'the study'} can't be saved: {error}"
+            raise UnsavableStateError(msg) from error
+
+    def _mark_to_lose(self) -> tuple[str, int]:
+        """Get the study's mark, also of one that can't be saved: the user is asked all the same."""
+        try:
+            return self._study_mark()
+        except UnsavableStateError:  # Save logs which field
+            return _UNSAVABLE_STUDY
+
     def _views_digest(self) -> str:
         """Get the digest of the views' state, without what a task made of them."""
         token = _IS_DIGESTING.set(True)
         try:
-            views = dict(self.state_data())
+            views = dict(self._savable_state())
         finally:
             _IS_DIGESTING.reset(token)
         # the name of the user's file, which the web's Save keeps apart from what it writes
         views.pop("state_filepath", None)
-        return hashlib.blake2b(json.dumps(views).encode(), digest_size=16).hexdigest()
+        return digest_json(views)
 
     def _data_version(self) -> int:
         """Get the `Model.data_version` of the app's model, 0 without one."""
@@ -1529,7 +1639,9 @@ class MainView(View):
         loses_changes = self._loses_changes()
         if loses_changes and discarded is not None:
             has_ended = any(job not in running.values() for job in asked)
-            loses_changes = has_ended and self._study_mark() != discarded
+            mark = self._mark_to_lose()
+            # the mark of a study that can't be saved is the same whatever it holds
+            loses_changes = has_ended and (mark == _UNSAVABLE_STUDY or mark != discarded)
         # one question at a time: one still open is about other work
         if not loses_run:
             self.stop_run.forget()
@@ -1543,7 +1655,7 @@ class MainView(View):
             proceed,
             stopped=(*stopped, *running),
             asked=tuple(running.values()) if loses_run else (),
-            discarded=self._study_mark() if loses_changes else discarded,
+            discarded=self._mark_to_lose() if loses_changes else discarded,
         )
         if loses_run:
             self.stop_run.ask_stop(ask_again, loses_changes=loses_changes)

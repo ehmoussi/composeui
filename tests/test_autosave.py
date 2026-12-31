@@ -16,7 +16,7 @@ import threading
 import time
 import types
 from pathlib import Path
-from typing import TYPE_CHECKING, ClassVar, Optional
+from typing import TYPE_CHECKING, Any, ClassVar, Optional, cast
 
 import attrs
 import pytest
@@ -39,7 +39,7 @@ from composeui.core.sqlitemodel import (
     per_session,
     table,
 )
-from composeui.core.study import open_study, save_study
+from composeui.core.study import UNSAVABLE_MESSAGE, open_study, save_study
 from composeui.core.view import InputView, MainView, RadioGroupView, define_view
 
 if TYPE_CHECKING:
@@ -1349,3 +1349,53 @@ def test_a_desktop_app_ended_by_a_crash_opens_its_unsaved_work_at_the_next_start
     (app_folder,) = autosaves.iterdir()  # the script's, named after its file
     assert app_folder.name.startswith("NotesMainView-")
     assert [path for path in app_folder.iterdir() if path.is_dir()] == []  # a clean close
+
+
+def test_a_study_that_can_t_be_saved_is_told_once_and_the_autosave_goes_on(
+    apps: Callable[[], _AutosavingApplication], caplog: pytest.LogCaptureFixture
+) -> None:
+    app = apps()
+    told: list[str] = []
+    app.main_view.note.text = cast("Any", b"a")
+    for _ in range(2):
+        _tick(app.main_view)
+        told.append(app.main_view.notification.message)
+        app.main_view.notification.message = ""
+    assert told[0] == UNSAVABLE_MESSAGE
+    assert told[1] == ""
+    assert caplog.text.count("note.text can't be saved") == 1
+
+    app.main_view.note.text = "kept"
+    _tick(app.main_view)
+    assert len(list(_folder_of(app.main_view).glob("views-*"))) == 1
+
+    app.main_view.note.text = cast("Any", b"b")
+    _tick(app.main_view)  # told again: the study was savable since
+    assert app.main_view.notification.message == UNSAVABLE_MESSAGE
+
+
+def test_a_number_of_numpy_is_autosaved_and_saved_with_the_model_s_data(
+    apps: Callable[[], _AutosavingApplication], tmp_path: Path
+) -> None:
+    np = pytest.importorskip("numpy")
+    first = apps()
+    first.main_view.note.text = np.int64(3)
+    save_study(first.main_view, first.model, tmp_path / "study.notes")
+    opened = apps()
+    open_study(opened.main_view, opened.model, tmp_path / "study.notes")
+    assert opened.main_view.note.text == "3"
+
+    first.main_view.note.text = np.int64(4)
+    _tick(first.main_view)
+    _crash(first)
+    assert apps().main_view.note.text == "4"
+
+
+def test_a_study_with_a_model_s_data_names_the_field_that_can_t_be_saved(
+    apps: Callable[[], _AutosavingApplication], tmp_path: Path
+) -> None:
+    app = apps()
+    app.main_view.note.text = cast("Any", b"a")
+    with pytest.raises(TypeError, match=r"^note\.text can't be saved"):
+        save_study(app.main_view, app.model, tmp_path / "study.notes")
+    assert not (tmp_path / "study.notes").exists()

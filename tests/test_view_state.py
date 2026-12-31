@@ -12,7 +12,7 @@ import logging
 import math
 import os
 from pathlib import Path
-from typing import IO, TYPE_CHECKING, Any, ClassVar, Optional, Union, cast
+from typing import TYPE_CHECKING, Any, ClassVar, Optional, Union, cast
 
 import attrs
 import pytest
@@ -276,31 +276,25 @@ def test_a_study_saves_no_layout_of_the_choices() -> None:
     assert data["hours"]["selected"] == ["1"]  # the choice is saved
 
 
-@pytest.mark.parametrize("failure", ["serialize", "write"])
 def test_a_failed_save_keeps_the_previous_file_and_a_retry_works(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, failure: str
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     filepath = tmp_path / "study.json"
     view = MainView()
     view.save_state(filepath)
     view.save_state(filepath)  # the file now names itself, as each next save does
     previous = filepath.read_bytes()
-    real_dump = json.dump
 
-    def failing(_data: Any, file: IO[str]) -> None:
-        if failure == "write":
-            file.write('{"partial": ')
-            raise OSError(errno.ENOSPC, "No space left on device")
-        msg = "not serializable"
-        raise TypeError(msg)
+    def failing(*_args: object) -> None:
+        raise OSError(errno.ENOSPC, "No space left on device")
 
-    monkeypatch.setattr("composeui.core._views.main.json.dump", failing)
-    with pytest.raises((OSError, TypeError)):
-        view.save_state(filepath)
+    with monkeypatch.context() as failed:
+        failed.setattr("composeui.core._views.main._publish", failing)
+        with pytest.raises(OSError, match="No space left"):
+            view.save_state(filepath)
     assert filepath.read_bytes() == previous
     assert [file.name for file in tmp_path.iterdir()] == ["study.json"]
 
-    monkeypatch.setattr("composeui.core._views.main.json.dump", real_dump)
     view.save_state(filepath)
     assert filepath.read_bytes() == previous
 

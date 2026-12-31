@@ -12,7 +12,8 @@ import sys
 import threading
 import time
 import types
-from typing import TYPE_CHECKING, Any, Optional, Protocol
+from html import unescape
+from typing import TYPE_CHECKING, Any, Optional, Protocol, cast
 from unittest import mock
 
 import pytest
@@ -35,10 +36,11 @@ from hypothesis.stateful import (
 )
 from starlette.testclient import TestClient
 
-from composeui.core._views.base import made_signals
+from composeui.core._views.base import made_signals, set_references
 from composeui.core.application import WebSettings
 from composeui.core.model import Model
 from composeui.core.sqlitemodel import DatabaseModel, SqliteDatabase, SqliteTable, shared, table
+from composeui.core.study import UNSAVABLE_MESSAGE
 from composeui.core.view import (
     ConsoleView,
     DialogView,
@@ -2875,3 +2877,17 @@ def test_with_a_session_per_tab_an_idle_session_wakes_at_its_tab_s_address() -> 
     assert 'value="Bob"' in woken.text
     assert f'data-session-tab="{tab}"' in woken.text  # its requests still name it
     assert len(app.session_views) == 2  # built again, and opened
+
+
+def test_save_tells_the_user_simply_and_the_log_which_field_can_t_be_saved(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    main_view = HelloMainView()
+    set_references(main_view, main_view, None)  # as an application does
+    session = WebSession(main_view)
+    main_view.form.name.text = cast("Any", b"Ada")  # which no study holds
+    assert session.save(_widget_id(main_view.file_menu.save.renderer)) is None
+    told = session.poll_jobs().body
+    assert UNSAVABLE_MESSAGE in unescape(told)
+    assert "form.name.text can't be saved: bytes isn't" in caplog.text
+    session.close()

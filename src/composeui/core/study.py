@@ -7,7 +7,6 @@ state (`views.json`) and the model's file, so the two are never saved or opened 
 
 from __future__ import annotations
 
-import json
 import tempfile
 import zipfile
 import zlib
@@ -17,10 +16,11 @@ from pathlib import Path
 from typing import IO, TYPE_CHECKING, Any, Optional
 
 from composeui.core._files import partial_path, scratch_directory
-from composeui.core._json import read_json
+from composeui.core._json import read_json, write_json
 from composeui.core._turns import EndlessWaitError
 from composeui.core.jobs import starting_study
 from composeui.core.model import InvalidStateError
+from composeui.core.translation import T
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -41,6 +41,11 @@ _COMPRESSIONS = frozenset({zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED})
 #: a member's flags that `zipfile` won't read: encrypted, without a password, and patched
 #: data or strong encryption, which raise `NotImplementedError`
 _UNREADABLE_FLAGS = 0x1 | 0x20 | 0x40
+
+#: what Save and the autosave show of an `UnsavableStateError`, whose field the app's log names
+UNSAVABLE_MESSAGE = T(
+    "The study can't be saved: the app has a problem that its developer must fix."
+)
 
 
 #: the paths of the studies opened in `noting_opened`, else None
@@ -97,7 +102,11 @@ def _new_data(main_view: MainView, model: Model) -> None:
 
 
 def save_study(main_view: MainView, model: Model | None, path: Path) -> None:
-    """Save the views' state and the model's data into the file `path`."""
+    """Save the views' state and the model's data into the file `path`.
+
+    Raises a `TypeError` that names the field whose value a study can't hold: the file stays as it
+    was.
+    """
     if model is None or model.data_name is None:
         main_view.save_state(path)
         main_view._remember_study_file(path)  # noqa: SLF001 (the main view's study, which only the core and backends keep)
@@ -109,7 +118,7 @@ def save_study(main_view: MainView, model: Model | None, path: Path) -> None:
             data_path = Path(directory, model.data_name)
             model.save_data(data_path)
             with zipfile.ZipFile(partial, "w", zipfile.ZIP_DEFLATED) as archive:
-                archive.writestr(VIEWS_NAME, json.dumps(main_view.file_data()))
+                archive.writestr(VIEWS_NAME, write_json(main_view.file_data(), outer=1))
                 archive.write(data_path, model.data_name)
         partial.replace(path)
     main_view.state_filepath = path

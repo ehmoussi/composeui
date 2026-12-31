@@ -339,23 +339,25 @@ See https://ehmoussi.github.io/composeui/user-guide/building-views.html#structur
   the user saves: `functools.partial(write, data=...)`.
   See https://ehmoussi.github.io/composeui/widgets/dialogs.html#replacing-a-file
 - **Keep the state saveable.** `MainView.save_state` writes the views' fields with `cattrs`, which
-  handles `datetime.date` and `datetime.datetime` as ISO 8601 text. A new field must be
-  serializable, or carry the `OMIT` metadata. The app's setup, such as a shortcut or a number
-  field's `decimals`, carries `OMIT`. Text that the code sets, not the user, carries `UI_TEXT`, and
-  so does what the app shows now, such as a progress bar: Open keeps it and New sets it back. Add
-  `SESSION` for a reload and an idle web session to keep it. Where the user is, such as a tab shown,
-  carries `SESSION` with `OMIT`: a reload and an idle web session keep it, a study doesn't. A field
-  that a subclass declares again keeps the tags, checks and place of its base's field. A new or
-  removed field needs no new version. To rename or move a field, raise the main view's
-  `state_version`, and upgrade an older study in `migrate_state`. Older versions of the app then
-  refuse the new studies. Open leaves out a saved value that the views no longer take, such as a
-  choice no longer offered, and warns the user in the notification bar. A load sets the fields
-  without emitting their signals: connect `MainView.loaded`, emitted as the app starts and after New
-  and Open, to give again what a study does not hold, such as a large table's source. A reload and a
-  woken web session set what the app showed (`SESSION` with `UI_TEXT`) before `loaded`, and where
-  the user is (`SESSION` with `OMIT`) after it, then emit `MainView.session_restored`: give there
-  what depends on the user's place. To act after the user saved the study, connect
-  `MainView.saved`, not `file_menu.save.triggered`, which also comes when nothing is saved. See
+  handles `datetime.date` and `datetime.datetime` as ISO 8601 text, and NumPy's numbers and arrays
+  of numbers. A `set` is saved as a list. A new field must be serializable, or carry the `OMIT`
+  metadata: the app logs a warning as it starts for a field whose type a study can't hold. The app's
+  setup, such as a shortcut or a number field's `decimals`, carries `OMIT`. Text that the code sets,
+  not the user, carries `UI_TEXT`, and so does what the app shows now, such as a progress bar: Open
+  keeps it and New sets it back. Add `SESSION` for a reload and an idle web session to keep it.
+  Where the user is, such as a tab shown, carries `SESSION` with `OMIT`: a reload and an idle web
+  session keep it, a study doesn't. A field that a subclass declares again keeps the tags, checks
+  and place of its base's field. A new or removed field needs no new version. To rename or move a
+  field, raise the main view's `state_version`, and upgrade an older study in `migrate_state`. Older
+  versions of the app then refuse the new studies. Open leaves out a saved value that the views no
+  longer take, such as a choice no longer offered, and warns the user in the notification bar. A
+  load sets the fields without emitting their signals: connect `MainView.loaded`, emitted as the app
+  starts and after New and Open, to give again what a study does not hold, such as a large table's
+  source. A reload and a woken web session set what the app showed (`SESSION` with `UI_TEXT`) before
+  `loaded`, and where the user is (`SESSION` with `OMIT`) after it, then emit
+  `MainView.session_restored`: give there what depends on the user's place. To act after the user
+  saved the study, connect `MainView.saved`, not `file_menu.save.triggered`, which also comes when
+  nothing is saved. See
   https://ehmoussi.github.io/composeui/user-guide/saving-and-loading-state.html
 - **Override `MainView.build_initial_view` if the constructor needs arguments.** Return a
   new view of the same class with its starting values, without reusing live child views.

@@ -12,7 +12,7 @@ from hypothesis import example, given
 from hypothesis import strategies as st
 
 from composeui.core import _json
-from composeui.core._json import MAX_NESTING, read_json
+from composeui.core._json import MAX_NESTING, UnsavableStateError, read_json, write_json
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -102,3 +102,45 @@ def test_a_long_text_of_short_lines_takes_no_memory_for_each_of_its_escapes() ->
         tracemalloc.stop()
 
     assert peak < 10 * len(text)  # a few copies of it
+
+
+def test_a_study_s_numbers_of_numpy_are_written_as_python_s() -> None:
+    np = pytest.importorskip("numpy")
+    numbers = [np.int64(3), np.float32(0.5), np.bool_(1), np.array(2), np.float64(1.5)]
+    assert write_json({"numbers": numbers}) == '{"numbers": [3, 0.5, true, 2, 1.5]}'
+    keyed = {None: "none", np.int64(1): (np.int64(2), "a")}
+    assert write_json({"seen": {np.int64(2), np.int64(1)}}) == '{"seen": [1, 2]}'
+    assert write_json(keyed) == '{"null": "none", "1": [2, "a"]}'
+
+
+@pytest.mark.parametrize(
+    ("data", "message"),
+    [
+        ({"a": {"b": [1, b"x"]}}, r"^a\.b\.1 can't be saved: bytes isn't"),
+        ({"a": 1, "b": b"x"}, r"^b can't be saved: bytes isn't"),
+        ({"a": (1, {b"x"})}, r"^a\.1\.0 can't be saved: bytes isn't"),
+        ({"a": {None: 0, (1, 2): 3}}, r"^a\.\(1, 2\) can't be saved: tuple isn't"),
+    ],
+)
+def test_a_value_that_a_study_can_t_hold_is_named(data: Any, message: str) -> None:
+    with pytest.raises(UnsavableStateError, match=message):
+        write_json(data)
+
+
+def test_a_study_that_holds_itself_is_refused() -> None:
+    rows: list[Any] = []
+    rows.append(rows)
+    with pytest.raises(UnsavableStateError, match=r"^the study can't be saved"):
+        write_json({"rows": rows})
+
+
+@pytest.mark.parametrize("kind", ["longdouble", "complex", "date"])
+def test_a_value_of_numpy_that_isn_t_a_number_of_json_is_refused(kind: str) -> None:
+    np = pytest.importorskip("numpy")
+    value = {
+        "longdouble": np.longdouble(1),
+        "complex": np.complex64(1),
+        "date": np.datetime64("2026-12-31", "ns"),
+    }[kind]
+    with pytest.raises(UnsavableStateError, match=r"^a can't be saved"):
+        write_json({"a": value})

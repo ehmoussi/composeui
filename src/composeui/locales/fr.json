@@ -130,6 +130,7 @@
   "No match": "Aucun résultat",
   "Line {line}, column {column}": "Ligne {line}, colonne {column}",
   "Saved the output to {name}.": "Sortie enregistrée dans {name}.",
+  "The study can't be saved: the app has a problem that its developer must fix.": "L'étude ne peut pas être enregistrée : l'application a un problème que son développeur doit corriger.",
   "Can't save to {name}: {error}.": "Impossible d'enregistrer dans {name} : {error}.",
   "Saved {name}.": "{name} enregistré.",
   "Can't make the file: {error}.": "Impossible de créer le fichier : {error}.",

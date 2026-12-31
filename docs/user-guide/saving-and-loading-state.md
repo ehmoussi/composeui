@@ -17,6 +17,28 @@ The `CONVERTER` of the views writes a `datetime.date` or a `datetime.datetime` a
 text. A datetime keeps its UTC offset and its microseconds. A field of these types needs no
 hook of its own.
 
+A study also holds these values, which JSON has no form for:
+
+- **A number or a truth value of NumPy,** such as the `int64` that `argmax` gives. It is written as
+  Python's.
+- **A `set`.** It is written as a list.
+- **An array of NumPy** that holds integers, floats, truth values or texts. It is written as lists.
+  The app reads its text at Save only, about 0.4 s for a million numbers. Leave out of the study a
+  large array that the app can compute again.
+
+Each one opens as the type of its field, such as `np.int64`, `set[str]` or `NDArray[np.float32]`. A
+field typed `Any` gets a number of Python or a list. A field typed `np.ndarray` gets the type of
+number that NumPy gives to the list, such as `float64`.
+
+A study can't hold the other values that JSON can't, such as a dataframe or an array of dates. As it
+starts, the app logs a warning for each field whose type names such a value, and for a value of this
+kind that a field holds already. Give the field another type, or
+[leave it out of the study](#what-a-session-keeps) with `metadata={cui.OMIT: True}`.
+
+While a field holds such a value, `save_state` raises a `TypeError` that names the field, and the
+file stays as it was. From Save, the user gets a short notification that the study can't be
+saved, and the app's log names the field.
+
 ## What a study leaves out
 
 A study doesn't hold all that the views show.
@@ -267,7 +289,8 @@ are those since the study was last saved, opened, or started. An app without a F
 A change is what Save would write differently: a field of the study, or the model's data. A
 field changed back to its saved value is no change. UI text, a dialog, a notification, and the tab
 shown are not changes (see the list above). The status bar's message and zones are not changes
-either. A choice in a `ColorScaleDialog` is one, as a study saves it.
+either. A choice in a `ColorScaleDialog` is one, as a study saves it. While a field holds a value
+that a study can't hold, such as a dataframe, the study counts as changed.
 
 A model tells its changes with `Model.data_version`. `DatabaseModel` counts its committed writes,
 but not those of the jobs that the study's start started (see below). It does not compare the
@@ -351,7 +374,8 @@ class PipeMainView(cui.MainView):
   `DatabaseModel` only after a committed write, also a write of a job that the study's start
   started, which `data_version` does not count. The data of a model of your own is copied by
   its `save_data`, on the main thread: at each autosave, unless the model changes its
-  `data_version`.
+  `data_version`. While a field holds a value that a study can't hold, the autosave writes nothing,
+  and a notification says once that the study can't be saved.
 - **What it is not.** An autosave is not the user's save: the study keeps its unsaved
   changes, and its file name. Save, New, and Open delete the autosave, and a clean close
   deletes the folder. A clean close is Exit, or the window closed, after the user saved or

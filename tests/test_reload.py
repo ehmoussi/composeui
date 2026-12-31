@@ -13,7 +13,7 @@ import textwrap
 import time
 import types
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, ClassVar
 
 import attrs
 import pytest
@@ -49,6 +49,8 @@ from composeui.core.view import (
     FileUploadView,
     LogType,
     MainView,
+    ProgressBarView,
+    SliderView,
     TabView,
     UploadedFile,
     child,
@@ -1998,3 +2000,29 @@ def test_a_reload_shows_the_output_the_files_chosen_the_search_typed_and_the_cha
     # its marked line dropped, with the lines the code keeps no longer
     assert shorter.console.text == "step 2 failed\nretrying"
     assert shorter.console.mark is None
+
+
+@define_view
+class _NumbersMainView(MainView):
+    number: ClassVar[Any] = 1
+
+    slider: SliderView = child(SliderView)
+    progress: ProgressBarView = child(ProgressBarView)
+
+    @override
+    def __attrs_post_init__(self) -> None:
+        super().__attrs_post_init__()
+        self.slider.value = self.progress.value = self.number
+
+
+def test_a_reload_keeps_the_numbers_of_numpy(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    np = pytest.importorskip("numpy")
+    monkeypatch.setattr(_NumbersMainView, "number", np.int64(1))  # what the code starts with
+    previous = _NumbersMainView()
+    previous.slider.value, previous.progress.value = np.int64(3), np.int64(4)
+    save_reloaded_state(previous, None, tmp_path)
+    reloaded = _NumbersMainView()
+    load_reloaded_state(reloaded, None, tmp_path)
+    assert (reloaded.slider.value, reloaded.progress.value) == (3, 4)

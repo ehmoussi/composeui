@@ -25,10 +25,11 @@ import uuid
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, NamedTuple
 
+from composeui.core._json import UnsavableStateError, write_json
 from composeui.core._views.base import LogType
 from composeui.core.jobs import starting_study
 from composeui.core.model import InvalidStateError, Model
-from composeui.core.study import has_data
+from composeui.core.study import UNSAVABLE_MESSAGE, has_data
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -253,7 +254,8 @@ class _Folder:
 
     def _write_files(self, snapshot: _Snapshot) -> None:
         _write_synced(
-            self.path / snapshot.record.views, json.dumps(snapshot.file_data).encode("utf-8")
+            self.path / snapshot.record.views,
+            write_json(snapshot.file_data, outer=1).encode("utf-8"),
         )
         if snapshot.pinned is not None:
             assert snapshot.record.data is not None  # pinned for it
@@ -408,6 +410,8 @@ class Autosave:
         self._thread: threading.Thread | None = None
         #: set when the folder can't be used: the app goes on without autosave
         self._is_stopped = False
+        #: the user knows that a field holds a value that no study can
+        self._has_told_unsavable = False
 
     @classmethod
     def start(cls, main_view: MainView, model: Model | None, *, restores: bool) -> Autosave | None:
@@ -496,7 +500,7 @@ class Autosave:
             try:
                 main_view._mark_unsaved()  # noqa: SLF001 (never saved by the user)
                 # what the snapshot holds
-                folder.mark = (*main_view._study_mark(), _data_revision(model))  # noqa: SLF001
+                folder.mark = (*main_view._mark_to_lose(), _data_revision(model))  # noqa: SLF001
                 LOGGER.info("Restored the unsaved work in %s", path)
             finally:
                 main_view._tell_left_out_of_study()  # noqa: SLF001 (after `loaded`, as Open)
@@ -524,19 +528,13 @@ class Autosave:
 
     def tick(self) -> None:
         """Start a snapshot if the study changed since the last one, unless one is written."""
-        if (
-            self._is_stopped
-            # the folder holds the work left, until the user answers; then it's this app's
-            or self._folder.is_left
-            or (self._thread is not None and self._thread.is_alive())
-        ):
+        if not self._takes_ticks():
             return
         main_view, model = self._main_view, self._model
-        failure = self._folder.take_failure()
-        if failure is not None:
-            message = main_view.tr("Can't autosave the unsaved work: {error}.")
-            main_view.notify(message.format(error=failure), LogType.ERROR)
-        study_mark = main_view._study_mark()  # noqa: SLF001 (Save's own)
+        self._tell_failure()
+        study_mark = self._study_mark()
+        if study_mark is None:
+            return
         # and every change of the data, the start's jobs' included, which a snapshot copies
         mark = (*study_mark, _data_revision(model))
         saved = main_view._saved_study  # noqa: SLF001 (the main view's study, which only the core and backends keep)
@@ -590,6 +588,35 @@ class Autosave:
             target=folder.write, args=(snapshot,), name="composeui-autosave", daemon=True
         )
         self._thread.start()
+
+    def _takes_ticks(self) -> bool:
+        return not (
+            self._is_stopped
+            # the folder holds the work left, until the user answers; then it's this app's
+            or self._folder.is_left
+            or (self._thread is not None and self._thread.is_alive())
+        )
+
+    def _tell_failure(self) -> None:
+        """Tell the user why the last snapshot wasn't written, once."""
+        failure = self._folder.take_failure()
+        if failure is not None:
+            message = self._main_view.tr("Can't autosave the unsaved work: {error}.")
+            self._main_view.notify(message.format(error=failure), LogType.ERROR)
+
+    def _study_mark(self) -> tuple[str, int] | None:
+        """Get Save's mark of the study; None if it can't be saved, which the user is told once."""
+        try:
+            mark = self._main_view._study_mark()  # noqa: SLF001 (Save's own)
+        except UnsavableStateError as error:
+            if not self._has_told_unsavable:  # not again at each tick
+                self._has_told_unsavable = True
+                LOGGER.warning("The unsaved work can't be autosaved: %s", error)
+                message = self._main_view.tr(UNSAVABLE_MESSAGE)
+                self._main_view.notify(message, LogType.ERROR)
+            return None
+        self._has_told_unsavable = False
+        return mark
 
     def wait(self) -> None:
         """Wait for the snapshot being written, if any."""

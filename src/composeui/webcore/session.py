@@ -33,6 +33,7 @@ import attrs
 from markupsafe import Markup
 
 from composeui.core._files import partial_path, scratch_directory
+from composeui.core._json import UnsavableStateError
 from composeui.core._turns import EndlessWaitError
 from composeui.core._views.base import emit_if_made
 from composeui.core._views.dialogs import dialogs_in
@@ -44,6 +45,7 @@ from composeui.core.reactivity import batch, stop_reactions
 from composeui.core.registry import RendererType
 from composeui.core.reload import load_reloaded_state, save_reloaded_state
 from composeui.core.study import (
+    UNSAVABLE_MESSAGE,
     has_data,
     noting_opened,
     open_named_study,
@@ -915,8 +917,8 @@ class WebSession(RenderTarget):
         downloads too, as the user may have no other copy, but isn't saved: a warning says so.
 
         Under one hold of the lock: Exit in another tab can't close the model between them.
-        Refused too while a job's transaction waits for the page (`EndlessWaitError`): a
-        notification says so.
+        Refused too while a job's transaction waits for the page (`EndlessWaitError`), or when a
+        field holds a value that a study can't: a notification says so.
         """
         with self.lock:
             try:
@@ -926,6 +928,12 @@ class WebSession(RenderTarget):
             except EndlessWaitError:  # in a callback of `triggered`, or as the data is copied
                 with collect_dirty() as dirty:
                     self.main_view.notify(self.main_view.tr(BUSY_MESSAGE), LogType.ERROR)
+                self.pending.update(dirty)
+                return None
+            except UnsavableStateError as error:
+                LOGGER.error("The study can't be saved: %s", error)  # noqa: TRY400 (the field is enough)
+                with collect_dirty() as dirty:
+                    self.main_view.notify(self.main_view.tr(UNSAVABLE_MESSAGE), LogType.ERROR)
                 self.pending.update(dirty)
                 return None
             if warning is None:

@@ -159,8 +159,8 @@ if __name__ == "__main__":
 - **A study saves the field,** as it saves the other fields. Tag the field with
   [`OMIT`](saving-and-loading-state.md#what-a-session-keeps) to leave it out:
   `attrs.field(default=None, metadata={cui.OMIT: True})`. Do so for a value that a study can't
-  hold, such as a NumPy array or a dataframe. Without the tag, the study can't be saved, nor
-  compared to find unsaved changes.
+  hold, such as a dataframe. Without the tag, the app logs a warning as it starts,
+  and Save fails as long as the field holds such a value.
 - **A list or a dict changes by a new one,** as in any field of a view. See
   [Views are reactive](core-concepts.md#views-are-reactive). The view copies it each time that you
   set it, so keep a list of hundreds of thousands of items as an array or a dataframe, or in the
