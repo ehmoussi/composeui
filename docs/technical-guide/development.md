@@ -477,10 +477,10 @@ files, and delete `js/vendor/`.
 - `core/backend.py` gathers the internal names that Qt, Textual and the web all use, such as
   `parse_decimal`: a change of one reaches the three. A backend imports them from there. The names
   that one or two backends use are in `INTERNAL_NAMES_LEFT` of `tests/test_code_rules.py`, which
-  refuses a new one. So a backend that needs another name of the core first looks for a public one.
-  When every backend needs it, add it to `core/backend.py`. When two backends need the same rule,
-  such as what a click on a table's row does, write it once in the core and add its name to the
-  list. Else write it in the backend.
+  refuses a name that is not there. So a backend that needs another name of the core first looks
+  for a public one. When every backend needs it, add it to `core/backend.py`. When two backends
+  need the same rule, such as what a click on a table's row does, write it once in the core and add
+  its name to the list. Else write it in the backend.
 - The docs and new example apps declare a child view with `child(PipeForm)`, or
   `field(PipeForm, stretch=3)` to give it `fill`, `stretch` or `omit`, never with `Factory` or
   `factory=`, so that a reader learns one way. Keep `Factory` for a field that is not a view, such

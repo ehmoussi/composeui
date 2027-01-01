@@ -11,7 +11,7 @@ from textual.widgets import Button, Input, Label, TextArea
 from textual_fspicker import FileSave
 from typing_extensions import override
 
-from composeui.core._views.content import follow_match
+from composeui.core._views.content import TextSearch
 from composeui.core._views.inputs import HIGHLIGHT_COLORS
 from composeui.core.backend import highlight_lines
 from composeui.core.signal import Signal
@@ -59,9 +59,7 @@ class ComposeTextEditor(ComposeTextArea):
             highlight_cursor_line=False,
         )
         self.indent_width = 4
-        self._query = ""
-        #: the index of the current match, in the matches
-        self._current = 0
+        self._finder = TextSearch()
         #: the current match: its line and its start
         self._current_match: tuple[int, int] | None = None
         self.matches_changed: Signal[int, int] = Signal()
@@ -95,50 +93,42 @@ class ComposeTextEditor(ComposeTextArea):
         parts = self._parts[line_index] if line_index < len(self._parts) else []
         for start, end, kind in parts:
             line.stylize(HIGHLIGHT_COLORS[kind][is_dark], start, end)
-        for _, start, end in find_in_lines([line.plain], self._query):
+        for _, start, end in find_in_lines([line.plain], self._finder.query):
             is_current = self._current_match == (line_index, start)
             line.stylize(_CURRENT_STYLE if is_current else _MATCH_STYLE, start, end)
         return line
 
     def set_query(self, query: str) -> None:
         """Highlight the matches of `query`, and show the first."""
-        self._query = query
-        self._current = 0
-        self._current_match = None
+        self._finder.start(query)
         self._show_matches(is_moved=True)
 
     def step(self, *, is_backwards: bool = False) -> None:
         """Show the next match, or the previous one."""
-        count = len(self._matches())
-        if count > 0:
-            self._current = (self._current + (-1 if is_backwards else 1)) % count
-            self._current_match = None
+        if self._finder.step(len(self._matches()), is_backwards=is_backwards):
             self._show_matches(is_moved=True)
 
     @override
     def on_text_area_changed(self, event: TextArea.Changed) -> None:
         if self._syntax is not None:
             self.color_syntax()
-        if self._query != "":  # the matches move with the text
+        if self._finder.query != "":  # the matches move with the text
             self._show_matches(is_moved=False)
         super().on_text_area_changed(event)
 
     def _matches(self) -> list[tuple[int, int, int]]:
-        return find_in_lines(self.document.lines, self._query)
+        return find_in_lines(self.document.lines, self._finder.query)
 
     def _show_matches(self, *, is_moved: bool) -> None:
         """Highlight the matches, and show the current one if `is_moved`."""
         matches = self._matches()
-        if self._current_match is not None:  # the text changed
-            self._current = follow_match(matches, 0, self._current_match)
-        self._current = min(self._current, max(len(matches) - 1, 0))
-        current = matches[self._current] if matches else None
-        self._current_match = None if current is None else current[:2]
+        shown = self._finder.follow(matches)
+        self._current_match = matches[shown - 1][:2] if shown > 0 else None
         self.notify_style_update()  # the lines drawn before, with the matches before
         self.refresh()
         if is_moved and self._current_match is not None:
             self.move_cursor(self._current_match, center=True)
-        self.matches_changed.emit(self._current + 1 if matches else 0, len(matches))
+        self.matches_changed.emit(shown, len(matches))
 
 
 class ComposeTextEditorBox(Enlargeable, Vertical):

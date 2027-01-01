@@ -316,6 +316,9 @@ async def test_a_text_editor_s_search_follows_the_user_s_edits_and_the_app_s_tex
         await pilot.press("enter")  # no match to go to
         await pilot.pause()
         assert matches() == "No match"
+        view.deck.text = EXPORT
+        await pilot.pause()
+        assert matches() == "2 of 2"  # the one shown before
         await pilot.press("escape")
         await _wait_until(pilot, lambda: editor.has_focus)
         await pilot.pause()

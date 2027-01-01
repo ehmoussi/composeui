@@ -93,8 +93,8 @@ _OWNER = threading.local()
 #: seconds between two looks of a job waiting for a slot at whether it was canceled
 _SLOT_POLL = 0.1
 
-#: seconds between two looks of a Qt or Textual app at what other sessions changed, such as
-#: the writes of another thread on a shared database (`Jobs.follows_others`)
+#: seconds between two looks of an app, or of a web page, at what other sessions changed, such
+#: as the writes of another thread on a shared database (`Jobs.follows_others`)
 FOLLOW_SECONDS = 2.0
 
 #: the least seconds of `DisplayDelay.first`: a page that asks more often keeps the server busy

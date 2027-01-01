@@ -306,6 +306,13 @@ def test_a_text_editor_s_search_follows_the_user_s_edits_and_the_app_s_text(
     view.deck.text = "P version stable"
     assert (box.matches.text(), editor.extraSelections()) == ("No match", [])
 
+    view.deck.text = EXPORT
+    qtbot.keyClick(box.search, Qt.Key.Key_Return)
+    assert box.matches.text() == "2 of 2"
+    view.deck.text = "P version stable"
+    view.deck.text = EXPORT
+    assert box.matches.text() == "2 of 2"  # the one shown before
+
 
 def test_a_text_editor_s_bar_names_its_file_and_says_where_the_caret_is(qtbot: QtBot) -> None:
     view = DeckMainView()

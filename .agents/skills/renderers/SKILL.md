@@ -30,8 +30,8 @@ that you change:
   module imports another family's module directly, never `renderers.py`, and a module of `_views/`
   never imports `core/view.py`. Else the imports make a cycle (`tests/test_code_rules.py`).
 - **A backend takes an internal name of the core from `core/backend.py`,** which holds those that
-  the three use. `INTERNAL_NAMES_LEFT` lists the others, and refuses a new one
-  (`tests/test_code_rules.py`): add one only for a rule that two backends share.
+  the three use. `INTERNAL_NAMES_LEFT` (`tests/test_code_rules.py`) lists the others: add a name
+  there only for a rule that two backends share.
 - **A base treats none of its families apart.** `core/_views/base.py` names no concrete view, and a
   backend's base (`qtrenderer.py`, `textualrenderer.py`, `webrenderer.py`) imports no module of
   `_renderers/` at run time (`tests/test_code_rules.py`). To treat one view or renderer apart, add a

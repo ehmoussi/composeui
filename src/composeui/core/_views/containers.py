@@ -18,7 +18,7 @@ from typing import (
 )
 
 import attrs
-from typing_extensions import override
+from typing_extensions import assert_never, override
 
 from composeui.core._views.actions import ActionView
 from composeui.core._views.base import (
@@ -63,6 +63,17 @@ class Align(enum.Enum):
     CENTER = enum.auto()
     #: at its right, or its bottom
     END = enum.auto()
+
+
+def aligned_offset(free: int, align: Align) -> int:
+    """Get how far from the start of `free` room, in pixels or cells, `align` puts a widget."""
+    if align is Align.START:
+        return 0
+    if align is Align.CENTER:
+        return free // 2
+    if align is Align.END:
+        return free
+    assert_never(align)
 
 
 @attrs.frozen(kw_only=True)

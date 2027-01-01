@@ -60,11 +60,13 @@ from composeui.core._views.tables import (
 )
 from composeui.core.chartcolors import series_color
 from composeui.core.colorscale import text_color
+from composeui.core.jobs import FOLLOW_SECONDS
 from composeui.core.renderer import GivenBackError
 from composeui.core.services import RunningServices
 from composeui.core.signal import SignalNoArgs
 
 __all__ = [
+    "FOLLOW_SECONDS",
     "PLAIN_CELL",
     "RANGE_DASH",
     "ChoicesShown",

@@ -317,6 +317,18 @@ def test_a_console_s_search_highlights_its_matches_and_keeps_the_current_one(
     def current() -> str:
         return box.text.textCursor().block().text()
 
+    text = box.text
+
+    def highlighted() -> list[str]:
+        """Get the lines of the matches in the current one's color."""
+        # PySide6's stubs give `...` as the type of both
+        return [
+            selection.cursor.block().text()  # pyrefly: ignore[missing-attribute]
+            for selection in text.extraSelections()
+            if selection.format.background().color().name()  # pyrefly: ignore[missing-attribute]
+            == "#f59e0b"
+        ]
+
     qtbot.keyClicks(box.search, "step 1")  # Step 1, then Step 10 to Step 19
     assert (box.matches.text(), current()) == ("1 of 11", "Step 1")
     assert len(box.text.extraSelections()) == 11
@@ -328,6 +340,7 @@ def test_a_console_s_search_highlights_its_matches_and_keeps_the_current_one(
     for _ in range(4):  # around the end, to Step 12
         qtbot.keyClick(box.search, Qt.Key.Key_Return)
     assert (box.matches.text(), current()) == ("4 of 11", "Step 12")
+    assert highlighted() == ["Step 12"]
 
     # the next run drops the oldest lines, Step 1 to Step 10 among them: Step 12 stays current
     view.run.clicked.emit()

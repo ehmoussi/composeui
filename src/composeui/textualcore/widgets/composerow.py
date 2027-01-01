@@ -8,19 +8,14 @@ from textual.containers import Horizontal
 from textual.layouts.horizontal import HorizontalLayout
 from typing_extensions import override
 
-from composeui.core.view import Align
+from composeui.core._views.containers import aligned_offset
 
 if TYPE_CHECKING:
     from textual.geometry import Size
     from textual.layout import ArrangeResult, Layout, WidgetPlacement
     from textual.widget import Widget
 
-
-def aligned_offset(free: int, align: Align) -> int:
-    """Get how far from the start of `free` cells `align` puts a widget."""
-    if align is Align.START:
-        return 0
-    return free // 2 if align is Align.CENTER else free
+    from composeui.core.view import Align
 
 
 def align_line(line: list[WidgetPlacement], align: Align) -> list[WidgetPlacement]:
