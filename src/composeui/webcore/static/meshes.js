@@ -889,7 +889,8 @@
     entry.isFitted = entry.isCameraDue = false; // theirs, also over the next image's
     var move = ++entry.moves;
     entry.isMoving = true;
-    /* the move posted, or dropped: the server's camera counts again */
+    /* the move dropped, or posted and answered: the server's camera counts again. The
+       answer's own swap comes before, and tells its move (`applySpec`) */
     function settled() {
       if (entry.moves === move) entry.isMoving = false;
     }
@@ -903,6 +904,7 @@
         source: entry.element,
         values: {
           event: "camera",
+          move: move,
           position: camera.position.join(","),
           focal_point: camera.focal_point.join(","),
           view_up: camera.view_up.join(",")
@@ -1444,6 +1446,8 @@
       // the one kept here, and `showCamera` sets the server's in any case
       entry.camera = [];
     }
+    // the answer to the last move: its camera is the one that the app made of it
+    if (spec.move === entry.moves) entry.isMoving = false;
     // a camera that code set; not the user's own, which comes back in each swap. While the
     // user's move is not posted yet, the server's camera is older: the move wins, and its
     // post sets the server's. A disabled view drops the post: the server's camera wins.
@@ -1478,7 +1482,7 @@
     var entry = {
       id: id, element: element, container: container, window: view,
       renderer: view.getRenderer(), spec: spec, drawn: spec, text: "", parts: [],
-      version: null, camera: null, timer: undefined, moves: 0, isMoving: false,
+      version: null, camera: null, timer: undefined, moves: spec.move, isMoving: false,
       isDragging: false, isFitted: false, isCameraDue: false, counts: null, field: null,
       colored: null, axes: null, base: null, points: null, moved: null, deformation: null,
       undeformed: null,

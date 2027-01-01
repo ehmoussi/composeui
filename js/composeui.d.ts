@@ -366,6 +366,8 @@ declare global {
     /* the view's own camera, or null: the script fits `fit` */
     camera: MeshCameraSpec | null;
     fit: MeshFitSpec | null;
+    /* the page's last move of the camera that `camera` answers, by its number */
+    move: number;
     view_angle: number;
     /* the share of each color that every face shows, and where the lamp stands, as VTK's
        camera light places it */

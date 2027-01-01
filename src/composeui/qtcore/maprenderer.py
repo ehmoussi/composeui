@@ -6,6 +6,7 @@ from typing import TYPE_CHECKING
 
 from typing_extensions import Protocol, override
 
+from composeui.core._userchanges import take_viewport
 from composeui.core._views.graphics import (
     MAP_POINT_COLOR,
     MAP_POINT_RADIUS,
@@ -285,10 +286,4 @@ class QtMapRenderer(QtWidgetRenderer[MapViewLike, QMap]):
         self._view.click_at(latitude, longitude, None if index < 0 else self._view.points[index])
 
     def _viewport_moved(self, latitude: float, longitude: float, zoom: float) -> None:
-        with self.stop_refresh():
-            self._view.center = MapPoint(
-                latitude=latitude,
-                longitude=longitude,
-            )
-            self._view.zoom = zoom
-        self._view.viewport_changed.emit()
+        take_viewport(self, self._view, latitude=latitude, longitude=longitude, zoom=zoom)

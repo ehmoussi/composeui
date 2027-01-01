@@ -234,9 +234,10 @@ class QHeatmap(QWidget):
         self._region: ChartRegion | None = None
         self._box = QPlotBox()
         self._box.user_changed.connect(self._tell_region)
-        self._box.mode_changed.connect(self.drag_mode_changed.emit)
         self.toolbar = QChartToolbar(moves=True, saves=chartimage.is_available())
         self.toolbar.serve(self._box)
+        # after the toolbar shows the user's mode: the app can put its own back
+        self._box.mode_changed.connect(self.drag_mode_changed.emit)
         self.toolbar.save_requested.connect(self.save_image_requested.emit)
         layout.addWidget(self.toolbar)
         self.plot = pg.PlotWidget(

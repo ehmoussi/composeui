@@ -6,7 +6,7 @@ import http.server
 import re
 import threading
 from contextlib import contextmanager
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Optional
 
 import attrs
 import pytest
@@ -25,6 +25,7 @@ from composeui.core.view import (
     MapPoint,
     MapView,
     TileServer,
+    define_view,
 )
 from composeui.qtcore.qtrenderer import QtWidgetRenderer
 from composeui.qtcore.widgets import qmap
@@ -567,6 +568,38 @@ def test_map_fits_late_points_and_resizes_until_the_user_chooses_a_viewport(qtbo
     assert widget.root.property("longitude") == 2.35
     assert widget.root.property("zoom") == 12
     assert len(events) == 1
+
+
+@define_view
+class _EquatorMap(MapView):
+    """The app keeps the equator in the middle, and never zooms past 4."""
+
+    center: Optional[MapPoint] = attrs.field(
+        default=None,
+        converter=lambda center: None if center is None else attrs.evolve(center, latitude=0),
+    )
+    zoom: Optional[float] = attrs.field(
+        default=None, converter=lambda zoom: None if zoom is None else min(zoom, 4)
+    )
+
+
+def test_a_map_shows_the_viewport_that_the_app_s_converter_gives(qtbot: QtBot) -> None:
+    view = _EquatorMap(background=None)
+    events: list[tuple[MapPoint | None, float | None]] = []
+    view.viewport_changed.connect(lambda: events.append((view.center, view.zoom)))
+    widget = _shown_map(qtbot, view)
+    view.center = MapPoint(latitude=0, longitude=10)
+    view.zoom = 3.5
+    widget.activateWindow()
+    widget.map.setFocus()
+    qtbot.waitUntil(widget.map.hasFocus)
+    for key in (Qt.Key.Key_Plus, Qt.Key.Key_Up, Qt.Key.Key_Up):  # the last one again
+        qtbot.keyClick(widget.map, key)
+        assert widget.root.property("zoom") == 4
+        assert widget.root.property("latitude") == pytest.approx(0)
+    # as macOS computes the place after a move north
+    widget.root.viewportMoved.emit(10, 10.000000000000004, 4)
+    assert len(events) == 1  # the moves north, which the app took back, aren't reported
 
 
 def test_map_of_the_world_keeps_the_longitude_chosen_in_the_middle(qtbot: QtBot) -> None:

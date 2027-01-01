@@ -13,7 +13,7 @@ from textual.worker import WorkerFailed
 from typing_extensions import assert_never, override
 
 from composeui.core._views.actions import OpenFileAction, SaveAction, SaveAsAction
-from composeui.core.backend import FOLLOW_SECONDS, GivenBackError
+from composeui.core.backend import FOLLOW_SECONDS, GivenBackError, take_fields
 from composeui.core.renderer import Renderer, ViewLike
 from composeui.core.theme import Theme
 from composeui.core.view import (
@@ -329,8 +329,8 @@ class TextualThemeMenuRenderer(TextualMenuRenderer):
         assert app is not None
         if app.theme == self._theme_of(self._menu.scheme):
             return  # the code's own, e.g. System's dark theme
-        with self.stop_refresh():
-            self._menu.scheme = ColorScheme.DARK if app.current_theme.dark else ColorScheme.LIGHT
+        scheme = ColorScheme.DARK if app.current_theme.dark else ColorScheme.LIGHT
+        take_fields(self, self._menu, scheme=scheme)
 
     @staticmethod
     def _theme_of(scheme: ColorScheme) -> str:

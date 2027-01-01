@@ -17,6 +17,9 @@ if TYPE_CHECKING:
 
 
 class WebCharts(WebBase):
+    #: the number of the region that the user zoomed from, and the x range zoomed to
+    _zoomed: tuple[int, tuple[float, float]] = (-1, (0, 0))
+
     def figure_title(self, view: View) -> str:
         captions = [part for part in self._tree(view).walk() if part.tag == "figcaption"]
         return "".join(caption.all_text for caption in captions)
@@ -55,7 +58,15 @@ class WebCharts(WebBase):
         region = json.loads(self._holding(view, "data-chart-region"))
         ends = {"x_min": x[0], "x_max": x[1], "y_min": y[0], "y_max": y[1]}
         form = {"event": "region", "number": str(region["number"])}
+        self._zoomed = (region["number"], x)
         self._send_figure(view, {**form, **{name: str(end) for name, end in ends.items()}})
+
+    def plot_range(self, view: View) -> tuple[float, float]:
+        region = json.loads(self._holding(view, "data-chart-region"))
+        number, zoomed = self._zoomed
+        # the page's script keeps the user's zoom until the number changes
+        low, high = zoomed if region["number"] == number else region["x"]
+        return float(low), float(high)
 
     def _send_figure(self, view: View, form: dict[str, str]) -> None:
         plots = [part for part in self._tree(view).walk() if "data-chart" in part.attributes]

@@ -8,12 +8,14 @@ Textual alone share, such as `TableChanges`.
 
 from __future__ import annotations
 
+import math
 from abc import abstractmethod
 from typing import TYPE_CHECKING, Any, TypeVar, cast
 
 from typing_extensions import Protocol
 
 from composeui.core._views.base import take_typed
+from composeui.core._views.graphics import MapPoint
 from composeui.core._views.inputs import DateRangeInputMixin
 from composeui.core._views.tables import as_pattern
 from composeui.core.renderer import Renderer, ViewLike
@@ -26,7 +28,7 @@ if TYPE_CHECKING:
     from composeui.core._views.base import View
     from composeui.core._views.choices import ChoicesShown, NodeMark, TreePath
     from composeui.core._views.tables import CellStyle, CellWidget, HeaderGroup, SelectionMode
-    from composeui.core.signal import Signal
+    from composeui.core.signal import Signal, SignalNoArgs
 
 TObject = TypeVar("TObject")
 
@@ -70,6 +72,12 @@ class _PanesLike(Protocol):
     def shares_of(self, lengths: Sequence[float]) -> list[int]: ...
 
 
+class _MapLike(Protocol):
+    center: MapPoint | None
+    zoom: float | None
+    viewport_changed: SignalNoArgs
+
+
 class _RangeLike(_ValueLike, Protocol):
     minimum: float
     maximum: float
@@ -88,6 +96,42 @@ def take_value(
         view.value = value
     if view.value != before:
         view.value_changed.emit(view.value)
+
+
+def take_fields(renderer: Renderer[Any, Any], view: object, **values: Any) -> bool:
+    """Give `view` what the user did to each of these fields, such as where a map is centered.
+
+    The widget shows it already: it shows again what a field's converter changed. Tell whether
+    something is left to report, as the converters can take it all back.
+    """
+    before = {name: getattr(view, name) for name in values}
+    with renderer.stop_refresh():
+        for name, value in values.items():
+            # a converter can change its list in place
+            setattr(view, name, list(value) if isinstance(value, list) else value)
+    changed = tuple(name for name, value in values.items() if getattr(view, name) != value)
+    renderer._show_again(changed)  # noqa: SLF001 (the renderers' own rule)
+    return changed == () or any(getattr(view, name) != before[name] for name in values)
+
+
+def take_viewport(
+    renderer: Renderer[Any, Any], view: _MapLike, *, latitude: float, longitude: float, zoom: float
+) -> None:
+    """Move the map of `view` as the user did, and report it unless its converters took it back."""
+    shown = view.center
+    if shown is not None:
+        # a map computes its middle: a move north also changes the longitude, by a rounding that
+        # depends on the machine, which isn't a move of the user's
+        latitude = _kept(shown.latitude, latitude)
+        longitude = _kept(shown.longitude, longitude)
+    center = MapPoint(latitude=latitude, longitude=longitude)
+    if take_fields(renderer, view, center=center, zoom=zoom):
+        view.viewport_changed.emit()
+
+
+def _kept(shown: float, moved: float) -> float:
+    """Get `shown` while `moved` is the same place but for a rounding, a tenth of a millimeter."""
+    return shown if math.isclose(shown, moved, rel_tol=0, abs_tol=1e-9) else moved
 
 
 def take_checked(renderer: Renderer[Any, Any], view: _CheckedLike, *, is_checked: bool) -> None:

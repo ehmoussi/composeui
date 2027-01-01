@@ -9,7 +9,7 @@ import math
 import sys
 import weakref
 from importlib.util import find_spec
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Union
 
 import attrs
 import pytest
@@ -845,6 +845,30 @@ def test_a_user_who_rotates_or_zooms_the_mesh_sets_the_camera_once_the_move_ends
     _wheel(widget.canvas, center, QPoint(0, -120))
     assert len(moves) == 4
     assert _distance(widget.camera()) > distance
+
+
+_FROM_ABOVE = MeshCamera(position=(1, 0.5, 8), focal_point=(1, 0.5, 0.5), view_up=(0, 1, 0))
+
+
+@define_view
+class _FixedCamera(MeshView):
+    """The app always looks from the same place."""
+
+    camera: Union[MeshCamera, CameraPreset, CameraSide, None] = attrs.field(
+        default=None, converter=lambda camera: None if camera is None else _FROM_ABOVE
+    )
+
+
+@pytest.mark.usefixtures("vtk_shown")
+def test_a_mesh_shows_the_camera_that_the_app_s_converter_gives(qtbot: QtBot) -> None:
+    main_view, widget = _shown_mesh(qtbot, _FixedCamera(mesh=_two_cubes()))
+    moves: list[None] = []
+    main_view.mesh.camera_changed.connect(lambda: moves.append(None))
+    center = widget.canvas.rect().center()
+    for _ in range(2):  # the second move too, which the app takes back
+        _wheel(widget.canvas, center, QPoint(0, 120))
+        assert _same_camera(widget.camera(), _FROM_ABOVE)
+    assert len(moves) == 1
 
 
 @pytest.mark.usefixtures("vtk_shown")

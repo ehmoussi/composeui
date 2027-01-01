@@ -94,6 +94,10 @@ class QtCharts(QtBase):
         self._qtbot.waitUntil(lambda: told != [])  # it tells its region once the plot settles
         widget.region_changed.disconnect(connection)
 
+    def plot_range(self, view: View) -> tuple[float, float]:
+        low, high = _view_box(_plot(_widget(view))).viewRange()[0]
+        return float(low), float(high)
+
     def _click_scene(self, plot: pg.PlotWidget, place: QPointF) -> None:
         self._qtbot.mouseClick(
             plot.viewport(), Qt.MouseButton.LeftButton, pos=plot.mapFromScene(place)
