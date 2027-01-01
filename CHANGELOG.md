@@ -304,6 +304,8 @@ here.
   the signal no longer reports a change that it undoes. Before, the signal gave the user's value,
   and the splitter and the tree could show it. So an app can keep one node of a tree expanded at a
   time. On Qt and Textual, a tree also finds the nodes of the `search` that its `converter` gives.
+- On Qt, a console opened after `show_line`, such as one in a tab not opened yet, shows the line.
+  Before, it could stay out of sight.
 - The `selected_changed` callback of a `CheckListView` or a `MultiComboBoxView` can change the list
   that it gets, such as sort it, as that of a table's `selection_changed`. Before, it raised
   `TypeError`.

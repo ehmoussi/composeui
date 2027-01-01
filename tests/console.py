@@ -18,9 +18,12 @@ from composeui.core.view import (
     ButtonView,
     ConsoleView,
     ContentDialogView,
+    LabelView,
     LogType,
     MainView,
     Menu,
+    TabPage,
+    TabView,
     child,
     define_view,
 )
@@ -50,6 +53,38 @@ class RunMainView(MainView):
         start = self.output.line_count
         lines = "".join(f"\rStep {start + index}\n" for index in range(STEP_LINES))
         self.output.append(f"{lines}Progress 100%")
+
+
+@define_view
+class _SetupTab(TabPage):
+    note: LabelView = child(LabelView, text="Fill the tank first")
+
+
+@define_view
+class _LogTab(TabPage):
+    output: ConsoleView = child(ConsoleView, height=150)
+
+
+@define_view
+class _LogTabs(TabView):
+    setup: _SetupTab = child(_SetupTab, title="Setup")
+    log: _LogTab = child(_LogTab, title="Log")
+
+
+@define_view
+class LogTabMainView(MainView):
+    """A log of 300 lines in a tab that the user hasn't opened yet."""
+
+    tabs: _LogTabs = child(_LogTabs)
+
+    @override
+    def __attrs_post_init__(self) -> None:
+        super().__attrs_post_init__()
+        self.output.append("".join(f"Step {number}\n" for number in range(300)))
+
+    @property
+    def output(self) -> ConsoleView:
+        return self.tabs.log.output
 
 
 def is_step_of_five(line: str) -> bool:
