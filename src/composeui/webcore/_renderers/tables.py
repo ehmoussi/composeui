@@ -23,6 +23,7 @@ from composeui.core.backend import (
     ClickAction,
     SourceTableByPosition,
     click_action,
+    rows_count,
     split_pattern,
     text_color,
 )
@@ -902,10 +903,8 @@ class WebTableRenderer(WebFilterBarRenderer[TableViewLike]):
 
     @override
     def _count_text(self) -> str:
-        shown, total = len(self._view.shown_rows), len(self._view.rows)
-        if shown == total:
-            return ""
-        return self._view.filter_texts.get("count", "").format(shown=shown, total=total)
+        view = self._view
+        return rows_count(view.filter_texts, len(view.shown_rows), len(view.rows))
 
     @override
     def _own_parts(self) -> dict[str, Callable[..., Markup]]:

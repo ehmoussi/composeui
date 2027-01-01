@@ -737,7 +737,7 @@ INTERNAL_NAMES_LEFT = {
     "_stylesheets": ["COMMENT", "IMPORT", "SCHEME", "URL"],
     "_toolicons": ["HIDE_ICON", "SHOW_ICON", "TOOL_ICONS"],
     "_turns": ["EndlessWaitError", "waiting_for_page"],
-    "_userchanges": ["ChoicesChanges", "ChoicesViewLike"],
+    "_userchanges": ["ChoicesChanges", "ChoicesViewLike", "TableChanges", "TableViewLike"],
     "_views.actions": [
         "ExitAppAction",
         "NewAction",
@@ -826,7 +826,13 @@ INTERNAL_NAMES_LEFT = {
         "shown_routers",
         "shown_rows",
     ],
-    "_views.tables": ["FILTER_PATTERNS_VARIABLE", "reports_click"],
+    "_views.tables": [
+        "FILTER_PATTERNS_VARIABLE",
+        "filter_chips",
+        "filterable_headers",
+        "reports_click",
+        "shown_positions",
+    ],
     "application": [
         "_ConnectDecorator",
         "_ConnectModelDecorator",
