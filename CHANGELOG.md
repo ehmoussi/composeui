@@ -255,10 +255,10 @@ here.
   read, and `form.is_valid` is `False`. Before, the form passed without a check of the app's. That
   check still comes first, so an app that has one changes nothing. A `ParsedInputView` outside a
   form shows as invalid, without a message.
-- On Qt, when a callback of a check box, a switch, a slider, a radio group or a drop-down list
-  raises an error, the callbacks connected after it no longer hear of the change, as on Textual
-  and the web. The error is still reported. The reactive methods that read what these callbacks
-  change run once, after the last one. Before, they ran at each change.
+- On Qt, when a callback of a check box, a switch, a slider, a radio group, a drop-down list, an
+  expander, a sidebar or tabs raises an error, the callbacks connected after it no longer hear of
+  the change, as on Textual and the web. The error is still reported. The reactive methods that read
+  what these callbacks change run once, after the last one. Before, they ran at each change.
 - On the web, a `ChartView` whose `series` change follows them faster: the server sends only the
   points that change, not all of them. These are the points added at the end, those that a moving
   window adds, or the values that fill the gaps of a study's curve. With 4 lines of 3,000 points, a
@@ -295,6 +295,11 @@ here.
 - A table whose `selected_rows` has a `converter` selects on the screen the rows that the converter
   gives, and `selection_changed` emits them. Before, it emitted the user's rows, and Qt and Textual
   showed them. A `TreeView` whose `selected` has one does the same with its node.
+- A splitter's `sizes`, an expander's or a sidebar's `is_expanded`, a `TabView`'s `current_index`
+  and a tree's `expanded` do the same with their `converter`: the screen shows what it gives, and
+  the signal no longer reports a change that it undoes. Before, the signal gave the user's value,
+  and the splitter and the tree could show it. So an app can keep one node of a tree expanded at a
+  time. On Qt and Textual, a tree also finds the nodes of the `search` that its `converter` gives.
 - The `selected_changed` callback of a `CheckListView` or a `MultiComboBoxView` can change the list
   that it gets, such as sort it, as that of a table's `selection_changed`. Before, it raised
   `TypeError`.

@@ -11,7 +11,14 @@ from textual.widget import Widget
 from textual.widgets import TabPane
 from typing_extensions import override
 
-from composeui.core.backend import FilledView, filled_view, filled_views
+from composeui.core.backend import (
+    FilledView,
+    filled_view,
+    filled_views,
+    take_expanded,
+    take_lengths,
+    take_tab,
+)
 from composeui.core.registry import RendererType
 from composeui.core.view import (
     Align,
@@ -204,12 +211,7 @@ class TextualSplitterRenderer(TextualWidgetRenderer[SplitterView, ComposeSplitte
         rendered_object.set_sizes(value)
 
     def _update_sizes(self, lengths: list[int]) -> None:
-        sizes = self._view.shares_of(lengths)
-        if sizes == self._view.sizes:  # a click, or a move against a pane's minimum
-            return
-        with self.stop_refresh():
-            self._view.sizes = sizes
-        self._view.resized.emit(sizes)
+        take_lengths(self, self._view, lengths)
 
 
 class TextualExpanderRenderer(TextualWidgetRenderer[ExpanderView, ComposeCollapsible]):
@@ -245,9 +247,7 @@ class TextualExpanderRenderer(TextualWidgetRenderer[ExpanderView, ComposeCollaps
         rendered_object.set_expanded(value)
 
     def _update_expanded(self, is_expanded: bool) -> None:
-        with self.stop_refresh():
-            self._view.is_expanded = is_expanded
-        self._view.toggled.emit(is_expanded)
+        take_expanded(self, self._view, is_expanded=is_expanded)
 
 
 class TextualListRenderer(TextualWidgetRenderer["ListView[Any]", ComposeList]):
@@ -459,9 +459,7 @@ class TextualTabsRenderer(TextualWidgetRenderer[TabView, ComposeTabbedContent]):
         index = self._index(self._view, pane.id or "")
         if index is None or index == self._view.current_index:
             return
-        with self.stop_refresh():
-            self._view.current_index = index
-        self._view.current_changed.emit(index)
+        take_tab(self, self._view, index)
 
 
 class TextualGridRenderer(_TextualLayoutRenderer[GridView, Grid]):

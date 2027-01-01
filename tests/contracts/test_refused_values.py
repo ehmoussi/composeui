@@ -15,6 +15,7 @@ from composeui.core.view import (
     ComboBoxView,
     DateInputView,
     DateRangeInputView,
+    ExpanderView,
     FilePathInputView,
     FloatInputView,
     FloatRangeSliderView,
@@ -26,6 +27,7 @@ from composeui.core.view import (
     FormView,
     InputView,
     IntInputView,
+    LabelView,
     MainView,
     MultiComboBoxView,
     ParsedInputView,
@@ -34,7 +36,10 @@ from composeui.core.view import (
     RangeSliderView,
     SelectionMode,
     SliderView,
+    SplitterView,
     TableView,
+    TabPage,
+    TabView,
     TextAreaView,
     TreeNode,
     TreePath,
@@ -659,20 +664,28 @@ class _Places(TableView):
     selected_rows: list[int] = attrs.field(factory=lambda: [0], validator=_not_b)
 
 
+def _next_rows(rows: list[int]) -> list[int]:
+    rows[:] = [min(row + 1, 2) for row in rows]  # in place: no new list
+    return rows
+
+
 @define_view
 class _MovedPlaces(TableView):
     """The app takes the next row in place of the one that the user clicks."""
 
-    selected_rows: list[int] = attrs.field(
-        factory=list, converter=lambda rows: [min(row + 1, 2) for row in rows]
-    )
+    selected_rows: list[int] = attrs.field(factory=list, converter=_next_rows)
+
+
+def _first_two(rows: list[int]) -> list[int]:
+    del rows[2:]  # in place: no new list
+    return rows
 
 
 @define_view
 class _PairOfPlaces(TableView):
     """The app takes two rows at most."""
 
-    selected_rows: list[int] = attrs.field(factory=list, converter=lambda rows: list(rows[:2]))
+    selected_rows: list[int] = attrs.field(factory=list, converter=_first_two)
 
 
 @define_view
@@ -1001,3 +1014,145 @@ async def test_a_tree_shows_and_reports_the_node_that_the_app_s_converter_select
         await driver.select_node(view.roots, ("E",))
         assert driver.selected_node(view.roots) is view.roots.selected is None
         assert heard == [("B",), ("A",)]  # no node to report
+
+
+@define_view
+class _Note(VerticalView):
+    text: LabelView = child(LabelView, text="A note")
+
+
+@define_view
+class _OpenNote(ExpanderView):
+    """The app keeps it expanded."""
+
+    is_expanded: bool = attrs.field(default=True, converter=lambda _value: True)
+    text: LabelView = child(LabelView, text="Read me")
+
+
+def _quarters(sizes: list[int]) -> list[int]:
+    sizes[:] = [round(4 * size / sum(sizes)) for size in sizes]  # in place: no new list
+    return sizes
+
+
+def _last_but_c(paths: list[TreePath]) -> list[TreePath]:
+    paths[:] = [path for path in paths if path != ("C",)][-1:]  # in place: no new list
+    return paths
+
+
+@define_view
+class _EvenPanes(SplitterView):
+    """The app gives each pane a quarter of the width, or a multiple of it."""
+
+    sizes: list[int] = attrs.field(
+        factory=lambda: [1, 1],
+        converter=_quarters,
+    )
+    left: _Note = child(_Note)
+    right: _Note = child(_Note)
+
+
+@define_view
+class _Step(TabPage):
+    text: LabelView = child(LabelView, text="A step")
+
+
+@define_view
+class _Steps(TabView):
+    """The app shows the third tab in place of the second."""
+
+    current_index: int = attrs.field(default=0, converter=lambda index: 2 if index == 1 else index)
+    first: _Step = child(_Step, title="First")
+    second: _Step = child(_Step, title="Second")
+    third: _Step = child(_Step, title="Third")
+
+
+@define_view
+class _OneOpen(TreeView):
+    """The app keeps at most one node expanded, the last, and never the node "C"."""
+
+    expanded: list[TreePath] = attrs.field(factory=list, converter=_last_but_c)
+    search: str = attrs.field(default="", converter=lambda text: text.lstrip("#"))
+
+
+@define_view
+class _LaidOutMainView(MainView):
+    note: _OpenNote = child(_OpenNote, title="Note")
+    panes: _EvenPanes = child(_EvenPanes)
+    steps: _Steps = child(_Steps)
+    nodes: _OneOpen = child(
+        _OneOpen, nodes=[TreeNode(label, (TreeNode("leaf"),)) for label in "ABC"], has_search=True
+    )
+
+
+@pytest.mark.asyncio
+async def test_an_expander_that_the_app_keeps_expanded_stays_so_and_reports_nothing(
+    driver: Driver,
+) -> None:
+    view = _LaidOutMainView()
+    heard: list[bool] = []
+    view.note.toggled.connect(heard.append)
+
+    async with driver.open(view):
+        for _ in range(2):  # the second one too
+            await driver.click_expander(view.note)
+            assert driver.expander_title(view.note) == ("Note", True)
+        assert (view.note.is_expanded, heard) == (True, [])
+
+
+@pytest.mark.asyncio
+async def test_a_splitter_shows_and_reports_the_sizes_that_the_app_s_converter_gives(
+    driver: Driver,
+) -> None:
+    view = _LaidOutMainView()
+    heard: list[list[int]] = []
+    view.panes.resized.connect(heard.append)
+
+    async with driver.open(view):
+        await driver.drag_border(view.panes, 0, 20)  # to 70 %
+        assert driver.pane_shares(view.panes) == pytest.approx([75, 25], abs=2)
+        await driver.drag_border(view.panes, 0, 5)  # back to the same quarter
+        assert driver.pane_shares(view.panes) == pytest.approx([75, 25], abs=2)
+        assert (view.panes.sizes, heard) == ([3, 1], [[3, 1]])
+        assert heard[0] is not view.panes.sizes  # the callback's own list
+
+
+@pytest.mark.asyncio
+async def test_tabs_show_and_report_the_tab_that_the_app_s_converter_picks(driver: Driver) -> None:
+    view = _LaidOutMainView()
+    heard: list[int] = []
+    view.steps.current_changed.connect(heard.append)
+
+    async with driver.open(view):
+        for _ in range(2):  # the second one changes nothing
+            await driver.click_tab(view.steps, "Second")
+            assert driver.tabs(view.steps) == ["First", "Second", "> Third"]
+            assert driver.shown_lines(view.steps.third) == [["A step"]]
+        assert (view.steps.current_index, heard) == (2, [2])
+
+
+@pytest.mark.asyncio
+async def test_a_tree_shows_the_nodes_that_the_app_s_converter_leaves_expanded(
+    driver: Driver,
+) -> None:
+    view = _LaidOutMainView()
+    heard: list[tuple[TreePath, bool]] = []
+    view.nodes.toggled.connect(lambda path, is_expanded: heard.append((path, is_expanded)))
+
+    async with driver.open(view):
+        for label, expanded in (("A", "A"), ("B", "B"), ("C", "B")):
+            await driver.toggle_node(view.nodes, (label,))
+            assert driver.expanded_nodes(view.nodes) == view.nodes.expanded == [(expanded,)]
+        await driver.toggle_node(view.nodes, ("B",))
+        assert driver.expanded_nodes(view.nodes) == view.nodes.expanded == []
+        assert heard == [(("A",), True), (("B",), True), (("B",), False)]
+
+
+@pytest.mark.asyncio
+async def test_a_tree_finds_the_nodes_of_the_search_that_the_app_s_converter_gives(
+    driver: Driver,
+) -> None:
+    view = _LaidOutMainView()
+
+    async with driver.open(view):
+        await driver.search(view.nodes, "#leaf")
+        assert (view.nodes.search, driver.tree_note(view.nodes)) == ("leaf", None)

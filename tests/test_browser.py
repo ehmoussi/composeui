@@ -21795,6 +21795,34 @@ class _HeldKeysMainView(MainView):
     map: MapView = child(MapView, title="Sites", background=None)
 
 
+@define_view
+class _FixedPanes(_TwoPanes):
+    """The app gives the first pane three quarters of the width, whatever the user drags."""
+
+    sizes: list[int] = attrs.field(factory=lambda: [1, 1], converter=lambda _sizes: [3, 1])
+
+
+@define_view
+class _FixedPanesMainView(MainView):
+    panes: _FixedPanes = child(_FixedPanes)
+
+
+def test_a_splitter_s_border_keeps_the_focus_when_the_app_changes_the_sizes(
+    browser: Browser,
+) -> None:
+    app = WebApplication(build_main_view=_FixedPanesMainView).create_starlette_app()
+    with _serve(app) as url, browser.new_context(base_url=url) as context:
+        page = context.new_page()
+        page.goto("/")
+        border = page.get_by_role("separator")
+        border.focus()
+        for _ in range(2):  # the second key too
+            with _posted(page):
+                page.keyboard.press("ArrowLeft")
+            expect(border).to_have_attribute("aria-valuenow", "75")
+            expect(border).to_be_focused()
+
+
 @pytest.mark.parametrize(
     ("control", "key", "back"),
     [

@@ -14,7 +14,7 @@ from markupsafe import Markup
 from typing_extensions import assert_never, override
 
 from composeui.core._views.base import may_fill
-from composeui.core.backend import filled_view, filled_views
+from composeui.core.backend import filled_view, filled_views, take_expanded, take_lengths, take_tab
 from composeui.core.registry import RendererType
 from composeui.core.view import (
     Align,
@@ -622,9 +622,10 @@ class WebSplitterRenderer(WebRenderer[SplitterView]):
                 continue
             pane_id = f"{self.widget_id}-pane-{index}"
             if index > 0:
+                # its id gives it the focus back once the splitter is swapped
                 cells.append(
                     Html(
-                        '<div class="cui-splitter-border" role="separator"'
+                        '<div id="{pane_id}-border" class="cui-splitter-border" role="separator"'
                         ' aria-orientation="{border_orientation}" aria-controls="{pane_id}"'
                         ' aria-label="{border_text}" aria-valuemin="0"'
                         ' aria-valuemax="100" aria-valuenow="{round}"'
@@ -682,12 +683,7 @@ class WebSplitterRenderer(WebRenderer[SplitterView]):
             return
         if not math.isfinite(100 * sum(lengths)):  # crafted: the shares would be no numbers
             return
-        sizes = self._view.shares_of(lengths)
-        if sizes == self._view.sizes:  # a click, or a move against a pane's minimum
-            return
-        with self.stop_refresh():
-            self._view.sizes = sizes
-        self._view.resized.emit(sizes)
+        take_lengths(self, self._view, lengths)
 
 
 class WebExpanderRenderer(WebRenderer[ExpanderView]):
@@ -749,9 +745,7 @@ class WebExpanderRenderer(WebRenderer[ExpanderView]):
         is_expanded = form.get("open") == "true"
         if is_expanded == self._view.is_expanded:
             return
-        with self.stop_refresh():
-            self._view.is_expanded = is_expanded
-        self._view.toggled.emit(is_expanded)
+        take_expanded(self, self._view, is_expanded=is_expanded)
 
 
 class WebListRenderer(WebRenderer["ListView[Any]"]):
@@ -1094,15 +1088,13 @@ class WebTabsRenderer(WebRenderer[TabView]):
         if not self._view.tabs[index].is_enabled:
             raise UnsupportedEventError(self, event)
         left = self._view.tabs[self._view.current_index]
-        with self.stop_refresh():
-            self._view.current_index = index
-        self._build(index)
+        self._build(index)  # first, so that the view's callbacks can use its views
         dirty = _DIRTY.get()
         assert dirty is not None  # a browser event's, collected by `handle_event`
         for tab in (left, self._view.tabs[index]):
             assert isinstance(tab.renderer, WebRenderer)  # a tab page's, which the web has
             dirty[tab.renderer.widget_id] = tab.renderer
-        self._view.current_changed.emit(index)
+        take_tab(self, self._view, index)
 
     def is_current(self, page: WebRenderer[Any]) -> bool:
         """Whether `page` is the renderer of the current tab's page."""
