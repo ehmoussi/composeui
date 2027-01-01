@@ -213,7 +213,8 @@ edit ends (`core/_views/base.py`). The view then shows or hides its message.
 What a renderer does with a user's change is the same on each backend. `core/_userchanges.py` holds
 these rules once, such as `take_value`, which sets the view's `value` in one of these blocks, then
 emits `value_changed` if the value changed. `ChoicesChanges` and `TableChanges` are base classes
-with the handlers of a choice of several values and of a table, for Qt and Textual. A backend's
+with the handlers of a choice of several values and of a table, for Qt and Textual. In the same
+way, `ConsoleLines` (`core/_consolelines.py`) gives their consoles the lines to show. A backend's
 renderer keeps what its toolkit asks for.
 
 `call_on_main_thread(callback)` calls the callback directly by default. Each backend of this

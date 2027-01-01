@@ -731,6 +731,7 @@ SHARED_BY_MODULE = {"chartimage.image_name", "chartimage.is_available"}
 #: every backend needs are in `core/backend.py`.
 INTERNAL_NAMES_LEFT = {
     "_chartarea": ["area_outlines", "line_parts", "turns_back"],
+    "_consolelines": ["ConsoleLines", "ConsoleViewLike"],
     "_files": ["folder_file", "hold_scratch", "partial_path", "scratch_directory"],
     "_json": ["UnsavableStateError", "plain_number", "read_json", "write_json"],
     "_selectedids": ["compact_ids"],
@@ -759,7 +760,14 @@ INTERNAL_NAMES_LEFT = {
     "_views.charts": ["GridLabel"],
     "_views.choices": ["walk_tree"],
     "_views.containers": ["aligned_offset"],
-    "_views.content": ["TextSearch", "matches_text", "shown_badge"],
+    "_views.content": [
+        "TextSearch",
+        "matches_text",
+        "shown_badge",
+        "shown_index",
+        "shown_last_line",
+        "shown_lines_after",
+    ],
     "_views.controls": ["move_handle", "pressed_handle"],
     "_views.dialogs": ["dialogs_in"],
     "_views.files": [

@@ -25,11 +25,11 @@ from qtpy.QtWidgets import (
 )
 from typing_extensions import Protocol, override
 
+from composeui.core._consolelines import ConsoleLines, ConsoleViewLike
 from composeui.core._views.content import shown_badge
-from composeui.core.backend import image_content, shown_index, shown_last_line, shown_lines_after
+from composeui.core.backend import image_content
 from composeui.core.renderer import ViewLike
 from composeui.core.view import (
-    ConsoleView,
     LogType,
     NotificationBar,
     NotificationPermission,
@@ -43,7 +43,7 @@ from composeui.qtcore.qtrenderer import _QWIDGETSIZE_MAX, QtWidgetRenderer
 from composeui.qtcore.qtslot import connect_slot
 from composeui.qtcore.theme import set_theme_style, theme_color, theme_text_color
 from composeui.qtcore.widgets.qcapped import QCappedTextBrowser
-from composeui.qtcore.widgets.qconsole import QConsoleBox
+from composeui.qtcore.widgets.qconsole import QConsole, QConsoleBox
 from composeui.qtcore.widgets.qimagelabel import QImageLabel
 from composeui.qtcore.widgets.qmetric import QMetric
 from composeui.qtcore.widgets.qplaintext import plain_label
@@ -196,20 +196,7 @@ class QtMarkdownRenderer(QtWidgetRenderer[MarkdownViewLike, QTextBrowser]):
         )
 
 
-class ConsoleViewLike(ViewLike, Protocol):
-    text: str
-    max_lines: int
-    line_count: int
-    last_line: str
-    ansi_colors: bool
-    texts: dict[str, str]
-    export_filename: str
-    height: int | None
-
-    def export_text(self, path: Path) -> None: ...
-
-
-class QtConsoleRenderer(QtWidgetRenderer[ConsoleViewLike, QConsoleBox]):
+class QtConsoleRenderer(ConsoleLines[QConsoleBox], QtWidgetRenderer[ConsoleViewLike, QConsoleBox]):
     """The console's lines shown in a `QConsole`, its new ones added to those it shows.
 
     Its search field highlights the matches, its Copy button copies the text shown to the
@@ -218,23 +205,12 @@ class QtConsoleRenderer(QtWidgetRenderer[ConsoleViewLike, QConsoleBox]):
 
     def __init__(self, view: ConsoleViewLike) -> None:
         super().__init__(view)
-        #: how many of the view's lines had ended when the console last showed them
-        self._shown_count = 0
-        #: the filter of the lines shown: a render shows every field, the filter too
-        self._drawn_filter: Callable[[str], bool] | None = None
         self._refresh_dispatcher.update(
             {
-                "max_lines": self._refresh_max_lines,
-                "text": self._refresh_text,
-                "line_count": self._refresh_line_count,
-                # the text again: with its colors or without
-                "ansi_colors": lambda view, box, value: self._show_text(view, box, colors=value),
-                "line_filter": self._refresh_line_filter,
                 "texts": self._refresh_texts,
                 # the dialog's, read as it opens
                 "export_filename": lambda _view, _box, _value: None,
                 "height": self._refresh_height,
-                "mark": lambda view, box, _value: self._show_mark(view, box, is_moved=True),
             }
         )
 
@@ -273,61 +249,14 @@ class QtConsoleRenderer(QtWidgetRenderer[ConsoleViewLike, QConsoleBox]):
         box.set_text_height(None if grows or self.fills else self._view.height)
 
     @staticmethod
-    def _refresh_max_lines(view: ConsoleViewLike, rendered_object: QConsoleBox, value: int) -> None:
-        assert isinstance(view, ConsoleView)
-        rendered_object.text.set_max_lines(value)
-        rendered_object.text.keep(len(view.shown_numbers))
-
-    def _refresh_text(
-        self, view: ConsoleViewLike, rendered_object: QConsoleBox, value: object
-    ) -> None:
-        self._show_text(view, rendered_object, colors=view.ansi_colors)
-
-    def _refresh_line_filter(
-        self,
-        view: ConsoleViewLike,
-        rendered_object: QConsoleBox,
-        value: Callable[[str], bool] | None,
-    ) -> None:
-        if value is not self._drawn_filter:
-            self._show_text(view, rendered_object, colors=view.ansi_colors)
-
-    def _show_text(self, view: ConsoleViewLike, box: QConsoleBox, *, colors: bool) -> None:
-        """Show the whole text, with its colors if `colors`: maybe not yet the view's."""
-        assert isinstance(view, ConsoleView)
-        lines, styles = shown_lines_after(view, view.first_line)
-        last_line, last_styles = shown_last_line(view)
-        box.text.set_text("\n".join([*lines, last_line]), [*styles, last_styles] if colors else ())
-        self._shown_count = view.line_count
-        self._drawn_filter = view.line_filter
-        self._show_mark(view, box, is_moved=False)
+    @override
+    def _lines_widget(box: QConsoleBox) -> QConsole:
+        return box.text
 
     @staticmethod
-    def _show_mark(view: ConsoleViewLike, box: QConsoleBox, *, is_moved: bool) -> None:
-        """Mark the view's marked line, if shown, and scroll to it if `is_moved`."""
-        assert isinstance(view, ConsoleView)
-        if view.mark is not None:
-            number, level = view.mark
-            index = shown_index(view, number)
-            if index is None:  # the filter hides it
-                box.text.clear_mark()
-            else:
-                color = functools.partial(_mark_color, level)
-                box.text.set_mark(index, color, is_moved=is_moved)
-
-    def _refresh_line_count(
-        self, view: ConsoleViewLike, rendered_object: QConsoleBox, value: int
-    ) -> None:
-        assert isinstance(view, ConsoleView)
-        lines, line_styles = shown_lines_after(view, self._shown_count)
-        last_line, last_styles = shown_last_line(view)
-        styles: list[Any] = [*line_styles, last_styles] if view.ansi_colors else []
-        # and the lines shown that the view dropped: without a filter, the widget drops them
-        rendered_object.text.add(lines, last_line, styles, kept=len(view.shown_numbers))
-        if view.mark is not None and view.mark[0] >= self._shown_count:
-            # the line being written was marked: the filter may show it no longer, or now
-            self._show_mark(view, rendered_object, is_moved=False)
-        self._shown_count = value
+    @override
+    def _mark_color(level: LogType) -> Callable[[], QColor]:
+        return functools.partial(_mark_color, level)
 
     @staticmethod
     def _refresh_texts(
