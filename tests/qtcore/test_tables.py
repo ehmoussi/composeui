@@ -6,6 +6,7 @@ import threading
 from functools import partial
 from typing import TYPE_CHECKING, Any, Optional
 
+import attrs
 import pytest
 from qtpy.QtCore import (
     QEvent,
@@ -60,6 +61,7 @@ from composeui.core.view import (
     SourceTableView,
     T,
     TableView,
+    define_view,
     replace_cell,
 )
 from composeui.qtcore.qtrenderer import QtWidgetRenderer
@@ -340,6 +342,43 @@ def test_shift_and_a_click_that_ends_an_edit_act_on_the_rows_that_answer_it(qtbo
     qtbot.mouseClick(table.viewport(), left, shift, last)  # its row is gone once it is answered
     assert len(view.rows) == 3
     assert all(row < 3 for row in view.selected_rows)
+
+
+def _not_the_second(_view: object, _attribute: object, rows: list[int]) -> None:
+    if 1 in rows:
+        msg = "the app refuses this row"
+        raise ValueError(msg)
+
+
+@define_view
+class _NoSecondView(TableView):
+    selected_rows: list[int] = attrs.field(
+        factory=lambda: [0], converter=lambda rows: [row for row in rows if row != 1]
+    )
+
+
+@define_view
+class _RefusedSecondView(TableView):
+    selected_rows: list[int] = attrs.field(
+        factory=lambda: [0], converter=list, validator=_not_the_second
+    )
+
+
+@pytest.mark.parametrize(("view_type", "second"), [(_NoSecondView, []), (_RefusedSecondView, [0])])
+def test_the_arrow_keys_pass_a_row_that_the_app_replaces_or_refuses(
+    qtbot: QtBot, view_type: type[TableView], second: list[int]
+) -> None:
+    view = view_type(headers=["Town"], rows=[["Brest"], ["Lyon"], ["Metz"]])
+    view.render(RendererType.QT)
+    table = _table(view)
+    qtbot.addWidget(table.window())
+    table.window().show()
+    table.setCurrentIndex(table.model().index(0, 0))
+
+    for selected in (second, [2]):
+        qtbot.keyClick(table, Qt.Key.Key_Down)
+        assert view.selected_rows == selected
+        assert table.selected_rows() == selected
 
 
 def test_the_arrow_keys_select_a_table_s_row_and_enter_activates_it(qtbot: QtBot) -> None:

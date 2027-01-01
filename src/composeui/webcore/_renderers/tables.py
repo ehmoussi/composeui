@@ -1919,11 +1919,13 @@ class WebTableRenderer(WebFilterBarRenderer[TableViewLike]):
             selected = set(self._view.selected_rows)
             self._view._start_range(row, adds=row not in selected)  # noqa: SLF001 (as above)
             rows = sorted(selected ^ {row})
-        if rows == self._view.selected_rows:
+        before = self._view.selected_rows
+        if rows == before:
             return
         with self.giving_back():
             self._view.selected_rows = rows
-        self._view.selection_changed.emit(rows)
+        if self._view.selected_rows != before:  # else the field's converter took it back
+            self._view.selection_changed.emit(list(self._view.selected_rows))  # the app's own
 
     def _activate_row(self, form: Mapping[str, str]) -> None:
         if form.get("version") != str(self._version):
