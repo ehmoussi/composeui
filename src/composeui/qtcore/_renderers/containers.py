@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import itertools
 from typing import TYPE_CHECKING, Any, Optional, TypeVar, cast
 
 from qtpy.QtCore import QObject, Qt
@@ -507,10 +508,47 @@ class QtListRenderer(QtWidgetRenderer["ListView[Any]", QScrollArea]):
                 removed.add(widget)
         for index, widget in enumerate(widgets):
             layout.insertWidget(index, widget)
+        _put_in_tab_order(rendered_object, widgets)
         if len(removed) > 0:
             shown = {id(item_view) for item_view in value}
             gone = [each for each in view.item_views if id(each) not in shown]
             _forget_removed(gone, removed)
+
+
+def _put_in_tab_order(area: QScrollArea, widgets: list[QWidget]) -> None:
+    """Make Tab reach the `widgets` of a list in their order, from `area`, which shows them.
+
+    Qt puts a new widget after all those of the window, whatever its place in the layout: a
+    record's, or a field of a tab that opens later.
+    """
+    stops: dict[QWidget, list[QWidget]] = {widget: [] for widget in widgets}
+    ahead: dict[QWidget, QWidget] = {}  # what Tab leaves to reach each one
+    column = area.widget()
+    assert column is not None
+    last: QWidget = area
+    # the whole window: the fields of one widget need not follow each other in Tab's order, as
+    # `setTabOrder` moves one field, not the widget around it
+    each = area.nextInFocusChain()
+    while each is not None and each is not area:
+        # Qt ignores the others, such as a label, in `setTabOrder`
+        if each.focusPolicy() != Qt.FocusPolicy.NoFocus:
+            if column.isAncestorOf(each):
+                around = each
+                while (parent := around.parentWidget()) is not None and parent is not column:
+                    around = parent
+                if around in stops:  # not one removed, which Qt deletes later
+                    stops[around].append(each)
+                    ahead[each] = last
+            last = each
+        each = each.nextInFocusChain()
+    last = area
+    is_out_of_place = False
+    for stop in itertools.chain.from_iterable(stops.values()):
+        # all those after the first one out of place: a move changes what Tab leaves to reach them
+        is_out_of_place = is_out_of_place or ahead[stop] is not last
+        if is_out_of_place:
+            QWidget.setTabOrder(last, stop)
+        last = stop
 
 
 def _forget_removed(views: list[View], removed: set[QWidget]) -> None:

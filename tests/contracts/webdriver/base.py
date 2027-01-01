@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import re
 import time
 from contextlib import asynccontextmanager
 from html.parser import HTMLParser
@@ -81,6 +82,13 @@ class WebBase:
         if "hidden" in _element(self._page(), label_id).attributes:
             return None
         return _element(self._page(), f"{label_id}-text").text
+
+    async def tab_through(self, views: list[View]) -> list[View]:
+        page = self._page()
+        # a browser goes through the fields in the order of the page, but for a `tabindex` above 0
+        assert re.search(r'tabindex="[1-9]', page) is None
+        reached = sorted(views, key=lambda view: page.index(f'id="{_view_id(view)}"'))
+        return reached[reached.index(views[0]) :]
 
     def _page(self) -> str:
         """Get the page at the address of the page it shows, as a reload does.
