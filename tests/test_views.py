@@ -1819,6 +1819,35 @@ def test_a_converter_takes_an_array_and_one_new_in_a_subclass_runs_as_code_sets_
     assert width.value == 1.3
 
 
+@define_view
+class _StepView(ComboBoxView[int]):
+    """Takes the next step, 0 without one: its converter changes its own result."""
+
+    value: Optional[int] = attrs.field(
+        default=None, converter=lambda step: 0 if step is None else step + 1
+    )
+
+
+@define_view
+class _StepMainView(MainView):
+    step: _StepView = child(_StepView, values={str(step): step for step in range(6)}, value=1)
+
+
+def test_one_choice_that_the_view_held_is_not_converted_again(tmp_path: Path) -> None:
+    main_view = _StepMainView()
+    step = main_view.step
+    assert step.value == 2
+    main_view.save_state(tmp_path / "study")
+    step.value = 3
+    main_view.load_state(tmp_path / "study")
+    assert step.value == 2
+    step.value = 3
+    main_view.reset_state()
+    assert step.value == 2
+    step.values = {"5": 5}  # 2 is gone: nothing takes its place
+    assert step.value is None
+
+
 def test_a_converter_runs_on_a_value_that_code_sets_before_the_validator() -> None:
     view = _CountView()
     view.count = "7"  # type: ignore[assignment]
