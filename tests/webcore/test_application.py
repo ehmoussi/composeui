@@ -267,11 +267,8 @@ def _signing_browser(settings: WebSettings | None = None) -> Generator[_SigningB
         yield _SigningBrowser(browser, views[0])
 
 
-def test_save_warns_of_data_that_unpacks_into_more_than_open_takes(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    monkeypatch.setattr(HelloMainView, "max_study_size", 128 * 1024)
-    with _signing_browser() as signing:
+def test_save_warns_of_data_that_unpacks_into_more_than_open_takes() -> None:
+    with _signing_browser(WebSettings(max_study_size=128 * 1024)) as signing:
         view = signing.view
         small = signing.sign_and_save("a" * 1000)
         assert not view.has_unsaved_changes()
@@ -289,8 +286,8 @@ def test_save_warns_of_data_that_unpacks_into_more_than_open_takes(
 
 def test_a_server_of_one_user_opens_again_data_of_any_size(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr("composeui.core.client._Current.capabilities", None)  # restored after
-    monkeypatch.setattr(HelloMainView, "max_study_size", 1)
-    with _signing_browser(WebSettings(client=ClientCapabilities.local())) as signing:
+    settings = WebSettings(client=ClientCapabilities.local(), max_study_size=1)
+    with _signing_browser(settings) as signing:
         study = signing.sign_and_save("a" * 1000)
         assert not signing.view.has_unsaved_changes()
         assert signing.view.notification.message == ""
@@ -304,12 +301,12 @@ def test_open_leaves_the_disk_s_room_once_the_data_is_unpacked(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """The file itself fits: only its data, about 1 MiB, passes the room left."""
-    monkeypatch.setattr(HelloMainView, "max_study_size", 2 * MainView.max_study_size)
-    with _signing_browser() as signing:
+    settings = WebSettings(max_study_size=2 * WebSettings().max_study_size)
+    with _signing_browser(settings) as signing:
         study = signing.sign_and_save("a" * 1000)
         signing.view.form.name.text = "Eve"
         usage = shutil.disk_usage(tempfile.gettempdir())
-        free = HelloMainView.min_free_disk + 512 * 1024
+        free = settings.min_free_disk + 512 * 1024
         monkeypatch.setattr(shutil, "disk_usage", lambda _path: usage._replace(free=free))
 
         assert signing.open_in_place(study) == (
@@ -317,7 +314,7 @@ def test_open_leaves_the_disk_s_room_once_the_data_is_unpacked(
         )
         assert signing.view.form.name.text == "Eve"
 
-        free = HelloMainView.min_free_disk + 4 * 1024 * 1024
+        free = settings.min_free_disk + 4 * 1024 * 1024
         signing.open_in_place(study)
         assert signing.view.form.name.text == "a" * 1000
 
@@ -937,3 +934,11 @@ def test_a_server_s_sessions_share_its_service_which_stops_after_them_and_starts
     assert first_run == ["service opened", "HELLO", "session closed", "service closed"]
     assert events[:3] == ["service opened", "HELLO", "HELLO"]
     assert events[-1] == "service closed"
+
+
+@pytest.mark.parametrize("name", ["max_upload_size", "max_study_size", "min_free_disk"])
+@pytest.mark.parametrize("value", [None, -1])
+def test_the_web_settings_refuse_a_limit_that_limits_nothing(name: str, value: int | None) -> None:
+    limits: dict[str, Any] = {name: value}
+    with pytest.raises((TypeError, ValueError), match=name):
+        WebSettings(**limits)

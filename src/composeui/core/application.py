@@ -592,9 +592,13 @@ def _host_names(value: Iterable[str]) -> tuple[str, ...]:
     return tuple(value)
 
 
+#: a number of bytes: None would limit nothing, on a server open to all
+_BYTES = (attrs.validators.instance_of(int), attrs.validators.ge(0))
+
+
 @attrs.frozen(kw_only=True)
 class WebSettings:
-    """The settings of a web server: its sessions' limits, client, host names and login proxy.
+    """The settings of a web server: its limits, client, host names and login proxy.
 
     Pass them to `run`, which gives them to the web backend only, e.g.
     ``run(build_main_view, web_settings=WebSettings(session_ttl=8 * 3600.0))``. A
@@ -647,6 +651,30 @@ class WebSettings:
     #: keeps its own. None, the default, loses every session at a restart.
     session_folder: Optional[Path] = attrs.field(
         default=None, converter=attrs.converters.optional(Path)
+    )
+    #: The largest file, in bytes, that a user can upload, 5 MiB by default, or the files of one
+    #: choice together; not a study (`max_study_size`). For example,
+    #: ``max_upload_size=200 * 1024 * 1024``. A server of one user (``--local``, or a `client`
+    #: whose `ClientCapabilities.multi_user` is False) takes files of any size, as Qt and
+    #: Textual do.
+    max_upload_size: int = attrs.field(
+        default=5 * 1024 * 1024,
+        validator=_BYTES,
+    )
+    #: The largest study file, in bytes, that Open takes, 5 MiB by default. The data of a `Model`
+    #: may take 20 times that size once unpacked. Save still downloads a larger study, warns the
+    #: user, and doesn't count it as saved. A server of one user takes a study of any size, as
+    #: for `max_upload_size`.
+    max_study_size: int = attrs.field(
+        default=5 * 1024 * 1024,
+        validator=_BYTES,
+    )
+    #: The bytes that an upload leaves free on the disk, 1 GiB by default: the server refuses a
+    #: file that goes below it. 0 refuses only when the disk is full. Lower it for a small
+    #: container: ``min_free_disk=100 * 1024 * 1024``.
+    min_free_disk: int = attrs.field(
+        default=1024 * 1024 * 1024,
+        validator=_BYTES,
     )
     #: Most large downloads (`StreamContent`) sent at once, for all sessions. Each takes a
     #: thread until it is sent, and the next waits for one to end. Raise it when many users

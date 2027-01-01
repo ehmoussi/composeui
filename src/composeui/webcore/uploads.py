@@ -22,7 +22,7 @@ from starlette.concurrency import run_in_threadpool
 from starlette.exceptions import HTTPException
 
 from composeui.core._files import scratch_directory
-from composeui.core.view import MainView
+from composeui.core.application import WebSettings
 
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator
@@ -42,33 +42,37 @@ MAX_PART_HEADERS_SIZE = 16 * 1024
 DISK_CHECK_BYTES = 1024 * 1024
 
 
-def upload_limit(main_view: MainView) -> int | None:
-    """Get the most bytes that a user uploads to `main_view` at once: None for no limit.
+#: the settings of a session or a page that no app gave its own, such as a test's
+DEFAULT_SETTINGS = WebSettings()
 
-    `MainView.max_upload_size`, unless the server serves one user (`multi_user` False, as with
+
+def upload_limit(settings: WebSettings) -> int | None:
+    """Get the most bytes that a user uploads at once: None for no limit.
+
+    `WebSettings.max_upload_size`, unless the server serves one user (`multi_user` False, as with
     ``--local``): the files are theirs, and Qt and Textual read files of any size too.
     """
-    return None if not main_view.client.multi_user else main_view.max_upload_size
+    return settings.max_upload_size if settings.client.multi_user else None
 
 
-def study_limit(main_view: MainView) -> int | None:
-    """Get the largest study file that Open takes in `main_view`, in bytes: None for no limit.
+def study_limit(settings: WebSettings) -> int | None:
+    """Get the largest study file that Open takes, in bytes: None for no limit.
 
-    `MainView.max_study_size`, unless the server serves one user, as for `upload_limit`.
+    `WebSettings.max_study_size`, unless the server serves one user, as for `upload_limit`.
     """
-    return None if not main_view.client.multi_user else main_view.max_study_size
+    return settings.max_study_size if settings.client.multi_user else None
 
 
-def study_free_disk(main_view: MainView) -> int:
+def study_free_disk(settings: WebSettings) -> int:
     """Get the bytes that Open leaves free on the disk.
 
-    `MainView.min_free_disk` once the app takes larger studies than by default, as for its
+    `WebSettings.min_free_disk` once the app takes larger studies than by default, as for its
     uploads, else 0: a small study opens on a small disk too, and a server of one user fills the
     user's own.
     """
-    limit = study_limit(main_view)
-    is_raised = limit is not None and limit > MainView.max_study_size
-    return main_view.min_free_disk if is_raised else 0
+    limit = study_limit(settings)
+    is_raised = limit is not None and limit > DEFAULT_SETTINGS.max_study_size
+    return settings.min_free_disk if is_raised else 0
 
 
 class UploadRefusal(enum.Enum):

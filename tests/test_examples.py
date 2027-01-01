@@ -62,6 +62,8 @@ def test_each_example_starts_on_the_backend_the_examples_guide_lists(
     if model is not None:
         model.close()
     assert name == backend
+    if module == "dataexplorer":  # the size that the examples guide gives
+        assert app.settings.max_upload_size == 50 * 1024 * 1024
 
 
 def _web_sessions(

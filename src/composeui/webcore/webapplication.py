@@ -902,12 +902,13 @@ class WebApplication(Application[MainViewT]):
             field_ids=FieldIds(self.main_view),
             kept_pages=settings.kept_pages,
             page_needs=settings.page_needs,
+            settings=settings,
         )
         try:
             return create_starlette_app(
                 sessions,
-                max_upload_size=upload_limit(self.main_view),
-                max_study_size=study_limit(self.main_view),
+                max_upload_size=upload_limit(settings),
+                max_study_size=study_limit(settings),
                 # the cookie holds both: a session would end with it, as at 14 days
                 # before, whatever `session_ttl` said
                 cookie_ttl=max(settings.browser_ttl, settings.session_ttl),

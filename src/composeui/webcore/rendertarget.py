@@ -19,6 +19,7 @@ from composeui.core.jobs import TURNS, current_job
 from composeui.core.view import View
 from composeui.core.webwidget import NO_NEEDS
 from composeui.webcore.changes import collect_dirty
+from composeui.webcore.uploads import DEFAULT_SETTINGS
 
 if TYPE_CHECKING:
     from collections.abc import Generator, Sequence
@@ -156,6 +157,8 @@ class RenderTarget:
         self.pending: dict[str, WebRenderer[Any]] = {}
         #: what the app lets the page's scripts do (`WebSettings.page_needs`)
         self.page_needs = NO_NEEDS
+        #: the server's settings, for the limits of the files that it takes (`upload_limit`)
+        self.settings = DEFAULT_SETTINGS
         #: the session closed: nothing runs in it anymore, a job's outcome included
         self.has_ended = False
         #: the session's id, which its tab's addresses hold, with a session per tab

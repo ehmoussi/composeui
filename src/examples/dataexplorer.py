@@ -163,9 +163,6 @@ class Results(cui.TabView):
 @cui.define_view
 class DataExplorerMainView(cui.DashboardView):
     app_title = "Data explorer"
-    # each session holds its file in memory (the catalogue: 86 MB with Polars): a public app
-    # sets this for its RAM (no limit with --local)
-    max_upload_size = 50 * 1024 * 1024
 
     upload: cui.FileUploadView = cui.child(
         cui.FileUploadView,
@@ -255,7 +252,10 @@ class DataExplorerMainView(cui.DashboardView):
 
 
 def main() -> None:
-    cui.run(DataExplorerMainView)
+    # each session holds its file in memory (the catalogue: 86 MB with Polars): a public app
+    # sets this for its RAM (no limit with --local)
+    settings = cui.WebSettings(max_upload_size=50 * 1024 * 1024)
+    cui.run(DataExplorerMainView, web_settings=settings)
 
 
 if __name__ == "__main__":

@@ -60,12 +60,13 @@ for a server that you start yourself, such as `uvicorn examples.velib:create_app
   changes or stops a calculation (see
   [Unsaved changes](saving-and-loading-state.md#unsaved-changes)).
 - **Open has a limit that the app sets.** Open takes a study file of at most 5 MiB by default.
-  A main view sets another limit in `max_study_size`, in bytes, such as
-  `max_study_size = 50 * 1024 * 1024`. The model's data can take 20 times this limit once
-  unpacked, because a study file compresses it. Open says in a notification when a study is too
-  large. Save still downloads such a study, which Qt and Textual can open. A warning then gives its
-  size and the limit. The study doesn't count as saved: its changes stay unsaved, and the main view
-  doesn't emit `saved`. A server of one user (`--local`) takes a study of any size.
+  Set another limit, in bytes, in the settings of the server:
+  `run(..., web_settings=cui.WebSettings(max_study_size=50 * 1024 * 1024))`. The model's data can
+  take 20 times this limit once unpacked, because a study file compresses it. Open says in a
+  notification when a study is too large. Save still downloads such a study, which Qt and Textual
+  can open. A warning then gives its size and the limit. The study doesn't count as saved: its
+  changes stay unsaved, and the main view doesn't emit `saved`. A server of one user (`--local`)
+  takes a study of any size.
 - **A large study costs memory on the server.** The table rows that the views hold take the most:
   a study of 55 MiB of them took 800 MiB and 10 seconds to open. To open large studies, keep the
   rows in the model's database (see [A SQLite model](sqlite-model.md)), then raise `max_study_size`.
@@ -77,10 +78,10 @@ for a server that you start yourself, such as `uvicorn examples.velib:create_app
   `TMPDIR` to a folder on a disk.
 - **Uploads have a limit that the app sets.** A user can upload a file of at most 5 MiB by
   default. The limit applies to a `PickFileAction`, a file path input, a table's file path
-  cell, and a file upload. For an upload of several files, it limits their size together. A
-  main view
-  sets another limit in `max_upload_size`, in bytes, such as `max_upload_size = 200 * 1024 *
-  1024`. A notification says when a file is too large, and the page does not send that file.
+  cell, and a file upload. For an upload of several files, it limits their size together. Set
+  another limit, in bytes, in the settings of the server, as for Open:
+  `WebSettings(max_upload_size=200 * 1024 * 1024)`. A notification says when a file is too large,
+  and the page does not send that file.
   A server of one user (`--local`, see
   [Open folders, files and pages for the user](users-computer-and-browser.md#open-folders-files-and-pages-for-the-user))
   takes files of any size, as Qt and Textual do.
@@ -88,7 +89,7 @@ for a server that you start yourself, such as `uvicorn examples.velib:create_app
   then moves this file without another copy. The `TMPDIR` environment variable sets this folder
   on Linux and macOS. Raise the proxy's limit too (see
   [Deploy behind nginx](../deploying/deploying-behind-a-proxy.md#deploy-behind-nginx)).
-- **Uploads leave room on the disk.** A main view's `min_free_disk`, in bytes, is what uploads
+- **Uploads leave room on the disk.** `WebSettings.min_free_disk`, in bytes, is what uploads
   leave free in that folder: 1 GiB by default. Below it, the server stops writing the file, and
   a notification says that the server has no room. On a small disk, such as a small container, set
   a lower value, or the server refuses every upload. The server checks the free space, not what

@@ -8,7 +8,7 @@ import sys
 import threading
 import time
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
 import pytest
 from typing_extensions import override
@@ -17,9 +17,11 @@ pytest.importorskip("starlette")
 # Starlette's test client: httpx2, which needs Python 3.11, or httpx before it
 pytest.importorskip("httpx2" if sys.version_info >= (3, 11) else "httpx")
 
+import attrs
 from attrs import Factory
 
 from composeui.core._views.actions import SaveAsAction
+from composeui.core.application import WebSettings
 from composeui.core.registry import RendererType
 from composeui.core.view import (
     ActionView,
@@ -75,6 +77,7 @@ from tests.webcore.support import (
     _HelloApp,
     _part,
     _selected,
+    _session_of,
     _swapped,
     _type_name,
     _widget_id,
@@ -461,7 +464,8 @@ def test_save_warns_of_a_study_that_open_would_refuse_and_keeps_its_changes_unsa
     save = {"trigger": _action_id(main_view.file_menu.save)}
     _type_name(client, main_view, "Bob")
     size = len(client.get("/_composeui/state").content)
-    monkeypatch.setattr(HelloMainView, "max_study_size", size - 1)
+    session = _session_of(cast("Starlette", client.app), client)
+    monkeypatch.setattr(session, "settings", WebSettings(max_study_size=size - 1))
 
     refused = client.post("/_composeui/state/download", data=save)
 
@@ -485,7 +489,7 @@ def test_save_warns_of_a_study_that_open_would_refuse_and_keeps_its_changes_unsa
     assert "the file is larger than" in answer.text
 
     # one byte more, and Save and Open both take it
-    monkeypatch.setattr(HelloMainView, "max_study_size", size)
+    monkeypatch.setattr(session, "settings", WebSettings(max_study_size=size))
     saved = client.post("/_composeui/state/download", data=save)
 
     assert saves == ["saved"]
@@ -955,27 +959,30 @@ def test_open_says_when_the_disk_has_no_room_for_the_study(
     assert main_view.state_filepath is None
 
 
-def test_open_names_the_app_s_own_limit(
-    main_view: HelloMainView, client: TestClient, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.setattr(HelloMainView, "max_study_size", 1024)
+def test_open_names_the_app_s_own_limit() -> None:
+    app = _HelloApp(WebSettings(max_study_size=1024))
+    with _Browser(app.create_starlette_app()) as client:
+        client.get("/")
+        (main_view,) = app.session_views
 
-    response = _open_study(client, main_view, "study.hello", b" " * 1025)
+        response = _open_study(client, main_view, "study.hello", b" " * 1025)
 
     assert "the file is larger than 0.000976562 MiB" in response.text
 
 
 @pytest.mark.parametrize("is_raised", [False, True], ids=["default", "raised"])
-def test_open_keeps_the_disk_s_room_once_the_app_takes_larger_studies(
-    main_view: HelloMainView, client: TestClient, monkeypatch: pytest.MonkeyPatch, is_raised: bool
-) -> None:
+def test_open_keeps_the_disk_s_room_once_the_app_takes_larger_studies(is_raised: bool) -> None:
     """At the default size, a study opens on a disk smaller than the room that uploads leave."""
-    monkeypatch.setattr(HelloMainView, "min_free_disk", 2**80)
+    settings = WebSettings(min_free_disk=2**80)
     if is_raised:
-        monkeypatch.setattr(HelloMainView, "max_study_size", 2 * MainView.max_study_size)
+        settings = attrs.evolve(settings, max_study_size=2 * settings.max_study_size)
     study = json.dumps({"form": {"name": {"text": "Zoe"}}}).encode()
+    app = _HelloApp(settings)
+    with _Browser(app.create_starlette_app()) as client:
+        client.get("/")
+        (main_view,) = app.session_views
 
-    response = _open_study(client, main_view, "study.hello", study)
+        response = _open_study(client, main_view, "study.hello", study)
 
     assert ("the server has no room for it right now" in response.text) is is_raised
     assert (main_view.form.name.text == "Zoe") is not is_raised

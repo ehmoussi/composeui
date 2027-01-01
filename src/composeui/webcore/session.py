@@ -105,6 +105,7 @@ from composeui.webcore.sessionfolder import (
 )
 from composeui.webcore.stale import BUSY_MESSAGE, connection_notice
 from composeui.webcore.uploads import (
+    DEFAULT_SETTINGS,
     MAX_UPLOAD_FILES,
     UploadRefusal,
     study_free_disk,
@@ -539,6 +540,7 @@ class WebSession(RenderTarget):
         *,
         kept_pages: int | None = _KEPT_PAGES,
         page_needs: PageNeeds = NO_NEEDS,
+        settings: WebSettings = DEFAULT_SETTINGS,
     ) -> None:
         """Render `main_view`, its views in fields numbered by `field_ids`, the app's.
 
@@ -548,6 +550,7 @@ class WebSession(RenderTarget):
         super().__init__(FieldIds(main_view) if field_ids is None else field_ids, main_view)
         self.main_view = main_view
         self.page_needs = page_needs
+        self.settings = settings
         self._kept_pages = kept_pages
         #: where `_uploads` is made: a session folder's, so that uploads outlive the server,
         #: else (None) the system's temporary folder
@@ -1530,7 +1533,7 @@ class WebSession(RenderTarget):
         return errors[refusal].format(
             count=MAX_UPLOAD_FILES,
             entries=MAX_DROP_ENTRIES,
-            size=f"{self.main_view.max_upload_size / 1024**2:g}",
+            size=f"{self.settings.max_upload_size / 1024**2:g}",
             types=self._or(types),
         )
 
@@ -1935,7 +1938,7 @@ class WebSession(RenderTarget):
 
         `name` is the file's name for the user.
         """
-        limit = study_limit(self.main_view)
+        limit = study_limit(self.settings)
         if limit is None:
             return None
         tr = self.main_view.tr
@@ -1994,7 +1997,7 @@ class WebSession(RenderTarget):
             self._refuse_upload(filename, self._no_room(1))
         elif isinstance(received, UploadRefusal):
             error = main_view.tr("the file is larger than {size} MiB")
-            size = f"{main_view.max_study_size / 1024**2:g}"
+            size = f"{self.settings.max_study_size / 1024**2:g}"
             self._refuse_upload(filename, error.format(size=size))
         else:
             try:
@@ -2015,12 +2018,12 @@ class WebSession(RenderTarget):
 
     def _open_upload(self, filename: str, directory: Path) -> None:
         """Open the study uploaded to `directory`, or say in a notification why it can't."""
-        limit = study_limit(self.main_view)
+        limit = study_limit(self.settings)
         path = directory / _STUDY_NAME
         try:
             # its data goes to the disk too, up to 20 times the file's size limit
             free = shutil.disk_usage(directory).free - unpacked_size(path)
-            if free < study_free_disk(self.main_view):
+            if free < study_free_disk(self.settings):
                 self._refuse_upload(filename, self._no_room(1))
                 return
             with noting_opened() as opened:
@@ -2450,6 +2453,7 @@ class SessionStore:
         field_ids: FieldIds | None = None,
         kept_pages: int | None = _KEPT_PAGES,
         page_needs: PageNeeds = NO_NEEDS,
+        settings: WebSettings = DEFAULT_SETTINGS,
     ) -> None:
         self._build_session = build_session
         #: numbers the views in the sessions' fields (`FieldIds`), the same in each: the
@@ -2463,6 +2467,8 @@ class SessionStore:
         self._kept_pages = kept_pages
         #: what the app lets the page's scripts do (`WebSettings.page_needs`)
         self.page_needs = page_needs
+        #: the limits of the files that each session takes
+        self._settings = settings
         self._ttl = ttl
         #: when the next request checks every session's expiry (`time.monotonic`). The
         #: requests before it check only their own: a check of all holds the lock, which
@@ -2820,6 +2826,7 @@ class SessionStore:
                 field_ids,
                 kept_pages=self._kept_pages,
                 page_needs=self.page_needs,
+                settings=self._settings,
             )
         except BaseException:
             if model is not None:

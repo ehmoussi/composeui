@@ -26,6 +26,7 @@ pytest.importorskip("httpx2" if sys.version_info >= (3, 11) else "httpx")
 from hypothesis import example, given, settings
 from hypothesis import strategies as st
 
+from composeui.core.application import WebSettings
 from composeui.core.registry import RendererType
 from composeui.core.view import (
     CellWidget,
@@ -460,7 +461,9 @@ def test_a_file_upload_that_a_list_removed_keeps_its_file_until_the_session_ends
 
 
 @contextlib.contextmanager
-def _data_files_app() -> Generator[tuple[TestClient, DataFileMainView], None, None]:
+def _data_files_app(
+    settings: WebSettings | None = None,
+) -> Generator[tuple[TestClient, DataFileMainView], None, None]:
     """Serve the file fields' main view, and give the one session's view."""
     views: list[DataFileMainView] = []
 
@@ -470,7 +473,9 @@ def _data_files_app() -> Generator[tuple[TestClient, DataFileMainView], None, No
             main_view.status_bar.timeout = 0
             views.append(main_view)
 
-    with _Browser(DataApp(build_main_view=DataFileMainView).create_starlette_app()) as client:
+    with _Browser(
+        DataApp(build_main_view=DataFileMainView, settings=settings).create_starlette_app()
+    ) as client:
         client.get("/")
         (main_view,) = views
         yield client, main_view
@@ -734,8 +739,7 @@ def test_files_given_together_are_refused_together_and_the_last_ones_stay(
     page_fields: dict[str, str],
     message: str,
 ) -> None:
-    monkeypatch.setattr(DataFileMainView, "max_upload_size", 1024 * 1024)
-    with _data_files_app() as (client, main_view):
+    with _data_files_app(WebSettings(max_upload_size=1024 * 1024)) as (client, main_view):
         shapes = main_view.form.shapes
         field = _part(shapes, "field")
         url = f"/_composeui/widget/{field.widget_id}/file"
@@ -762,11 +766,8 @@ def test_files_given_together_are_refused_together_and_the_last_ones_stay(
         assert list(uploads.iterdir()) == [kept[0].path.parent]
 
 
-def test_files_refused_together_are_refused_in_the_app_s_language(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    monkeypatch.setattr(DataFileMainView, "max_upload_size", 1024 * 1024)
-    with _data_files_app() as (client, main_view):
+def test_files_refused_together_are_refused_in_the_app_s_language() -> None:
+    with _data_files_app(WebSettings(max_upload_size=1024 * 1024)) as (client, main_view):
         main_view.set_language("fr")
         field = _part(main_view.form.shapes, "field")
 

@@ -777,8 +777,8 @@ async def widget_file(request: Request) -> Response:
 async def _receive_file(request: Request, session: WebSession) -> Response:
     widget_id = request.path_params["widget_id"]
     studies_opened = session.studies_opened
-    main_view = session.main_view
-    async with receive_upload(request, upload_limit(main_view), main_view.min_free_disk) as (
+    settings = session.settings
+    async with receive_upload(request, upload_limit(settings), settings.min_free_disk) as (
         upload,
         fields,
     ):
@@ -1225,7 +1225,7 @@ async def state_upload(request: Request) -> Response:
     session = await _session_off_loop(request)
     if session is None:
         return _gone_reload(request)
-    limit, free_disk = study_limit(session.main_view), study_free_disk(session.main_view)
+    limit, free_disk = study_limit(session.settings), study_free_disk(session.settings)
     with session.held(), _answering(request):
         async with receive_upload(request, limit, free_disk) as (upload, fields):
             received: Path | UploadRefusal

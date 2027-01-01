@@ -13,10 +13,6 @@ here.
 
 ### Added
 
-- On Qt, an app sets the size that its window opens at:
-  `qt = QtWindow(size=(1200, 800))` in its `MainView` subclass. The user can still make the window
-  smaller. Before, only a larger least size opened it larger. See
-  [The window's size](https://ehmoussi.github.io/composeui/user-guide/main-view.html#the-window-s-size).
 - With `SelectionMode.MULTIPLE`, Shift+click selects the rows of a table from the row clicked last,
   on Qt, Textual and the web. Shift+Space does the same by key. Before, only a `SourceTableView` on
   Qt and Textual did.
@@ -90,6 +86,10 @@ here.
   gives its content more room, such as for a table of many columns or a chart. Before, every dialog
   was at most 32rem wide. See
   [Dialog width](https://ehmoussi.github.io/composeui/widgets/dialogs.html#dialog-width).
+- On Qt, an app sets the size that its window opens at:
+  `qt = QtWindow(size=(1200, 800))` in its `MainView` subclass. The user can still make the window
+  smaller. Before, only a larger least size opened it larger. See
+  [The window's size](https://ehmoussi.github.io/composeui/user-guide/main-view.html#the-window-s-size).
 - `MapView.point_opacity` sets the opacity of a map's points, on Qt and the web. With 1, each point
   has the color that the legend gives to its value. By default, the points stay translucent, at
   0.55, as before.
@@ -143,21 +143,15 @@ here.
 
 ### Changed
 
-- **Breaking:** `MainView.qt`, a `QtWindow`, holds the sizes of the window on Qt. It replaces the
-  `minimum_width` and `minimum_height` fields of the main view: write
-  `qt = QtWindow(minimum_size=(900, 600))` in the class. Code can no longer change the least size
-  while the app runs.
-- **Breaking:** `web`, a `WebPage`, holds how the web shows a page or a main view. It replaces their
-  `width` and `has_card`: write `web = WebPage(width=PageWidth.WIDE, has_card=False)` in the class.
-  A subclass that sets `web` replaces the whole `web` of its base class, such as `DashboardView`. A
-  view of the app can no longer be named `qt` in a main view, nor `web` in a main view, a page or a
-  dialog.
 - On Qt and Textual, File's Save and Open no longer freeze the window while they write or read a
   large study. After 0.3 s, a dialog with Cancel shows. A canceled Save leaves the file as it was,
   and a canceled Open keeps the study shown.
 - On the web, the page shows a dialog once File's Save or Open has taken 0.3 s, the upload included.
   Its Cancel stops the upload. What the user changed in another tab while a study opened no longer
   goes into the study just opened: a notification says that it was not done.
+- **Breaking:** `max_upload_size`, `max_study_size` and `min_free_disk` are settings of the web
+  server, no longer of the main view. Give them to the app:
+  `run(..., web_settings=WebSettings(max_upload_size=200 * 1024 * 1024))`.
 - **Breaking:** `RendererContainer.render` is gone. Its `render_view` builds the widgets and shows
   the view.
 - **Breaking:** A field's `converter` also runs when code or the user sets the field, before its
@@ -205,8 +199,17 @@ here.
   `maximum: Optional[int] = 120` in an `IntInputView`. Without the type, `maximum = 120` raises a
   `TypeError` as Python reads the class. Before, the value was ignored. An `attrs.field(...)`
   without a type raises an error too: before, the typed fields of the same class could be ignored.
-  The class variables, such as the `width` of a page, still need no type. See
+  The class variables, such as the `route` of a page, still need no type. See
   [Change a default in a subclass](https://ehmoussi.github.io/composeui/user-guide/building-views.html#change-a-default-in-a-subclass).
+- **Breaking:** `MainView.qt`, a `QtWindow`, holds the sizes of the window on Qt. It replaces the
+  `minimum_width` and `minimum_height` fields of the main view: write
+  `qt = QtWindow(minimum_size=(900, 600))` in the class. Code can no longer change the least size
+  while the app runs.
+- **Breaking:** `web`, a `WebPage`, holds how the web shows a page or a main view. It replaces their
+  `width` and `has_card`: write `web = WebPage(width=PageWidth.WIDE, has_card=False)` in the class.
+  A subclass that sets `web` replaces the whole `web` of its base class: a subclass of
+  `DashboardView` that sets only `has_card=False` is no longer wide. A view of the app can no longer
+  be named `qt` in a main view, nor `web` in a main view, a page or a dialog.
 - **Breaking:** A view class that gives its fields a default without `@define_view` raises a
   `TypeError` when the app builds the view. Before, its fields were ignored. Add
   `@cui.define_view` above the class.

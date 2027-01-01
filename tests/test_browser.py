@@ -8311,7 +8311,7 @@ def test_a_picked_file_is_uploaded_and_shown(help_page: Page, tmp_path: Path) ->
     # past the body's limit: the server would answer 413, which shows nothing
     huge = tmp_path / "huge.md"
     with huge.open("wb") as file:
-        file.truncate(2 * HelpMainView.max_upload_size)
+        file.truncate(2 * WebSettings().max_upload_size)
     with _posted(page):
         picker.set_input_files(huge)
     expect(page.get_by_role("alert")).to_contain_text("'huge.md': the file is larger than 5 MiB.")
@@ -8322,7 +8322,7 @@ def test_open_says_that_a_study_is_too_large_whatever_its_size(page: Page, tmp_p
     """Past the body's limit too: the server would answer 413, which shows nothing."""
     huge = tmp_path / "huge.hello"
     with huge.open("wb") as file:
-        file.truncate(2 * MainView.max_study_size)
+        file.truncate(2 * WebSettings().max_study_size)
     page.goto("/")
     picker = page.get_by_label("Open")
 
