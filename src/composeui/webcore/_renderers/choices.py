@@ -580,23 +580,33 @@ class _WebChoicesRenderer(WebRenderer[MultiValuesViewLike]):
         """Render what a closed drop-down list shows: a check list has none."""
         return Markup()
 
+    def _boxes(self) -> dict[str, bool]:
+        """Get whether each box shown is checked, by its key."""
+        return {key: is_checked for key, _label, is_checked in self._view.shown.options}
+
     @override
     def dispatch(self, event: str, form: Mapping[str, str]) -> None:
         if event == "toggle":
+            key, is_checked = form.get("key", ""), "checked" in form
+            on_page = {**self._boxes(), key: is_checked}
             with self.stop_refresh():
-                is_changed = self._view.select_keys({form.get("key", ""): "checked" in form})
-            # unchanged: a stale page, shown again as the view is
+                is_changed = self._view.select_keys({key: is_checked})
+            # the boxes too when they show something else: a stale page, or the app's converter
+            is_as_shown = is_changed and self._boxes() == on_page
             self._after_user_change(
-                ("all", "summary") if is_changed else ("all", "list", "summary"),
+                ("all", "summary") if is_as_shown else ("all", "list", "summary"),
                 is_changed=is_changed,
             )
         elif event == "all":
             # the box's state as the page showed it change, partly checked to checked: not
             # the server's, which a stale page may not show
+            is_checked = "checked" in form
             with self.stop_refresh():
-                is_changed = self._view.check_all(is_checked="checked" in form)
-            # the box clicked stays, holding the focus, unless a stale page showed it wrong
-            parts = ("list", "summary") if is_changed else ("all", "list", "summary")
+                is_changed = self._view.check_all(is_checked=is_checked)
+            # the box clicked stays, holding the focus, unless it shows something else: a stale
+            # page, or the app's converter
+            is_as_shown = is_changed and self._view.shown.all_checked is is_checked
+            parts = ("list", "summary") if is_as_shown else ("all", "list", "summary")
             self._after_user_change(parts, is_changed=is_changed)
         elif event == "search":
             with self.stop_refresh():

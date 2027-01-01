@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import sys
 
+import attrs
 import pytest
 from typing_extensions import override
 
@@ -17,8 +18,11 @@ from typing import TYPE_CHECKING
 from composeui.core.registry import RendererType
 from composeui.core.view import (
     CheckListView,
+    MainView,
     Orientation,
     TreeNode,
+    child,
+    define_view,
 )
 from composeui.webcore._renderers.choices import WebRadioGroupRenderer
 from composeui.webcore.changes import collect_dirty
@@ -117,6 +121,54 @@ def test_a_check_list_posts_each_box_s_state_and_swaps_only_what_it_changes() ->
     assert isinstance(renderer, WebRenderer)
     html = renderer.to_html()
     assert _element(html, f"{widget_id}-all").tag == "span"  # no box, kept as a target
+    session.close()
+
+
+def _with_steel(names: list[str]) -> list[str]:
+    return ["steel", *names]
+
+
+def _with_wood_for_glass(names: list[str]) -> list[str]:
+    return [*names, *(["wood"] if "glass" in names else [])]
+
+
+_MATERIALS = {"Steel": "steel", "Glass": "glass", "Wood": "wood"}
+
+
+@define_view
+class _NeedsSteelView(CheckListView[str]):
+    selected: list[str] = attrs.field(factory=list, converter=_with_steel)
+
+
+@define_view
+class _GlassNeedsWoodView(CheckListView[str]):
+    selected: list[str] = attrs.field(factory=list, converter=_with_wood_for_glass)
+
+
+@define_view
+class _MaterialsMainView(MainView):
+    needs_steel: _NeedsSteelView = child(_NeedsSteelView, values=_MATERIALS)
+    glass_needs_wood: _GlassNeedsWoodView = child(_GlassNeedsWoodView, values=_MATERIALS)
+
+
+def test_the_page_is_sent_the_boxes_that_the_app_s_converter_changes() -> None:
+    view = _MaterialsMainView()
+    session = WebSession(view)
+
+    def post(widget_id: str, event: str, form: dict[str, str]) -> str:
+        answer = session.handle_event(widget_id, event, form)
+        assert answer is not None
+        return answer[0]
+
+    glass = _widget_id(view.glass_needs_wood.renderer)
+    swapped = post(glass, "toggle", {"key": "glass", "checked": "on"})
+    assert _checked_keys(_swapped(swapped, f"{glass}-list")) == ["glass", "wood"]
+
+    steel = _widget_id(view.needs_steel.renderer)
+    post(steel, "all", {"checked": "on"})
+    swapped = post(steel, "all", {})  # unchecks all, but steel stays
+    assert _checked_keys(_swapped(swapped, f"{steel}-list")) == ["steel"]
+    assert "data-indeterminate" in _swapped(swapped, f"{steel}-all").descendants[0][1]
     session.close()
 
 
