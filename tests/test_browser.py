@@ -6631,7 +6631,8 @@ def test_a_page_that_logs_out_goes_there_once(browser: Browser) -> None:
 
         page.route("**/signed-out", hold)
         with page.expect_request("**/signed-out"):
-            page.get_by_role("button", name="Sign out").click()
+            # else the click can wait for the next page, which the test holds
+            page.get_by_role("button", name="Sign out").click(no_wait_after=True)
 
         # by the keyboard: a locator would wait for the next page
         page.keyboard.press("Shift+Tab")
@@ -6686,7 +6687,8 @@ def test_a_field_changed_while_the_page_leaves_stops_no_log_out(browser: Browser
         page.route("**/signed-out", hold)
         page.goto("/")
         with page.expect_request("**/signed-out"):
-            page.get_by_role("button", name="Leave").click()
+            # else the click can wait for the next page, which the test holds
+            page.get_by_role("button", name="Leave").click(no_wait_after=True)
 
         _type_as_the_page_leaves(page, tabs=3)
         assert len(waiting) == 1  # asked for once
@@ -6807,7 +6809,8 @@ def test_a_log_out_answered_after_the_page_left_for_another_one_still_logs_out(
         page.route("/", hold)
         page.route("**/signed-out", lambda route: route.fulfill(body="Signed out"))
         with page.expect_request("/"):
-            page.get_by_role("button", name="Quit").click()
+            # else the click can wait for the next page, which the test holds
+            page.get_by_role("button", name="Quit").click(no_wait_after=True)
 
         ((late, answer),) = held
         late.fulfill(response=answer)
@@ -6891,7 +6894,8 @@ def test_save_while_the_page_leaves_stops_no_log_out_at_another_site(browser: Br
         page.route(signed_out, answer_the_second)
         page.goto("/")
         with page.expect_request(signed_out):
-            page.get_by_role("button", name="Leave").click()
+            # else the click can wait for the next page, which the test holds
+            page.get_by_role("button", name="Leave").click(no_wait_after=True)
 
         page.keyboard.press("Alt+Shift+KeyS")
 
