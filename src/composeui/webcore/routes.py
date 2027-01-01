@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import functools
 import hashlib
+import logging
 import secrets
 from typing import TYPE_CHECKING
 from urllib.parse import quote, urlencode
@@ -19,10 +20,12 @@ from starlette.responses import (
 from typing_extensions import assert_never
 
 from composeui.core import chartimage
+from composeui.core._json import UnsavableStateError
 from composeui.core._turns import EndlessWaitError
 from composeui.core._views.navigation import ROUTE_PATH_PATTERN
 from composeui.core.client import building_for_browser
 from composeui.core.model import DATABASE_VERSION_MESSAGE
+from composeui.core.study import UNSAVABLE_MESSAGE
 from composeui.core.view import StreamContent
 from composeui.webcore._renderers.graphics import OutdatedMeshError, UnknownPlaceError
 from composeui.webcore.cookies import cookies_needed_page, cookies_needed_text
@@ -55,6 +58,7 @@ from composeui.webcore.stale import (
     BUSY_MESSAGE,
     ENDED_HEADING,
     ENDED_MESSAGE,
+    NOT_DOWNLOADED_HEADING,
     NOT_SAVED_MESSAGE,
     OUTDATED_DATABASE_HEADING,
     OUTDATED_HEADING,
@@ -90,6 +94,8 @@ if TYPE_CHECKING:
     from composeui.webcore.session import Answer, SessionStore, WebSession
     from composeui.webcore.style import StyleFiles
     from composeui.webcore.users import UserHeaders
+
+LOGGER = logging.getLogger("COMPOSEUI")
 
 #: Every page and fragment reflects live server state: a browser reusing a cached copy
 #: (or restoring the fields of one) would show values the server no longer has, e.g.
@@ -1131,7 +1137,8 @@ def state_download(request: Request) -> Response:
 
     A plain link, not htmx (htmx can't start downloads); without a session, the
     browser is sent to the page, which starts one. While a job's transaction waits for the
-    page, the browser gets a page that says to try again.
+    page, the browser gets a page that says to try again. When a field holds a value that a
+    study can't, it gets a page with Save's message: the log alone names the field.
     """
     session = _session(request)
     if session is None:
@@ -1140,6 +1147,9 @@ def state_download(request: Request) -> Response:
         study = session.save_state()
     except EndlessWaitError:
         return notice_response(request, BUSY_HEADING, BUSY_MESSAGE)
+    except UnsavableStateError as error:
+        LOGGER.error("The study can't be saved: %s", error)  # noqa: TRY400 (the field is enough)
+        return notice_response(request, NOT_DOWNLOADED_HEADING, UNSAVABLE_MESSAGE)
     return _state_file(*study)
 
 

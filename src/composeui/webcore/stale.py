@@ -7,7 +7,8 @@ that page, once: the page that comes back names this version, and a 404 of this 
 a 404. A page before this check names no version: it reloads too.
 
 Save posts a form, which the browser follows: it gets a page that says the study wasn't saved,
-never a page that looks as if it was. The same page answers a study's download that a job holds up.
+never a page that looks as if it was. The same page answers a study's download that a job holds up,
+or of a study that can't be saved.
 
 A reload says why (`RELOADED_HEADER`), and the reloaded page says so (`reloaded_notice`), with
 whether its last action was lost: the server did nothing of a post that it answered this way.
@@ -62,6 +63,8 @@ BUSY_HEADING = T("The app is busy")
 BUSY_MESSAGE = T(
     "Your study wasn't saved: the app is still writing its data. Try again in a moment."
 )
+#: a field holds a value that a study can't (`UnsavableStateError`)
+NOT_DOWNLOADED_HEADING = T("The study wasn't downloaded")
 #: a page that can't load, or a file that can't be sent (`DatabaseVersionError`)
 OUTDATED_DATABASE_HEADING = T("The data was updated")
 BACK_TEXT = T("Back to the app")
@@ -220,7 +223,7 @@ def notice_response(request: Request, heading: str, message: str) -> Response:
     """Get the page telling that a request did nothing, with a link back to the app.
 
     409: it conflicts with the server's state, such as an ended session, a new version, a
-    database that a job holds, or one that another process upgraded.
+    database that a job holds, one that another process upgraded, or a study that can't be saved.
     """
     html = notice_html(request, heading, message, link=back_link(request), link_text=BACK_TEXT)
     return HTMLResponse(html, status_code=409, headers=_NO_STORE)

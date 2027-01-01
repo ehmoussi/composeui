@@ -131,6 +131,9 @@ request order and session lifetime, see [Sessions on the web](web-sessions.md).
   unpacked. Over one of them, the file still goes out, because the user may have no other copy.
   But the study isn't marked as saved, `saved` isn't emitted, and a warning says why. So New, Open
   and Exit still ask. `GET /_composeui/state` doesn't warn, as it saves nothing.
+- **A study that can't be saved.** A field can hold a value that JSON can't. Save then answers 204
+  without the file, and a notification says that the app has a problem. The link's GET answers 409
+  with a page that says the same. Only the server's log names the field.
 - **A job that holds the database.** While a job waits for the page in a transaction
   ([`EndlessWaitError`](web-backend.md)), the study can't be copied. Save answers 204 without the
   file, and a notification asks the user to try again. The link's GET answers 409 with a page that
