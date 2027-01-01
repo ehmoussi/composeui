@@ -45,12 +45,12 @@ if TYPE_CHECKING:
 
 @views.define_view
 class WidePage(SamplePage):
-    width = views.PageWidth.WIDE
+    web = views.WebPage(width=views.PageWidth.WIDE)
 
 
 @views.define_view
 class FullPage(SamplePage):
-    width = views.PageWidth.FULL
+    web = views.WebPage(width=views.PageWidth.FULL)
 
 
 @views.define_view

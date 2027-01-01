@@ -159,7 +159,7 @@ class QtBlankDialogRenderer(QtWidgetRenderer[HoldingT, QFormDialog]):
                 "text": self._refresh_text,
                 "has_failing_check": self._noop,  # each button follows it (`is_blocked`)
                 # the web's only: here, the content sizes the dialog
-                "width": self._noop,
+                "web": self._noop,
                 # OK's and Cancel's
                 "kind": self._noop,
                 "accept_text": self._noop,

@@ -397,9 +397,9 @@ class WebPageRenderer(_BuiltWhenShown[PageView]):
             ' gap-6">{content}</section>'
         ).format(
             root_attributes=self._root_attributes(oob=oob),
-            lower=self._view.width.name.lower(),
+            lower=self._view.web.width.name.lower(),
             # the main view's card reads it, as its column reads the width
-            card=Markup("") if self._view.has_card else Markup(' data-card="none"'),
+            card=Markup("") if self._view.web.has_card else Markup(' data-card="none"'),
             content=content,
         )
 

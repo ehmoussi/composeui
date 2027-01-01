@@ -15,7 +15,8 @@ pip install "composeui[web]" polars
 ## A dashboard's main view
 
 `DashboardView`, from `composeui.core.dashboard`, is a `MainView` for a dashboard. Its
-[`width`](../widgets/organizing-the-window.md#page-width) is `WIDE`, and it has no File menu:
+[width on the web](../widgets/organizing-the-window.md#page-width) is `WIDE`, and it has no File
+menu:
 
 ```python
 import composeui as cui

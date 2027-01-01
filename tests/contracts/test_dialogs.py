@@ -17,6 +17,7 @@ from composeui.core.view import (
     PageWidth,
     ProgressDialogView,
     VerticalView,
+    WebDialog,
     child,
     define_view,
 )
@@ -142,7 +143,7 @@ async def test_a_dialog_widened_while_open_stays_open_and_takes_the_user_s_text(
         async with driver.by_code():
             dialog.open()
         async with driver.by_code():
-            dialog.width = width
+            dialog.web = WebDialog(width=width)
 
         await driver.type(dialog.content, "Pump")
         assert dialog.is_visible

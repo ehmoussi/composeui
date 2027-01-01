@@ -172,7 +172,7 @@ class OverviewPage(cui.PageView):
     route = "overview"
     page_title = cui.T("Overview")
     page_section = cui.T("Catalogue")
-    width = cui.PageWidth.WIDE
+    web = cui.WebPage(width=cui.PageWidth.WIDE)
 
     metrics: dashboard.Metrics = cui.child(dashboard.Metrics)
     overview: dashboard.Overview = cui.child(dashboard.Overview)
@@ -256,7 +256,7 @@ class SequencesPage(cui.PageView):
     route = "sequences"
     page_title = cui.T("Sequences")
     page_section = cui.T("Review")
-    width = cui.PageWidth.WIDE
+    web = cui.WebPage(width=cui.PageWidth.WIDE)
 
     help: cui.LabelView = cui.child(
         cui.LabelView,

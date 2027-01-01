@@ -201,7 +201,7 @@ class WebSidebarRenderer(WebRenderer[SidebarView]):
         )
 
 
-#: the main column's width, following the shown page's `PageView.width`: switching pages
+#: the main column's width, following the shown page's `WebPage.width`: switching pages
 #: only swaps the router, so CSS picks the width from the page neither hidden nor in a
 #: hidden element
 _MAIN_WIDTHS = (
@@ -209,7 +209,7 @@ _MAIN_WIDTHS = (
     " has-[[data-width=full]:not([hidden],[hidden]_*)]:max-w-none"
 )
 #: the main card's classes: on the page's own surface, the card is its padding, which the
-#: shown page without a card (`PageView.has_card`) clears, in full for Tailwind to find it
+#: shown page without a card (`WebPage.has_card`) clears, in full for Tailwind to find it
 _MAIN_CARD = "card"
 _MAIN_CARD_BODY = "card-body gap-6 p-6 has-[[data-card=none]:not([hidden],[hidden]_*)]:p-0"
 
@@ -925,12 +925,12 @@ class WebMainRenderer(MainRenderer[MainView, str]):
                 PageWidth.NARROW: "max-w-3xl",
                 PageWidth.WIDE: "max-w-6xl",
                 PageWidth.FULL: "max-w-none",
-            }[self._view.width]
+            }[self._view.web.width]
             + _MAIN_WIDTHS,
             notification,
             # without a card, the div stays: an app's stylesheet and the fill rules select it
-            _MAIN_CARD if self._view.has_card else "",
-            _MAIN_CARD_BODY if self._view.has_card else "card-body gap-6 p-0",
+            _MAIN_CARD if self._view.web.has_card else "",
+            _MAIN_CARD_BODY if self._view.web.has_card else "card-body gap-6 p-0",
             Markup("").join(content),
         )
         return get_page(

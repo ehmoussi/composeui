@@ -121,7 +121,7 @@ print(AgeInput().maximum)  # 120
 - **Without `@cui.define_view`,** a class that gives its fields a default raises a `TypeError` when
   the app builds the view.
 - **A class variable needs no type.** It is not a field: each view of the class has the same value.
-  Examples are the `app_title` of a main view, the `route` and `width` of a page, and the
+  Examples are the `app_title` of a main view, the `route` and `web` of a page, and the
   `align` of a row.
 
 ## Data of a view

@@ -25,6 +25,7 @@ from composeui.core.view import (
     MainView,
     PageWidth,
     TreeView,
+    WebPage,
 )
 from composeui.webcore.changes import collect_dirty
 from composeui.webcore.webapplication import WebApplication
@@ -88,7 +89,7 @@ def test_page_shows_the_form_and_docks_an_empty_status_bar(
 def test_main_view_sets_the_web_content_width_without_a_page(
     monkeypatch: pytest.MonkeyPatch, width: PageWidth, expected_class: str
 ) -> None:
-    monkeypatch.setattr(MainView, "width", width)
+    monkeypatch.setattr(MainView, "web", WebPage(width=width))
     app = WebApplication(build_main_view=MainView)
     with _Browser(app.create_starlette_app()) as client:
         response = client.get("/")
@@ -125,7 +126,7 @@ def test_only_a_page_without_a_card_tells_the_main_card_to_clear_its_look() -> N
 def test_a_main_view_without_a_card_shows_its_content_on_the_window_s_background(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setattr(MainView, "has_card", False)
+    monkeypatch.setattr(MainView, "web", WebPage(has_card=False))
     app = WebApplication(build_main_view=MainView)
     with _Browser(app.create_starlette_app()) as client:
         card, body = _card_classes(client.get("/").text)

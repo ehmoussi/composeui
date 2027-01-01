@@ -21,6 +21,7 @@ import attrs
 from typing_extensions import assert_never, override
 
 from composeui.core._views.actions import ActionView
+from composeui.core._views.backendlooks import WebPage
 from composeui.core._views.base import (
     _P,
     GRID_POSITION,
@@ -29,7 +30,6 @@ from composeui.core._views.base import (
     STRETCH,
     UI_TEXT,
     Orientation,
-    PageWidth,
     Tone,
     View,
     _release_tasks,
@@ -84,7 +84,7 @@ class Frame:
     background its color in the theme. The views inside keep their own.
 
     ``Frame(card=True)`` marks the frame as a card, e.g. for the sections of a page without a
-    card around it (`PageView.has_card`). Each backend draws it as any other frame; a web
+    card around it (`WebPage.has_card`). Each backend draws it as any other frame; a web
     stylesheet selects it by ``[data-cui-card]``.
     """
 
@@ -493,16 +493,14 @@ class PageView(View):
     its `section` in a side list. The action isn't content. It is navigation, not study data:
     never saved, loaded or reset.
 
-    On the web, the page's content is in a card. A subclass sets ``has_card = False`` to
-    show its content on the window's background instead, e.g. sections drawn as cards of
-    their own (``Frame(card=True)``).
+    On the web, the page's content is in a card. A subclass sets ``web =
+    WebPage(has_card=False)`` to show its content on the window's background instead, e.g.
+    sections drawn as cards of their own (``Frame(card=True)``).
     """
 
     _renderer_key = "page"
-    #: how wide the page may grow; a subclass sets it: ``width = PageWidth.WIDE``
-    width: ClassVar[PageWidth] = PageWidth.NARROW
-    #: whether the web shows the page in a card; a subclass sets it: ``has_card = False``
-    has_card: ClassVar[bool] = True
+    #: how the web shows the page; a subclass sets it: ``web = WebPage(width=PageWidth.WIDE)``
+    web: ClassVar[WebPage] = WebPage()
     #: names the page in its router; a subclass sets it: ``route = "results"``
     route: ClassVar[str] = ""
     #: the `title` the page starts with: ``page_title = T("Results")``

@@ -21,6 +21,7 @@ from composeui.core.view import (
     TabPage,
     TabView,
     VerticalView,
+    WebPage,
     child,
     define_view,
 )
@@ -44,7 +45,7 @@ class InputsPage(PageView):
 class ResultsPage(PageView):
     route = "results"
     page_title = "Results"
-    width = PageWidth.WIDE
+    web = WebPage(width=PageWidth.WIDE)
 
     total: LabelView = Factory(LabelView)
     progress: ProgressBarView = Factory(ProgressBarView)
@@ -98,7 +99,7 @@ class SectionsPage(PageView):
 
     route = "sections"
     page_title = "Sections"
-    has_card = False
+    web = WebPage(has_card=False)
 
     studies: StudiesColumn = child(StudiesColumn, frame=Frame(title="My studies", card=True))
 

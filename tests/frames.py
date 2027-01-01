@@ -12,6 +12,7 @@ from composeui.core.view import (
     T,
     Tone,
     VerticalView,
+    WebPage,
     child,
     define_view,
 )
@@ -24,7 +25,7 @@ from tests.vertical import TableAndButtonColumn
 class FramedMainView(MainView):
     extension = ".frames"
     translations_dir = Path(__file__).parent / "locales"
-    width = PageWidth.WIDE
+    web = WebPage(width=PageWidth.WIDE)
 
     row: TablesRow = child(TablesRow, frame=Frame(title=T("Shape")))
     grid: TablesGrid = child(TablesGrid, frame=Frame())
