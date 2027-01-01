@@ -17,14 +17,30 @@ if TYPE_CHECKING:
     from textual import events
     from textual.geometry import Region
 
-#: an `Input`'s padding at its left and its right (its `DEFAULT_CSS`)
-_INPUT_PADDING = 2
+#: an `Input`'s padding at its left and its right (`FramedInput`)
+_INPUT_PADDING = 1
 #: the cells that a narrow field keeps for its number and the cursor after it, before its
 #: margins, then its unit
 _NUMBER_ROOM = 6
 
 
-class ComposeInput(Input):
+class FramedInput(Input):
+    """An `Input` in a thin frame, as every field of ComposeUI."""
+
+    DEFAULT_CSS = """
+    FramedInput {
+        padding: 0 1;
+        border: round $frame;
+        background: transparent;
+        &:focus {
+            border: round $foreground;
+            background-tint: transparent;
+        }
+    }
+    """
+
+
+class ComposeInput(FramedInput):
     """An `Input` that re-exposes its messages as plain composeui `Signal`s.
 
     Textual dispatches `Input.Changed`/`Input.Submitted` by calling `on_input_changed`/
@@ -33,13 +49,12 @@ class ComposeInput(Input):
     lets `TextualInputRenderer` connect like it would to any other composeui signal.
     """
 
-    # a form row's field while the row is invalid (see `ROW_INVALID_CLASS`): as Input's
-    # own `-invalid`
+    # a form row's field while the row is invalid (see `ROW_INVALID_CLASS`)
     DEFAULT_CSS = """
     ComposeInput.-row-invalid {
-        border: tall $error 60%;
+        border: round $error 60%;
         &:focus {
-            border: tall $error;
+            border: round $error;
         }
     }
     """

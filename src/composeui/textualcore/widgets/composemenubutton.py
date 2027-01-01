@@ -40,7 +40,7 @@ class ComposeEntriesPopup(ModalScreen[_ResultT]):
         max-width: 90%;
         height: auto;
         max-height: 80%;
-        border: round $primary;
+        border: round $frame;
         constrain: inside inside;
     }
     """

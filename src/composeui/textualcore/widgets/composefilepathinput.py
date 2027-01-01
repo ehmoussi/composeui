@@ -127,7 +127,7 @@ class ReplaceFileScreen(ModalScreen[bool]):
             width: auto;
             height: auto;
             padding: 1 2;
-            border: thick $primary 50%;
+            border: round $frame;
             background: $surface;
         }
         & Horizontal {
@@ -181,9 +181,9 @@ class ComposeFilePathInput(Horizontal):
             width: 5;
         }
         &.-row-invalid > ComposeInput {
-            border: tall $error 60%;
+            border: round $error 60%;
             &:focus {
-                border: tall $error;
+                border: round $error;
             }
         }
     }

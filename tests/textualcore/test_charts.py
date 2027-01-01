@@ -42,6 +42,7 @@ from composeui.core.view import (
 from composeui.textualcore._renderers.charts import MIN_HEATMAP_ROWS
 from composeui.textualcore._renderers.navigation import TextualMainRenderer
 from composeui.textualcore.textualrenderer import PIXELS_PER_ROW, TextualWidgetRenderer
+from composeui.textualcore.theme import DARK_THEME, LIGHT_THEME
 from composeui.textualcore.widgets import composechartfill
 from composeui.textualcore.widgets.composechart import ComposeChart
 from composeui.textualcore.widgets.composechartfill import fill_data, plotext_fill
@@ -935,6 +936,40 @@ async def test_a_chart_with_an_axis_without_values_is_plotted(
         for name in named:
             assert name in text
         assert "Activity" not in text  # no point to draw, nor to name
+
+
+@pytest.mark.parametrize(
+    "line", [ReferenceLine(15, "Limit"), ReferenceLine(1, "Limit", vertical=True)]
+)
+@pytest.mark.parametrize("horizontal", [False, True])
+@pytest.mark.asyncio
+async def test_a_reference_line_s_label_is_on_the_chart_s_background(
+    line: ReferenceLine, horizontal: bool
+) -> None:
+    view = ChartPagesMainView()
+    app = _app_of(view)
+    page = view.router.chart
+    chart = _widget(page.energy)
+    assert isinstance(chart, ComposeChart)
+
+    async with app.run_test(size=(120, 60)) as pilot:
+        view.router.current_route = "chart"
+        page.energy.series = [Series.bars("Pickups", [10, 20])]
+        page.energy.categories = ["Mon", "Tue"]
+        page.energy.horizontal = horizontal
+        page.energy.reference_lines = [line]
+        for theme in (DARK_THEME, LIGHT_THEME):
+            app.theme = theme
+            await pilot.pause()
+            text = chart.render()
+            assert isinstance(text, Text)
+            place = text.plain.index("Limit")
+            style = text.get_style_at_offset(app.console, place)
+            paper = chart.background_colors[1].rich_color.get_truecolor()
+            assert style.bgcolor is not None
+            assert style.bgcolor.get_truecolor() == paper
+            assert style.color is not None
+            assert style.color.get_truecolor() != paper
 
 
 @pytest.mark.asyncio

@@ -251,8 +251,9 @@ class Theme:
       theme sets a corner or the border, Qt takes the corners and the border too, ComposeUI's
       for one left out, on the fields, the buttons, the groups and the checkboxes.
     - On Textual, the colors of each palette, as two themes: the dark one at the start, the
-      light one in the command palette. Textual picks each text's color itself, so it reads
-      no ``*_content`` color, and no `neutral` or `info`.
+      light one in the command palette. Textual picks the color of a text on a colored
+      background itself: it reads no ``*_content`` color but `base_content`. It has one
+      surface and no neutral color, so it reads no `base_200` or `neutral`.
     """
 
     light: Palette = attrs.field(factory=Palette)

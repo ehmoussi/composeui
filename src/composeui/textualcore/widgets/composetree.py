@@ -79,7 +79,7 @@ class ComposeTree(Tree["TreePath"]):
         height: auto;
         max-height: 20;
         & > .tree--selected {
-            color: $accent;
+            background: $foreground 15%;
             text-style: bold;
         }
     }

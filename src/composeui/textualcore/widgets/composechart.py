@@ -313,12 +313,12 @@ class ComposeChart(ImageSaving, Enlargeable, PlotextPlot):
                 place = self._place(line.value)
                 self.plt.hline(place, color)
                 if line.label != "" and len(values) > 0:
-                    self.plt.text(line.label, max(values), place, color, alignment="right")
+                    self._write_label(line.label, max(values), place, color)
             else:
                 # at a y: down the chart, labeled at its top, left of it
                 self.plt.vline(line.value, color)
                 if line.label != "" and len(places) > 0:
-                    self.plt.text(line.label, line.value, max(places), color, alignment="right")
+                    self._write_label(line.label, line.value, max(places), color)
         self._number_ticks()
 
     def _number_ticks(self) -> None:
@@ -674,6 +674,21 @@ class ComposeChart(ImageSaving, Enlargeable, PlotextPlot):
                 ys.extend(value for value in y if math.isfinite(value))
         return xs, ys
 
+    def _write_label(
+        self,
+        label: str,
+        x: float,
+        y: float,
+        color: tuple[int, int, int] | None,
+        yside: str = _SIDES[False],
+    ) -> None:
+        """Write a reference line's label, which ends at `x`, on the chart's own background.
+
+        plotext writes a text on white else, where a dark theme's text doesn't read.
+        """
+        paper = self.background_colors[1].rgb if self.is_mounted else None
+        self.plt.text(label, x, y, color, paper, alignment="right", yside=yside)
+
     def _plot_reference_lines(self) -> None:
         """Draw the reference lines, each labeled at its end, solid: a terminal has no dashes."""
         lines = self._drawn_lines()
@@ -700,7 +715,7 @@ class ComposeChart(ImageSaving, Enlargeable, PlotextPlot):
                 self.plt.vline(x, color)
                 if line.label != "" and len(ys) > 0:
                     # at its top, left of it (now, after the data)
-                    self.plt.text(line.label, x, max(ys), color, alignment="right")
+                    self._write_label(line.label, x, max(ys), color)
             else:
                 side = _SIDES[line.is_on_y2]
                 if not line.is_on_y2:
@@ -718,9 +733,7 @@ class ComposeChart(ImageSaving, Enlargeable, PlotextPlot):
                     )
                 if line.label != "" and len(xs) > 0:
                     # over it, at its right end
-                    self.plt.text(
-                        line.label, max(xs), line.value, color, alignment="right", yside=side
-                    )
+                    self._write_label(line.label, max(xs), line.value, color, yside=side)
 
     def _plot_bars(self, colors: list[tuple[int, int, int]]) -> None:
         """Draw the bar series, each in its slot of the group of bars at an x."""

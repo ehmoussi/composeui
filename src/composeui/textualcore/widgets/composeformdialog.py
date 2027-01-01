@@ -41,7 +41,7 @@ class ComposeFormDialog(ModalScreen[None]):
         height: auto;
         max-height: 90%;
         padding: 1 2;
-        border: thick $primary 80%;
+        border: round $frame;
         background: $surface;
     }
     ComposeFormDialog .title {

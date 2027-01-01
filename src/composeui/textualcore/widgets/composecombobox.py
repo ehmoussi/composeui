@@ -86,11 +86,24 @@ class ComposeComboBox(Select[TValue], Generic[TValue]):
     # a form row's field while the row is invalid (see `ROW_INVALID_CLASS`): the border
     # is the current option's
     DEFAULT_CSS = """
+    ComposeComboBox > SelectCurrent, ComposeComboBox > SelectOverlay {
+        border: round $frame;
+        background: transparent;
+        padding: 0 1;
+    }
+    ComposeComboBox > SelectOverlay {
+        background: $surface;
+        padding: 0;
+    }
+    ComposeComboBox:focus > SelectCurrent, ComposeComboBox > SelectOverlay:focus {
+        border: round $foreground;
+        background-tint: transparent;
+    }
     ComposeComboBox.-row-invalid > SelectCurrent {
-        border: tall $error 60%;
+        border: round $error 60%;
     }
     ComposeComboBox.-row-invalid:focus > SelectCurrent {
-        border: tall $error;
+        border: round $error;
     }
     """
 

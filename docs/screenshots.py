@@ -607,7 +607,7 @@ def textual_svg(example: Example) -> str:
         app.render(RendererType.TEXTUAL)
         textual_app = app.main_view.renderer.app
         async with textual_app.run_test(size=example.terminal) as pilot:
-            textual_app.theme = "textual-light"
+            textual_app.theme = "app-light"
             await pilot.pause(0.5)
             # the focus may have scrolled the screen: show it from the top, as it opens, and a
             # console from its end

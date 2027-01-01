@@ -104,7 +104,7 @@ async def test_a_layout_s_frame_is_round_and_encloses_its_widgets() -> None:
     ("tone", "border", "background"),
     [
         (Tone.NEUTRAL, "foreground", "panel"),  # its border a faint one
-        (Tone.INFO, "primary", "primary-muted"),  # Textual has no info color
+        (Tone.INFO, "info", "info-muted"),
         (Tone.SUCCESS, "success", "success-muted"),
         (Tone.WARNING, "warning", "warning-muted"),
         (Tone.ERROR, "error", "error-muted"),
@@ -371,7 +371,7 @@ async def test_a_row_puts_a_view_shorter_than_it_at_its_middle_or_bottom() -> No
 
 
 @pytest.mark.asyncio
-async def test_a_list_view_shows_its_collapsed_records_a_line_apart_and_keeps_them() -> None:
+async def test_a_list_view_shows_its_collapsed_records_one_below_the_other_and_keeps_them() -> None:
     view = PipesMainView()
     app = _app_of(view)
     view.pipes.items = PIPES
@@ -379,8 +379,8 @@ async def test_a_list_view_shows_its_collapsed_records_a_line_apart_and_keeps_th
 
     async with app.run_test(size=(80, 40)) as pilot:
         await pilot.pause()
-        # a rule, then the title
-        assert [child.region.height for child in column.children] == [2, 2]
+        # the title in its frame, and no line between two
+        assert [child.region.height for child in column.children] == [3, 3]
 
         main_line = column.children[0]
         view.pipes.items = [Pipe("Feed", 1), *PIPES]

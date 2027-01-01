@@ -16,6 +16,7 @@ from composeui.core._views.content import TextSearch
 from composeui.core.signal import Signal
 from composeui.core.view import find_in_lines
 from composeui.textualcore.widgets.composeenlarge import Enlargeable
+from composeui.textualcore.widgets.composeinput import FramedInput
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -324,7 +325,7 @@ class ComposeConsoleBox(Enlargeable, Vertical):
     def __init__(self) -> None:
         super().__init__()
         self.log_view = ComposeConsole()
-        self.search = Input()
+        self.search = FramedInput()
         self.matches = Label(markup=False)
 
     @override

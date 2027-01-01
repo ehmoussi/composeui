@@ -30,14 +30,22 @@ class ComposeRadioSet(RadioSet, Generic[TValue]):
     # its buttons side by side, each as wide as its label (`set_vertical`), and a form row's
     # field while the row is invalid (see `ROW_INVALID_CLASS`)
     DEFAULT_CSS = """
+    ComposeRadioSet {
+        border: round $frame;
+        background: transparent;
+        &:focus {
+            border: round $foreground;
+            background-tint: transparent;
+        }
+    }
     ComposeRadioSet.-horizontal > RadioButton {
         width: auto;
         margin-right: 2;
     }
     ComposeRadioSet.-row-invalid {
-        border: tall $error 60%;
+        border: round $error 60%;
         &:focus {
-            border: tall $error;
+            border: round $error;
         }
     }
     """

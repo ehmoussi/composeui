@@ -70,8 +70,8 @@ class ComposeRangeSlider(DragReportMixin, can_focus=True):
             color: $foreground 30%;
         }
         &:focus > .slider--active-handle {
-            color: $accent;
-            text-style: bold;
+            /* not by its color: a theme's accent can be its primary color */
+            text-style: reverse;
         }
         &.-row-invalid > .slider--filled, &.-row-invalid > .slider--handle,
         &.-row-invalid > .slider--active-handle {
@@ -217,9 +217,9 @@ class ComposeDateRangeInput(Horizontal):
             padding: 1 1;
         }
         &.-row-invalid ComposeInput {
-            border: tall $error 60%;
+            border: round $error 60%;
             &:focus {
-                border: tall $error;
+                border: round $error;
             }
         }
     }

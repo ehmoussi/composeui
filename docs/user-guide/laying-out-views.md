@@ -154,8 +154,8 @@ select `[data-cui-frame]` in a [web stylesheet](apps-look.md#change-the-look-of-
 With a tone, the frame's border is the tone's color, and its background a tenth of it over the
 page's, on Qt and the web. `NEUTRAL` takes the theme's gray colors on the web, and on Qt the
 text's color, faint. Qt draws the frame with a stylesheet, with its title above the border as
-the style draws a plain frame's. Textual has no info color: `INFO` takes the theme's primary
-color, and each background the color's muted variant (`$error-muted`).
+the style draws a plain frame's. On Textual, the background is the color's muted variant
+(`$error-muted`), and `base_300` for `NEUTRAL`.
 
 The theme's colors change the tones on each backend (see
 [Give the app its own colors](apps-look.md#give-the-app-its-own-colors)). To change one

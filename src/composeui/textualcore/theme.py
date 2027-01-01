@@ -1,9 +1,10 @@
-"""The app's `Theme` on Textual: a dark and a light theme of Textual."""
+"""The app's `Theme` on Textual: a dark and a light theme of Textual, ComposeUI's by default."""
 
 from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+from textual.color import Color
 from textual.theme import Theme as TextualTheme
 
 from composeui.core.theme import colors_of, hex_color
@@ -30,15 +31,33 @@ def textual_theme(theme: Theme, *, dark: bool) -> TextualTheme:
         error=colors["error"],
         success=colors["success"],
         foreground=colors["base_content"],
-        background=colors["base_200"],
+        # one surface, as on the web: thin frames set the fields and the boxes apart
+        background=colors["base_100"],
         surface=colors["base_100"],
         panel=colors["base_300"],
         dark=dark,
+        variables={
+            # Textual has no info color: this one, and its muted one, as it makes the others
+            "info": colors["info"],
+            "info-muted": Color.parse(colors["info"])
+            .blend(Color.parse(colors["base_100"]), 0.7)
+            .hex,
+            "footer-background": colors["base_100"],
+            "footer-key-foreground": colors["base_content"],
+            "footer-description-foreground": colors["secondary"],
+            "scrollbar": colors["base_300"],
+            "scrollbar-hover": colors["secondary"],
+            "scrollbar-active": colors["secondary"],
+            "scrollbar-background": colors["base_100"],
+            "scrollbar-background-hover": colors["base_100"],
+            "scrollbar-background-active": colors["base_100"],
+            "scrollbar-corner-color": colors["base_100"],
+        },
     )
 
 
 def apply_theme(app: App[None], theme: Theme) -> None:
-    """Give the app the themes of `theme`, the dark one in use."""
+    """Give the app, before it runs, the themes of `theme`, the dark one in use."""
     app.register_theme(textual_theme(theme, dark=True))
     app.register_theme(textual_theme(theme, dark=False))
     app.theme = DARK_THEME

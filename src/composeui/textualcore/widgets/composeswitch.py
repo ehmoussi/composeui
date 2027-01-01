@@ -19,6 +19,11 @@ class ComposeSwitch(ComposeCheckBox):
     # a muted knob while off; while on, a track of the color that marks a checked box
     DEFAULT_CSS = """
     ComposeSwitch {
+        &, &:focus {
+            border: blank;
+            background: transparent;
+            background-tint: transparent;
+        }
         & > .toggle--button {
             color: $text-muted;
         }

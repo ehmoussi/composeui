@@ -196,7 +196,7 @@ class ComposeCalendar(ModalScreen[Optional[datetime.date]]):
     ComposeCalendar {
         align: center middle;
         & ComposeMonth {
-            border: round $accent;
+            border: round $frame;
             padding: 0 1;
             width: 25;
             height: 10;
@@ -244,9 +244,9 @@ class ComposeDateInput(Horizontal):
             width: 5;
         }
         &.-row-invalid > ComposeInput {
-            border: tall $error 60%;
+            border: round $error 60%;
             &:focus {
-                border: tall $error;
+                border: round $error;
             }
         }
     }

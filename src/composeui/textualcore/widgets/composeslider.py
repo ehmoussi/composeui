@@ -101,8 +101,8 @@ class ComposeSlider(DragReportMixin, can_focus=True):
             color: $foreground 30%;
         }
         &:focus > .slider--handle {
-            color: $accent;
-            text-style: bold;
+            /* not by its color: a theme's accent can be its primary color */
+            text-style: reverse;
         }
         &.-row-invalid > .slider--filled, &.-row-invalid > .slider--handle {
             color: $error;
