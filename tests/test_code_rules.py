@@ -738,7 +738,13 @@ INTERNAL_NAMES_LEFT = {
     "_stylesheets": ["COMMENT", "IMPORT", "SCHEME", "URL"],
     "_toolicons": ["HIDE_ICON", "SHOW_ICON", "TOOL_ICONS"],
     "_turns": ["EndlessWaitError", "waiting_for_page"],
-    "_userchanges": ["ChoicesChanges", "ChoicesViewLike", "TableChanges", "TableViewLike"],
+    "_userchanges": [
+        "ChoicesChanges",
+        "ChoicesViewLike",
+        "TableChanges",
+        "TableViewLike",
+        "take_filter",
+    ],
     "_views.actions": [
         "ExitAppAction",
         "NewAction",

@@ -1361,7 +1361,7 @@ def test_escape_empties_the_search_then_goes_on_to_the_window(qtbot: QtBot) -> N
 
 
 def test_the_filter_editor_offers_a_regular_expression_for_text_only(qtbot: QtBot) -> None:
-    _view, box = _sorted_rooms(qtbot)
+    view, box = _sorted_rooms(qtbot)
     bar = box.bar
 
     qtbot.mouseClick(bar.add_filter, Qt.MouseButton.LeftButton)
@@ -1372,6 +1372,17 @@ def test_the_filter_editor_offers_a_regular_expression_for_text_only(qtbot: QtBo
     assert bar.pattern.isVisible()
     qtbot.mouseClick(bar.pattern, Qt.MouseButton.LeftButton)
     assert bar.value.placeholderText() == "a regular expression, as Room [1-3]"
+
+    # the toggle, still on but hidden, changes no comparison
+    bar.column.setCurrentIndex(bar.column.findText("Temperature"))
+    qtbot.keyClicks(bar.value, "warm")
+    qtbot.keyClick(bar.value, Qt.Key.Key_Return)
+    assert bar.value.toolTip() == '"warm" isn\'t a number'
+    qtbot.keyClick(bar.value, Qt.Key.Key_A, Qt.KeyboardModifier.ControlModifier)
+    qtbot.keyClicks(bar.value, ">=20")
+    assert bar.value.toolTip() == ""  # as the user types again
+    qtbot.keyClick(bar.value, Qt.Key.Key_Return)
+    assert view.rooms.filters == {1: ">=20"}
 
 
 def test_space_selects_a_large_table_s_row_and_enter_activates_it(

@@ -909,6 +909,7 @@ async def test_the_bar_s_filters_combine_and_each_is_replaced_or_removed(
         assert driver.filter_chips(table) == ["Occupants: >9"]
         assert driver.no_row_text(table) == ""
         assert await driver.add_filter(table, "Room", "hall") == ""
+        assert rooms.filters() == {"occupants": ">9", "name": "hall"}  # no regular expression
         assert driver.column_texts(table, 0) == []
         assert driver.no_row_text(table) == "No rows match the filters"
         await driver.clear_filters(table)

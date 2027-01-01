@@ -15,6 +15,7 @@ from typing_extensions import Protocol
 
 from composeui.core._views.base import take_typed
 from composeui.core._views.inputs import DateRangeInputMixin
+from composeui.core._views.tables import as_pattern
 from composeui.core.renderer import Renderer, ViewLike
 
 if TYPE_CHECKING:
@@ -268,6 +269,38 @@ class ChoicesChanges(Renderer[ChoicesViewLike, TObject]):
         with self.stop_refresh():
             self._view.search = text
         self._after_user_change(is_changed=False)
+
+
+class FilterBarLike(Protocol):
+    """What `take_filter` needs of a table's filter bar, a widget of Qt or Textual."""
+
+    #: why a column's text can't filter it, or None if it can
+    check: Callable[[int, str], str | None]
+    #: whether a regular expression filters a column
+    takes_pattern: Callable[[int], bool]
+    #: the column whose chip takes the focus once shown, its filter just added
+    focused_chip: int | None
+    #: a signal of the toolkit's or of the core's: a column and its text
+    filter_added: Any
+
+    def mark_invalid(self, reason: str | None) -> None: ...
+
+    def close_editor(self) -> None: ...
+
+
+def take_filter(bar: FilterBarLike, column: int, text: str, *, is_pattern: bool) -> None:
+    """Filter `column` by the `text` that the user typed in `bar`, or say why it can't."""
+    if is_pattern and bar.takes_pattern(column):
+        text = as_pattern(text)
+    reason = bar.check(column, text)
+    if reason is not None:
+        bar.mark_invalid(reason)
+        return
+    bar.close_editor()
+    # its chip takes the focus: Enter opens it again
+    bar.focused_chip = column
+    bar.filter_added.emit(column, text)
+    bar.focused_chip = None
 
 
 class TableViewLike(ViewLike, Protocol):

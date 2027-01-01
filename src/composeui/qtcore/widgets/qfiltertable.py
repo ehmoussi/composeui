@@ -15,8 +15,8 @@ from qtpy.QtWidgets import (
 )
 from typing_extensions import override
 
+from composeui.core._userchanges import take_filter
 from composeui.core.backend import split_pattern
-from composeui.core.view import as_pattern
 from composeui.qtcore.theme import set_theme_style, theme_color
 from composeui.qtcore.widgets.qflowlayout import QFlowLayout
 from composeui.qtcore.widgets.qplaintext import plain_label, plain_title, plain_tool_tip
@@ -115,7 +115,7 @@ class QTableFilterBar(QWidget):
         self._texts: dict[str, str] = {}
         self._filters: list[tuple[int, str, str, str]] = []
         #: the column whose chip takes the focus once shown, its filter just added
-        self._focused_chip: int | None = None
+        self.focused_chip: int | None = None
         self.search = QSearchEdit()
         self.search.search_edited.connect(self.search_edited)
         self.add_filter = QToolButton()
@@ -129,7 +129,7 @@ class QTableFilterBar(QWidget):
         self.value = _ValueEdit()
         self.value.returnPressed.connect(self._add)
         self.value.escaped.connect(self.close_editor)
-        self.value.textEdited.connect(lambda _text: self._mark_invalid(None))
+        self.value.textEdited.connect(lambda _text: self.mark_invalid(None))
         self.add = QPushButton()
         self.add.clicked.connect(self._add)
         self.clear = QToolButton()
@@ -210,10 +210,10 @@ class QTableFilterBar(QWidget):
             self._layout.insert_widget(position, chip)
             position += 1
             self._chips.append(chip)
-            if column == self._focused_chip:
+            if column == self.focused_chip:
                 # once shown: the layout shows a widget it takes on the next pass
                 QTimer.singleShot(0, chip.open_button.setFocus)
-        self._focused_chip = None
+        self.focused_chip = None
         self.clear.setVisible(len(filters) >= 2)  # noqa: PLR2004 (a clear button for two filters or more)
 
     @property
@@ -230,7 +230,7 @@ class QTableFilterBar(QWidget):
         text, is_pattern = split_pattern(text)
         self.pattern.setChecked(is_pattern)
         self.value.setText(text)
-        self._mark_invalid(None)
+        self.mark_invalid(None)
         for widget in (self.column, self.value, self.add):
             widget.setVisible(True)
         self._show_placeholder()
@@ -254,20 +254,9 @@ class QTableFilterBar(QWidget):
     def _add(self) -> None:
         column = self.column.currentData()
         assert isinstance(column, int)  # the bar shows only with a column to filter
-        text = self.value.text()
-        if self.pattern.isChecked() and self.takes_pattern(column):
-            text = as_pattern(text)
-        reason = self.check(column, text)
-        if reason is not None:
-            self._mark_invalid(reason)
-            return
-        self.close_editor()
-        # its chip takes the focus: Enter opens it again
-        self._focused_chip = column
-        self.filter_added.emit(column, text)
-        self._focused_chip = None
+        take_filter(self, column, self.value.text(), is_pattern=self.pattern.isChecked())
 
-    def _mark_invalid(self, reason: str | None) -> None:
+    def mark_invalid(self, reason: str | None) -> None:
         if reason is None:
             set_theme_style(self.value)
         else:
