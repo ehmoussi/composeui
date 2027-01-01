@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import ctypes
+import functools
 import math
 from operator import itemgetter
 from typing import TYPE_CHECKING, Any, NamedTuple
@@ -550,6 +551,48 @@ class _Press(NamedTuple):
     modifiers: Qt.KeyboardModifier
 
 
+class _CanvasContext:
+    """The OpenGL context of a canvas, for its VTK render window, until Qt destroys it.
+
+    Apart from the canvas, which it doesn't hold: Qt destroys the context while it deletes the
+    canvas, and PySide then calls no method of that widget.
+    """
+
+    def __init__(self, render_window: vtkGenericOpenGLRenderWindow) -> None:
+        # not the widget's `context()`: PySide refuses that object once the widget is being
+        # deleted, when the release needs it. Nothing may call it later either: it gives this
+        # same object, which PySide then ties to the widget
+        context = QOpenGLContext.currentContext()
+        assert context is not None
+        self.context = context
+        self._surface: QSurface | QOffscreenSurface | None = context.surface()
+        self._render_window = render_window
+        self._observers = [
+            render_window.AddObserver(vtkCommand.WindowMakeCurrentEvent, self._make_current),
+            render_window.AddObserver(vtkCommand.WindowIsCurrentEvent, self._is_current),
+        ]
+        # a partial, which the connection holds: of a method, it would hold this object weakly
+        context.aboutToBeDestroyed.connect(functools.partial(self._release))
+
+    def _make_current(self, _caller: object, _event: str) -> None:
+        # the context's own call: the widget's would bind its framebuffer in VTK's place
+        assert self._surface is not None
+        self.context.makeCurrent(self._surface)
+
+    def _is_current(self, _caller: object, _event: str) -> None:
+        # the event's answer is a pointer that Python can't write: VTK reads this one instead
+        self._render_window.SetIsCurrent(QOpenGLContext.currentContext() is self.context)
+
+    def _release(self) -> None:
+        """Free VTK's OpenGL objects while the context that holds them still exists."""
+        self._render_window.Finalize()  # VTK makes the context current first
+        self._render_window.SetReadyForRendering(_NOT_READY)
+        for observer in self._observers:
+            self._render_window.RemoveObserver(observer)
+        # kept past its end, it crashes PySide once Qt puts another object at its address
+        self._surface = None
+
+
 class VtkCanvas(QOpenGLWidget):
     """A VTK render window drawn in Qt's own OpenGL widget, which the user turns with the mouse.
 
@@ -578,10 +621,8 @@ class VtkCanvas(QOpenGLWidget):
         # Qt paints: a render that VTK asks for is a paint that Qt schedules
         self.interactor.EnableRenderOff()
         self.interactor.AddObserver(vtkCommand.RenderEvent, self._request_paint)
-        self.render_window.AddObserver(vtkCommand.WindowMakeCurrentEvent, self._make_current)
-        self.render_window.AddObserver(vtkCommand.WindowIsCurrentEvent, self._is_current)
-        #: the widget's OpenGL context and its surface, from initializeGL until Qt drops them
-        self._gl: tuple[QOpenGLContext, QSurface | QOffscreenSurface] | None = None
+        #: the widget's last OpenGL context, from initializeGL
+        self._gl: _CanvasContext | None = None
         #: whether Enter last aimed at the center, and not the pointer
         self._is_aimed = False
         #: the press that isn't a drag yet, which VTK doesn't know
@@ -592,11 +633,8 @@ class VtkCanvas(QOpenGLWidget):
     @override
     def initializeGL(self) -> None:
         # again for each new context: Qt makes one when the widget moves to another window
-        context = self.context()
-        assert context is not None
-        self._gl = (context, context.surface())
-        context.aboutToBeDestroyed.connect(self._release_context)
         render_window = self.render_window
+        self._gl = _CanvasContext(render_window)
         loader_address = ctypes.cast(_LOADER, ctypes.c_void_p).value
         render_window.SetOpenGLSymbolLoader2(int(loader_address or 0), 0)
         render_window.SetOwnContext(0)
@@ -625,7 +663,7 @@ class VtkCanvas(QOpenGLWidget):
         state.vtkglDepthFunc(_GL_LEQUAL)
         render_window.Render()
         assert self._gl is not None
-        functions = self._gl[0].extraFunctions()
+        functions = self._gl.context.extraFunctions()
         functions.glBindFramebuffer(_GL_DRAW_FRAMEBUFFER, self.defaultFramebufferObject())
         width, height = render_window.GetSize()
         render_window.BlitDisplayFramebuffer(
@@ -638,26 +676,8 @@ class VtkCanvas(QOpenGLWidget):
         functions.glColorMask(*_ALL_CHANNELS)
         state.Pop()
 
-    def _make_current(self, _caller: object, _event: str) -> None:
-        # the context's own call: the widget's would bind its framebuffer in VTK's place. VTK
-        # asks only while it draws or frees its objects, between initializeGL and the release
-        assert self._gl is not None
-        context, surface = self._gl
-        context.makeCurrent(surface)
-
-    def _is_current(self, _caller: object, _event: str) -> None:
-        # the event's answer is a pointer that Python can't write: VTK reads this one instead
-        context = self._gl[0] if self._gl is not None else None
-        self.render_window.SetIsCurrent(QOpenGLContext.currentContext() is context)
-
     def _request_paint(self, _caller: object, _event: str) -> None:
         self.update()
-
-    def _release_context(self) -> None:
-        """Free VTK's OpenGL objects while the context that holds them still exists."""
-        self.render_window.Finalize()  # VTK makes the context current first
-        self.render_window.SetReadyForRendering(_NOT_READY)
-        self._gl = None
 
     def _send(self, name: str, position: QPointF, modifiers: Qt.KeyboardModifier) -> None:
         ratio = self.devicePixelRatioF()

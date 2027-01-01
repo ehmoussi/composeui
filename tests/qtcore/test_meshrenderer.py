@@ -21,6 +21,7 @@ from qtpy.QtGui import (
     QImage,
     QKeyEvent,
     QMouseEvent,
+    QOpenGLContext,
     QPalette,
     QSurfaceFormat,
     QWheelEvent,
@@ -2020,6 +2021,37 @@ def test_a_mesh_view_lets_go_of_a_mesh_that_another_one_or_none_replaces(qtbot: 
         view.mesh.mesh = next_mesh
         gc.collect()
         assert points() is None
+
+
+def _mesh_on_a_page(qtbot: QtBot, mesh: Mesh) -> tuple[QWidget, Any]:
+    """Show `mesh` on a page that the test deletes: pytest-qt would close it once deleted."""
+    view = MeshView(mesh=mesh)
+    view.render(RendererType.QT)
+    assert isinstance(view.renderer, QtWidgetRenderer)
+    page = QWidget()
+    widget: Any = view.renderer.qt_object
+    QVBoxLayout(page).addWidget(widget)
+    page.show()
+    qtbot.waitUntil(widget.canvas.render_window.GetReadyForRendering)
+    return page, widget.canvas
+
+
+def _delete(page: QWidget) -> None:
+    """Delete `page` and its widgets, as Qt does for a page that an app removes."""
+    page.deleteLater()
+    QApplication.sendPostedEvents(page, QEvent.Type.DeferredDelete)
+
+
+@pytest.mark.usefixtures("vtk_shown")
+def test_a_mesh_view_deleted_with_its_page_lets_go_of_qt_s_opengl_surface(qtbot: QtBot) -> None:
+    """Kept, it crashed PySide later: another object of Qt took its address, and was deleted."""
+    page, canvas = _mesh_on_a_page(qtbot, _two_cubes())
+    canvas.makeCurrent()
+    surface = weakref.ref(QOpenGLContext.currentContext().surface())  # the object that it keeps
+    assert surface() is not None
+    _delete(page)
+    assert surface() is None
+    assert not canvas.render_window.GetReadyForRendering()  # its context is released
 
 
 @pytest.mark.usefixtures("vtk_shown")
