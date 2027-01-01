@@ -424,6 +424,28 @@ def test_a_click_with_ctrl_only_selects_its_row_with_activates_on_click(qtbot: Q
     assert activated == []
 
 
+def test_a_click_in_a_table_that_shows_no_row_opens_and_selects_nothing(qtbot: QtBot) -> None:
+    view = CellWidgetsMainView()
+    view.variables.search = "no such variable"
+    view.render(RendererType.QT)
+    window = _widget(view)
+    qtbot.addWidget(window)
+    window.resize(800, 400)
+    window.show()
+    qtbot.waitExposed(window)
+    table = _table(view.variables)
+    reported: list[object] = []
+    view.variables.row_activated.connect(reported.append)
+    view.variables.selection_changed.connect(reported.append)
+
+    place = table.viewport().rect().center()
+    qtbot.mouseClick(table.viewport(), Qt.MouseButton.LeftButton, pos=place)
+    qtbot.mouseDClick(table.viewport(), Qt.MouseButton.LeftButton, pos=place)
+
+    assert view.variables.shown_rows == []
+    assert reported == []
+
+
 def test_only_a_button_s_own_place_in_its_cell_leaves_the_selection(qtbot: QtBot) -> None:
     view = CellWidgetsMainView()
     view.variables.selection_mode = SelectionMode.MULTIPLE
