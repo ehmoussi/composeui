@@ -8,6 +8,7 @@ pytest.importorskip("textual")
 pytest.importorskip("textual_fspicker")
 
 import asyncio
+from typing import Optional
 
 from attrs import Factory, field
 from rich.color import Color
@@ -27,6 +28,7 @@ from composeui.core.view import (
     MainView,
     NodeMark,
     Orientation,
+    RadioGroupView,
     TreeNode,
     TreeView,
     child,
@@ -277,6 +279,88 @@ def _tree_lines(tree: ComposeTree) -> list[tuple[str, bool]]:
         is_marked = any(isinstance(span.style, Style) and span.style.bold for span in label.spans)
         lines.append((label.plain, is_marked))
     return lines
+
+
+@define_view
+class _GradesMainView(MainView):
+    grade: RadioGroupView[int] = child(RadioGroupView[int], values={"A": 1, "B": 2})
+
+
+def _cursor_of(radio_set: ComposeRadioSet[int]) -> list[str]:
+    """Get the label of the button that shows the keys' cursor."""
+    return [str(button.label) for button in radio_set.query(".-selected").results(RadioButton)]
+
+
+def _styles_of(button: RadioButton) -> list[Optional[Style]]:
+    """Get the styles of a button's line, as drawn."""
+    return [segment.style for segment in button.render_line(0)]
+
+
+@pytest.mark.asyncio
+async def test_the_first_key_in_a_radio_group_without_a_choice_picks_its_first_button() -> None:
+    view = _GradesMainView()
+    app = _app_of(view)
+    async with app.run_test() as pilot:
+        await pilot.pause()
+        view.grade.values = {"C": 3, "D": 4}
+        radio_set = app.screen.query_one(ComposeRadioSet)
+        await _wait_until(pilot, lambda: _cursor_of(radio_set) == ["C"])
+
+        # without the focus, the first button doesn't look chosen
+        first, second = radio_set.query(RadioButton)
+        await _wait_until(pilot, lambda: _styles_of(first) == _styles_of(second))
+
+        radio_set.focus()
+        await _wait_until(pilot, lambda: _styles_of(first) != _styles_of(second))
+        await pilot.press("space")
+        await _wait_until(pilot, lambda: view.grade.value == 3)
+
+        # the cursor is on the value's button once they are built again
+        view.grade.value = 4
+        view.grade.values = {"E": 5, "D": 4, "F": 6}
+        await _wait_until(pilot, lambda: _cursor_of(radio_set) == ["D"])
+        await pilot.press("down", "space")
+        await _wait_until(pilot, lambda: view.grade.value == 6)
+
+        # without the focus, the button chosen is marked, not the one that the keys are on
+        await pilot.press("up")
+        app.screen.set_focus(None)
+        plain, passed, chosen = radio_set.query(RadioButton)
+        await _wait_until(pilot, lambda: _styles_of(passed) == _styles_of(plain))
+        assert _styles_of(chosen)[-1] != _styles_of(plain)[-1]  # its label
+
+
+@pytest.mark.asyncio
+async def test_a_pick_that_changes_its_group_s_values_leaves_the_keys_on_a_button() -> None:
+    view = _GradesMainView()
+    app = _app_of(view)
+
+    def show_more(value: Optional[int]) -> None:
+        if value == 2:
+            view.grade.values = {"C": 3}
+
+    view.grade.value_changed.connect(show_more)
+    async with app.run_test() as pilot:
+        radio_set = app.screen.query_one(ComposeRadioSet)
+        await _wait_until(pilot, lambda: _cursor_of(radio_set) == ["A"])
+        radio_set.focus()
+        await pilot.press("down", "space")
+        await _wait_until(pilot, lambda: _cursor_of(radio_set) == ["C"])
+        await pilot.press("space")
+        await _wait_until(pilot, lambda: view.grade.value == 3)
+
+
+@pytest.mark.asyncio
+async def test_a_radio_button_held_down_gives_the_focus_to_its_group() -> None:
+    view = _GradesMainView()
+    app = _app_of(view)
+    async with app.run_test() as pilot:
+        await pilot.pause()
+        view.grade.values = {"C": 3, "D": 4}
+        radio_set = app.screen.query_one(ComposeRadioSet)
+        await _wait_until(pilot, lambda: _cursor_of(radio_set) == ["C"])
+        await pilot.mouse_down(radio_set.query(RadioButton).last())
+        await _wait_until(pilot, lambda: app.focused is radio_set)
 
 
 @pytest.mark.asyncio

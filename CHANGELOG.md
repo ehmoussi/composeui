@@ -379,6 +379,10 @@ here.
   Ctrl+Q quits the app as before, also while its File menu is disabled.
 - On Qt and Textual, a hidden form row or `LogView` no longer shows its message. Before, a check
   that failed while the row was hidden showed the message alone, without its field.
+- On Textual, a radio group that has the focus always shows which button the keys are on. Before, it
+  showed none until the first arrow, which went to the second button. When a pick changed the
+  `values` of its own group, Space could then stop the app. A radio button held down with the mouse
+  no longer draws a frame that moves the others.
 - On Textual, when two actions share a shortcut, the footer names the action that the shortcut
   runs. Before, once a job or an opened study disabled the other action, or its menu, the footer
   could still name that action.

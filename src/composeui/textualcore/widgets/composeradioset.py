@@ -15,6 +15,14 @@ if TYPE_CHECKING:
 TValue = TypeVar("TValue")
 
 
+class ComposeRadioButton(RadioButton, can_focus=False):
+    """A button of a `ComposeRadioSet`, which takes the focus for its buttons.
+
+    A `RadioSet` takes the focus from the buttons that it has when it is mounted only. One
+    added later took it on a click, and drew a frame that moved what is around it.
+    """
+
+
 class ComposeRadioSet(RadioSet, Generic[TValue]):
     """A `RadioSet` built from a `{label: value}` mapping, like Qt's `QRadioGroup`.
 
@@ -42,6 +50,15 @@ class ComposeRadioSet(RadioSet, Generic[TValue]):
         width: auto;
         margin-right: 2;
     }
+    /* without the focus, mark the button chosen, not the one that the keys are on */
+    ComposeRadioSet:blur > RadioButton {
+        &.-selected > .toggle--label {
+            background: transparent;
+        }
+        &.-on > .toggle--label {
+            background: $block-cursor-blurred-background;
+        }
+    }
     ComposeRadioSet.-row-invalid {
         border: round $error 60%;
         &:focus {
@@ -52,7 +69,7 @@ class ComposeRadioSet(RadioSet, Generic[TValue]):
 
     def __init__(self, values: dict[str, TValue]) -> None:
         self._values: dict[str, TValue] = dict(values)
-        super().__init__(*(RadioButton(Content(label)) for label in self._values))
+        super().__init__(*(ComposeRadioButton(Content(label)) for label in self._values))
         self.value_changed: Signal[Optional[TValue]] = Signal()
         self._flow = FlowLayout()
         self.add_class("-horizontal")
@@ -74,7 +91,18 @@ class ComposeRadioSet(RadioSet, Generic[TValue]):
         self._pressed_button = None  # not one of the new buttons
         self._values = dict(values)
         for label in self._values:
-            self.mount(RadioButton(Content(label)))
+            self.mount(ComposeRadioButton(Content(label)))
+        self._selected = None  # the keys' cursor was on a button that is gone
+        self.call_after_refresh(self._place_cursor)
+
+    def _place_cursor(self) -> None:
+        """Put the keys' cursor on the button pressed, or on the first one, as at the mount."""
+        # when the user's pick changed the values, Textual has set the place of the old button since
+        self._selected = None
+        if self._pressed_button is None:
+            self.action_next_button()
+        else:
+            self._selected = self.pressed_index
 
     def set_value(self, value: Optional[TValue]) -> None:
         for button, candidate in zip(self.query(RadioButton), self._values.values()):
