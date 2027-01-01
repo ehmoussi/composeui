@@ -14,6 +14,9 @@ on:
         options: ["", macos, mesh, specs]
         default: ""
 
+permissions:
+  contents: read
+
 # a new push to a pull request cancels its run on the older commit, whose result no longer counts.
 # Any other run is alone in its group, so nothing cancels it: main's runs publish the site
 concurrency:
