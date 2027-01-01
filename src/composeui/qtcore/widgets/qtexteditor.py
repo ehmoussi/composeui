@@ -156,6 +156,10 @@ class QTextEditor(QSearchText):
 
     @Slot()
     def _emit_text_changed(self) -> None:
+        if self._highlighter.is_coloring:
+            # too early: the app's callback could remove the lines being colored. Qt emits
+            # `textChanged` again at the end of the edit
+            return
         text = self.toPlainText()
         if text == self._text:  # its colors, not its text
             return
@@ -185,6 +189,8 @@ class _Highlighter(QSyntaxHighlighter):
         self._text = ""
         #: the lines whose colors changed with the last split, to color again
         self._changed: list[int] = []
+        #: the lines of `_changed` are being colored: the edit isn't over
+        self.is_coloring = False
         self._split()
         document = editor.document()
         # the text split before Qt's own reaction to the change, which colors its lines...
@@ -233,8 +239,12 @@ class _Highlighter(QSyntaxHighlighter):
     def _color_changed(self) -> None:
         changed, self._changed = self._changed, []
         document = self._editor.document()
-        for line in changed:
-            self.rehighlightBlock(document.findBlockByNumber(line))
+        self.is_coloring = True
+        try:
+            for line in changed:
+                self.rehighlightBlock(document.findBlockByNumber(line))
+        finally:
+            self.is_coloring = False
 
 
 class _LineNumbers(QWidget):
