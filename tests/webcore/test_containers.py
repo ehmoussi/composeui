@@ -41,6 +41,7 @@ from composeui.core.view import (
     PageView,
     Router,
     SourceTableView,
+    SplitterView,
     TableView,
     TabPage,
     TabView,
@@ -327,6 +328,66 @@ def test_a_splitter_shares_its_width_as_its_sizes_and_takes_the_widths_posted() 
     borders = [a for _, a in root.descendants if a.get("role") == "separator"]
     assert [b["aria-valuenow"] for b in borders] == ["75", "75"]
     assert {(b["aria-disabled"], b["tabindex"]) for b in borders} == {("true", "-1")}
+
+
+@define_view
+class _QuarterSplitter(SplitterView):
+    """Its app rounds the sizes to quarters of the width."""
+
+    sizes: list[int] = attrs.field(
+        factory=lambda: [1, 1],
+        converter=lambda sizes: [round(4 * size / sum(sizes)) for size in sizes],
+    )
+    left: LabelView = child(LabelView, text="Left")
+    right: LabelView = child(LabelView, text="Right")
+
+
+@pytest.mark.parametrize(
+    ("before", "post", "sizes"),
+    [
+        pytest.param(
+            [2, 2],
+            {"lengths": "266,734", "furthest": "952,48"},
+            [3, 1],
+            id="pressed-again-before-the-page-shows-the-first-press",
+        ),
+        pytest.param(
+            [2, 2],
+            {"lengths": "516,484", "furthest": "630,370"},
+            [3, 1],
+            id="next-sizes-at-the-minimum",
+        ),
+        pytest.param(
+            [3, 1],
+            {"lengths": "516,484", "furthest": "600,400"},
+            [3, 1],
+            id="no-sizes-further-before-the-minimum",
+        ),
+        pytest.param(
+            [2, 2],
+            {"lengths": "520,480", "furthest": "520,480"},
+            [2, 2],
+            id="against-the-minimum",
+        ),
+        pytest.param([2, 2], {"lengths": "750,250", "furthest": "1,x"}, [2, 2], id="crafted"),
+        # its shares are then the view's own, which can be any numbers
+        pytest.param([2, 2], {"lengths": "520,480", "furthest": "0,0"}, [2, 2], id="no-length"),
+    ],
+)
+def test_a_key_moves_a_rounded_border_on_or_leaves_it(
+    before: list[int], post: dict[str, str], sizes: list[int]
+) -> None:
+    splitter = _QuarterSplitter(sizes=before)
+    splitter.render(RendererType.WEB)
+    renderer = splitter.renderer
+    assert isinstance(renderer, WebRenderer)
+    resizes: list[list[int]] = []
+    splitter.resized.connect(resizes.append)
+
+    handle_event(renderer, "resize", post)
+
+    assert splitter.sizes == sizes
+    assert resizes == ([sizes] if sizes != before else [])
 
 
 def test_a_splitter_s_borders_follow_the_language() -> None:

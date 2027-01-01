@@ -81,6 +81,12 @@ class TextualContainers(TextualBase):
         await self._pilot.mouse_up(None, offset=end)
         await self._pilot.pause()
 
+    async def press_border(self, view: SplitterView, border: int, step: int) -> None:
+        splitter = _splitter(view)
+        list(splitter.query(SplitterHandle))[border].focus()
+        back, on = ("up", "down") if splitter.is_vertical else ("left", "right")
+        await self._press(on if step > 0 else back)
+
 
 def _tabbed(view: View) -> ComposeTabbedContent:
     tabbed = _widget(view)

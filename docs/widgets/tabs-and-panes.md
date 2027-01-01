@@ -102,6 +102,9 @@ After that, `sizes` holds the panes shown, in percent of their width. `resized` 
 them once the user drops the border. It never reports them when code sets `sizes`.
 
 - A pane never shrinks to nothing. A hidden pane leaves its width to the other panes.
+- When `sizes` has a `converter` that rounds, such as to quarters of the width, an arrow key moves
+  the border to the next sizes that the converter gives. When there are none before a pane's
+  minimum, the border stays.
 - The width of the panes is layout, not study data: a study never saves, loads, or resets it.
   The [session](../user-guide/saving-and-loading-state.md#what-a-session-keeps) keeps it.
 

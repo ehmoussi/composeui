@@ -5,6 +5,7 @@ from __future__ import annotations
 import io
 from typing import TYPE_CHECKING, Any
 
+import attrs
 import pytest
 from PIL import Image
 from qtpy.QtCore import QEvent, QPoint, QRect, Qt
@@ -33,6 +34,8 @@ from composeui.core.view import (
     Frame,
     LabelView,
     ListView,
+    MainView,
+    SplitterView,
     TabView,
     Tone,
     VerticalView,
@@ -92,7 +95,7 @@ if TYPE_CHECKING:
 
     from pytestqt.qtbot import QtBot
 
-    from composeui.core.view import MainView, View
+    from composeui.core.view import View
     from composeui.qtcore.theme import AppTheme
 
 from tests.qtcore.support import _field_widget, _widget
@@ -774,6 +777,39 @@ def test_a_splitter_s_handle_moves_by_its_own_arrows_and_the_left_button_only(
     qtbot.keyClick(handle, Qt.Key.Key_Left)
     assert widget.sizes()[0] == sizes[0] - 16
     assert resizes == [view.splitter.sizes]
+
+
+@define_view
+class _QuarterSplitter(SplitterView):
+    """Its app rounds the sizes to quarters of the width, more than a key moves."""
+
+    sizes: list[int] = attrs.field(
+        factory=lambda: [1, 1],
+        converter=lambda sizes: [round(4 * size / sum(sizes)) for size in sizes],
+    )
+    first: LabelView = child(LabelView, text="First")
+    second: LabelView = child(LabelView, text="Second")
+
+
+@define_view
+class _QuarterMainView(MainView):
+    splitter: _QuarterSplitter = child(_QuarterSplitter)
+
+
+def test_a_key_moves_a_rounded_border_its_own_way_from_right_to_left(qtbot: QtBot) -> None:
+    view = _QuarterMainView()
+    window = _shown_window(qtbot, view)
+    window.setLayoutDirection(Qt.LayoutDirection.RightToLeft)
+    widget = _widget(view.splitter)
+    assert isinstance(widget, QSplitter)
+    handle = widget.handle(1)
+    handle.setFocus()
+
+    for key, sizes in ((Qt.Key.Key_Right, [1, 3]), (Qt.Key.Key_Left, [2, 2])):
+        before = handle.x()
+        qtbot.keyClick(handle, key)
+        assert view.splitter.sizes == sizes  # the first pane is on the right
+        assert (handle.x() > before) == (key == Qt.Key.Key_Right)
 
 
 def test_a_splitter_shows_no_handle_beside_a_hidden_pane(qtbot: QtBot) -> None:

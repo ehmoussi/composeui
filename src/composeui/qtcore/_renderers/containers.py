@@ -74,7 +74,7 @@ from composeui.qtcore.widgets.qpageentry import BADGE_STYLE
 from composeui.qtcore.widgets.qplaintext import plain_label, plain_title
 from composeui.qtcore.widgets.qsearchtree import QSearchTree
 from composeui.qtcore.widgets.qsourcetable import QDataFilterTable
-from composeui.qtcore.widgets.qsplitter import QComposeSplitter
+from composeui.qtcore.widgets.qsplitter import QComposeSplitter, QSplitterBorder
 
 if TYPE_CHECKING:
     from composeui.core.view import Frame
@@ -389,6 +389,7 @@ class QtSplitterRenderer(QtWidgetRenderer[SplitterView, QComposeSplitter]):
                 if widget is not None:
                     self._rendered_object.addWidget(widget)
             self._connect(self._rendered_object.moved_by_user, self._update_sizes)
+            self._connect(self._rendered_object.moved_by_key, self._move_by_key)
             self.refresh()
 
     @override
@@ -410,6 +411,11 @@ class QtSplitterRenderer(QtWidgetRenderer[SplitterView, QComposeSplitter]):
     def _update_sizes(self) -> None:
         assert self._rendered_object is not None
         take_lengths(self, self._view, self._rendered_object.sizes())
+
+    def _move_by_key(self, border: QSplitterBorder, step: int) -> None:
+        assert self._rendered_object is not None
+        sizes = self._rendered_object.sizes()
+        take_lengths(self, self._view, sizes, lambda: border.furthest_sizes(step))
 
 
 class QtExpanderRenderer(QtWidgetRenderer[ExpanderView, QExpander]):

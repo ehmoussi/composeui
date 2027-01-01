@@ -17,11 +17,16 @@ from tests.contracts.driver import check_worked
 from tests.contracts.webdriver.base import WebBase
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
+
     from composeui.core.view import ExpanderView, SplitterView, TabView, View
     from tests.contracts.webdriver.base import _Part
 
 #: the pixels of a splitter's panes, side by side or one above the other
 _PANES_LENGTH = 1000
+#: the pixels that a key moves a border by, and the shortest that a pane gets, as in `page.js`
+_KEY_STEP = 16
+_PANE_MINIMUM = 48
 
 
 class WebContainers(WebBase):
@@ -70,6 +75,23 @@ class WebContainers(WebBase):
         return [round(100 * share / sum(shares)) for share in shares]
 
     async def drag_border(self, view: SplitterView, border: int, percent: int) -> None:
+        pixels = round(_PANES_LENGTH * percent / 100)
+        self._move_border(view, border, lambda _before, _after: {"lengths": pixels})
+
+    async def press_border(self, view: SplitterView, border: int, step: int) -> None:
+        def moves(before: int, after: int) -> dict[str, int]:
+            most = after - _PANE_MINIMUM if step > 0 else before - _PANE_MINIMUM
+            return {"lengths": step * min(_KEY_STEP, most), "furthest": step * most}
+
+        self._move_border(view, border, moves)
+
+    def _move_border(
+        self, view: SplitterView, border: int, moves: Callable[[int, int], dict[str, int]]
+    ) -> None:
+        """Post the panes' lengths once the border moved by each of the `moves`, in pixels.
+
+        `moves` gets the lengths of the panes shown on each side of the border.
+        """
         borders = [
             part for part in self._tree(view).walk() if part.attributes.get("role") == "separator"
         ]
@@ -77,13 +99,15 @@ class WebContainers(WebBase):
             return
         shares = self._shares(view)
         lengths = [round(_PANES_LENGTH * share / sum(shares)) for share in shares]
-        pixels = round(_PANES_LENGTH * percent / 100)
-        # the panes shown on each side of the border share its move
-        lengths[max(index for index in range(border + 1) if lengths[index] > 0)] += pixels
-        lengths[min(index for index in range(border + 1, len(lengths)) if lengths[index] > 0)] -= (
-            pixels
-        )
-        self._send(view, {"event": "resize", "lengths": ",".join(map(str, lengths))})
+        before = max(index for index in range(border + 1) if lengths[index] > 0)
+        after = min(index for index in range(border + 1, len(lengths)) if lengths[index] > 0)
+        post = {"event": "resize"}
+        for name, pixels in moves(lengths[before], lengths[after]).items():
+            moved = list(lengths)
+            moved[before] += pixels
+            moved[after] -= pixels
+            post[name] = ",".join(map(str, moved))
+        self._send(view, post)
 
     def _tab_buttons(self, view: TabView) -> list[_Part]:
         return [part for part in self._tree(view).walk() if part.attributes.get("role") == "tab"]

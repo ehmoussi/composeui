@@ -46,7 +46,7 @@ from composeui.textualcore.widgets.composeenlarge import put_back_inside
 from composeui.textualcore.widgets.composeflow import ComposeFlow
 from composeui.textualcore.widgets.composelist import ComposeList
 from composeui.textualcore.widgets.composerow import ComposeRow
-from composeui.textualcore.widgets.composesplitter import ComposeSplitter
+from composeui.textualcore.widgets.composesplitter import ComposeSplitter, SplitterHandle
 from composeui.textualcore.widgets.composetabbedcontent import ComposeTabbedContent
 
 if TYPE_CHECKING:
@@ -203,6 +203,7 @@ class TextualSplitterRenderer(TextualWidgetRenderer[SplitterView, ComposeSplitte
                 *panes, is_vertical=self._view.orientation is Orientation.VERTICAL
             )
             self._rendered_object.resized.connect(self._update_sizes)
+            self._rendered_object.moved_by_key.connect(self._move_by_key)
 
     @staticmethod
     def _refresh_sizes(
@@ -212,6 +213,14 @@ class TextualSplitterRenderer(TextualWidgetRenderer[SplitterView, ComposeSplitte
 
     def _update_sizes(self, lengths: list[int]) -> None:
         take_lengths(self, self._view, lengths)
+
+    def _move_by_key(self, border: SplitterHandle, lengths: list[int], cells: int) -> None:
+        splitter = self._rendered_object
+        assert splitter is not None
+        all_cells = sum(lengths) if cells > 0 else -sum(lengths)
+        take_lengths(
+            self, self._view, lengths, lambda: splitter.move_border(border, lengths, all_cells)
+        )
 
 
 class TextualExpanderRenderer(TextualWidgetRenderer[ExpanderView, ComposeCollapsible]):

@@ -18,7 +18,7 @@ from composeui.core._views.base import take_typed
 from composeui.core._views.graphics import MapPoint
 from composeui.core._views.inputs import DateRangeInputMixin
 from composeui.core._views.tables import as_pattern
-from composeui.core.renderer import Renderer, ViewLike
+from composeui.core.renderer import UNREAD_ERRORS, Renderer, ViewLike
 
 if TYPE_CHECKING:
     import datetime
@@ -197,18 +197,60 @@ def take_tab(renderer: Renderer[Any, Any], view: _TabsLike, index: int) -> None:
         view.current_changed.emit(view.current_index)
 
 
-def take_lengths(renderer: Renderer[Any, Any], view: _PanesLike, lengths: Sequence[float]) -> None:
-    """Share `view` as its panes' `lengths` after the user's drag, and report the view's sizes."""
+def take_lengths(
+    renderer: Renderer[Any, Any],
+    view: _PanesLike,
+    lengths: Sequence[float],
+    furthest: Callable[[], Sequence[float]] | None = None,
+) -> None:
+    """Share `view` as its panes' `lengths` after the user's move, and report the view's sizes.
+
+    `furthest`, for a key's move, gives the lengths with the border as far as it goes that way,
+    to look there for sizes that a converter which rounds takes. It can move the widget.
+    """
     before = view.sizes
     sizes = view.shares_of(lengths)
     if sizes == before:  # a click, or a move against a pane's minimum
         return
     with renderer.stop_refresh():
         view.sizes = list(sizes)  # a converter can change its list in place
+        if furthest is not None and view.sizes != sizes:
+            _pass_rounding(view, before, sizes, view.shares_of(furthest()))
     if view.sizes != sizes:  # as the field's converter changed them
         renderer._show_again(("sizes",))  # noqa: SLF001 (the renderers' own rule)
     if view.sizes != before:
         view.resized.emit(list(view.sizes))  # the app's own
+
+
+#: the most sizes tried for a key: a percent apart, from one end of the panes to the other
+_MOST_TRIES = 100
+
+
+def _pass_rounding(view: _PanesLike, before: list[int], near: list[int], far: list[int]) -> None:
+    """Move the border of `view` on from `near`, up to `far`, until its sizes pass `before`.
+
+    A converter that rounds more than a key moves gives back the sizes from before: no key would
+    ever move the border. It also takes a key back when the widget doesn't show the last one yet.
+    """
+    moves = [end - start for start, end in zip(near, far)]
+    tries = min(max(map(abs, moves)), _MOST_TRIES)
+    if tries == 0:  # against a pane's minimum
+        return
+    longer, shorter = moves.index(max(moves)), moves.index(min(moves))
+
+    def has_passed() -> bool:
+        sizes = view.sizes
+        return sizes[longer] * before[shorter] > before[longer] * sizes[shorter]
+
+    for step in range(1, tries + 1):
+        if has_passed():
+            return
+        try:
+            view.sizes = [start + round(move * step / tries) for start, move in zip(near, moves)]
+        except UNREAD_ERRORS:  # such as a pane rounded to nothing
+            break
+    if not has_passed():
+        view.sizes = list(before)
 
 
 def take_handles(
