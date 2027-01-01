@@ -45,7 +45,7 @@ from composeui.core._json import (
 from composeui.core._views import base
 from composeui.core._views.actions import FileMenu, LanguageMenu, ThemeMenu
 from composeui.core._views.address import ViewsAddress
-from composeui.core._views.backendlooks import QtWindow, WebPage
+from composeui.core._views.backendlooks import QtWindow, WebPage, check_looks
 from composeui.core._views.base import (
     _BAD_STATE_ERRORS,
     _OMITTED_TYPES,
@@ -896,6 +896,7 @@ class MainView(View):
     @override
     def __attrs_post_init__(self) -> None:
         super().__attrs_post_init__()
+        check_looks(self, qt=QtWindow, web=WebPage)
         self._check_navigation()
         # the tasks that the views built as they were built start from now on
         _attach_jobs(self, self.jobs)

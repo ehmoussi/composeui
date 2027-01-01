@@ -2,11 +2,14 @@
 
 from __future__ import annotations
 
-from typing import Optional
+from typing import TYPE_CHECKING, Optional
 
 import attrs
 
-from composeui.core._views.base import PageWidth
+from composeui.core._views.base import PageWidth, view_fields
+
+if TYPE_CHECKING:
+    from composeui.core._views.base import View
 
 
 @attrs.frozen(kw_only=True)
@@ -55,3 +58,40 @@ class WebDialog:
 
     #: how wide the dialog may grow, e.g. for a table or a chart
     width: PageWidth = PageWidth.NARROW
+
+
+#: the settings that a page or a main view held before, each with its type and what replaces it
+_MOVED = (
+    ("width", PageWidth, "web = WebPage(width=...)"),
+    ("has_card", bool, "web = WebPage(has_card=...)"),
+)
+#: and those of a main view alone
+_MOVED_FROM_MAIN_VIEW = (
+    ("minimum_width", int, "qt = QtWindow(minimum_size=(..., ...))"),
+    ("minimum_height", int, "qt = QtWindow(minimum_size=(..., ...))"),
+    ("max_upload_size", int, "run(..., web_settings=WebSettings(max_upload_size=...))"),
+    ("max_study_size", int, "run(..., web_settings=WebSettings(max_study_size=...))"),
+    ("min_free_disk", int, "run(..., web_settings=WebSettings(min_free_disk=...))"),
+)
+
+
+def check_looks(view: View, **looks: type) -> None:
+    """Raise `TypeError` if `view` has another value than a setting of `looks`, by its name.
+
+    Or if its class still has a setting that moved, which would change nothing without a word.
+    """
+    cls = type(view)
+    for name, kind in looks.items():
+        if not isinstance(getattr(view, name), kind):
+            message = (
+                f"{cls.__name__}.{name} must be a {kind.__name__}: give another name to a view"
+                " or a value of the app"
+            )
+            raise TypeError(message)
+    fields = {field.name for field in view_fields(cls)}
+    for name, kind, replacement in (*_MOVED, *(_MOVED_FROM_MAIN_VIEW if "qt" in looks else ())):
+        # its type tells it from a view of the app with the same name. Only a field is read from
+        # `view`: a property could need what isn't built yet
+        if isinstance(getattr(view if name in fields else cls, name, None), kind):
+            message = f"{cls.__name__} sets {name}, which changes nothing: write {replacement}"
+            raise TypeError(message)
