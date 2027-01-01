@@ -55,6 +55,7 @@ from composeui.core._views.tables import (
     ClickAction,
     SourceTableByPosition,
     click_action,
+    rows_count,
     split_pattern,
 )
 from composeui.core.chartcolors import series_color
@@ -95,6 +96,7 @@ __all__ = [
     "parse_decimal",
     "path_inside",
     "read_date",
+    "rows_count",
     "series_color",
     "shown_index",
     "shown_last_line",

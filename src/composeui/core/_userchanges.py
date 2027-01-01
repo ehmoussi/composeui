@@ -21,7 +21,10 @@ if TYPE_CHECKING:
     import datetime
     from collections.abc import Callable, Mapping
 
-    from composeui.core._views.choices import ChoicesShown
+    from composeui.core._views.actions import Menu
+    from composeui.core._views.base import View
+    from composeui.core._views.choices import ChoicesShown, NodeMark
+    from composeui.core._views.tables import CellStyle, CellWidget, HeaderGroup, SelectionMode
     from composeui.core.signal import Signal
 
 TObject = TypeVar("TObject")
@@ -167,3 +170,145 @@ class ChoicesChanges(Renderer[ChoicesViewLike, TObject]):
         with self.stop_refresh():
             self._view.search = text
         self._after_user_change(is_changed=False)
+
+
+class TableViewLike(ViewLike, Protocol):
+    """What a renderer of Qt or Textual needs of a table of records or texts."""
+
+    headers: list[str]
+    max_height: int | None
+    filter_texts: dict[str, str]
+    selection_mode: SelectionMode
+    rows: list[list[str]]
+    sortable_columns: list[int]
+    filterable_columns: list[int]
+    sort_column: int | None
+    sort_descending: bool
+    search: str
+    filters: dict[int, str]
+    selected_rows: list[int]
+    shown_rows: list[int]
+    selection_changed: Signal[list[int]]
+    row_activated: Signal[int]
+    activates_on_click: bool
+    expands_on_click: bool
+    editable_columns: list[int]
+    cell_edited: Signal[int, int, str]
+    cell_widgets: dict[int, CellWidget]
+    file_texts: dict[str, str]
+    cell_clicked: Signal[int, int]
+    cell_styles: dict[tuple[int, int], CellStyle]
+    header_groups: list[HeaderGroup]
+    row_headers: list[str]
+    expand_text: str
+    collapse_text: str
+    row_menu: Menu | None
+    menu_row: int | None
+
+    @property
+    def children_views(self) -> list[View]: ...
+    def _start_range(self, row: int, *, adds: bool) -> None: ...
+    def _extended_rows(self, row: int) -> list[int]: ...
+    def activate_selected(self) -> None: ...
+    def open_row_menu(self, row: int) -> bool: ...
+    def row_has_detail(self, row: int) -> bool: ...
+    def expanded_details(self) -> dict[int, View]: ...
+    def toggle_detail(self, row: int) -> None: ...
+    def toggle_selected_detail(self) -> None: ...
+
+    def edit_cell(
+        self,
+        row: int,
+        column: int,
+        text: str,
+        assign: Callable[[list[list[str]]], None] | None = None,
+    ) -> bool: ...
+    def mark_text(self, mark: NodeMark) -> str: ...
+    def cell_widget(self, row: int, column: int) -> CellWidget | None: ...
+    def click_cell(self, row: int, column: int) -> None: ...
+    def shown_cell_styles(self) -> dict[tuple[int, int], CellStyle]: ...
+    def column_checked(self, column: int) -> bool | None: ...
+    def check_all(self, column: int, *, is_checked: bool) -> None: ...
+    def sort_by(self, column: int) -> None: ...
+    def filter_error(self, column: int, text: str) -> str | None: ...
+    def filter_placeholder(self, column: int, *, is_pattern: bool = False) -> str: ...
+    def filter_takes_pattern(self, column: int) -> bool: ...
+    def filter_chip(self, column: int) -> str: ...
+
+
+class TableChanges(Renderer[TableViewLike, TObject]):
+    """The user's changes of a table of records or texts, whose widget Qt or Textual draws.
+
+    The widget knows the rows by where they show: `shown_rows` gives their indexes in `rows`.
+    """
+
+    @abstractmethod
+    def _show_checked_columns(self) -> None:
+        """Show each check-all box as its column is."""
+
+    def _start_range(self, position: int, adds: bool) -> None:
+        row = self._view.shown_rows[position]
+        self._view._start_range(row, adds=adds)  # noqa: SLF001 (the view's, for its renderers)
+
+    def _extend_selection(self, position: int) -> None:
+        row = self._view.shown_rows[position]
+        rows = self._view._extended_rows(row)  # noqa: SLF001 (the view's, for its renderers)
+        if rows != self._view.selected_rows:
+            with self.giving_back():
+                self._view.selected_rows = rows  # shown by the widget too, which has not changed
+            self._view.selection_changed.emit(rows)
+
+    def _update_selected_rows(self, positions: list[int]) -> None:
+        shown = self._view.shown_rows
+        rows = sorted(shown[position] for position in positions)
+        with self.stop_refresh():
+            self._view.selected_rows = rows
+        self._view.selection_changed.emit(rows)
+
+    def _update_cell(self, position: int, column: int, text: str) -> None:
+        self._view.edit_cell(self._view.shown_rows[position], column, text, self._assign_rows)
+        self._show_checked_columns()  # a check-all box follows its column
+
+    def _assign_rows(self, rows: list[list[str]]) -> None:
+        """Set the user's edit in `rows`, which the widget already shows."""
+        with self.stop_refresh():
+            self._view.rows = rows
+
+    def _click_cell(self, position: int, column: int) -> None:
+        self._view.click_cell(self._view.shown_rows[position], column)
+
+    def _cell_widget(self, position: int, column: int) -> CellWidget | None:
+        """Get the widget of the cell at `position` among the rows shown."""
+        return self._view.cell_widget(self._view.shown_rows[position], column)
+
+    def _activate_row(self, position: int) -> None:
+        self._view.row_activated.emit(self._view.shown_rows[position])
+
+    def _toggle_detail(self, position: int) -> None:
+        self._view.toggle_detail(self._view.shown_rows[position])
+
+    def _check_all(self, column: int) -> None:
+        if column in self._view.editable_columns:
+            self._view.check_all(column, is_checked=self._view.column_checked(column) is not True)
+
+    def _sort_by(self, column: int) -> None:
+        if column in self._view.sortable_columns:
+            self._view.sort_by(column)
+
+    def _update_search(self, text: str) -> None:
+        with self.stop_refresh():
+            self._view.search = text
+
+    def _add_filter(self, column: int, text: str) -> None:
+        with self.giving_back():
+            self._view.filters = {**self._view.filters, column: text}
+
+    def _remove_filter(self, column: int) -> None:
+        with self.giving_back():
+            self._view.filters = {
+                other: text for other, text in self._view.filters.items() if other != column
+            }
+
+    def _clear_filters(self) -> None:
+        with self.giving_back():
+            self._view.filters = {}

@@ -10,7 +10,9 @@ from qtpy.QtCore import QPoint, Qt
 from qtpy.QtWidgets import QApplication, QFileDialog, QMenu
 from typing_extensions import Protocol, override
 
-from composeui.core.backend import SourceTableByPosition, click_action
+from composeui.core._userchanges import TableChanges, TableViewLike
+from composeui.core._views.tables import filter_chips, filterable_headers, shown_positions
+from composeui.core.backend import SourceTableByPosition, click_action, rows_count
 from composeui.core.registry import RendererType
 from composeui.core.renderer import ViewLike
 from composeui.core.view import CellKind, NodeMark, SelectionMode
@@ -24,72 +26,7 @@ from composeui.qtcore.widgets.qplaintext import plain_title
 from composeui.qtcore.widgets.qsourcetable import QDataFilterTable
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
-
-    from composeui.core.signal import Signal
-    from composeui.core.view import CellStyle, CellWidget, HeaderGroup, Menu, View
-
-
-class TableViewLike(ViewLike, Protocol):
-    headers: list[str]
-    max_height: int | None
-    filter_texts: dict[str, str]
-    selection_mode: SelectionMode
-    rows: list[list[str]]
-    sortable_columns: list[int]
-    filterable_columns: list[int]
-    sort_column: int | None
-    sort_descending: bool
-    search: str
-    filters: dict[int, str]
-    selected_rows: list[int]
-    shown_rows: list[int]
-    selection_changed: Signal[list[int]]
-    row_activated: Signal[int]
-    activates_on_click: bool
-    expands_on_click: bool
-    editable_columns: list[int]
-    cell_edited: Signal[int, int, str]
-    cell_widgets: dict[int, CellWidget]
-    file_texts: dict[str, str]
-    cell_clicked: Signal[int, int]
-    cell_styles: dict[tuple[int, int], CellStyle]
-    header_groups: list[HeaderGroup]
-    row_headers: list[str]
-    expand_text: str
-    collapse_text: str
-    row_menu: Menu | None
-    menu_row: int | None
-
-    @property
-    def children_views(self) -> list[View]: ...
-    def _start_range(self, row: int, *, adds: bool) -> None: ...
-    def _extended_rows(self, row: int) -> list[int]: ...
-    def activate_selected(self) -> None: ...
-    def open_row_menu(self, row: int) -> bool: ...
-    def row_has_detail(self, row: int) -> bool: ...
-    def expanded_details(self) -> dict[int, View]: ...
-    def toggle_detail(self, row: int) -> None: ...
-    def toggle_selected_detail(self) -> None: ...
-
-    def edit_cell(
-        self,
-        row: int,
-        column: int,
-        text: str,
-        assign: Callable[[list[list[str]]], None] | None = None,
-    ) -> bool: ...
-    def mark_text(self, mark: NodeMark) -> str: ...
-    def cell_widget(self, row: int, column: int) -> CellWidget | None: ...
-    def click_cell(self, row: int, column: int) -> None: ...
-    def shown_cell_styles(self) -> dict[tuple[int, int], CellStyle]: ...
-    def column_checked(self, column: int) -> bool | None: ...
-    def check_all(self, column: int, *, is_checked: bool) -> None: ...
-    def sort_by(self, column: int) -> None: ...
-    def filter_error(self, column: int, text: str) -> str | None: ...
-    def filter_placeholder(self, column: int, *, is_pattern: bool = False) -> str: ...
-    def filter_takes_pattern(self, column: int) -> bool: ...
-    def filter_chip(self, column: int) -> str: ...
+    from composeui.core.view import CellWidget, HeaderGroup
 
 
 class SourceTableViewLike(ViewLike, Protocol):
@@ -339,7 +276,7 @@ class QtSourceTableRenderer(QtWidgetRenderer[SourceTableViewLike, QDataFilterTab
         rendered_object.table.data_model.repaint()
 
 
-class QtTableRenderer(QtWidgetRenderer[TableViewLike, QFilterTable]):
+class QtTableRenderer(TableChanges[QFilterTable], QtWidgetRenderer[TableViewLike, QFilterTable]):
     """A table under its filter bar; the table shows `shown_rows`, in their order.
 
     The widgets know the rows only as shown: their indexes map back to `rows` through
@@ -480,7 +417,9 @@ class QtTableRenderer(QtWidgetRenderer[TableViewLike, QFilterTable]):
         cls, view: TableViewLike, rendered_object: QFilterTable, value: dict[str, str]
     ) -> None:
         rendered_object.bar.set_texts(value)
-        rendered_object.bar.set_count(_count_text(view, view.shown_rows))
+        rendered_object.bar.set_count(
+            rows_count(view.filter_texts, len(view.shown_rows), len(view.rows))
+        )
         cls._refresh_filters(view, rendered_object, view.filters)
         rendered_object.empty.setText(value.get("no_match", ""))
 
@@ -516,7 +455,7 @@ class QtTableRenderer(QtWidgetRenderer[TableViewLike, QFilterTable]):
     def _refresh_filterable_columns(
         view: TableViewLike, rendered_object: QFilterTable, value: list[int]
     ) -> None:
-        columns = [(column, view.headers[column]) for column in value if column < len(view.headers)]
+        columns = filterable_headers(view.headers, value)
         rendered_object.bar.set_columns(columns)
         rendered_object.bar.setVisible(len(columns) > 0)
 
@@ -528,22 +467,13 @@ class QtTableRenderer(QtWidgetRenderer[TableViewLike, QFilterTable]):
     def _refresh_filters(
         view: TableViewLike, rendered_object: QFilterTable, value: dict[int, str]
     ) -> None:
-        rendered_object.bar.set_filters(
-            [
-                (column, view.filter_chip(column), text, view.headers[column])
-                for column, text in sorted(value.items())
-                if column < len(view.headers)
-            ]
-        )
+        rendered_object.bar.set_filters(filter_chips(view.headers, value, view.filter_chip))
 
     @staticmethod
     def _refresh_selected_rows(
         view: TableViewLike, rendered_object: QFilterTable, value: list[int]
     ) -> None:
-        positions = {row: position for position, row in enumerate(view.shown_rows)}
-        rendered_object.table.set_selected_rows(
-            sorted(positions[row] for row in value if row in positions)
-        )
+        rendered_object.table.set_selected_rows(shown_positions(view.shown_rows, value))
 
     @classmethod
     def _refresh_shown_rows(
@@ -560,7 +490,7 @@ class QtTableRenderer(QtWidgetRenderer[TableViewLike, QFilterTable]):
         )
         # resetting the table drops its selection: reapply it
         cls._refresh_selected_rows(view, rendered_object, view.selected_rows)
-        rendered_object.bar.set_count(_count_text(view, value))
+        rendered_object.bar.set_count(rows_count(view.filter_texts, len(value), len(view.rows)))
         rendered_object.empty.setVisible(len(value) == 0 and len(view.rows) > 0)
         cls._refresh_checked_columns(view, rendered_object)
         # the table's new rows are back to their height
@@ -641,48 +571,10 @@ class QtTableRenderer(QtWidgetRenderer[TableViewLike, QFilterTable]):
     ) -> None:
         rendered_object.table.set_mark_text(mark, value)
 
-    def _start_range(self, position: int, adds: bool) -> None:
-        row = self._view.shown_rows[position]
-        self._view._start_range(row, adds=adds)  # noqa: SLF001 (the view's, for its renderers)
-
-    def _extend_selection(self, position: int) -> None:
-        row = self._view.shown_rows[position]
-        rows = self._view._extended_rows(row)  # noqa: SLF001 (the view's, for its renderers)
-        if rows != self._view.selected_rows:
-            with self.giving_back():
-                self._view.selected_rows = rows  # shown by the widget too, which has not changed
-            self._view.selection_changed.emit(rows)
-
-    def _update_selected_rows(self, positions: list[int]) -> None:
-        shown = self._view.shown_rows
-        rows = sorted(shown[position] for position in positions)
-        with self.stop_refresh():
-            self._view.selected_rows = rows
-        self._view.selection_changed.emit(rows)
-
-    def _update_cell(self, position: int, column: int, text: str) -> None:
-        self._view.edit_cell(self._view.shown_rows[position], column, text, self._assign_rows)
+    @override
+    def _show_checked_columns(self) -> None:
         assert self._rendered_object is not None
-        # a check-all box follows its column's
         self._refresh_checked_columns(self._view, self._rendered_object)
-
-    def _assign_rows(self, rows: list[list[str]]) -> None:
-        """Set the user's edit in `rows`, which the widget already shows."""
-        with self.stop_refresh():
-            self._view.rows = rows
-
-    def _click_cell(self, position: int, column: int) -> None:
-        self._view.click_cell(self._view.shown_rows[position], column)
-
-    def _cell_widget(self, position: int, column: int) -> CellWidget | None:
-        """Get the widget of the cell at `position` among the rows shown."""
-        return self._view.cell_widget(self._view.shown_rows[position], column)
-
-    def _activate_row(self, position: int) -> None:
-        self._view.row_activated.emit(self._view.shown_rows[position])
-
-    def _toggle_detail(self, position: int) -> None:
-        self._view.toggle_detail(self._view.shown_rows[position])
 
     def _browse(self, position: int, column: int) -> None:
         """Pick a path in the cell's Qt dialog, then the cell's text; nothing if cancelled.
@@ -714,39 +606,6 @@ class QtTableRenderer(QtWidgetRenderer[TableViewLike, QFilterTable]):
             picked = _ask_file(parent, title, start, widget.extensions)
         if picked != "":
             self._rendered_object.table.set_text(position, column, widget.path_text(Path(picked)))
-
-    def _check_all(self, column: int) -> None:
-        if column in self._view.editable_columns:
-            self._view.check_all(column, is_checked=self._view.column_checked(column) is not True)
-
-    def _sort_by(self, column: int) -> None:
-        if column in self._view.sortable_columns:
-            self._view.sort_by(column)
-
-    def _update_search(self, text: str) -> None:
-        with self.stop_refresh():
-            self._view.search = text
-
-    def _add_filter(self, column: int, text: str) -> None:
-        with self.giving_back():
-            self._view.filters = {**self._view.filters, column: text}
-
-    def _remove_filter(self, column: int) -> None:
-        with self.giving_back():
-            self._view.filters = {
-                other: text for other, text in self._view.filters.items() if other != column
-            }
-
-    def _clear_filters(self) -> None:
-        with self.giving_back():
-            self._view.filters = {}
-
-
-def _count_text(view: TableViewLike, shown: list[int]) -> str:
-    """Count the rows shown, while the search or the filters hide some."""
-    if len(shown) == len(view.rows):
-        return ""
-    return view.filter_texts.get("count", "").format(shown=len(shown), total=len(view.rows))
 
 
 def _cap(widget: QFilterTable, height: int | None) -> None:

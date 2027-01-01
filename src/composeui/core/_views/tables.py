@@ -146,6 +146,33 @@ def click_action(*, activates: bool, expands: bool) -> ClickAction:
     return ClickAction.EXPAND if expands else ClickAction.NONE
 
 
+def shown_positions(shown_rows: Sequence[int], rows: Sequence[int]) -> list[int]:
+    """Get where `rows` show among `shown_rows`, in order; nothing for a row that is hidden."""
+    positions = {row: position for position, row in enumerate(shown_rows)}
+    return sorted(positions[row] for row in rows if row in positions)
+
+
+def filterable_headers(headers: Sequence[str], columns: Sequence[int]) -> list[tuple[int, str]]:
+    """Get the position and the header of each of `columns`, as a filter bar lists them."""
+    return [(column, headers[column]) for column in columns if column < len(headers)]
+
+
+def filter_chips(
+    headers: Sequence[str], filters: Mapping[int, str], chip: Callable[[int], str]
+) -> list[tuple[int, str, str, str]]:
+    """Get each of `filters` as a filter bar shows it: as `SourceTableByPosition.chips`."""
+    return [
+        (column, chip(column), text, headers[column])
+        for column, text in sorted(filters.items())
+        if column < len(headers)
+    ]
+
+
+def rows_count(texts: Mapping[str, str], shown: int, total: int) -> str:
+    """Count the rows shown, in the words of `texts`; "" while the filters hide none."""
+    return "" if shown == total else texts.get("count", "").format(shown=shown, total=total)
+
+
 def replace_cell(rows: list[list[str]], row: int, column: int, text: str) -> list[list[str]]:
     """Return `rows` with `text` in a cell, as new lists: a row short of it is filled with ""."""
     cells = [*rows[row], *[""] * (column + 1 - len(rows[row]))]
