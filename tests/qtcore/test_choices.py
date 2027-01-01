@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Optional, cast
 
+import attrs
+import pytest
 from qtpy.QtCore import QPoint, Qt
 from qtpy.QtGui import (
     QColor,
@@ -23,6 +25,9 @@ from composeui.core.view import (
     NodeMark,
     Orientation,
     TreeNode,
+    TreePath,
+    TreeView,
+    define_view,
 )
 from composeui.qtcore.qtrenderer import QtWidgetRenderer
 from composeui.qtcore.widgets.qchecklist import QCheckList, QMultiComboBox
@@ -282,6 +287,45 @@ def test_a_tree_selects_and_expands_its_nodes_by_click_and_key(qtbot: QtBot) -> 
     site.nodes = [*site.nodes, TreeNode("Garden")]
     assert tree.topLevelItemCount() == 4
     assert tree.selectedItems() == [_tree_item(tree, "Building B", "Floor 1")]
+
+
+def _not_c(_view: object, _attribute: object, path: Optional[TreePath]) -> None:
+    if path == ("B", "C"):
+        msg = "the app refuses this node"
+        raise ValueError(msg)
+
+
+@define_view
+class _RootsView(TreeView):
+    selected: Optional[TreePath] = attrs.field(
+        default=("A",), converter=lambda path: None if path is None else path[:1]
+    )
+
+
+@define_view
+class _NotCView(TreeView):
+    selected: Optional[TreePath] = attrs.field(default=("A",), validator=_not_c)
+
+
+@pytest.mark.parametrize("view_type", [_RootsView, _NotCView])
+def test_the_arrow_keys_pass_a_node_that_the_app_replaces_or_refuses(
+    qtbot: QtBot, view_type: type[TreeView]
+) -> None:
+    view = view_type(
+        nodes=[TreeNode("A"), TreeNode("B", (TreeNode("C"),)), TreeNode("E")], expanded=[("B",)]
+    )
+    view.render(RendererType.QT)
+    assert isinstance(view.renderer, QtWidgetRenderer)
+    widget = view.renderer.qt_object
+    assert isinstance(widget, QSearchTree)
+    qtbot.addWidget(widget)
+    widget.show()
+    widget.tree.setFocus()
+
+    for selected in ("B", "B", "E"):  # the second one is from C
+        qtbot.keyClick(widget.tree, Qt.Key.Key_Down)
+        assert view.selected == (selected,)
+        assert widget.tree.selectedItems() == [_tree_item(widget.tree, selected)]
 
 
 def test_a_tree_s_search_gives_the_arrow_keys_its_first_node_and_stops_with_its_field(

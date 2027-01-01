@@ -10,7 +10,7 @@ from typing_extensions import override
 
 from composeui.core._json import read_json
 from composeui.core._views.choices import walk_tree
-from composeui.core.backend import emit_if_made, is_vertical, take_value
+from composeui.core.backend import emit_if_made, is_vertical, take_node, take_value
 from composeui.core.renderer import ViewLike
 from composeui.core.view import TreeView
 from composeui.webcore.changes import _DIRTY
@@ -934,10 +934,7 @@ class WebTreeRenderer(WebRenderer[TreeView]):
             self._mark_list(self._view, self.widget_id, self._view.nodes)
             return
         if event == "select":
-            if path != self._view.selected:
-                with self.giving_back():
-                    self._view.selected = path
-                self._view.selection_changed.emit(path)
+            take_node(self, self._view, path, is_shown=False)
             return
         is_expanded = form.get("expanded") == "true"
         if is_expanded != (path in self._view.expanded):

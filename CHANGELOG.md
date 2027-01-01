@@ -266,7 +266,7 @@ here.
   screen. When the converter gives back the value from before, `value_changed` no longer emits.
 - A table whose `selected_rows` has a `converter` selects on the screen the rows that the converter
   gives, and `selection_changed` emits them. Before, it emitted the user's rows, and Qt and Textual
-  showed them.
+  showed them. A `TreeView` whose `selected` has one does the same with its node.
 - On Textual, the search of a `TextEditorView` keeps its place when a change of the text removes
   every match, then another brings them back, as on Qt. Before, it went back to the first match.
 - On Qt, a text field or a text area that the app disables or hides while the user types in it emits

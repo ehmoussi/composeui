@@ -12,7 +12,7 @@ from typing_extensions import Protocol, override
 
 from composeui.core._userchanges import ChoicesChanges, ChoicesViewLike
 from composeui.core._views.choices import walk_tree
-from composeui.core.backend import emit_if_made, is_vertical, take_value
+from composeui.core.backend import emit_if_made, is_vertical, take_node, take_value
 from composeui.core.renderer import ViewLike
 from composeui.core.view import NodeMark, Orientation, TreeView
 from composeui.qtcore._renderers.containers import _cap_part
@@ -460,19 +460,24 @@ class QtTreeRenderer(QtWidgetRenderer[TreeView, QSearchTree]):
                 item.setToolTip(1, plain_tool_tip(value))
                 _name_mark(item, value)
 
+    @override
+    def _show_again(self, fields: tuple[str, ...]) -> None:
+        assert self._rendered_object is not None
+        tree = self._rendered_object.tree
+        reached = tree.currentItem()
+        super()._show_again(fields)
+        # the arrow keys go on from the user's node, else they could never pass it
+        with QSignalBlocker(tree):
+            no_update = QItemSelectionModel.SelectionFlag.NoUpdate
+            tree.setCurrentItem(reached, 0, no_update)
+
     def _update_selected(self) -> None:
         assert self._rendered_object is not None
         selected = self._rendered_object.tree.selectedItems()
         if len(selected) == 0:
             self.refresh_attribute("selected", self._view.selected)
             return
-        path = _tree_path(selected[0])
-        if path == self._view.selected:
-            # Qt reports a change only: kept against a second `selection_changed`
-            return  # pragma: no cover
-        with self.stop_refresh():
-            self._view.selected = path
-        self._view.selection_changed.emit(path)
+        take_node(self, self._view, _tree_path(selected[0]))
 
     def _expand(self, item: QTreeWidgetItem) -> None:
         self._update_expanded(item, is_expanded=True)

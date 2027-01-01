@@ -845,3 +845,38 @@ async def test_a_table_shows_and_reports_the_rows_that_the_app_s_converter_selec
             await driver.click_row(view.pair, 2, extends=True)
             assert await driver.selected_positions(view.pair) == [0, 1]
         assert heard == [[2], [1], [0], [0, 1]]
+
+
+@define_view
+class _Roots(TreeView):
+    """The app takes the top-level node over the one that the user clicks, and no node for E."""
+
+    selected: Optional[TreePath] = attrs.field(
+        default=None, converter=lambda path: None if path in (None, ("E",)) else path[:1]
+    )
+
+
+@define_view
+class _RootsMainView(MainView):
+    roots: _Roots = child(
+        _Roots,
+        nodes=[TreeNode("A"), TreeNode("B", (TreeNode("C"), TreeNode("D"))), TreeNode("E")],
+        expanded=[("B",)],
+    )
+
+
+@pytest.mark.asyncio
+async def test_a_tree_shows_and_reports_the_node_that_the_app_s_converter_selects(
+    driver: Driver,
+) -> None:
+    view = _RootsMainView()
+    heard: list[TreePath] = []
+    view.roots.selection_changed.connect(heard.append)
+
+    async with driver.open(view):
+        for clicked, selected in ((("B", "C"), "B"), (("B", "D"), "B"), (("A",), "A")):
+            await driver.select_node(view.roots, clicked)
+            assert driver.selected_node(view.roots) == view.roots.selected == (selected,)
+        await driver.select_node(view.roots, ("E",))
+        assert driver.selected_node(view.roots) is view.roots.selected is None
+        assert heard == [("B",), ("A",)]  # no node to report
