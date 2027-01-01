@@ -615,9 +615,9 @@ the other built-in text. A disabled view disables its button too.
   [Camera, groups, and edges](#camera-groups-and-edges)).
 - **Textual** doesn't show a `MeshView`. The other views of the app still show.
 
-| Qt | Web |
+| Web | Qt |
 | --- | --- |
-| ![The beam surface and its edges appear in a Qt mesh view](../images/widgets/MeshView-qt.png) | ![The browser draws the same beam with its edges](../images/widgets/MeshView-web.png) |
+| ![The browser draws the same beam with its edges](../images/widgets/MeshView-web.png) | ![The beam surface and its edges appear in a Qt mesh view](../images/widgets/MeshView-qt.png) |
 
 To show a table of the groups instead on a backend without meshes, see
 [Adapt the views to the backend](../user-guide/running-the-app.md#adapt-the-views-to-the-backend).

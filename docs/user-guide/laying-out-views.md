@@ -89,9 +89,9 @@ Set `frame=Frame(title=...)` on a `VerticalView`, `HorizontalView`, or `GridView
 border around its content. Use `Frame()` for a border without a title, or leave out `frame`
 for no border.
 
-| Qt | Textual | Web |
+| Web | Qt | Textual |
 | --- | --- | --- |
-| ![The Results frame contains the No results yet label](../images/guide/frame-qt.png) | ![The terminal border labels the Results group](../images/guide/frame-textual.png) | ![The Results legend labels the No results yet content](../images/guide/frame-web.png) |
+| ![The Results legend labels the No results yet content](../images/guide/frame-web.png) | ![The Results frame contains the No results yet label](../images/guide/frame-qt.png) | ![The terminal border labels the Results group](../images/guide/frame-textual.png) |
 
 ```python
 import composeui as cui

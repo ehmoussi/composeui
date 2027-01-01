@@ -698,6 +698,24 @@ def test_each_example_has_its_row_section_and_screenshots_in_the_examples_guide(
     screenshots = re.findall(rf"\]\((images/{stem}-\w+\.png)\)", section)
     assert screenshots != []
     assert [image for image in screenshots if not (DOCS / image).is_file()] == []
+    alone = re.findall(rf"^!\[.*\]\((images/{stem}-\w+\.png)\)", section, re.MULTILINE)
+    assert alone == [], "put the screenshots side by side, in one table"
+
+
+@pytest.mark.parametrize("page", PAGES, ids=lambda page: page.relative_to(ROOT).as_posix())
+def test_each_table_shows_the_backends_in_one_order(page: Path) -> None:
+    headers = re.findall(r"^(\|.+\|)\n\|[ :|-]+\|$", page.read_text(encoding="utf-8"), re.MULTILINE)
+    wrong = []
+    for header in headers:
+        # "A web page", "Desktop web" and "Web" name the web
+        backends = [
+            name[0].lower()
+            for cell in header.split("|")
+            if (name := re.search(r"\b(?:[Ww]eb|Qt|Textual)\b", cell))
+        ]
+        if backends != sorted(backends, key=["web", "qt", "textual"].index):
+            wrong.append(header)
+    assert wrong == [], "the columns go in this order: the web, Qt, Textual"
 
 
 def test_the_examples_guide_lists_its_sections() -> None:

@@ -144,9 +144,9 @@ class ReportMainView(cui.MainView):
         self.curve.show_figure(figure)
 ```
 
-| Qt | Textual without pixel graphics | Web |
+| Web | Qt | Textual without pixel graphics |
 | --- | --- | --- |
-| ![Qt shows the Matplotlib curve for pressure over time](../images/guide/image-qt.png) | ![The terminal shows the description Pressure over time](../images/guide/image-textual.png) | ![The browser shows the same Matplotlib curve](../images/guide/image-web.png) |
+| ![The browser shows the same Matplotlib curve](../images/guide/image-web.png) | ![Qt shows the Matplotlib curve for pressure over time](../images/guide/image-qt.png) | ![The terminal shows the description Pressure over time](../images/guide/image-textual.png) |
 
 Set `image` again to show another image. `show_figure` draws the figure once: call it again after
 the figure changes. A file is read each time the image shows, so set `image` again after the file
@@ -186,9 +186,9 @@ slider moves.
 A `DrawingView` shows a diagram made of lines, shapes, and text. To update the diagram, set a
 new `shapes` list. Each backend draws the shapes itself, without an image.
 
-| Qt | Textual | Web |
+| Web | Qt | Textual |
 | --- | --- | --- |
-| ![A beam has a point load labeled F = 25 kN](../images/guide/drawing-qt.png) | ![Terminal characters draw the beam and its load](../images/guide/drawing-textual.png) | ![The web draws the same beam and load](../images/guide/drawing-web.png) |
+| ![The web draws the same beam and load](../images/guide/drawing-web.png) | ![A beam has a point load labeled F = 25 kN](../images/guide/drawing-qt.png) | ![Terminal characters draw the beam and its load](../images/guide/drawing-textual.png) |
 
 ```python
 import composeui as cui

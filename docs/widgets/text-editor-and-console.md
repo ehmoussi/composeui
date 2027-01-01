@@ -33,9 +33,9 @@ class StudyView(cui.MainView):
         (folder / "study.comm").write_text(self.commands.text, encoding="utf-8")
 ```
 
-| Qt | Web |
+| Web | Qt |
 | --- | --- |
-| ![The study editor shows command text](../images/guide/text-editor-qt.png) | ![The browser shows the same study commands in the editor](../images/guide/text-editor-web.png) |
+| ![The browser shows the same study commands in the editor](../images/guide/text-editor-web.png) | ![The study editor shows command text](../images/guide/text-editor-qt.png) |
 
 - **The text as in a file.** The text shows in a fixed-width font, with the numbers of its
   lines on its left. A long line scrolls sideways rather than wrapping, also in a dialog, except
@@ -126,9 +126,9 @@ A `ConsoleView` shows plain text that the app adds to as it comes, for example t
 solver that a [job](../user-guide/threads.md) runs. To show one message to the user, such as an
 error, use a [log message](showing-results.md#log-message) instead.
 
-| Qt | Textual | Web |
+| Web | Qt | Textual |
 | --- | --- | --- |
-| ![The completed solver output shows Step 1 and Done](../images/guide/console-qt.png) | ![The terminal console shows the same solver output](../images/guide/console-textual.png) | ![The browser console shows Step 1 and Done](../images/guide/console-web.png) |
+| ![The browser console shows Step 1 and Done](../images/guide/console-web.png) | ![The completed solver output shows Step 1 and Done](../images/guide/console-qt.png) | ![The terminal console shows the same solver output](../images/guide/console-textual.png) |
 
 Call `append` with the new text, such as the output of a program that the job reports as its
 progress (see [Run an external program](../user-guide/threads.md#run-an-external-program)):

@@ -4,7 +4,7 @@ An example section in `docs/examples-guide.md` usually has this content, in this
 
 1. One sentence: what the app is, with a link to its file in `src/examples/`.
 2. The command that runs it, with its default backend and the other `--backend` values.
-3. A table of its screenshots on Qt, Textual, and the web, from `docs/images/`.
+3. A table of its screenshots on the web, Qt, and Textual, in this order, from `docs/images/`.
 4. A list of what it shows, each feature linked to its section in the user guide or the widget
    pages.
 

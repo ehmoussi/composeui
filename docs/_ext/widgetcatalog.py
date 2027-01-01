@@ -64,10 +64,10 @@ def _catalog(key_attribute: str) -> list[tuple[str, str, str]]:
 
 
 def _registered_keys() -> dict[RendererType, set[str]]:
-    """Give the renderer keys that each backend registers."""
+    """Give the renderer keys that each backend registers, the web first, as in the guides."""
     return {
         renderer_type: set(importlib.import_module(renderer_type.value.renderers).RENDERERS)
-        for renderer_type in RendererType
+        for renderer_type in sorted(RendererType, key=lambda one: one is not RendererType.WEB)
     }
 
 

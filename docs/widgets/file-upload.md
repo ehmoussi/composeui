@@ -6,9 +6,9 @@ path of the server. Use it for a public app. Use a
 [file path input](file-and-folder-paths.md#file-path-input) when the user names a file that stays
 where it is.
 
-| Textual | Web |
+| Web | Textual |
 | --- | --- |
-| ![The terminal offers a CSV chooser](../images/guide/file-upload-textual.png) | ![The browser offers a CSV chooser](../images/guide/file-upload-web.png) |
+| ![The browser offers a CSV chooser](../images/guide/file-upload-web.png) | ![The terminal offers a CSV chooser](../images/guide/file-upload-textual.png) |
 
 ```python
 import composeui as cui

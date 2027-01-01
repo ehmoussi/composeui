@@ -148,9 +148,7 @@ def _add_site_verification(
         context["metatags"] = context.get("metatags", "") + _GOOGLE_SITE_VERIFICATION + "\n"
 
 
-def _style_guide_comparisons(app: Sphinx, doctree: nodes.document) -> None:
-    if not app.env.docname.startswith(("user-guide/", "widgets/", "deploying/")):
-        return
+def _style_guide_comparisons(_app: Sphinx, doctree: nodes.document) -> None:
     for table in doctree.findall(nodes.table):
         entries = [
             entry for body in table.findall(nodes.tbody) for entry in body.findall(nodes.entry)

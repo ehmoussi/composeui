@@ -33,9 +33,9 @@ class AppMainView(cui.MainView):
         self.pipe_menu.reset_dimensions.triggered.connect(self.reset_state)
 ```
 
-| Qt | Textual | Web |
+| Web | Qt | Textual |
 | --- | --- | --- |
-| ![The Pipe menu has a Reset Dimensions action](../images/guide/pipe-menu-qt.png) | ![The terminal shows the Reset Dimensions shortcut](../images/guide/pipe-menu-textual.png) | ![The open Pipe menu shows Reset Dimensions](../images/guide/pipe-menu-web.png) |
+| ![The open Pipe menu shows Reset Dimensions](../images/guide/pipe-menu-web.png) | ![The Pipe menu has a Reset Dimensions action](../images/guide/pipe-menu-qt.png) | ![The terminal shows the Reset Dimensions shortcut](../images/guide/pipe-menu-textual.png) |
 
 - `triggered` emits when the user picks the entry, or presses its `shortcut`.
 - The shortcut of a hidden or disabled entry does nothing. Two entries can share a shortcut
@@ -138,9 +138,9 @@ class AppMainView(cui.MainView):
     toolbar: RunToolBar = cui.child(RunToolBar)
 ```
 
-| Qt | Textual | Web |
+| Web | Qt | Textual |
 | --- | --- | --- |
-| ![The Qt toolbar has a Run action](../images/guide/toolbar-qt.png) | ![The terminal toolbar shows Run](../images/guide/toolbar-textual.png) | ![The browser header has a Run button](../images/guide/toolbar-web.png) |
+| ![The browser header has a Run button](../images/guide/toolbar-web.png) | ![The Qt toolbar has a Run action](../images/guide/toolbar-qt.png) | ![The terminal toolbar shows Run](../images/guide/toolbar-textual.png) |
 
 - A click on an entry triggers its action.
 - A checkable entry shows as pressed while it is checked.
@@ -241,9 +241,9 @@ class AppMainView(cui.MainView):
         print("Running")
 ```
 
-| Qt | Textual | Web |
+| Web | Qt | Textual |
 | --- | --- | --- |
-| ![The Project tab shows the Study and Geometry groups of large buttons](../images/guide/ribbon-qt.png) | ![The open Project list shows New, Check, a line, and Mesh](../images/guide/ribbon-textual.png) | ![The open Project menu shows the Study and Geometry headings](../images/guide/ribbon-web.png) |
+| ![The open Project menu shows the Study and Geometry headings](../images/guide/ribbon-web.png) | ![The Project tab shows the Study and Geometry groups of large buttons](../images/guide/ribbon-qt.png) | ![The open Project list shows New, Check, a line, and Mesh](../images/guide/ribbon-textual.png) |
 
 - `triggered` emits when the user picks an action, or presses its `shortcut`.
 - A shortcut works whatever tab shows.

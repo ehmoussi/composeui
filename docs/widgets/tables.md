@@ -71,9 +71,9 @@ class RunsMainView(cui.MainView):
     )
 ```
 
-| Qt | Textual | Web |
+| Web | Qt | Textual |
 | --- | --- | --- |
-| ![Run names and radii appear in two table columns](../images/guide/table-records-qt.png) | ![The terminal shows the Run and Radius columns](../images/guide/table-records-textual.png) | ![The browser shows the same runs and radii](../images/guide/table-records-web.png) |
+| ![The browser shows the same runs and radii](../images/guide/table-records-web.png) | ![Run names and radii appear in two table columns](../images/guide/table-records-qt.png) | ![The terminal shows the Run and Radius columns](../images/guide/table-records-textual.png) |
 
 - **Update.** Set `records` to update the table (`table.records = model.study.runs.above(0.1)`).
   A record changed in place, such as `table.records[0].name = "B"`, does not reach the table:

@@ -569,9 +569,9 @@ ComposeUI has no offline street map.
   corners.
 - **Textual** does not show a `MapView`. The other views of the app still show.
 
-| Qt | Web |
+| Web | Qt |
 | --- | --- |
-| ![Four stations of Paris on a Qt map, colored by their bikes](../images/widgets/MapView-qt.png) | ![The same four stations on a map in the browser](../images/widgets/MapView-web.png) |
+| ![The same four stations on a map in the browser](../images/widgets/MapView-web.png) | ![Four stations of Paris on a Qt map, colored by their bikes](../images/widgets/MapView-qt.png) |
 
 The [Uber pickups example](../../src/examples/uberpickups.py) counts
 the pickups of the hour that a slider picks in hexagons

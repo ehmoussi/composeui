@@ -6,9 +6,9 @@ button (`kind=DialogKind.CONFIRM`). It starts closed, and `open()` shows it. A
 with [buttons and checks](#buttons-and-checks-of-a-dialog) of its own. A
 [blank dialog](#blank-dialog) has only the buttons that the app gives it.
 
-| Qt | Textual | Web |
+| Web | Qt | Textual |
 | --- | --- | --- |
-| ![A confirmation asks to clear the form](../images/guide/dialog-qt.png) | ![A terminal modal asks to clear the form](../images/guide/dialog-textual.png) | ![The browser highlights the destructive Clear action](../images/guide/dialog-web.png) |
+| ![The browser highlights the destructive Clear action](../images/guide/dialog-web.png) | ![A confirmation asks to clear the form](../images/guide/dialog-qt.png) | ![A terminal modal asks to clear the form](../images/guide/dialog-textual.png) |
 
 Nothing waits for the answer, because a web request cannot wait. Connect to `accepted` and
 `rejected` instead. They emit once the dialog is closed.
@@ -219,9 +219,9 @@ class PlanMainView(cui.MainView):
         self.plan.show_message("Sent to the printer")
 ```
 
-| Qt | Textual | Web |
+| Web | Qt | Textual |
 | --- | --- | --- |
-| ![A dialog shows a text above Print and Close](../images/widgets/BlankDialogView-qt.png) | ![A terminal modal shows the text above Print and Close](../images/widgets/BlankDialogView-textual.png) | ![The browser shows the text above Print and Close](../images/widgets/BlankDialogView-web.png) |
+| ![The browser shows the text above Print and Close](../images/widgets/BlankDialogView-web.png) | ![A dialog shows a text above Print and Close](../images/widgets/BlankDialogView-qt.png) | ![A terminal modal shows the text above Print and Close](../images/widgets/BlankDialogView-textual.png) |
 
 - **The buttons.** A click emits the button's `clicked`. The dialog stays open, unless the button
   has `closes=True`. The checks of the dialog work as in
@@ -268,9 +268,9 @@ class ImportMainView(cui.MainView):
         self.start.clicked.connect(self.importing.start)
 ```
 
-| Qt | Textual | Web |
+| Web | Qt | Textual |
 | --- | --- | --- |
-| ![A dialog shows a bar at 40 percent and Cancel](../images/widgets/ProgressDialogView-qt.png) | ![A terminal modal shows the bar and Cancel](../images/widgets/ProgressDialogView-textual.png) | ![The browser shows the bar and Cancel over the page](../images/widgets/ProgressDialogView-web.png) |
+| ![The browser shows the bar and Cancel over the page](../images/widgets/ProgressDialogView-web.png) | ![A dialog shows a bar at 40 percent and Cancel](../images/widgets/ProgressDialogView-qt.png) | ![A terminal modal shows the bar and Cancel](../images/widgets/ProgressDialogView-textual.png) |
 
 - **A short run shows nothing.** The dialog opens once the run has taken `delay` seconds, 0.3 by
   default. The user can still use the app until then.

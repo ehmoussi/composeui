@@ -147,9 +147,9 @@ class VisitorsView(cui.VerticalView):
         self.heatmap.color_scale = self.colors.scale
 ```
 
-| Qt | Textual | Web |
+| Web | Qt | Textual |
 | --- | --- | --- |
-| ![The form over a heatmap in six bands](../images/guide/color-form-qt.png) | ![The same form in the terminal](../images/guide/color-form-textual.png) | ![The same form in the browser](../images/guide/color-form-web.png) |
+| ![The same form in the browser](../images/guide/color-form-web.png) | ![The form over a heatmap in six bands](../images/guide/color-form-qt.png) | ![The same form in the terminal](../images/guide/color-form-textual.png) |
 
 - **`initial`** is the scale that the form starts from. Its colors must be those of a
   `ColorPalette`, else the form raises `ValueError`. Its `low`, `high` and `middle` are your app's:
@@ -275,9 +275,9 @@ class ResultsView(cui.VerticalView):
     )
 ```
 
-| Qt | Textual | Web |
+| Web | Qt | Textual |
 | --- | --- | --- |
-| ![The legend labels the stress scale in MPa](../images/guide/color-legend-qt.png) | ![The terminal labels the same stress scale](../images/guide/color-legend-textual.png) | ![The browser shows the same stress scale in MPa](../images/guide/color-legend-web.png) |
+| ![The browser shows the same stress scale in MPa](../images/guide/color-legend-web.png) | ![The legend labels the stress scale in MPa](../images/guide/color-legend-qt.png) | ![The terminal labels the same stress scale](../images/guide/color-legend-textual.png) |
 
 The bar runs from the color of `low` to the color of `high`: the scale's own, else the
 legend's `low` and `high` fields. Without a range, the legend shows no values. Set `low`

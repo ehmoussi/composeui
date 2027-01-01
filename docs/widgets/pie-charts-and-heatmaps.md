@@ -10,9 +10,9 @@ category. Its `slices` is a list of `Slice`, each with a `name` for the legend a
 The angle of a slice is its part of the total. The slices go clockwise from the top, in their
 order.
 
-| Qt | Textual | Web |
+| Web | Qt | Textual |
 | --- | --- | --- |
-| ![A donut chart splits expenses into rent, food, and transport](../images/guide/pie-qt.png) | ![The terminal shows shares of rent, food, and transport](../images/guide/pie-textual.png) | ![An Expenses donut chart and legend show the three shares](../images/guide/pie-web.png) |
+| ![An Expenses donut chart and legend show the three shares](../images/guide/pie-web.png) | ![A donut chart splits expenses into rent, food, and transport](../images/guide/pie-qt.png) | ![The terminal shows shares of rent, food, and transport](../images/guide/pie-textual.png) |
 
 ```python
 import composeui as cui
@@ -62,9 +62,9 @@ the colors under it. For example, it shows the pickups by hour and weekday, or a
 parameters. Its `grid` is a `HeatmapGrid`: a row of values for each row label, and one value
 for each column label.
 
-| Qt | Textual | Web |
+| Web | Qt | Textual |
 | --- | --- | --- |
-| ![The heatmap shows pickup counts by day and hour](../images/guide/heatmap-qt.png) | ![A terminal grid shows the same pickup counts](../images/guide/heatmap-textual.png) | ![The browser heatmap shows pickup counts and a color legend](../images/guide/heatmap-web.png) |
+| ![The browser heatmap shows pickup counts and a color legend](../images/guide/heatmap-web.png) | ![The heatmap shows pickup counts by day and hour](../images/guide/heatmap-qt.png) | ![A terminal grid shows the same pickup counts](../images/guide/heatmap-textual.png) |
 
 ```python
 import composeui as cui

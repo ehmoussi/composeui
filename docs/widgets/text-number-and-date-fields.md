@@ -29,9 +29,9 @@ of a service. Dots replace the text. A button beside the field shows it, then hi
 view's `text` holds what the user typed. It has the fields and the signals of an `InputView`. In a
 form, use `FormPasswordInputView`.
 
-| Qt | Textual | Web |
+| Web | Qt | Textual |
 | --- | --- | --- |
-| ![Dots replace a password, before a button with an eye](../images/widgets/PasswordInputView-qt.png) | ![Dots replace a password in a terminal, before a Show button](../images/widgets/PasswordInputView-textual.png) | ![A browser field says Already entered, before a button with an eye](../images/widgets/PasswordInputView-web.png) |
+| ![A browser field says Already entered, before a button with an eye](../images/widgets/PasswordInputView-web.png) | ![Dots replace a password, before a button with an eye](../images/widgets/PasswordInputView-qt.png) | ![Dots replace a password in a terminal, before a Show button](../images/widgets/PasswordInputView-textual.png) |
 
 ```python
 from __future__ import annotations
@@ -116,9 +116,9 @@ An `IntInputView` takes a whole number between its `minimum` and `maximum`, for 
 an hour of the day. Its [`unit`](../user-guide/forms.md#a-numbers-unit) shows at its right, such as
 "h". When the user empties the field, it stays empty and its `value` is `None`.
 
-| Qt | Textual | Web |
+| Web | Qt | Textual |
 | --- | --- | --- |
-| ![The number 12 has spin buttons beside it](../images/widgets/IntInputView-qt.png) | ![The number 12 appears in a terminal text field](../images/widgets/IntInputView-textual.png) | ![The number 12 appears in a browser field](../images/widgets/IntInputView-web.png) |
+| ![The number 12 appears in a browser field](../images/widgets/IntInputView-web.png) | ![The number 12 has spin buttons beside it](../images/widgets/IntInputView-qt.png) | ![The number 12 appears in a terminal text field](../images/widgets/IntInputView-textual.png) |
 
 The field [refuses](../user-guide/forms.md#values-that-a-field-refuses) a number out of its range,
 and a text that isn't a whole number, such as a lone `-`: the text stays, and the field shows as
@@ -205,9 +205,9 @@ on the web.
 A `DateInputView` takes a `datetime.date`, for example the first day of a booking, or no
 date (`None`).
 
-| Qt | Textual | Web |
+| Web | Qt | Textual |
 | --- | --- | --- |
-| ![A date field has a calendar button](../images/widgets/DateInputView-qt.png) | ![The date is typed in a terminal field](../images/widgets/DateInputView-textual.png) | ![A calendar icon sits at the end of the field](../images/widgets/DateInputView-web.png) |
+| ![A calendar icon sits at the end of the field](../images/widgets/DateInputView-web.png) | ![A date field has a calendar button](../images/widgets/DateInputView-qt.png) | ![The date is typed in a terminal field](../images/widgets/DateInputView-textual.png) |
 
 The user types the date in the format that `date_format` gives (`dd`, `MM`, `yyyy`).
 ISO 8601 is always understood. The catalogs translate `date_format` as text, so the format
@@ -272,9 +272,9 @@ step. The value shows beside the track, so the row is no taller than the other r
 150 ms (`DRAG_REPORT_DELAY_MS`), and on release: the app's work on each step, such as a dashboard
 drawn again, would make the handle lag. A key or a click reports at once.
 
-| Qt | Textual | Web |
+| Web | Qt | Textual |
 | --- | --- | --- |
-| ![A track and a handle set 40 on Qt](../images/widgets/SliderView-qt.png) | ![A terminal slider displays the selected whole number](../images/widgets/SliderView-textual.png) | ![A filled track and a handle set 40 on the web](../images/widgets/SliderView-web.png) |
+| ![A filled track and a handle set 40 on the web](../images/widgets/SliderView-web.png) | ![A track and a handle set 40 on Qt](../images/widgets/SliderView-qt.png) | ![A terminal slider displays the selected whole number](../images/widgets/SliderView-textual.png) |
 
 Qt shows a horizontal `QSlider`, Textual ComposeUI's own slider, which the arrow keys
 move, and the web a range input.

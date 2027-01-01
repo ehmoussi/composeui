@@ -9,9 +9,9 @@ A `FilePathInputView` takes the path of a file, for example a data file or a tem
 for the app to read. The user types the path, or picks the file with the "…" button beside
 the field.
 
-| Qt | Web |
+| Web | Qt |
 | --- | --- |
-| ![The Measurements field has a browse button and a reload button](../images/guide/file-path-qt.png) | ![The Measurements field offers browsing and reloading](../images/guide/file-path-web.png) |
+| ![The Measurements field offers browsing and reloading](../images/guide/file-path-web.png) | ![The Measurements field has a browse button and a reload button](../images/guide/file-path-qt.png) |
 
 ```python
 import composeui as cui
