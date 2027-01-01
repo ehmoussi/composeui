@@ -14,6 +14,7 @@ from composeui.core.signal import Signal
 from composeui.textualcore.widgets.composecollapsible import ComposeCollapsible
 from composeui.textualcore.widgets.composeflow import ComposeFlow
 from composeui.textualcore.widgets.composeinput import FramedInput
+from composeui.textualcore.widgets.togglebuttons import WholeCheckbox
 
 if TYPE_CHECKING:
     from textual.app import ComposeResult
@@ -21,7 +22,7 @@ if TYPE_CHECKING:
     from composeui.core.backend import ChoicesShown
 
 
-class ComposeCheckAll(Checkbox):
+class ComposeCheckAll(WholeCheckbox):
     """A check box that also shows partly checked, its mark a dash: a check-all box's."""
 
     DEFAULT_CSS = """
@@ -55,7 +56,7 @@ class ComposeCheckAll(Checkbox):
         self.clicked.emit(event.value)
 
 
-class _ChoiceBox(Checkbox):
+class _ChoiceBox(WholeCheckbox):
     """A choice's check box in a row of them, which knows its choice's key."""
 
     def __init__(self, key: str, label: str, *, is_checked: bool) -> None:

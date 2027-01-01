@@ -8,8 +8,10 @@ from typing_extensions import override
 
 from composeui.core.signal import Signal
 from composeui.textualcore.widgets.composeflow import FlowLayout
+from composeui.textualcore.widgets.togglebuttons import missing_width
 
 if TYPE_CHECKING:
+    from textual.geometry import Size
     from textual.layout import Layout
 
 TValue = TypeVar("TValue")
@@ -21,6 +23,10 @@ class ComposeRadioButton(RadioButton, can_focus=False):
     A `RadioSet` takes the focus from the buttons that it has when it is mounted only. One
     added later took it on a click, and drew a frame that moved what is around it.
     """
+
+    @override
+    def get_content_width(self, container: Size, viewport: Size) -> int:
+        return super().get_content_width(container, viewport) + missing_width(self.label)
 
 
 class ComposeRadioSet(RadioSet, Generic[TValue]):
