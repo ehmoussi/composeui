@@ -14,7 +14,7 @@ only when the **Include delivery** box is checked. Use `Application` without a t
 to try the example by setting fields in Python:
 
 ```python
-from attrs import field
+from attrs import Factory
 
 import composeui as cui
 
@@ -23,8 +23,8 @@ import composeui as cui
 class OrderView(cui.MainView):
     quantity: cui.SliderView = cui.child(cui.SliderView, value=2, maximum=10)
     include_delivery: cui.CheckBoxView = cui.child(cui.CheckBoxView, text="Include delivery")
-    delivery_prices: dict[str, int] = field(factory=lambda: {"standard": 5})
-    total: cui.LabelView = field(default=cui.child(cui.LabelView), metadata={cui.OMIT: True})
+    delivery_prices: dict[str, int] = Factory(lambda: {"standard": 5})
+    total: cui.LabelView = cui.field(cui.LabelView, omit=True)
 
     @cui.reactive
     def show_total(self) -> None:
@@ -45,7 +45,7 @@ assert main_view.total.text == "Total: 50 EUR"
 
 `show_total` always reads `quantity.value` and `include_delivery.is_checked`. If the box is
 unchecked, the method skips `delivery_prices` because it does not need the charge. It writes
-`total.text` without reading it, so `total.text` is an output, not an input. `OMIT` keeps the
+`total.text` without reading it, so `total.text` is an output, not an input. `omit=True` keeps the
 label out of the [study state](saving-and-loading-state.md#what-a-study-leaves-out).
 
 ## Why didn't my method run?

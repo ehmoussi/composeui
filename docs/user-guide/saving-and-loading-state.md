@@ -58,7 +58,8 @@ number that NumPy gives to the list, such as `float64`.
 A study can't hold the other values that JSON can't, such as a dataframe or an array of dates. As it
 starts, the app logs a warning for each field whose type names such a value, and for a value of this
 kind that a field holds already. Give the field another type, or
-[leave it out of the study](#what-a-session-keeps) with `metadata={cui.OMIT: True}`.
+[leave it out of the study](#what-a-session-keeps) with `metadata={cui.OMIT: True}`, or with
+[`cui.field(MyView, omit=True)`](building-views.md#child-views) for a child view.
 
 While a field holds such a value, `save_state` raises a `TypeError` that names the field, and the
 file stays as it was. From Save, the user gets a short notification that the study can't be

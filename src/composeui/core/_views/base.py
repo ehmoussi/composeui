@@ -113,17 +113,18 @@ _OMITTED_TYPES = (Signal, Renderer, RendererContainer, threading.Timer)
 #: Field metadata key for fields that must skip (de)serialization but aren't one of
 #: `_OMITTED_TYPES` - e.g. `Validator` fields, whose type (bare/`Optional`/`list`-
 #: wrapped `Callable`) isn't a single class `_is_omitted_type` can match generically.
+#: `field` sets it for a view, with ``omit=True``
 OMIT = "omit"
 #: Field metadata key for a view field of a `HorizontalView`: its share of the row's
 #: width, against its siblings' (its view's `default_stretch` when unset); 0 keeps it
-#: as wide as its content
+#: as wide as its content. `field` sets it, with ``stretch=3``
 STRETCH = "stretch"
 #: Field metadata key for a view field of a column (the main view's, a page's, a tab's, a
 #: `VerticalView`): the view takes the column's height that the other views leave, and
 #: scrolls within it: True, or a `Fill` that gives its least height. Only a view whose class
 #: allows it (`View.can_fill`) takes it, at most one per column. In a `HorizontalView`, each
 #: pane marked takes the row's height. A row or a column passes its height on only when its
-#: own field is marked too
+#: own field is marked too. `field` sets it, with ``fill=True``
 FILL = "fill"
 #: Field metadata key for a view field of a `GridView`: its cell, a `GridPosition` (or a
 #: tuple of its values)
@@ -1094,6 +1095,36 @@ def child(cls: Callable[_P, _ViewT], /, *args: _P.args, **kwargs: _P.kwargs) -> 
     return attrs.Factory(build)
 
 
+def field(
+    view: Union[Callable[[], _ViewT], _ViewT],
+    /,
+    *,
+    fill: Union[bool, Fill, None] = None,
+    stretch: Optional[int] = None,
+    omit: Optional[bool] = None,
+) -> _ViewT:
+    """Get a view field that builds a `view`, with its place in its parent and in a study.
+
+    `view` is a view class: ``log: ConsoleView = field(ConsoleView, fill=True)``. To set fields of
+    the view too, give `child`: ``field(child(ConsoleView, max_lines=500), fill=True)``.
+
+    `fill` makes the view take the spare height of its column (`FILL`): True, or a `Fill` that
+    also gives its least height. `stretch` is its share of a row's width (`STRETCH`). `omit`
+    leaves the view out of a study (`OMIT`). In a subclass that declares the field again, an
+    option left out keeps what the base's field says.
+    """
+    default: Any = view
+    if not isinstance(default, attrs.Factory):  # type: ignore[arg-type]
+        if not callable(default):  # a view already built would be shared by every parent
+            msg = f"field() needs a view class or child(...), not a {type(view).__name__}"
+            raise TypeError(msg)
+        default = attrs.Factory(default)
+    options = {FILL: fill, STRETCH: stretch, OMIT: omit}
+    metadata = {key: value for key, value in options.items() if value is not None}
+    made: _ViewT = attrs.field(default=default, metadata=metadata)
+    return made
+
+
 @define_view
 class View:
     """The base of every view: a part of the UI that a renderer shows on a backend.
@@ -1782,9 +1813,9 @@ def _check_minimum_height(_fill: Fill, _attribute: attrs.Attribute[int], value: 
 class Fill:
     """How a view takes the spare height of its column: at least `minimum_height` pixels.
 
-    It is the value of a field's `FILL` metadata: ``metadata={FILL: Fill(minimum_height=600)}``.
+    It is the `fill` of a view's `field`: ``field(ConsoleView, fill=Fill(minimum_height=600))``.
     In a shorter window, the view keeps this height and what holds it scrolls. With
-    ``metadata={FILL: True}``, the view keeps the backend's own least height.
+    ``fill=True``, the view keeps the backend's own least height.
     """
 
     #: the least height of the whole view, e.g. a console with its search bar, in pixels: a

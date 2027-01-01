@@ -113,24 +113,22 @@ def _laid_out_fields(view: View) -> list[tuple[attrs.Attribute[Any], View]]:
 class HorizontalView(_FramedView):
     """Its view fields laid out side by side, in a row.
 
-    Each field takes a share of the row's width, set by its `STRETCH` metadata:
-    ``rooms: TableView = attrs.field(factory=TableView, metadata={STRETCH: 3})``. When the
-    metadata is unset, the share is the view's `default_stretch` (1). A view with a share
-    of 0 keeps its content's width, as a button does by default. When all views do,
-    `align` packs them at the row's start, middle or end: a subclass sets
-    ``align = Align.END``, and the views that don't fit the row's width go on the next
-    line. When a view takes a share, a row narrower than 42rem stacks its views on the web.
-    A row that holds only form fields, such as `FormInputView`, puts as many on each line
-    as fit there instead.
+    Each field takes a share of the row's width, its ``stretch``:
+    ``rooms: TableView = field(TableView, stretch=3)``. Without it, the share is the view's
+    `default_stretch` (1). A view with a share of 0 keeps its content's width, as a button does by
+    default. When all views do, `align` packs them at the row's start, middle or end: a subclass
+    sets ``align = Align.END``, and the views that don't fit the row's width go on the next line.
+    When a view takes a share, a row narrower than 42rem stacks its views on the web. A row that
+    holds only form fields, such as `FormInputView`, puts as many on each line as fit there instead.
 
     A view shorter than the row, e.g. a line of text beside a button, sits at the row's
     top. A subclass sets ``vertical_align = Align.CENTER`` to center it on the row's
     height, or ``Align.END`` to put it at the bottom. On the web, the views stacked on a
     narrow screen stay at the column's left.
 
-    A row whose field is marked `FILL` takes its column's spare height, and gives it to each
-    of its views marked `FILL`, e.g. a log beside a list of runs. The other views keep their
-    own heights. A row that doesn't fill ignores the `FILL` of its views. Only a row where a
+    A row whose `field` has ``fill=True`` takes its column's spare height, and gives it to each
+    of its views whose own has it, e.g. a log beside a list of runs. The other views keep their
+    own heights. A row that doesn't fill ignores the ``fill`` of its views. Only a row where a
     view takes a share can fill.
     """
 
@@ -163,9 +161,9 @@ class VerticalView(_FramedView):
     A page is already a column: this one is for a column inside a `HorizontalView`, e.g.
     a table above its buttons, next to another table.
 
-    A column whose field is marked `FILL` takes the height that its own column or row
-    leaves, and gives what its views leave to its view marked `FILL`, as a page does. A
-    column that doesn't fill ignores the `FILL` of its view.
+    A column whose `field` has ``fill=True`` takes the height that its own column or row
+    leaves, and gives what its views leave to its view whose own has it, as a page does. A
+    column that doesn't fill ignores the ``fill`` of its view.
     """
 
     _renderer_key = "vertical"
@@ -176,13 +174,13 @@ class VerticalView(_FramedView):
 class SplitterView(View):
     """Its view fields in panes, side by side, the user dragging the border between two.
 
-    E.g. a study tree beside its result. Each pane starts with its share of the width, set
-    by its field's `STRETCH` metadata as in a `HorizontalView`. The share is at least 1:
-    every pane takes some width. `sizes` holds the shares. The user changes them by
-    dragging a border, or with the arrow keys on it, and never shrinks a pane to nothing.
-    A hidden pane leaves its width to the others. On the web, a splitter narrower than
-    42rem stacks its panes, as a row does. A dialog field is not a pane: it opens over the
-    window.
+    E.g. a study tree beside its result. Each pane starts with its share of the width, the
+    ``stretch`` of its `field`, as in a `HorizontalView`. The share is at least 1: every pane takes
+    some width.
+    `sizes` holds the shares. The user changes them by dragging a border, or with the arrow keys on
+    it, and never shrinks a pane to nothing. A hidden pane leaves its width to the others. On the
+    web, a splitter narrower than 42rem stacks its panes, as a row does. A dialog field is not a
+    pane: it opens over the window.
 
     A subclass that sets ``orientation = Orientation.VERTICAL`` lays out the panes one
     above the other instead, e.g. a chart above its table. The panes then share its

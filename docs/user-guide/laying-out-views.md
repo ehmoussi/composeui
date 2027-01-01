@@ -10,8 +10,7 @@ room they take. To split the window into pages, see
 - **A main view, a page, and a form put their view fields one above the other,** in the
   order of the fields.
 - **A `HorizontalView` puts its view fields side by side.** Each field takes a share of the width,
-  from its `STRETCH` metadata:
-  `attrs.field(default=cui.child(cui.TableView), metadata={cui.STRETCH: 3})` (see
+  from its `stretch`: `cui.field(cui.TableView, stretch=3)` (see
   [Child views](building-views.md#child-views)). A button keeps the
   width of its text (`default_stretch = 0`). When no view takes a share, `align` packs them at the
   start, the middle (`Align.CENTER`), or the end of the row, and the views that don't fit the row
@@ -172,47 +171,43 @@ has no stylesheet of the app's.
 
 ## Fill the window's height
 
-Give a view field the `FILL` metadata to make the view take the height that the other views
+Declare a view with `fill=True` to make it take the height that the other views
 leave in the window. Only the view scrolls, not the page, for example a solver's log under its
 buttons:
 
 ```python
-import attrs
-
 import composeui as cui
 
 
 @cui.define_view
 class RunView(cui.MainView):
     run: cui.ButtonView = cui.child(cui.ButtonView, text="Run")
-    log: cui.ConsoleView = attrs.field(
-        default=cui.child(cui.ConsoleView), metadata={cui.FILL: True}
-    )
+    log: cui.ConsoleView = cui.field(cui.ConsoleView, fill=True)
 ```
 
-- **Where.** `FILL` applies to a field of a main view, a page, a tab, or a `VerticalView`, at
+- **Where.** `fill` applies to a field of a main view, a page, a tab, or a `VerticalView`, at
   most one per column. In a `HorizontalView`, it applies to each field that fills the row. The
   other views keep their own heights.
 - **Which views.** A `ConsoleView`, a `TextEditorView`, a `MeshView`, an `ImageView`, a
   `SplitterView`, a `TabView`, a `VerticalView`, or a `HorizontalView` where a view takes a
-  share of the width. Another view, or a second `FILL` in the same column, raises a `TypeError`
+  share of the width. Another view, or a second `fill` in the same column, raises a `TypeError`
   when the view is shown.
 - **Its height.** The view gives up its own `height`. An image grows to the height, in its
   proportions.
 - **Panes and tabs.** The panes of a `SplitterView` that fills are as tall as it. On Qt and the
   web, a view of this list in a pane fills its pane. In a `TabView` that fills, a tab's field
-  with `FILL` fills the tab.
+  with `fill` fills the tab.
 - **Rows and columns.** A `HorizontalView` or a `VerticalView` passes its height on only when
-  its own field has `FILL`, down to the view that fills. In a row that fills, each view with
-  `FILL` is as tall as the row. A row or a column that doesn't fill ignores the `FILL` of its
+  its own field has `fill`, down to the view that fills. In a row that fills, each view with
+  `fill` is as tall as the row. A row or a column that doesn't fill ignores the `fill` of its
   views.
 - **A short window.** Under a least height (16rem on the web, 8 rows on Textual), the view keeps
   it, and the page scrolls.
 - **A least height of the app's.** Give a `Fill` in place of `True`, for example for a log that
-  needs more lines: `metadata={FILL: Fill(minimum_height=600)}`. The view is then never shorter
-  than 600 pixels. This height is the whole view's, with a console's search bar. Textual shows a
-  row for 16 pixels. In a shorter window, the page scrolls. On Textual, when the view is in tabs,
-  a row, or a column, these scroll.
+  needs more lines: `cui.field(cui.ConsoleView, fill=cui.Fill(minimum_height=600))`. The view is
+  then never shorter than 600 pixels. This height is the whole view's, with a console's search
+  bar. Textual shows a row for 16 pixels. In a shorter window, the page scrolls. On Textual, when
+  the view is in tabs, a row, or a column, these scroll.
 
 Qt gives the view the column's spare height, and Textual the rows that are left. The web makes
 each element from the window down to the view a column that grows. On the web, a row that fills
@@ -223,28 +218,24 @@ For example, a list of runs beside the chosen run, whose log fills the window un
 outcome:
 
 ```python
-import attrs
-
 import composeui as cui
 
 
 @cui.define_view
 class ChosenRun(cui.VerticalView):
     outcome: cui.LabelView = cui.child(cui.LabelView, text="Finished")
-    log: cui.ConsoleView = attrs.field(
-        default=cui.child(cui.ConsoleView), metadata={cui.FILL: True}
-    )
+    log: cui.ConsoleView = cui.field(cui.ConsoleView, fill=True)
 
 
 @cui.define_view
 class RunsRow(cui.HorizontalView):
     runs: cui.TableView = cui.child(cui.TableView, headers=["Run"])
-    run: ChosenRun = attrs.field(default=cui.child(ChosenRun), metadata={cui.FILL: True})
+    run: ChosenRun = cui.field(ChosenRun, fill=True)
 
 
 @cui.define_view
 class RunsView(cui.MainView):
-    row: RunsRow = attrs.field(default=cui.child(RunsRow), metadata={cui.FILL: True})
+    row: RunsRow = cui.field(RunsRow, fill=True)
 ```
 
 ## Enlarge a view

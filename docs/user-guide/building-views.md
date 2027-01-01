@@ -186,9 +186,19 @@ Use the arguments of `child` to set a few fields where the view is declared. Use
 an `__attrs_post_init__`, as `NameRow` does, when the view also needs code: signals, checks,
 or text built from other fields.
 
-To give the field metadata too, such as its share of a
-[row](laying-out-views.md#rows-columns-and-grids), pass `child` to the `field` of `attrs`:
-`attrs.field(default=cui.child(PipeForm), metadata={cui.STRETCH: 3})`.
+To give the view a share of its parent's room, or to leave it out of a study, use `field`:
+`cui.field(PipeForm, stretch=3)`. To set fields of the view too, give it `child`:
+`cui.field(cui.child(cui.TableView, headers=["Pipe"]), stretch=3)`. Its options work together:
+
+- **`stretch`** is the view's share of a [row](laying-out-views.md#rows-columns-and-grids)'s width.
+- **`fill`** makes the view [fill the height](laying-out-views.md#fill-the-windows-height) that the
+  others leave.
+- **`omit`** leaves the view out of a [study](saving-and-loading-state.md#what-a-session-keeps).
+
+`field` declares a view only: data keeps the `field` of `attrs`. The options set the metadata
+`STRETCH`, `FILL` and `OMIT` of the field. For another option of `attrs`, such as `init=False`,
+write the metadata yourself:
+`attrs.field(default=cui.child(PipeForm), init=False, metadata={cui.STRETCH: 3})`.
 
 A field that is not a view, such as a signal of your own or a list, takes `Factory` from `attrs`:
 `names: list[str] = Factory(list)`. [Structure an app](#structure-an-app) shows one for a signal.
@@ -200,7 +210,8 @@ and tags of the base's field, such as the [`OMIT`](saving-and-loading-state.md#w
 tag, or a hook that freezes the field once the view is built:
 
 - **A tag** that the new declaration gives is added to the base's. To remove a tag such as
-  `OMIT`, set it to `False`: `metadata={OMIT: False}`.
+  `OMIT`, set it to `False`: `metadata={cui.OMIT: False}`, or `cui.field(cui.LabelView, omit=False)`
+  for a view.
 - **A check** (`validator`) that it gives runs after the base's. The base's check always runs.
 - **A hook** (`on_setattr`) or a converter that it gives replaces the base's.
 - **The field keeps its place** among the base's fields. A page shows a view field declared

@@ -392,6 +392,15 @@ def test_the_docs_declare_each_child_view_with_child(page: Path) -> None:
     assert re.findall(declared, page.read_text(encoding="utf-8")) == []
 
 
+@pytest.mark.parametrize("page", PAGES, ids=lambda page: page.relative_to(ROOT).as_posix())
+def test_the_docs_give_a_child_view_its_options_with_field(page: Path) -> None:
+    # `attrs.field(default=child(Log), metadata={FILL: True})` where `field(Log, fill=True)` does
+    text = page.read_text(encoding="utf-8")
+    option = r"metadata=\{(?:cui\.)?(?:FILL|STRETCH|OMIT)\b"
+    found = re.findall(rf"default=(?:cui\.)?child\((?:(?!\w: ).)*?\),\s*{option}", text, re.DOTALL)
+    assert found == [], "write field(Log, fill=True), not attrs.field with metadata"
+
+
 def test_the_guides_name_each_public_view() -> None:
     pages = [page for part in ("user-guide", *PARTS) for page in (DOCS / part).glob("*.md")]
     guide = "".join(page.read_text(encoding="utf-8") for page in pages)

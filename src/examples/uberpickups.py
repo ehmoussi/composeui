@@ -1,6 +1,10 @@
 # /// script
 # requires-python = ">=3.9"
 # dependencies = ["attrs", "composeui[web]>=0.7", "typing-extensions>=4.12"]
+#
+# [tool.uv.sources.composeui]
+# git = "https://github.com/ehmoussi/composeui.git"
+# branch = "main"
 # ///
 """Explore the Uber pickups of New York City by hour: their count, a map, and the rows.
 
@@ -177,9 +181,7 @@ class UberPickupsMainView(cui.DashboardView):
         height=400,
     )
     # why the map is empty, after a failure: not for a study to keep
-    map_status: cui.LabelView = attrs.field(
-        default=cui.child(cui.LabelView), metadata={cui.OMIT: True}
-    )
+    map_status: cui.LabelView = cui.field(cui.LabelView, omit=True)
     pickups_map: cui.MapView = cui.child(
         cui.MapView,
         title="Pickup locations, by hexagons of 500 m",

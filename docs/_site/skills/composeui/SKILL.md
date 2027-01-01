@@ -196,11 +196,11 @@ See https://ehmoussi.github.io/composeui/user-guide/building-views.html#structur
   or can't, such as an array or a dataframe. The data that the whole app works on stays in the
   model.
 - **A child view is a field that builds it:** `cui.child(MyView)`, or
-  `cui.child(MyView, label="Name")` to set fields. With metadata, write
-  `attrs.field(default=cui.child(MyView), metadata={cui.STRETCH: 2})`. `Factory`, from `attrs`, is
-  only for a field that is not a view, such as a signal or a list. Never share one instance
-  between views, nor between main views: on the web, each session has its own main view, and
-  refuses another's view.
+  `cui.child(MyView, label="Name")` to set fields. For its share of its parent's room, or to leave
+  it out of a study, write `cui.field(MyView, stretch=2)`, with `fill`, `stretch` or `omit`, or
+  `cui.field(cui.child(MyView, label="Name"), stretch=2)`. `Factory`, from `attrs`, is only for a
+  field that is not a view, such as a signal or a list. Never share one instance between views, nor
+  between main views: on the web, each session has its own main view, and refuses another's view.
   Never set another view in the place of a child view shown: it raises an error.
 - **Wire a view in `__attrs_post_init__`.** Call `super().__attrs_post_init__()` first,
   then set values and connect signals.
