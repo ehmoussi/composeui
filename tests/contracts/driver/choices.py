@@ -48,6 +48,10 @@ class ChoicesDriver(Protocol):
         """
         ...
 
+    async def check_all(self, view: View) -> None:
+        """Click the check-all box of `view`'s list, opened first in a drop-down list."""
+        ...
+
     def checks(self, view: View) -> list[tuple[str, bool]]:
         """Read the choices that `view`'s list shows: each one's label, and if it's checked."""
         ...

@@ -73,13 +73,22 @@ class TextualChoices(TextualBase):
             "ctrl+shift+a", *([key if key != " " else "space" for key in text] or ["backspace"])
         )
 
-    async def check(self, view: View, label: str) -> None:
+    async def _show_list(self, view: View) -> ComposeCheckList:
+        """Get the list of `view`, opened first in a drop-down list."""
         assert self._pilot is not None
         field = _widget(view)
         if isinstance(field, ComposeMultiComboBox) and field.collapsed:
-            await self._pilot.click(field.query_one(CollapsibleTitle))  # opens its list
+            await self._pilot.click(field.query_one(CollapsibleTitle))
             await self._pilot.pause()
-        check_list = _check_list(view)
+        return _check_list(view)
+
+    async def check_all(self, view: View) -> None:
+        check_list = await self._show_list(view)
+        await self._focus(check_list.check_all)
+        await self._press("space")
+
+    async def check(self, view: View, label: str) -> None:
+        check_list = await self._show_list(view)
         if not check_list.is_vertical:  # its boxes side by side
             (box,) = [box for box in check_list.row_boxes if str(box.label) == label]
             await self._focus(box)

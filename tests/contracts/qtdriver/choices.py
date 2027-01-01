@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from contextlib import contextmanager
 from typing import TYPE_CHECKING, Optional
 
 from qtpy.QtCore import QPoint, Qt
@@ -18,6 +19,8 @@ from composeui.qtcore.widgets.qvaluecombobox import QValueComboBox, _SearchPopup
 from tests.contracts.qtdriver.base import QtBase, _drawn, _widget
 
 if TYPE_CHECKING:
+    from collections.abc import Generator
+
     from composeui.core.view import View
 
 
@@ -68,16 +71,27 @@ class QtChoices(QtBase):
         self._qtbot.keyClicks(search_field, text)
 
     async def check(self, view: View, label: str) -> None:
+        with self._shown_list(view) as check_list:
+            (box,) = [box for box in check_list.boxes if _drawn(box.text()) == label]
+            # on its row, past its text, which checks it too
+            place = QPoint(box.width() - 4, box.height() // 2)
+            self._qtbot.mouseClick(box, Qt.MouseButton.LeftButton, pos=place)
+
+    async def check_all(self, view: View) -> None:
+        with self._shown_list(view) as check_list:
+            box = check_list.check_all
+            place = QPoint(box.height() // 2, box.height() // 2)
+            self._qtbot.mouseClick(box, Qt.MouseButton.LeftButton, pos=place)
+
+    @contextmanager
+    def _shown_list(self, view: View) -> Generator[QCheckList]:
+        """Get the list of `view`: a drop-down one's is open during the block."""
         field = _widget(view)
         menu = field.menu() if isinstance(field, QMultiComboBox) else None
         if menu is not None:
             menu.popup(field.mapToGlobal(field.rect().bottomLeft()))  # as a click does
             self._qtbot.waitUntil(menu.isVisible)
-        (box,) = [box for box in _check_list(view).boxes if _drawn(box.text()) == label]
-        # on its row, past its text, which checks it too
-        self._qtbot.mouseClick(
-            box, Qt.MouseButton.LeftButton, pos=QPoint(box.width() - 4, box.height() // 2)
-        )
+        yield _check_list(view)
         if menu is not None:
             menu.close()
 

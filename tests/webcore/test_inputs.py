@@ -13,7 +13,7 @@ pytest.importorskip("starlette")
 # Starlette's test client: httpx2, which needs Python 3.11, or httpx before it
 pytest.importorskip("httpx2" if sys.version_info >= (3, 11) else "httpx")
 
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Optional
 
 from composeui.core._views.inputs import MAX_HIGHLIGHT_SIZE
 from composeui.core.registry import RendererType
@@ -858,19 +858,34 @@ class _ShortView(InputView):
 
 
 @define_view
+class _JuneView(DateInputView):
+    value: Optional[datetime.date] = attrs.field(
+        default=datetime.date(2026, 6, 1), validator=attrs.validators.ge(datetime.date(2026, 6, 1))
+    )
+
+
+@define_view
 class _ShortMainView(MainView):
     name: _ShortView = child(_ShortView)
+    day: _JuneView = child(_JuneView)
 
 
-def test_the_answer_to_a_refused_text_brings_the_view_s_once_the_field_is_left() -> None:
+@pytest.mark.parametrize(
+    ("name", "typed", "kept"), [("name", "Pipes", "Pipe"), ("day", "2026-05-31", "2026-06-01")]
+)
+def test_the_answer_to_a_refused_text_brings_the_view_s_once_the_field_is_left(
+    name: str, typed: str, kept: str
+) -> None:
     main_view = _ShortMainView()
+    field = getattr(main_view, name)
     app = WebApplication(build_main_view=lambda: main_view).create_starlette_app()
     with _Browser(app) as client:
         client.get("/")
-        assert isinstance(main_view.name.renderer, WebRenderer)
-        name_id = main_view.name.renderer.widget_id
-        url = f"/_composeui/widget/{name_id}"
-        typing = client.post(url, data={"event": "input", "value": "Pipes"})
-        assert (typing.status_code, name_id in typing.text) == (200, False)
-        left = client.post(url, data={"event": "change", "value": "Pipes"})
-        assert _element(left.text, name_id).attributes["value"] == "Pipe"
+        assert isinstance(field.renderer, WebRenderer)
+        field_id = field.renderer.widget_id
+        url = f"/_composeui/widget/{field_id}"
+        typing = client.post(url, data={"event": "input", "value": typed})
+        assert (typing.status_code, field_id in typing.text) == (200, False)
+        left = client.post(url, data={"event": "change", "value": typed})
+        assert f'value="{kept}"' in left.text
+        assert f'value="{typed}"' not in left.text
