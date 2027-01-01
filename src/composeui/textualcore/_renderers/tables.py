@@ -599,18 +599,15 @@ class TextualTableRenderer(
 
 
 def _cap(widget: ComposeFilterTable, height: int | None) -> None:
-    """Give a table's rows the most height `height`, in pixels; None: its CSS's height.
+    """Give a table's rows the most height `height`, in pixels; None: the height that fits.
 
-    The headers and a row at least. The cap takes the place of the terminal's height, the
-    most of a table in a column.
+    The headers and a row at least.
     """
-    widget.table.styles.max_height = (
-        None if height is None else max(2, round(height / PIXELS_PER_ROW))
-    )
+    widget.set_most_lines(None if height is None else max(2, round(height / PIXELS_PER_ROW)))
 
 
 def _cap_source(widget: ComposeDataFilterTable, height: int | None) -> None:
-    """Give a large table's rows the most height `height`, in pixels; None: its CSS's height.
+    """Give a large table's rows the most height `height`, in pixels; None: the height that fits.
 
     Capped, the box is as tall as its parts, not the column's spare height with a gap.
     """
@@ -619,4 +616,4 @@ def _cap_source(widget: ComposeDataFilterTable, height: int | None) -> None:
     widget.styles.height = auto
     widget.table.styles.height = auto
     widget.table.styles.min_height = None if rows is None else min(rows, 5)
-    widget.table.styles.max_height = rows
+    widget.set_most_lines(rows)

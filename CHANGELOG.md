@@ -500,6 +500,12 @@ here.
   goes to the dialog, except for the file pickers, such as Open's.
 - A table that a `selection_changed` callback sorts, as a search hides the row selected, shows the
   order's arrow in its header. Before, the rows were sorted without it.
+- On Textual, a long table with a filter bar fits its page, its dialog or its pane, and scrolls
+  its rows under its headers. Before, alone in the window, it took the height of all its rows, and
+  the arrow keys moved the selection out of sight. In a page, an empty space as tall as its rows
+  came before the next view.
+- On Textual, a page scrolls to the whole detail of a row under a long table alone in the window.
+  Before, the end of the detail was out of reach.
 
 ## [0.7.0] - 2026-12-27
 
