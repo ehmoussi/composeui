@@ -51,6 +51,10 @@ class StudyView(cui.MainView):
 - **Study data.** `text` is saved, loaded, and reset with the study, as a text area's is. Its
   signals are a text area's: `text_changed`, `text_edited`, and `editing_finished`, which the
   editor emits when it loses the focus after a change.
+- **Correct the text.** A callback of `text_edited` or `text_changed` can set `text`, for example
+  to write it in capitals. The caret stays at its place. On Qt and Textual, Ctrl+Z undoes the
+  correction together with what the user typed. It emits the signals again, so the callback
+  corrects the restored text too.
 - **Save or copy the text.** The user saves the text to a file, named `export_filename`
   (`text.txt` by default) at first, or copies the whole text. `export_text(path)` writes the
   text in UTF-8, and the status bar says so. On Qt and Textual, "Save as" calls it. On the web,

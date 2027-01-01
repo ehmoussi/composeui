@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import math
 from abc import abstractmethod
-from typing import TYPE_CHECKING, Any, TypeVar, cast
+from typing import TYPE_CHECKING, Any, NamedTuple, TypeVar, cast
 
 from typing_extensions import Protocol
 
@@ -303,6 +303,43 @@ def take_end(
         show_end(other, value[other])
     if view.value != before:  # else the field's converter took it back
         view.value_changed.emit(view.value)
+
+
+class TextChange(NamedTuple):
+    """The part of a text to replace to get another, and where the caret goes then."""
+
+    start: int
+    end: int
+    text: str
+    caret: int
+
+
+def text_change(before: str, after: str, caret: int) -> TextChange:
+    """Get the change of `before` to `after`, as the app corrects the text that the user types.
+
+    Only the part that differs, so that the caret, an index of `before`, stays at its place.
+    """
+    shortest = min(len(before), len(after))
+    start = _same_length(shortest, lambda size: before.startswith(after[:size]))
+    same_end = _same_length(
+        shortest - start, lambda size: before.endswith(after[len(after) - size :])
+    )
+    end, after_end = len(before) - same_end, len(after) - same_end
+    if caret > start:  # else before the change, or where the app adds a text
+        caret = caret + after_end - end if caret >= end else min(caret, after_end)
+    return TextChange(start, end, after[start:after_end], caret)
+
+
+def _same_length(longest: int, is_same: Callable[[int], bool]) -> int:
+    """Get the largest size up to `longest` that `is_same` accepts, as it does all below it."""
+    low, high = 0, longest
+    while low < high:  # halves the range: a file's text is long to compare by character
+        middle = (low + high + 1) // 2
+        if is_same(middle):
+            low = middle
+        else:
+            high = middle - 1
+    return low
 
 
 class ChoicesViewLike(ViewLike, Protocol):

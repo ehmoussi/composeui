@@ -34,6 +34,7 @@ from composeui.core.view import (
     IntInputView,
     MainView,
     TextAreaView,
+    TextEditorView,
     child,
     define_view,
 )
@@ -246,6 +247,13 @@ def test_a_text_editor_numbers_its_lines_keeps_them_whole_and_indents_with_tab(
     assert editor.hasFocus()  # Tab types, it doesn't leave
 
 
+def _colors(editor: QPlainTextEdit, line: int) -> list[tuple[int, int, str]]:
+    layout = editor.document().findBlockByNumber(line).layout()
+    # PySide's stubs give a `FormatRange` no field types
+    parts = cast("list[Any]", layout.formats())
+    return [(part.start, part.length, part.format.foreground().color().name()) for part in parts]
+
+
 def test_a_text_editor_colors_its_syntax_on_every_line_that_an_edit_reaches(
     qtbot: QtBot,
 ) -> None:
@@ -256,12 +264,7 @@ def test_a_text_editor_colors_its_syntax_on_every_line_that_an_edit_reaches(
     editor = box.text
 
     def colors(line: int) -> list[tuple[int, int, str]]:
-        layout = editor.document().findBlockByNumber(line).layout()
-        # PySide's stubs give a `FormatRange` no field types
-        parts = cast("list[Any]", layout.formats())
-        return [
-            (part.start, part.length, part.format.foreground().color().name()) for part in parts
-        ]
+        return _colors(editor, line)
 
     number, string = HIGHLIGHT_COLORS["number"][0], HIGHLIGHT_COLORS["string"][0]
     assert (4, 1, number) in colors(1)  # 2
@@ -290,7 +293,7 @@ def test_a_callback_can_replace_the_text_of_an_editor_that_colors_a_new_line(
     qtbot: QtBot, signal: str
 ) -> None:
     view = DeckMainView()
-    view.deck.text, view.deck.language = "x = 1", "python"
+    view.deck.text, view.deck.language = "x = 1\ny = 2\nz = 3", "python"
     texts: list[str] = []
 
     def replace(text: str) -> None:
@@ -299,15 +302,167 @@ def test_a_callback_can_replace_the_text_of_an_editor_that_colors_a_new_line(
 
     getattr(view.deck, signal).connect(replace)
     editor = _shown_editor(qtbot, view).text
-    editor.moveCursor(editor.textCursor().MoveOperation.End)
+    editor.moveCursor(editor.textCursor().MoveOperation.EndOfBlock)
 
     qtbot.keyClick(editor, Qt.Key.Key_Return)
-    assert (editor.toPlainText(), view.deck.text, texts) == ("X = 1\n", "X = 1\n", ["x = 1\n"])
+    assert editor.toPlainText() == view.deck.text == "X = 1\n\nY = 2\nZ = 3"
+    assert texts == ["x = 1\n\ny = 2\nz = 3"]
+    number = (4, 1, HIGHLIGHT_COLORS["number"][0])
+    assert [number in _colors(editor, line) for line in range(4)] == [True, False, True, True]
 
     editor.insertPlainText("# a\n# b\n")  # as a paste
-    assert editor.toPlainText() == view.deck.text
-    assert sorted(view.deck.text.split()) == ["#", "#", "1", "=", "A", "B", "X"]
+    assert editor.toPlainText() == view.deck.text == "X = 1\n# A\n# B\n\nY = 2\nZ = 3"
     assert len(texts) == 2
+
+
+@pytest.mark.parametrize("make_view", [TextAreaView, TextEditorView])
+def test_a_correction_keeps_the_caret_in_the_text_and_is_undone_with_the_key(
+    qtbot: QtBot, make_view: Callable[[], TextAreaView | TextEditorView]
+) -> None:
+    view = make_view()
+    view.text = "A\N{GRINNING FACE} END"  # Qt counts the emoji as two characters
+    view.text_edited.connect(lambda text: setattr(view, "text", text.upper()))
+    view.render(RendererType.QT)
+    widget = _widget(view)
+    qtbot.addWidget(widget)
+    editor = widget.text if isinstance(widget, QTextEditorBox) else widget
+    assert isinstance(editor, QPlainTextEdit)
+    cursor = editor.textCursor()
+    cursor.setPosition(3)
+    editor.setTextCursor(cursor)
+
+    qtbot.keyClicks(editor, "bc")
+    qtbot.keyClick(editor, Qt.Key.Key_Return)
+    qtbot.keyClicks(editor, "d")
+    assert editor.toPlainText() == "A\N{GRINNING FACE}BC\nD END"
+    assert editor.textCursor().position() == 7
+
+    undone = []
+    for _ in range(3):  # as Qt does, the letters typed in a row go together
+        qtbot.keyClick(editor, Qt.Key.Key_Z, Qt.KeyboardModifier.ControlModifier)
+        assert editor.toPlainText() == view.text
+        undone.append(view.text)
+    assert undone == [f"A\N{GRINNING FACE}{typed} END" for typed in ("BC\n", "BC", "")]
+    for _ in undone:
+        qtbot.keyClick(editor, Qt.Key.Key_Y, Qt.KeyboardModifier.ControlModifier)
+    assert editor.toPlainText() == view.text == "A\N{GRINNING FACE}BC\nD END"
+    assert editor.textCursor().position() == 7
+
+    view.text = "another file"  # not while the user types: from its start
+    assert editor.textCursor().position() == 0
+
+
+def test_a_correction_that_shortens_the_text_around_the_caret_leaves_it_after_the_new_text(
+    qtbot: QtBot,
+) -> None:
+    view = TextAreaView()
+    view.text = "one two END"
+    view.text_edited.connect(lambda text: setattr(view, "text", text.replace("one! two", "1")))
+    view.render(RendererType.QT)
+    editor = _widget(view)
+    qtbot.addWidget(editor)
+    assert isinstance(editor, QPlainTextEdit)
+    cursor = editor.textCursor()
+    cursor.setPosition(3)
+    editor.setTextCursor(cursor)
+
+    qtbot.keyClicks(editor, "!2")
+    assert editor.toPlainText() == view.text == "12 END"
+
+
+@pytest.mark.parametrize("make_view", [TextAreaView, TextEditorView])
+def test_undo_and_redo_leave_the_caret_where_the_user_typed_when_the_correction_is_elsewhere(
+    qtbot: QtBot, make_view: Callable[[], TextAreaView | TextEditorView]
+) -> None:
+    view = make_view()
+    view.text = "ab\nc\n4"
+
+    def count(text: str) -> None:
+        lines = text.rpartition("\n")[0]
+        view.text = f"{lines}\n{len(lines)}"
+
+    view.text_edited.connect(count)
+    view.render(RendererType.QT)
+    widget = _widget(view)
+    qtbot.addWidget(widget)
+    editor = widget.text if isinstance(widget, QTextEditorBox) else widget
+    assert isinstance(editor, QPlainTextEdit)
+    cursor = editor.textCursor()
+    cursor.setPosition(1)
+    editor.setTextCursor(cursor)
+
+    qtbot.keyClicks(editor, "x")
+    assert (view.text, editor.textCursor().position()) == ("axb\nc\n5", 2)
+    qtbot.keyClick(editor, Qt.Key.Key_Z, Qt.KeyboardModifier.ControlModifier)
+    assert (view.text, editor.textCursor().position()) == ("ab\nc\n4", 1)
+    qtbot.keyClick(editor, Qt.Key.Key_Y, Qt.KeyboardModifier.ControlModifier)
+    assert (view.text, editor.textCursor().position()) == ("axb\nc\n5", 2)
+
+
+@pytest.mark.parametrize("make_view", [TextAreaView, TextEditorView])
+def test_a_callback_that_takes_a_key_back_then_corrects_it_leaves_the_edit_before_to_undo(
+    qtbot: QtBot, make_view: Callable[[], TextAreaView | TextEditorView]
+) -> None:
+    view = make_view()
+
+    def refuse_digit(text: str) -> None:
+        letters = text.replace("1", "")
+        view.text = letters
+        if letters != text:
+            view.text = f"{letters}!"
+
+    view.text_edited.connect(refuse_digit)
+    view.render(RendererType.QT)
+    widget = _widget(view)
+    qtbot.addWidget(widget)
+    editor = widget.text if isinstance(widget, QTextEditorBox) else widget
+    assert isinstance(editor, QPlainTextEdit)
+
+    qtbot.keyClicks(editor, "x")
+    qtbot.keyClick(editor, Qt.Key.Key_Return)
+    qtbot.keyClicks(editor, "1")
+    assert editor.toPlainText() == view.text == "x\n!"
+    qtbot.keyClick(editor, Qt.Key.Key_Z, Qt.KeyboardModifier.ControlModifier)
+    assert editor.toPlainText() == view.text == "x\n"
+
+
+@pytest.mark.parametrize("make_view", [TextAreaView, TextEditorView])
+def test_a_key_that_a_callback_takes_back_does_not_return_when_pressed_again_or_redone(
+    qtbot: QtBot, make_view: Callable[[], TextAreaView | TextEditorView]
+) -> None:
+    view = make_view()
+    view.text_edited.connect(lambda text: setattr(view, "text", text[:2]))
+    view.render(RendererType.QT)
+    widget = _widget(view)
+    qtbot.addWidget(widget)
+    editor = widget.text if isinstance(widget, QTextEditorBox) else widget
+    assert isinstance(editor, QPlainTextEdit)
+
+    qtbot.keyClicks(editor, "ab")
+    for _ in range(2):
+        qtbot.keyClicks(editor, "c")
+        assert editor.toPlainText() == view.text == "ab"
+    assert not editor.document().isRedoAvailable()
+
+
+def test_a_correction_keeps_the_match_shown_by_the_search(qtbot: QtBot) -> None:
+    view = DeckMainView()
+    view.deck.text = "AB AB AB"
+    view.deck.text_edited.connect(
+        lambda text: setattr(view.deck, "text", text.upper().replace("Y", "AB ").replace("1", ""))
+    )
+    box = _shown_editor(qtbot, view)
+    qtbot.keyClicks(box.search, "ab")
+    qtbot.keyClick(box.search, Qt.Key.Key_Return)
+    assert box.matches.text() == "2 of 3"
+
+    box.text.moveCursor(box.text.textCursor().MoveOperation.Start)
+    qtbot.keyClicks(box.text, "x")
+    assert (box.text.toPlainText(), box.matches.text()) == ("XAB AB AB", "2 of 3")
+    qtbot.keyClicks(box.text, "y")  # a match more: the one at the same place, as after a paste
+    assert (box.text.toPlainText(), box.matches.text()) == ("XAB AB AB AB", "2 of 4")
+    qtbot.keyClicks(box.text, "1")  # a key that the callback refuses
+    assert (box.text.toPlainText(), box.matches.text()) == ("XAB AB AB AB", "2 of 4")
 
 
 def test_a_text_editor_s_search_follows_the_user_s_edits_and_the_app_s_text(

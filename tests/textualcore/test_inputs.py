@@ -170,6 +170,105 @@ async def test_a_text_editor_numbers_its_lines_keeps_them_whole_and_indents_with
 
 
 @pytest.mark.asyncio
+async def test_a_correction_keeps_the_cursor_in_the_text_and_is_undone_with_the_key() -> None:
+    view = DeckMainView()
+    view.deck.text = "one\nab end"
+    view.deck.text_edited.connect(lambda text: setattr(view.deck, "text", text.upper()))
+    app = _app_of(view)
+    editor = _editor_box(view).editor
+
+    async with app.run_test(size=(80, 24)) as pilot:
+        app.screen.set_focus(editor)
+        editor.move_cursor((1, 2))
+        for key in "cd":
+            await pilot.press(key)
+            await pilot.pause()
+        assert (editor.text, editor.cursor_location) == ("ONE\nABCD END", (1, 4))
+
+        await pilot.press("ctrl+z")
+        await pilot.pause()
+        assert editor.text == view.deck.text == "ONE\nABC END"
+        await pilot.press("ctrl+y")
+        await pilot.pause()
+        assert (editor.text, editor.cursor_location) == ("ONE\nABCD END", (1, 4))
+        await pilot.press("ctrl+z")
+        await pilot.pause()
+        await pilot.press("ctrl+z")  # back to the app's own text, which is corrected in turn
+        await pilot.pause()
+        assert editor.text == view.deck.text == "ONE\nAB END"
+
+        view.deck.text = "another file"  # not while the user types: from its start
+        await pilot.pause()
+        assert editor.cursor_location == (0, 0)
+
+
+@pytest.mark.asyncio
+async def test_a_character_that_a_callback_adds_is_undone_and_redone_with_the_key() -> None:
+    view = DeckMainView()
+    view.deck.text = ""
+    view.deck.text_edited.connect(
+        lambda text: setattr(view.deck, "text", f"{text})" if text.endswith("(") else text)
+    )
+    app = _app_of(view)
+    editor = _editor_box(view).editor
+
+    async with app.run_test(size=(80, 24)) as pilot:
+        app.screen.set_focus(editor)
+        for key in ("a", "enter", "b", "("):
+            await pilot.press(key)
+            await pilot.pause()
+        assert (editor.text, editor.cursor_location) == ("a\nb()", (1, 2))
+
+        await pilot.press("ctrl+z")
+        assert editor.text == "a\n"
+        await pilot.press("ctrl+y")
+        assert (editor.text, editor.cursor_location) == ("a\nb()", (1, 2))
+
+
+@pytest.mark.asyncio
+async def test_a_correction_far_from_the_cursor_does_not_scroll_to_it() -> None:
+    view = DeckMainView()
+    view.deck.text = "line\n" * 100 + "404"
+
+    def count(text: str) -> None:
+        lines = text.rpartition("\n")[0]
+        view.deck.text = f"{lines}\n{len(lines)}"
+
+    view.deck.text_edited.connect(count)
+    app = _app_of(view)
+    editor = _editor_box(view).editor
+
+    async with app.run_test(size=(80, 24)) as pilot:
+        app.screen.set_focus(editor)
+        editor.move_cursor((2, 0))
+        await pilot.press("x")
+        await pilot.pause()
+        assert editor.text.endswith("\n500")
+        assert (editor.cursor_location, editor.scroll_offset.y) == ((2, 1), 0)
+
+
+@pytest.mark.asyncio
+async def test_a_callback_that_changes_the_line_ends_alone_leaves_each_edit_to_undo() -> None:
+    view = DeckMainView()
+    view.deck.text = ""
+    view.deck.text_edited.connect(
+        lambda text: setattr(view.deck, "text", text.replace("\n", "\r\n"))
+    )
+    app = _app_of(view)
+    editor = _editor_box(view).editor
+
+    async with app.run_test(size=(80, 24)) as pilot:
+        app.screen.set_focus(editor)
+        for key in ("a", "enter", "b"):
+            await pilot.press(key)
+            await pilot.pause()
+        assert editor.text == "a\nb"
+
+        await pilot.press("ctrl+z")
+        assert editor.text == "a\n"
+
+
+@pytest.mark.asyncio
 async def test_an_enlarged_text_editor_types_its_key_and_leaves_escape_to_its_text() -> None:
     view = EnlargeDeckMainView()
     app = _app_of(view)

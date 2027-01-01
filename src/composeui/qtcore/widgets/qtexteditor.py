@@ -13,6 +13,7 @@ from composeui.core._views.inputs import HIGHLIGHT_COLORS
 from composeui.core.backend import highlight_lines
 from composeui.qtcore.widgets.qconsole import QSearchBox, QSearchText
 from composeui.qtcore.widgets.qplaintext import plain_label
+from composeui.qtcore.widgets.qtextarea import correct_text
 
 if TYPE_CHECKING:
     from qtpy.QtGui import QFocusEvent, QKeyEvent, QPaintEvent, QResizeEvent
@@ -45,6 +46,10 @@ class QTextEditor(QSearchText):
         self._is_changed = False
         #: the app sets the text: no signal reports it
         self._is_set = False
+        #: the app hears of the user's change: a text that it sets now corrects that change
+        self._is_reporting = False
+        #: it took that change back: no edit is left to undo with its next correction
+        self._is_undone = False
         #: the text as last reported: coloring it again changes only its formats
         self._text = ""
         self.blockCountChanged.connect(self._fit_numbers)
@@ -55,10 +60,16 @@ class QTextEditor(QSearchText):
         self._fit_numbers()
 
     def set_text(self, text: str) -> None:
-        """Show `text` instead, from its start, without reporting a change."""
+        """Show `text` instead, without reporting a change.
+
+        It shows from its start, or as a correction of what the user types.
+        """
         self._is_set = True
         try:
-            self.setPlainText(text)
+            if self._is_reporting:
+                self._is_undone = correct_text(self, text, is_undone=self._is_undone)
+            else:
+                self.setPlainText(text)
         finally:
             self._is_set = False
 
@@ -160,15 +171,22 @@ class QTextEditor(QSearchText):
             # too early: the app's callback could remove the lines being colored. Qt emits
             # `textChanged` again at the end of the edit
             return
+        if self._is_reporting and self._is_set:  # a correction: the end of the report shows it
+            return
         text = self.toPlainText()
         if text == self._text:  # its colors, not its text
             return
         self._text = text
-        if self._finder.query != "":  # the matches move with the text
-            self._show_matches(is_moved=False)
         if not self._is_set:
             self._is_changed = True
-            self.text_changed.emit(text)
+            self._is_reporting, self._is_undone = True, False
+            try:
+                self.text_changed.emit(text)
+            finally:
+                self._is_reporting = False
+                self._text = self.toPlainText()
+        if self._finder.query != "":  # the matches move with the text, once it is corrected
+            self._show_matches(is_moved=False)
 
 
 class _Highlighter(QSyntaxHighlighter):
