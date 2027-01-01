@@ -369,6 +369,13 @@ class TextualTableRenderer(
             bar.filters_cleared.connect(self._clear_filters)
 
     @override
+    def _refresh_if_mounted(self) -> None:
+        assert self._rendered_object is not None  # a view shows once rendered
+        # each field that changes the cells builds the table again: once for them all
+        with self._rendered_object.table.filling_once():
+            super()._refresh_if_mounted()
+
+    @override
     def _show_checked_columns(self) -> None:
         assert self._rendered_object is not None
         self._refresh_checked_columns(self._view, self._rendered_object)

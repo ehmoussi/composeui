@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import contextlib
 from typing import TYPE_CHECKING, ClassVar, Final, Optional
 
 from rich.cells import cell_len
@@ -35,7 +36,7 @@ from composeui.textualcore.widgets.composeinput import FramedInput
 from composeui.textualcore.widgets.composetree import MARKS
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import Callable, Iterator
     from pathlib import Path
 
     from textual import events
@@ -278,6 +279,8 @@ class ComposeTable(DataTable[Text]):
         #: the style of the link cells drawn, None while none is: a new theme draws them again
         self._drawn_link_style: Style | None = None
         self._groups: list[HeaderGroup] = []
+        #: in `filling_once`, whether a `fill` waits for its end; None outside
+        self._waits_to_fill: bool | None = None
 
     def fill(
         self,
@@ -302,6 +305,9 @@ class ComposeTable(DataTable[Text]):
             self._styles = styles
         if row_headers is not None:
             self._row_headers = row_headers
+        if self._waits_to_fill is not None:
+            self._waits_to_fill = True
+            return
         self._drawn_link_style = None
         self.clear(columns=True)
         self.header_height = 2 if len(self._groups) > 0 else 1
@@ -337,6 +343,17 @@ class ComposeTable(DataTable[Text]):
         self._new_rows.intersection_update(labelled)
         # clearing moved the cursor back to the first row
         self.set_selected_rows(self._selected_rows)
+
+    @contextlib.contextmanager
+    def filling_once(self) -> Iterator[None]:
+        """Build the table once, at the end, however many times the block fills it."""
+        self._waits_to_fill = False
+        try:
+            yield
+        finally:
+            waits, self._waits_to_fill = self._waits_to_fill, None
+            if waits:
+                self.fill(self._headers, self._rows)
 
     def _shown_columns(self) -> list[Column]:
         """Get the columns of `headers`, without the check's."""
@@ -479,10 +496,14 @@ class ComposeTable(DataTable[Text]):
     def set_multiple_selection(self, *, is_multiple: bool) -> None:
         if is_multiple != self._is_multiple:
             self._is_multiple = is_multiple
+            if len(self._selected_rows) > 0:
+                self.show_cursor = True  # the keys act on its row at once
             self.fill(self._headers, self._rows)  # with or without the check column
 
     def set_selected_rows(self, rows: list[int]) -> None:
         self._selected_rows = rows
+        if self._waits_to_fill:
+            return  # shown with the rows
         if self._is_multiple:
             # a set: each row looks itself up, among up to all the rows
             selected = set(rows)

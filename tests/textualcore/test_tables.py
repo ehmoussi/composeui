@@ -909,6 +909,35 @@ async def test_a_header_s_click_builds_the_table_once_with_its_order(
 @pytest.mark.asyncio
 async def test_a_table_s_columns_are_as_wide_as_their_widest_cell_in_any_row() -> None:
     view = StyledTablesMainView()
+@pytest.mark.asyncio
+async def test_a_table_builds_its_rows_once_as_it_first_shows(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    view = StyledTablesMainView()
+    view.points.selection_mode = SelectionMode.MULTIPLE
+    view.points.selected_rows = [2]
+    app = _app_of(view)
+    points, numbers = _table_of(view.points), _table_of(view.numbers)
+    added: list[DataTable[Any]] = []
+    add_row = DataTable.add_row
+
+    def count(self: DataTable[Any], *cells: object, **options: Any) -> object:
+        added.append(self)
+        return add_row(self, *cells, **options)
+
+    monkeypatch.setattr(DataTable, "add_row", count)
+    async with app.run_test(size=(120, 40)) as pilot:
+        await pilot.pause()
+        assert added.count(points) == len(view.points.rows)
+        assert added.count(numbers) == len(view.numbers.rows)
+        # with all that the fields say of them
+        assert _shown_column(points, 0) == ["", "", "✓"]
+        assert points.show_cursor  # a key such as Space acts at once
+        assert "Coordinates" in points.render_line(0).text
+        assert _shown_column(points, 5) == ["☑", "☐", "☑"]
+        assert [str(row.label) for row in numbers.rows.values()] == ["Number of calls", "Time (s)"]
+
+
     table_view = view.runs
     table_view.cell_styles = {}
     table_view.headers = ["Run", "State", "Note"]
