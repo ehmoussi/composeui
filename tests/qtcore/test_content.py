@@ -46,6 +46,7 @@ from composeui.qtcore.widgets.qmetric import QMetric
 from tests.console import (
     MAX_LINES,
     EnlargeRunMainView,
+    LogTabMainView,
     RunMainView,
 )
 from tests.markdown import CAPPED_HELP_HEIGHT, HelpMainView, LongHelpMainView
@@ -422,6 +423,50 @@ def test_a_console_shows_a_line_marked_across_its_width_and_stops_following_its_
     # the text drawn again, in its colors: the mark stays
     view.output.ansi_colors = True
     assert (marked(), bar.value()) == ([("Step 115", True, "#2563eb")], bar.maximum())
+
+
+def test_a_console_opened_after_a_line_was_shown_shows_it(qtbot: QtBot) -> None:
+    view = LogTabMainView()
+    view.output.show_line(150)  # before its tab is opened, and its console built
+    view.render(RendererType.QT)
+    window = _widget(view)
+    qtbot.addWidget(window)
+    window.resize(800, 600)
+    window.show()
+    qtbot.waitExposed(window)
+
+    def shows(line: str) -> bool:
+        box = _widget(view.output)
+        assert isinstance(box, QConsoleBox)
+        text = box.text
+        place = text.cursorRect(QTextCursor(text.document().find(line)))
+        return text.isVisible() and text.viewport().rect().contains(place)
+
+    view.tabs.current_index = 1
+    qtbot.waitUntil(lambda: shows("Step 150"))
+    # it's the user's to scroll from now on
+    box = _widget(view.output)
+    assert isinstance(box, QConsoleBox)
+    box.text.verticalScrollBar().setValue(0)
+    window.resize(700, 500)
+    assert shows("Step 0")
+    view.output.show_line(20)
+    box.text.verticalScrollBar().setValue(0)  # before it's drawn again
+    box.text.grab()
+    assert shows("Step 0")
+    # while another tab hides the console
+    view.tabs.current_index = 0
+    view.output.show_line(250)
+    view.tabs.current_index = 1
+    qtbot.waitUntil(lambda: shows("Step 250"))
+    # the lines filtered since then: the end, as in a console in sight
+    view.tabs.current_index = 0
+    view.output.show_line(150)
+    view.output.line_filter = lambda line: line != "Step 3"
+    view.tabs.current_index = 1
+    qtbot.waitUntil(box.text.isVisible)
+    box.text.grab()  # once drawn
+    assert shows("Step 299")
 
 
 def test_a_console_doesn_t_scroll_back_to_its_marked_line_as_that_line_ends(qtbot: QtBot) -> None:

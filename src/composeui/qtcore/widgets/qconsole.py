@@ -25,7 +25,7 @@ from composeui.qtcore.widgets.qplaintext import plain_label, plain_title
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping, Sequence
 
-    from qtpy.QtGui import QKeyEvent, QResizeEvent
+    from qtpy.QtGui import QKeyEvent, QPaintEvent, QResizeEvent
 
     from composeui.core.view import TextStyle
 
@@ -123,6 +123,9 @@ class QConsole(QSearchText):
         #: lines don't scroll to the end, even when it shows, until the end no longer shows
         #: and the user scrolls back to it
         self._is_held = False
+        #: the line marked is to be shown in the middle once the console has its size: it was
+        #: marked before the user could see it, as in a tab not opened yet
+        self._is_mark_late = False
         self.verticalScrollBar().valueChanged.connect(self._release)
 
     def set_mark(self, line: int, color: Callable[[], QColor], *, is_moved: bool) -> None:
@@ -133,10 +136,23 @@ class QConsole(QSearchText):
         self._mark = (self._dropped + line, color)
         self._show_matches(is_moved=False)
         if is_moved:
-            self.setTextCursor(QTextCursor(self.document().findBlockByNumber(line)))
-            self.centerCursor()
-            self._is_held = True
-            self._release()
+            self._is_mark_late = not self.isVisible()
+            self._center_line(line)
+
+    def _center_line(self, line: int) -> None:
+        """Scroll to the block `line`, in the middle, and stop following the end."""
+        self.setTextCursor(QTextCursor(self.document().findBlockByNumber(line)))
+        self.centerCursor()
+        self._is_held = True
+        self._release()
+
+    @override
+    def paintEvent(self, event: QPaintEvent) -> None:
+        # the first one since the line was marked: the console has its size at last
+        is_late, self._is_mark_late = self._is_mark_late, False
+        if is_late and self._mark is not None and self._mark[0] >= self._dropped:
+            self._center_line(self._mark[0] - self._dropped)
+        super().paintEvent(event)
 
     def clear_mark(self) -> None:
         """Mark no line."""
@@ -216,6 +232,7 @@ class QConsole(QSearchText):
         self._style_lines(0, styles)
         self._dropped = 0
         self._mark = None
+        self._is_mark_late = False
         self._is_held = False
         self._scroll_to_end()
         self._show_matches(is_moved=False)
