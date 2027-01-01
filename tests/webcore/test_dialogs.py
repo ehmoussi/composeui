@@ -794,7 +794,7 @@ def test_an_action_opens_a_dialog_whose_answers_close_it(
     body = post(clear_id, "triggered")
     dialog = _swapped(body, dialog_id)
     assert "hidden" not in dialog.attributes
-    assert dialog.attributes["hx-trigger"] == "cancel"  # Escape
+    assert dialog.attributes["hx-trigger"] == "cancel from:self"  # Escape
     title_id = dialog.attributes["aria-labelledby"]
     text_id = dialog.attributes["aria-describedby"]
     assert title_id is not None

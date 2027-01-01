@@ -287,6 +287,8 @@ here.
 
 ### Fixed
 
+- On the web, a dialog stays open when the user closes the browser's file chooser without a file.
+  Before, a dialog with a file field closed, and lost what the user had typed.
 - File's Open tells the user of a file that it can't read, such as one without the permission,
   instead of raising an error.
 - On Textual in a dark theme, the label of a chart's reference line no longer shows on a

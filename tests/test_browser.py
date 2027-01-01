@@ -24159,6 +24159,52 @@ def test_a_password_is_never_in_the_page_s_markup_its_address_nor_the_browser_s_
 
 
 @define_view
+class _SurveyForm(FormView):
+    name: FormInputView = child(FormInputView, label="Name")
+    area: FormFileUploadView = child(FormFileUploadView, label="Area")
+
+
+@define_view
+class _SurveyDialog(TypedFormDialogView[_SurveyForm]):
+    form: _SurveyForm = child(_SurveyForm)
+
+
+@define_view
+class _SurveyMainView(MainView):
+    edit: ButtonView = child(ButtonView, text="Edit")
+    dialog: _SurveyDialog = child(_SurveyDialog, title="Survey")
+
+    @override
+    def __attrs_post_init__(self) -> None:
+        super().__attrs_post_init__()
+        self.edit.clicked.connect(self.dialog.open)
+
+
+def test_a_dialog_stays_open_when_the_user_closes_the_file_chooser(browser: Browser) -> None:
+    """The file field's `cancel` goes up to the dialog, whose own one dismisses it."""
+    with _page_of(browser, _SurveyMainView()) as page:
+        page.get_by_role("button", name="Edit").click()
+        dialog = page.get_by_role("dialog", name="Survey")
+        dialog.get_by_label("Name").press_sequentially("North")
+        # told once the page's own listeners had the event
+        page.evaluate(
+            "() => { addEventListener('cancel',"
+            " () => setTimeout(() => console.info('chooser closed')), true); }"
+        )
+        # the browser closes its chooser as the user would
+        page.context.new_cdp_session(page).send(
+            "Page.setInterceptFileChooserDialog", {"enabled": True, "cancel": True}
+        )
+        with page.expect_console_message(lambda message: message.text == "chooser closed"):
+            dialog.get_by_role("button", name=re.compile("Browse|Choose")).click()
+        dialog.get_by_label("Name").press("End")  # Playwright's focus puts the caret first
+        with _posted(page):
+            dialog.get_by_label("Name").press_sequentially("!")
+        expect(dialog).to_be_visible()
+        expect(dialog.get_by_label("Name")).to_have_value("North!")
+
+
+@define_view
 class _LoginPane(VerticalView):
     token: PasswordInputView = child(PasswordInputView, placeholder="Token")
 

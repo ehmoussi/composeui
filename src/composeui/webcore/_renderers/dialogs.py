@@ -175,10 +175,11 @@ class WebDialogRenderer(WebRenderer[DialogView]):
             disabled,
             is_focused=not is_safe_first,
         )
-        # a disabled dialog can't be closed: its answer would be ignored
+        # a disabled dialog can't be closed: its answer would be ignored. Not the `cancel` of a
+        # file field in it, whose chooser the user closes
         cancel = (
             Html(
-                ' hx-post="/_composeui/widget/{}" hx-trigger="cancel"'
+                ' hx-post="/_composeui/widget/{}" hx-trigger="cancel from:self"'
                 """ hx-vals='{{"event": "dismiss"}}'"""
             ).format(self.widget_id)
             if self.is_enabled
@@ -299,7 +300,7 @@ class WebBlankDialogRenderer(WebDialogRenderer):
         text_id = f"{self.widget_id}-text"
         cancel = (
             Html(
-                ' hx-post="/_composeui/widget/{}" hx-trigger="cancel"'
+                ' hx-post="/_composeui/widget/{}" hx-trigger="cancel from:self"'
                 """ hx-vals='{{"event": "dismiss"}}'{}"""
             ).format(self.widget_id, Markup(" data-keep-open") if self._keeps_open else "")
             if self.is_enabled
