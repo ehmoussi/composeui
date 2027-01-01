@@ -140,6 +140,8 @@ here.
   group of the mesh, and the blocks share the points that have the same coordinates and values.
   Before, it raised a `TypeError`. See
   [Blocks of a VTK dataset](https://ehmoussi.github.io/composeui/widgets/meshes-from-other-libraries.html#blocks-of-a-vtk-dataset).
+- On the documentation site, a click on an image opens it in a popup, where the wheel, the + and -
+  keys or the buttons change its size, and a drag moves it.
 
 ### Changed
 

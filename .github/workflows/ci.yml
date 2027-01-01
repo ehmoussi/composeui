@@ -78,7 +78,9 @@ jobs:
             mesh=true
             macos=true
           else
-            if grep -qvE '^docs/|\.md$|^benchmarks/results/' changed.txt; then
+            # the browser job tests the script and the style of the docs' images
+            if grep -qvE '^docs/|\.md$|^benchmarks/results/' changed.txt \
+              || grep -qE '^docs/_static/images\.(js|css)$' changed.txt; then
               code=true
             else
               code=false
@@ -336,9 +338,9 @@ jobs:
           enable-cache: true
           cache-dependency-glob: uv.lock
       # the web extra, and matplotlib for its charts' images: these tests drive the web
-      # backend, nothing else
+      # backend, and the script of the docs' images, which needs neither
       - run: uv sync --locked --group dev --group browser --extra web --extra report
-      # the page's scripts against their types: once, as they don't depend on Python
+      # the scripts against their types: once, as they don't depend on Python
       - run: make js-check
       - run: uv run playwright install --with-deps chromium
       - run: make browser-test

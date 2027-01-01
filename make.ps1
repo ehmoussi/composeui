@@ -67,8 +67,8 @@ $Sha256 = @{
     'daisyui-theme.mjs'            = 'd92d2f488933dab757f046e81ebd4986e51e9423307798dc3545d09a15542c89'
 }
 
-# TypeScript's compiler, a binary without Node: it checks the page's scripts against their
-# JSDoc types (js/tsconfig.json). Downloaded once into js/vendor/.
+# TypeScript's compiler, a binary without Node: it checks the scripts of the web page
+# and the docs against their JSDoc types (js/tsconfig.json). Downloaded once into js/vendor/.
 $TscVersion = '7.0.2'
 $JsVendor = 'js/vendor'
 # the SHA-256 of each release archive (github.com/microsoft/TypeScript, the same files as

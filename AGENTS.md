@@ -36,7 +36,7 @@ make mesh-test  # the mesh view's tests with VTK, on a display (not offscreen)
 make hooks   # git's hooks of .githooks/ in this clone (core.hooksPath)
 make browser-test  # the web backend in headless Chromium (tests/test_browser.py, Playwright)
 make translations  # each app's catalogs against the text it translates (TRANSLATED_MAIN_VIEWS)
-make js-check  # the page's scripts against their JSDoc types (TypeScript's compiler, no Node)
+make js-check  # the scripts against their JSDoc types (TypeScript's compiler, no Node)
 make specs  # the TLA+ specs of specs/, and the code's runs against them, in everystate (no Java)
 make check   # lint + mypy + translations + js-check
 make all     # clean + check + test

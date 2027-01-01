@@ -83,8 +83,9 @@ sitemap_excludes = ["search.html"]
 html_title = f"ComposeUI: Python apps for desktop, terminal, and web ({_DOCS_REF})"
 html_static_path = ["_static"]
 templates_path = ["_templates"]
-html_css_files = ["versions.css", "github.css", "guide-illustrations.css"]
-html_js_files = ["versions.js"]
+html_css_files = ["versions.css", "github.css", "guide-illustrations.css", "images.css"]
+# images.js opens each image in a popup, on a click
+html_js_files = ["versions.js", "images.js"]
 html_sidebars = {
     "**": [
         "sidebar/brand.html",

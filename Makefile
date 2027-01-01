@@ -181,9 +181,9 @@ css: $(TAILWIND) $(DAISYUI) $(DAISYUI_THEME)
 		|| { echo "Delete $(CSS_VENDOR)/ to download them again"; exit 1; }
 	$(TAILWIND) -i css/app.css -o src/composeui/webcore/static/app.css --minify
 
-# TypeScript's compiler, a binary without Node: it checks the page's scripts against their
-# JSDoc types (js/tsconfig.json). Downloaded once into js/vendor/, its platform in the name;
-# override it as for Tailwind, e.g. `make js-check TSC_PLATFORM=linux-arm64`.
+# TypeScript's compiler, a binary without Node: it checks the scripts of the web page
+# and the docs against their JSDoc types (js/tsconfig.json). Downloaded once into js/vendor/,
+# its platform in the name; override it as for Tailwind, e.g. `make js-check TSC_PLATFORM=linux-arm64`.
 TSC_VERSION := 7.0.2
 JS_VENDOR := js/vendor
 TSC_PLATFORMS := linux-x64 linux-arm64 darwin-x64 darwin-arm64 win32-x64 win32-arm64

@@ -34,7 +34,7 @@ make mesh-test     # the mesh view's tests with VTK, on a display (not offscreen
 make hooks         # git's hooks of .githooks/ in this clone
 make browser-test  # the web backend in headless Chromium (tests/test_browser.py, Playwright)
 make translations  # each app's catalogs against the text it translates
-make js-check      # the page's scripts against their JSDoc types (TypeScript's compiler)
+make js-check      # the web page's and the docs' scripts against their JSDoc types (TypeScript)
 make specs         # the TLA+ specs of specs/, and the code's runs against them, in everystate
 make check         # lint + mypy + translations + js-check
 make all           # clean + check + test
@@ -98,10 +98,10 @@ A test's place says which code it protects. Some places have rules of their own.
 - A test of an optional backend skips without its extra: `pytest.importorskip(...)` on a
   module that only the extra installs, or `collect_ignore_glob` in `tests/conftest.py` for a
   folder, as for `tests/qtcore/`. The `without-extras` CI job checks it.
-- What only a browser shows, such as the page's scripts and htmx swaps, goes in
-  `tests/test_browser.py`, marked `browser`. These tests need the `browser` group and
-  Chromium. Install Chromium once with `uv run --group browser playwright install chromium`,
-  then run `make browser-test`.
+- What only a browser shows, such as the page's scripts, htmx swaps, and the popup of
+  the docs' images, goes in `tests/test_browser.py`, marked `browser`. These tests need
+  the `browser` group and Chromium. Install Chromium once with
+  `uv run --group browser playwright install chromium`, then run `make browser-test`.
 - A new web route that acts, such as a post or a poll, gets a row in `_ACTING` of
   `tests/webcore/test_routes.py`: a fake browser follows its answer, as htmx does, and checks
   that the page shows what the app's code changed (a view, the page, the language). A route

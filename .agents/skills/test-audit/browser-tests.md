@@ -1,7 +1,8 @@
 # Browser tests (Playwright)
 
 `tests/test_browser.py` serves the web app over uvicorn and drives it in headless
-Chromium. Browser tests are slow and opt-in, so the gate is stricter for them:
+Chromium. The tests of the docs' images (`docs/_static/images.js`) open a file instead, without an
+app. Browser tests are slow and opt-in, so the gate is stricter for them:
 
 - **Only what a browser alone can show.** If the markup or the response proves it
   (an attribute, a fragment, an `HX-*` header, a status code), it belongs in
