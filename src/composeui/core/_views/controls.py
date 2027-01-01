@@ -27,6 +27,7 @@ from composeui.core._views.base import (
     UI_TEXT,
     LogType,
     View,
+    _take_value,
     define_view,
     leave_out,
     notify_renderer,
@@ -421,7 +422,7 @@ class RangeSliderMixin(_RangeSliderBase):
         default=attrs.Factory(lambda self: within_limits(self, (0, 100)), takes_self=True),
         converter=_int_pair,
         validator=[_check_range, _check_within_limits],
-        on_setattr=[attrs.setters.convert, attrs.setters.validate, notify_renderer],
+        on_setattr=[_take_value, attrs.setters.validate, notify_renderer],
     )
     #: the names of the low and the high handle, as a screen reader reads them out
     low_text: str = attrs.field(default=T("From"), metadata={UI_TEXT: True})
@@ -477,7 +478,7 @@ class FloatRangeSliderMixin(_RangeSliderBase):
         default=attrs.Factory(lambda self: within_limits(self, (0.0, 1.0)), takes_self=True),
         converter=_float_pair,
         validator=[_check_range, _check_finite_pair, _check_within_limits],
-        on_setattr=[attrs.setters.convert, attrs.setters.validate, notify_renderer],
+        on_setattr=[_take_value, attrs.setters.validate, notify_renderer],
     )
     #: the names of the low and the high handle, as a screen reader reads them out
     low_text: str = attrs.field(default=T("From"), metadata={UI_TEXT: True})

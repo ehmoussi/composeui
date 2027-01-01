@@ -603,15 +603,22 @@ def _take_value(instance: View, attribute: Any, value: Any) -> Any:
     if attribute.converter is not None and _RESTORED.get() != (id(instance), attribute.name):
         given = value
         value = attrs.setters.convert(instance, attribute, value)
-        # not a collection, such as a chart's region, which would show again at each step
-        is_shown = isinstance(value, _SHOWN_TYPES) and value is not given
+        # not a list, a dict or an object of the app's, which would show again at each step
+        is_shown = _is_shown(value) and value is not given
         # the type first: an array's `!=` gives an array
-        if is_shown and (not isinstance(given, _SHOWN_TYPES) or value != given):
+        if is_shown and (not _is_shown(given) or value != given):
             note_converted(instance, attribute.name)
     return _fix_collections(instance, attribute, value)
 
 
-#: the types of what a field shows as one text or one position
+def _is_shown(value: object) -> bool:
+    """Tell whether a field shows `value` as texts or positions: one, or those of a range."""
+    return isinstance(value, _SHOWN_TYPES) or (
+        isinstance(value, tuple) and all(isinstance(part, _SHOWN_TYPES) for part in value)
+    )
+
+
+#: the types of what a field shows as one text or one position; a range shows a tuple of them
 _SHOWN_TYPES = (str, int, float, datetime.date, type(None))
 #: the field, by its view's id and its name, that takes a value from a view that converted it
 _RESTORED: ContextVar[Optional[tuple[int, str]]] = ContextVar("restored", default=None)
