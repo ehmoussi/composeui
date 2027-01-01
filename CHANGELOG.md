@@ -402,6 +402,8 @@ here.
 - On Qt, Tab goes through the records of a `ListView` in the order shown. Before, Tab reached a
   record added after the window showed only after all the other fields, and a moved record at its
   old place.
+- On Qt, an app no longer crashes, in rare cases, some time after a `MeshView` was removed, such as
+  with its record in a `ListView`. The view now also frees what it had on the graphics card.
 - On Qt, a `MeshView` shows the whole mesh when its deformation grows after the user turned it.
   Before, the part that came nearer to the viewer was cut.
 - On the web, a map shows its points and its streets on both sides of the date line. Of two points
