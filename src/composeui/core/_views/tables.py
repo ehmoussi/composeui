@@ -1303,11 +1303,15 @@ class TableMixin:
         if getattr(self, attribute.name) == value:
             return value
         self._store(attribute, value)
+        self._show_again()
+        return value
+
+    def _show_again(self) -> None:
+        """Show the rows as they now sort and filter, and report the selection that they drop."""
         selected = self.selected_rows
         shown = self._show_rows(selected, force=True)
         if shown != selected:
             self.selection_changed.emit(shown)
-        return value
 
     headers: list[str] = attrs.field(
         factory=list[str], on_setattr=_restyle, metadata={UI_TEXT: True}
@@ -1490,15 +1494,21 @@ class TableMixin:
             self.row_activated.emit(self.selected_rows[0])
 
     def sort_by(self, column: int) -> None:
-        """Sort as a click on the column's header does: ascending, descending, then not."""
+        """Sort as a click on the column's header does: ascending, descending, then not.
+
+        The table orders and shows its rows once, for the column and the direction together.
+        """
+        fields = attrs.fields(cast("type[AttrsInstance]", type(self)))
+        self._check_sort_column(fields.sort_column, column)
         if self.sort_column != column:
-            self.sort_descending = False
-            self.sort_column = column
+            settings: tuple[Optional[int], bool] = (column, False)
         elif not self.sort_descending:
-            self.sort_descending = True
+            settings = (column, True)
         else:
-            self.sort_column = None
-            self.sort_descending = False
+            settings = (None, False)
+        for attribute, value in zip((fields.sort_column, fields.sort_descending), settings):
+            self._store(attribute, value)
+        self._show_again()
 
     def filter_error(self, column: int, text: str) -> Optional[str]:
         """Say why `text` can't filter `column`, translated; None if it can."""

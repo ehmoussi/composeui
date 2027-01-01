@@ -29,10 +29,10 @@ columns of text and numbers, with the server and the browser on the same compute
 
 | Rows | Click on the web | Sort on the web | Sort on Textual |
 | --- | --- | --- | --- |
-| 500 | 0.12 s | 0.13 s | 0.15 s |
-| 1,000 | 0.23 s | 0.21 s | 0.26 s |
-| 2,000 | 0.46 s | 0.46 s | 0.45 s |
-| 10,000 | 2.3 s | 2.2 s | 2.0 s |
+| 500 | 0.12 s | 0.13 s | 0.10 s |
+| 1,000 | 0.23 s | 0.21 s | 0.14 s |
+| 2,000 | 0.46 s | 0.46 s | 0.24 s |
+| 10,000 | 2.3 s | 2.2 s | 0.9 s |
 
 With a check box and a menu in each row, a click on the web takes 1.0 s for 2,000 rows. A
 `SourceTableView` takes about 0.05 s at each of these sizes.

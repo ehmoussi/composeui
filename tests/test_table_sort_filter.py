@@ -254,6 +254,12 @@ def test_a_filter_the_table_can_t_take_is_refused_saying_why(
         main_view.notes.filters = {0: "Calm"}
     with pytest.raises(ValueError, match="sortable"):
         main_view.notes.sort_column = 0
+    # a column refused leaves the order as it was
+    main_view.rooms.sort_by(NAME)
+    main_view.rooms.sort_by(NAME)
+    with pytest.raises(ValueError, match="sortable"):
+        main_view.rooms.sort_by(9)
+    assert (main_view.rooms.sort_column, main_view.rooms.sort_descending) == (NAME, True)
 
 
 def test_hiding_a_selected_row_deselects_it_the_indexes_staying_those_of_the_rows(
