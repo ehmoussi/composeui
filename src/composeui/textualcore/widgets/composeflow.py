@@ -9,8 +9,9 @@ from textual.layouts.horizontal import HorizontalLayout
 from textual.widget import Widget
 from typing_extensions import override
 
+from composeui.core._views.containers import aligned_offset
 from composeui.core.view import Align
-from composeui.textualcore.widgets.composerow import align_line, aligned_offset
+from composeui.textualcore.widgets.composerow import align_line
 
 if TYPE_CHECKING:
     from textual.geometry import Size

@@ -10,6 +10,7 @@ from textual.containers import Horizontal
 from textual.widgets import Label
 from typing_extensions import override
 
+from composeui.core._views.controls import move_handle, pressed_handle
 from composeui.core.backend import RANGE_DASH
 from composeui.core.signal import Signal
 from composeui.core.view import SliderMixin
@@ -159,15 +160,7 @@ class ComposeRangeSlider(DragReportMixin, can_focus=True):
         position = self._position_at(event.get_content_offset_capture(self).x)
         if position is None:
             return  # no track to press on
-        if self.low == self.high:
-            # on one another: the one on the side of the click; on them, the one that can
-            # move away from the end they are near, as the web's does
-            if position == self.low:
-                self.active = 0 if self.low > self.last / 2 else 1
-            else:
-                self.active = 0 if position < self.low else 1
-        else:
-            self.active = 0 if abs(position - self.low) <= abs(position - self.high) else 1
+        self.active = pressed_handle(position, self.low, self.high, self.last)
         self._is_dragging = True
         self.capture_mouse()
         self._move_active(position, is_drag=True)
@@ -192,11 +185,7 @@ class ComposeRangeSlider(DragReportMixin, can_focus=True):
 
         A drag's move is reported once the handle rests, any other at once.
         """
-        position = min(max(0, position), self.last)
-        if self.active == 0:
-            low, high = min(position, self.high), self.high
-        else:
-            low, high = self.low, max(position, self.low)
+        low, high = move_handle(self.active, position, self.low, self.high, self.last)
         if (low, high) != (self.low, self.high):
             self.low, self.high = low, high
             if is_drag:

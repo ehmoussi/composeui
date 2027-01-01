@@ -10,6 +10,7 @@ from qtpy.QtGui import QPainter
 from qtpy.QtWidgets import QSlider, QStyle, QStyleOptionSlider
 from typing_extensions import override
 
+from composeui.core._views.controls import move_handle, pressed_handle
 from composeui.core.backend import RANGE_DASH
 from composeui.core.view import SliderMixin
 from composeui.qtcore.widgets.qvalueslider import report_timer
@@ -156,15 +157,7 @@ class QRangeSlider(QSlider):
             event.ignore()
             return
         position = self._position_at(event.position().toPoint().x())
-        if self.low == self.high:
-            # on one another: the one on the side of the click; on them, the one that can
-            # move away from the end they are near, as the web's does
-            if position == self.low:
-                self.active = 0 if self.low > self.maximum() / 2 else 1
-            else:
-                self.active = 0 if position < self.low else 1
-        else:
-            self.active = 0 if abs(position - self.low) <= abs(position - self.high) else 1
+        self.active = pressed_handle(position, self.low, self.high, self.maximum())
         self._is_dragging = True
         self._move_active(position, is_drag=True)
         event.accept()
@@ -213,11 +206,7 @@ class QRangeSlider(QSlider):
         A drag's move is reported once the handle rests, any other at once: a key's too, even
         while a drag's release never came, e.g. to a slider disabled meanwhile.
         """
-        position = min(max(self.minimum(), position), self.maximum())
-        if self.active == 0:
-            low, high = min(position, self.high), self.high
-        else:
-            low, high = self.low, max(position, self.low)
+        low, high = move_handle(self.active, position, self.low, self.high, self.maximum())
         if (low, high) != (self.low, self.high):
             self.low, self.high = low, high
             self.update()

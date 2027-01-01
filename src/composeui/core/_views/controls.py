@@ -794,3 +794,22 @@ class DialogButtonView(ButtonView):
             self.clicked.emit()
         else:
             self._answer_click()
+
+
+def pressed_handle(position: int, low: int, high: int, last: int) -> int:
+    """Get which handle of a range slider a press at `position` takes: 0 `low`, 1 `high`.
+
+    The nearest one. When the two are on one another, the one on the side of the press; on
+    them, the one that can move away from the end they are near, as the web's does.
+    """
+    if low != high:
+        return 0 if abs(position - low) <= abs(position - high) else 1
+    if position == low:
+        return 0 if low > last / 2 else 1
+    return 0 if position < low else 1
+
+
+def move_handle(handle: int, position: int, low: int, high: int, last: int) -> tuple[int, int]:
+    """Get the positions once `handle` goes to `position`: it stops on the other, and in range."""
+    position = min(max(0, position), last)
+    return (min(position, high), high) if handle == 0 else (low, max(position, low))

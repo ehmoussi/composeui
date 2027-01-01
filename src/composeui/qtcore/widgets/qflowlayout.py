@@ -8,6 +8,7 @@ from qtpy.QtCore import QMargins, QPoint, QRect, QSize, Qt
 from qtpy.QtWidgets import QLayout, QSizePolicy, QWidgetItem
 from typing_extensions import override
 
+from composeui.core._views.containers import aligned_offset
 from composeui.core.view import Align
 
 if TYPE_CHECKING:
@@ -137,20 +138,13 @@ class QFlowLayout(QLayout):
             height = max(hint.height() for _, hint in line)
             if move:
                 used = sum(hint.width() for _, hint in line) + spacing * (len(line) - 1)
-                x = rect.x() + _offset(rect.width() - used, self._align)
+                x = rect.x() + aligned_offset(rect.width() - used, self._align)
                 for item, hint in line:
-                    top = y + _offset(height - hint.height(), self._vertical_align)
+                    top = y + aligned_offset(height - hint.height(), self._vertical_align)
                     item.setGeometry(QRect(QPoint(x, top), hint))
                     x += hint.width() + spacing
             y += height + spacing
         return max(y - spacing - rect.y(), 0)
-
-
-def _offset(free: int, align: Align) -> int:
-    """Get how far from the start of `free` room `align` puts a widget."""
-    if align is Align.START:
-        return 0
-    return free // 2 if align is Align.CENTER else free
 
 
 def _size_within(item: QLayoutItem, width: int) -> QSize:

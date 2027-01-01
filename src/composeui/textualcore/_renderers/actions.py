@@ -13,8 +13,7 @@ from textual.worker import WorkerFailed
 from typing_extensions import assert_never, override
 
 from composeui.core._views.actions import OpenFileAction, SaveAction, SaveAsAction
-from composeui.core.backend import GivenBackError
-from composeui.core.jobs import FOLLOW_SECONDS
+from composeui.core.backend import FOLLOW_SECONDS, GivenBackError
 from composeui.core.renderer import Renderer, ViewLike
 from composeui.core.view import (
     ActionView,

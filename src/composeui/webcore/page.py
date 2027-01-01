@@ -10,6 +10,7 @@ from markupsafe import Markup, escape
 
 from composeui import __version__
 from composeui.core._views.files import MAX_DROP_ENTRIES
+from composeui.core.backend import FOLLOW_SECONDS
 from composeui.core.translation import T
 from composeui.webcore.markup import Html
 from composeui.webcore.rendertarget import TAB_QUERY
@@ -310,7 +311,7 @@ def get_notice_page(  # noqa: PLR0913 (each is a part of the page)
 
 #: milliseconds the page waits, while its session follows other sessions' changes, such as
 #: a shared database's writes, before asking for them
-FOLLOW_POLL_MS = 2000
+FOLLOW_POLL_MS = round(FOLLOW_SECONDS * 1000)
 
 #: the most milliseconds that a browser's timer waits: it runs a longer one at once
 _MOST_POLL_MS = 2**31 - 1

@@ -12,7 +12,7 @@ from textual.widgets import Input, Label, Log
 from textual_fspicker import FileSave
 from typing_extensions import override
 
-from composeui.core._views.content import follow_match
+from composeui.core._views.content import TextSearch
 from composeui.core.signal import Signal
 from composeui.core.view import find_in_lines
 from composeui.textualcore.widgets.composeenlarge import Enlargeable
@@ -50,10 +50,10 @@ def _rich_style(style: TextStyle) -> Style:
 
 
 class _LineHighlighter(Highlighter):
-    """Style a console's `line` by its `styles`, then its matches of `query`, `current` too."""
+    """Style a console's `line` by its `styles`, then the matches of `search`, `current` too."""
 
-    def __init__(self) -> None:
-        self.query = ""
+    def __init__(self, search: TextSearch) -> None:
+        self._search = search
         #: the line drawn, which a highlighter isn't told
         self.line = -1
         #: the current match: its line and its start
@@ -65,7 +65,7 @@ class _LineHighlighter(Highlighter):
     def highlight(self, text: Text) -> None:
         for start, end, style in self.styles[self.line]:  # one per line, as the lines
             text.stylize(_rich_style(style), start, end)
-        for _, start, end in find_in_lines([text.plain], self.query):
+        for _, start, end in find_in_lines([text.plain], self._search.query):
             is_current = self.current == (self.line, start)
             text.stylize(_CURRENT_STYLE if is_current else _MATCH_STYLE, start, end)
 
@@ -92,11 +92,8 @@ class ComposeConsole(Log):
 
     def __init__(self) -> None:
         super().__init__(auto_scroll=False, highlight=True)
-        self.highlighter = self._search = _LineHighlighter()
-        #: the index of the current match, in the matches
-        self._current = 0
-        #: the current match: its line's number, from the text's first line ever, its start
-        self._current_match: tuple[int, int] | None = None
+        self._finder = TextSearch()
+        self.highlighter = self._search = _LineHighlighter(self._finder)
         #: the lines dropped since the text was set, the oldest ones
         self._dropped = 0
         #: the line marked, from the text's first line ever, and its theme's color variable
@@ -257,37 +254,28 @@ class ComposeConsole(Log):
 
     def set_query(self, query: str) -> None:
         """Highlight the matches of `query`, and show the first."""
-        self._search.query = query
-        self._current = 0
-        self._current_match = None
+        self._finder.start(query)
         self._show_matches(is_moved=True)
 
     def step(self, *, is_backwards: bool = False) -> None:
         """Show the next match, or the previous one."""
-        count = len(self._matches())
-        if count > 0:
-            self._current = (self._current + (-1 if is_backwards else 1)) % count
-            self._current_match = None
+        if self._finder.step(len(self._matches()), is_backwards=is_backwards):
             self._show_matches(is_moved=True)
 
     def _matches(self) -> list[tuple[int, int, int]]:
-        return find_in_lines([self._process_line(line) for line in self._lines], self._search.query)
+        return find_in_lines([self._process_line(line) for line in self._lines], self._finder.query)
 
     def _show_matches(self, *, is_moved: bool) -> None:
         """Highlight the matches, and show the current one if `is_moved`."""
         matches = self._matches()
-        if self._current_match is not None:  # lines came or went
-            self._current = follow_match(matches, self._dropped, self._current_match)
-        self._current = min(self._current, max(len(matches) - 1, 0))
-        current = matches[self._current] if matches else None
-        if current is not None:
-            self._current_match = (self._dropped + current[0], current[1])
+        shown = self._finder.follow(matches, self._dropped)
+        current = matches[shown - 1] if shown > 0 else None
         self._search.current = None if current is None else current[:2]
         self._render_line_cache.clear()
         self.refresh()
         if is_moved and current is not None:
             self.scroll_to(y=max(current[0] - self.size.height // 2, 0), animate=False)
-        self.matches_changed.emit(self._current + 1 if matches else 0, len(matches))
+        self.matches_changed.emit(shown, len(matches))
 
     @override
     def _render_line(self, y: int, scroll_x: int, width: int) -> Strip:

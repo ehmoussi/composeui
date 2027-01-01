@@ -27,7 +27,8 @@ from pygments.util import ClassNotFound
 from typing_extensions import override
 
 from composeui.core._views.choices import walk_tree
-from composeui.core._views.content import follow_match, shown_lines_after
+from composeui.core._views.content import TextSearch, follow_match, shown_lines_after
+from composeui.core._views.controls import move_handle, pressed_handle
 from composeui.core._views.files import DOWNLOAD_CHUNK_SIZE, dropped_files, save_download
 from composeui.core._views.inputs import (
     MAX_HIGHLIGHT_SIZE,
@@ -687,6 +688,52 @@ def test_a_console_s_search_finds_plain_text_in_any_case_and_follows_its_match()
     assert follow_match(matches, 10, (5, 2)) == 0  # gone with them: the next
     assert follow_match(matches, 0, (9, 0)) == 2  # past the last: the last
     assert follow_match([], 0, (1, 1)) == 0
+
+
+def test_a_text_s_search_steps_around_its_matches_and_starts_from_the_first() -> None:
+    matches = [(0, 0, 1), (3, 2, 3), (5, 0, 1)]
+    search = TextSearch()
+    search.start("a")
+    assert search.follow(matches) == 1
+    assert search.step(3, is_backwards=True)
+    assert search.follow(matches[:2]) == 2  # the third gone since: the last
+    search.start("b")
+    assert search.follow(matches) == 1
+
+    assert search.step(3, is_backwards=False)
+    assert search.follow([]) == 0
+    assert not search.step(0, is_backwards=False)
+    assert search.follow(matches) == 1  # the second was never shown
+
+
+@pytest.mark.parametrize(
+    ("position", "low", "high", "handle"),
+    [
+        (4, 2, 8, 0),
+        (5, 2, 8, 0),  # as near to both
+        (7, 2, 8, 1),
+        (4, 6, 6, 0),  # one on the other: the one on the side of the press
+        (8, 6, 6, 1),
+        (10, 10, 10, 0),  # on them: the one that can leave the nearest end
+        (5, 5, 5, 1),
+        (4, 4, 4, 1),
+        (0, 0, 0, 1),
+    ],
+)
+def test_a_press_on_a_range_slider_takes_the_handle_that_can_go_there(
+    position: int, low: int, high: int, handle: int
+) -> None:
+    assert pressed_handle(position, low, high, 10) == handle
+
+
+@pytest.mark.parametrize(
+    ("handle", "position", "positions"),
+    [(0, 9, (6, 6)), (1, 1, (2, 2)), (0, -3, (0, 6)), (1, 14, (2, 10))],
+)
+def test_a_range_slider_s_handle_stops_on_the_other_and_at_the_ends(
+    handle: int, position: int, positions: tuple[int, int]
+) -> None:
+    assert move_handle(handle, position, 2, 6, 10) == positions
 
 
 def test_a_console_keeps_its_text_plain_and_the_styles_its_ansi_codes_ask_for() -> None:

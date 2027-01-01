@@ -160,7 +160,7 @@ class QTextEditor(QSearchText):
         if text == self._text:  # its colors, not its text
             return
         self._text = text
-        if self._query != "":  # the matches move with the text
+        if self._finder.query != "":  # the matches move with the text
             self._show_matches(is_moved=False)
         if not self._is_set:
             self._is_changed = True

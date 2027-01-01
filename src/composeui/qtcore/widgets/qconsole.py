@@ -18,7 +18,7 @@ from qtpy.QtWidgets import (
 )
 from typing_extensions import override
 
-from composeui.core._views.content import follow_match, matches_text
+from composeui.core._views.content import TextSearch, matches_text
 from composeui.core.view import find_in_lines
 from composeui.qtcore.widgets.qplaintext import plain_label, plain_title
 
@@ -54,62 +54,48 @@ class QSearchText(QPlainTextEdit):
     def __init__(self, *args: Any, **kwargs: Any) -> None:
         super().__init__(*args, **kwargs)
         self.setFont(QFontDatabase.systemFont(QFontDatabase.SystemFont.FixedFont))
-        self._query = ""
-        #: the index of the current match, in the matches
-        self._current = 0
-        #: the current match: its line's number, from the text's first line ever, its start
-        self._current_match: tuple[int, int] | None = None
+        self._finder = TextSearch()
         #: the lines dropped since the text was set, the oldest ones
         self._dropped = 0
 
     def set_query(self, query: str) -> None:
         """Highlight the matches of `query`, and show the first."""
-        self._query = query
-        self._current = 0
-        self._current_match = None
+        self._finder.start(query)
         self._show_matches(is_moved=True)
 
     def step(self, *, is_backwards: bool = False) -> None:
         """Show the next match, or the previous one."""
-        count = len(self._matches())
-        if count > 0:
-            self._current = (self._current + (-1 if is_backwards else 1)) % count
-            self._current_match = None
+        if self._finder.step(len(self._matches()), is_backwards=is_backwards):
             self._show_matches(is_moved=True)
 
     def _matches(self) -> list[tuple[int, int, int]]:
         document = self.document()
         lines = [document.findBlockByNumber(n).text() for n in range(document.blockCount())]
-        return find_in_lines(lines, self._query)
+        return find_in_lines(lines, self._finder.query)
 
     def _show_matches(self, *, is_moved: bool) -> None:
         """Highlight the matches, and show the current one if `is_moved`."""
         matches = self._matches()
-        if self._current_match is not None:  # lines came or went
-            self._current = follow_match(matches, self._dropped, self._current_match)
-        self._current = min(self._current, max(len(matches) - 1, 0))
-        if len(matches) > 0:
-            line, start, _end = matches[self._current]
-            self._current_match = (self._dropped + line, start)
+        shown = self._finder.follow(matches, self._dropped)
         selections: list[QTextEdit.ExtraSelection] = []
-        for index, (line, start, end) in enumerate(matches):
+        for number, (line, start, end) in enumerate(matches, 1):
             position = self.document().findBlockByNumber(line).position()
             selection = QTextEdit.ExtraSelection()
             selection.cursor = QTextCursor(self.document())
             selection.cursor.setPosition(position + start)
             selection.cursor.setPosition(position + end, QTextCursor.MoveMode.KeepAnchor)
-            is_current = index == self._current
+            is_current = number == shown
             selection.format.setBackground(_CURRENT_COLOR if is_current else _MATCH_COLOR)
             selection.format.setForeground(QColor(Qt.GlobalColor.black))
             selections.append(selection)
         self.setExtraSelections([*self._marks(), *selections])  # the matches over the marks
-        if is_moved and len(matches) > 0:
-            current = selections[self._current].cursor
+        if is_moved and shown > 0:
+            current = selections[shown - 1].cursor
             cursor = QTextCursor(current)
             cursor.setPosition(current.selectionStart())
             self.setTextCursor(cursor)
             self.ensureCursorVisible()
-        self.matches_changed.emit(self._current + 1 if matches else 0, len(matches))
+        self.matches_changed.emit(shown, len(matches))
 
     def _marks(self) -> list[QTextEdit.ExtraSelection]:
         """Get the selections drawn under the matches."""

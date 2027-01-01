@@ -590,6 +590,54 @@ def follow_match(
     return len(matches) - 1
 
 
+def shown_badge(
+    delta: Optional[float], delta_text: str, delta_format: str, better: Better
+) -> tuple[str, int]:
+    """Get the text of a metric's badge and its sign (`badge_sign`); "" and 0 without a change."""
+    if delta is None:
+        return "", 0
+    return MetricView.badge(delta, delta_text, delta_format), MetricView.badge_sign(delta, better)
+
+
+class TextSearch:
+    """Which match of its search a text shows, as the user steps and as its lines come and go."""
+
+    def __init__(self) -> None:
+        self.query = ""
+        self._index = 0
+        #: the match shown: its line's number, from the first line ever, and its start
+        self._match: Optional[tuple[int, int]] = None
+
+    def start(self, query: str) -> None:
+        """Search `query` from the first match."""
+        self.query = query
+        self._index = 0
+        self._match = None
+
+    def step(self, count: int, *, is_backwards: bool) -> bool:
+        """Go to the next of `count` matches, or the previous, around the ends; False if none."""
+        if count == 0:
+            return False
+        self._index = (self._index + (-1 if is_backwards else 1)) % count
+        self._match = None
+        return True
+
+    def follow(self, matches: Sequence[tuple[int, int, int]], first_line: int = 0) -> int:
+        """Get the number of the match to show among `matches`, from 1; 0 without a match.
+
+        After a change of the lines, it is the same match, or the next one (`follow_match`).
+        """
+        if self._match is not None:
+            self._index = follow_match(matches, first_line, self._match)
+        if len(matches) == 0:
+            self._index = 0
+            return 0
+        self._index = min(self._index, len(matches) - 1)
+        line, start, _end = matches[self._index]
+        self._match = (first_line + line, start)
+        return self._index + 1
+
+
 @attrs.frozen
 class _ConsoleContent:
     """What a `ConsoleView` shows, as a session keeps it (`View._session_content`)."""

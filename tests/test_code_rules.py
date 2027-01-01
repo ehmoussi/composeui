@@ -758,7 +758,9 @@ INTERNAL_NAMES_LEFT = {
     ],
     "_views.charts": ["GridLabel"],
     "_views.choices": ["walk_tree"],
-    "_views.content": ["follow_match", "matches_text"],
+    "_views.containers": ["aligned_offset"],
+    "_views.content": ["TextSearch", "matches_text", "shown_badge"],
+    "_views.controls": ["move_handle", "pressed_handle"],
     "_views.dialogs": ["dialogs_in"],
     "_views.files": [
         "DOWNLOAD_CHUNK_SIZE",
@@ -846,7 +848,6 @@ INTERNAL_NAMES_LEFT = {
     "chartimage": ["FORMATS", "MEDIA_TYPES", "chart_image_bytes"],
     "client": ["building_for_browser"],
     "jobs": [
-        "FOLLOW_SECONDS",
         "TURNS",
         "current_job",
         "owned_by",
@@ -936,7 +937,7 @@ def test_a_backend_takes_the_internal_names_of_the_core_from_its_backend_module(
     shared = {name for name, backends in users.items() if backends == set(BACKENDS)}
 
     new = sorted(users.keys() - gathered - left - SHARED_BY_MODULE)
-    assert not new, f"use public names, or say in the review why the core must hold {new}"
+    assert not new, f"use public names, or list these if two backends share a rule: {new}"
     gone = sorted(left - users.keys())
     assert not gone, f"no backend takes them any more, remove them from the list: {gone}"
     spread = sorted(shared & left)
