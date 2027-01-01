@@ -33,9 +33,6 @@ from composeui.core._views.base import (
 from composeui.core._views.choices import ChoicesShown, OptionsShown
 from composeui.core._views.content import (
     image_content,
-    shown_index,
-    shown_last_line,
-    shown_lines_after,
 )
 from composeui.core._views.controls import RANGE_DASH, StepRules
 from composeui.core._views.dialogs import HoldingDialogView
@@ -105,9 +102,6 @@ __all__ = [
     "read_date",
     "rows_count",
     "series_color",
-    "shown_index",
-    "shown_last_line",
-    "shown_lines_after",
     "split_pattern",
     "take_checked",
     "take_end",

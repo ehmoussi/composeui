@@ -421,7 +421,28 @@ def test_a_console_shows_a_line_marked_across_its_width_and_stops_following_its_
     assert bar.value() == bar.maximum()
     # the text drawn again, in its colors: the mark stays
     view.output.ansi_colors = True
-    assert marked() == [("Step 115", True, "#2563eb")]
+    assert (marked(), bar.value()) == ([("Step 115", True, "#2563eb")], bar.maximum())
+
+
+def test_a_console_doesn_t_scroll_back_to_its_marked_line_as_that_line_ends(qtbot: QtBot) -> None:
+    view = RunMainView()
+    view.render(RendererType.QT)
+    window = _widget(view)
+    qtbot.addWidget(window)
+    window.resize(800, 400)  # shorter than a run's lines
+    window.show()
+    qtbot.waitExposed(window)
+    output = view.output
+    box = _widget(output)
+    assert isinstance(box, QConsoleBox)
+    view.run.clicked.emit()
+    output.append("\nWriting")
+    output.show_line(output.line_count)
+
+    box.text.verticalScrollBar().setValue(0)  # the user reads the first lines
+    output.append(" the results\n")
+    assert box.text.toPlainText().endswith("Writing the results\n")
+    assert box.text.verticalScrollBar().value() == 0
 
 
 def test_a_console_s_copy_button_copies_the_lines_it_shows(qtbot: QtBot) -> None:
