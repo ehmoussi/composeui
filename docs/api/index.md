@@ -46,3 +46,9 @@ hexagons
 
 backends
 ```
+
+```{toctree}
+:caption: Tests of a widget
+
+testing
+```

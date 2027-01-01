@@ -450,6 +450,9 @@ example, a view of CAD files needs a large native library that ComposeUI doesn't
    web = "composeui_cad.composeui.web:RENDERERS"
    ```
 
+[Test your widget](testing-a-widget.md) gives the package ready-made tests, which run on each of
+these backends.
+
 The backends then find the view's renderer:
 
 - **ComposeUI's keys first.** A backend looks for a key in its own renderers first, then takes the

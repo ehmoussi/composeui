@@ -78,6 +78,14 @@ vtk = ["numpy>=1.22", "vtk>=9.6"]
 # images in pixels on Textual: it needs Python 3.12 or later
 terminal-images = ["textual-image>=0.14.2; python_version >= '3.12'"]
 reload = ["watchfiles>=1.1.1"]
+# the ready-made tests of `composeui.testing`; the HTTP client is Starlette's test client's (see `dev`)
+testing = [
+    "httpx>=0.28.1; python_version < '3.11'",
+    "httpx2>=2.16.2; python_version >= '3.11'",
+    "pytest>=8.4.2",
+    "pytest-asyncio>=1.2.0",
+    "pytest-qt>=4.5.0",
+]
 
 [tool.setuptools.packages.find]
 where = ["src"]

@@ -10,7 +10,7 @@ ComposeUI uses [uv](https://docs.astral.sh/uv/) and Python 3.9 or later. `.pytho
 pins 3.9. Install every backend, because the tests cover Qt, Textual, and the web:
 
 ```bash
-uv sync --group dev --all-extras   # extras: pyside6, tui (Textual), web (Starlette), report, mesh, vtk, terminal-images, reload
+uv sync --group dev --all-extras   # extras: pyside6, tui (Textual), web (Starlette), report, mesh, vtk, terminal-images, reload, testing
 ```
 
 Always run the tools through `uv run` or the `make` targets, never a global Python. For
@@ -477,7 +477,8 @@ files, and delete `js/vendor/`.
   reference shows only these names, and `tests/test_docs.py` checks that the docs and the examples
   import no other name. Add a name that apps use to `__all__`. The other names, also those that the
   backends import, can change in any release, except
-  [those that the author of a widget uses](extending.md#the-names-that-you-can-use).
+  [those that the author of a widget uses](extending.md#the-names-that-you-can-use) and those of
+  `composeui.testing`.
   `composeui/__init__.py` gives the names of the modules that apps use, for
   `import composeui as cui`: add a new such module there too (`tests/test_package.py`). The user
   guide, the widget pages and the pages of Deploying write `cui.<name>`.

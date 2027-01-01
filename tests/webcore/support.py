@@ -22,7 +22,6 @@ pytest.importorskip("httpx2" if sys.version_info >= (3, 11) else "httpx")
 
 import attrs
 from attrs import Factory
-from starlette.testclient import TestClient
 
 from composeui.core.renderer import RendererContainer
 from composeui.core.view import (
@@ -46,6 +45,7 @@ from composeui.core.view import (
     child,
     define_view,
 )
+from composeui.testing.web import PageClient, find_element
 from composeui.webcore._renderers.tables import WebTableRenderer
 from composeui.webcore.page import SESSION_TAG_FIELD, TAB_HEADER
 from composeui.webcore.rendertarget import TAB_QUERY
@@ -116,7 +116,7 @@ from tests.workers import OpacityMainView, WorkersMainView
 
 if TYPE_CHECKING:
     from starlette.applications import Starlette
-    from starlette.types import ASGIApp
+    from starlette.testclient import TestClient
 
     from composeui.core.application import WebSettings
 
@@ -125,19 +125,7 @@ if TYPE_CHECKING:
 #: ``testserver``, as it refuses any name that it isn't given (`HostCheckMiddleware`)
 LOCAL_SERVER = "http://127.0.0.1"
 
-
-class _Browser(TestClient):
-    """A client sending what a browser does from the app's own page: where it comes from.
-
-    Without `Sec-Fetch-Site` (or `Origin`), every POST would be refused as cross-origin.
-    """
-
-    def __init__(self, app: ASGIApp, headers: dict[str, str] | None = None) -> None:
-        super().__init__(
-            app,
-            base_url=LOCAL_SERVER,
-            headers={"Sec-Fetch-Site": "same-origin", **(headers or {})},
-        )
+_Browser = PageClient
 
 
 class _HelloApp(WebApplication[HelloMainView]):
@@ -208,54 +196,13 @@ class _Element(NamedTuple):
     descendants: list[tuple[str, dict[str, str | None]]]
 
 
-class _ElementFinder(HTMLParser):
-    def __init__(self, element_id: str) -> None:
-        super().__init__()
-        self._id = element_id
-        self._depth = 0
-        self._text: list[str] = []
-        self._descendants: list[tuple[str, dict[str, str | None]]] = []
-        self._root: tuple[str, dict[str, str | None]] | None = None
-        self.found: _Element | None = None
-
-    @override
-    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
-        attributes = dict(attrs)
-        if self._root is None and attributes.get("id") == self._id:
-            self._root = (tag, attributes)
-            if tag in _VOID_TAGS:
-                self._finish()
-            else:
-                self._depth = 1
-        elif self._depth > 0:
-            self._descendants.append((tag, attributes))
-            if tag not in _VOID_TAGS:
-                self._depth += 1
-
-    @override
-    def handle_endtag(self, tag: str) -> None:  # well-formed fragments: any end tag closes
-        if self._depth > 0:
-            self._depth -= 1
-            if self._depth == 0:
-                self._finish()
-
-    @override
-    def handle_data(self, data: str) -> None:
-        if self._depth > 0:
-            self._text.append(data)
-
-    def _finish(self) -> None:
-        if self.found is None and self._root is not None:
-            tag, attributes = self._root
-            self.found = _Element(tag, attributes, "".join(self._text), self._descendants)
-
-
 def _find(markup: str, element_id: str) -> _Element | None:
     """Parse `markup` and return the element with `element_id` (text unescaped), or None."""
-    finder = _ElementFinder(element_id)
-    finder.feed(markup)
-    finder.close()
-    return finder.found
+    found = find_element(markup, element_id)
+    if found is None:
+        return None
+    descendants = [(part.tag, part.attributes) for part in found.descendants]
+    return _Element(found.tag, found.attributes, found.text, descendants)
 
 
 def _element(markup: str, element_id: str) -> _Element:

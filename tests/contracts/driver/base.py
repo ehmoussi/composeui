@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Literal, Optional, Protocol
+from typing import TYPE_CHECKING, ClassVar, Literal, Optional, Protocol
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -14,10 +14,10 @@ if TYPE_CHECKING:
 
 class BaseDriver(Protocol):
     #: the backend that it works
-    backend: RendererType
+    backend: ClassVar[RendererType]
 
-    def open(self, main_view: MainView) -> AbstractAsyncContextManager[None]:
-        """Render `main_view` and show it until the block ends."""
+    def open(self, view: MainView) -> AbstractAsyncContextManager[None]:
+        """Render `view` and show it until the block ends."""
         ...
 
     def by_code(self) -> AbstractAsyncContextManager[None]:

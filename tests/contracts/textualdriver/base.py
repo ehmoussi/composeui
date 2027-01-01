@@ -2,66 +2,34 @@
 
 from __future__ import annotations
 
-from contextlib import asynccontextmanager
-from typing import TYPE_CHECKING, Any, Literal, Optional
+from typing import TYPE_CHECKING, Literal, Optional
 
-from textual.widgets import (
-    Label,
-    OptionList,
-)
+from textual.widgets import Label, OptionList
+from typing_extensions import override
 
-from composeui.core.application import _add_reference_to_signals
-from composeui.core.registry import RendererType
 from composeui.core.renderer import RendererContainer
+from composeui.core.view import MainView, View
+from composeui.testing.textual import TextualTools
 from composeui.textualcore._renderers.actions import TextualActionRenderer
-from composeui.textualcore._renderers.navigation import (
-    TextualMainRenderer,
-)
 from composeui.textualcore.textualrenderer import TextualWidgetRenderer
 from tests.contracts.driver import check_worked, skip_unless_shown
-from tests.textualcore.support import _click_laid_out
 from tests.textualcore.support import _widget as _any_widget
 
 if TYPE_CHECKING:
-    from collections.abc import AsyncGenerator, Callable
+    from collections.abc import Callable
+    from contextlib import AbstractAsyncContextManager
 
-    from textual.pilot import Pilot
     from textual.widget import Widget
 
-    from composeui.core.view import MainView, View
 
-
-class TextualBase:
-    backend = RendererType.TEXTUAL
-
-    def __init__(self) -> None:
-        self._pilot: Optional[Pilot[Any]] = None
-        self._main_view: Optional[MainView] = None
-
-    @asynccontextmanager
-    async def open(self, main_view: MainView) -> AsyncGenerator[None, None]:
-        skip_unless_shown(main_view, self.backend)
-        _add_reference_to_signals(main_view, None)  # as an app does
-        main_view.render(RendererType.TEXTUAL)
-        self._main_view = main_view
-        assert isinstance(main_view.renderer, TextualMainRenderer)
-        app = main_view.renderer.app
-        assert app is not None
-        async with app.run_test() as pilot:
-            await pilot.pause()
-            self._pilot = pilot
-            yield
-
-    @asynccontextmanager
-    async def by_code(self) -> AsyncGenerator[None, None]:
-        assert self._pilot is not None
-        yield
-        # a renderer can show the code's value after the screen's next refresh
-        # (`call_after_refresh`), which its timer brings late on a slow machine: the wait's own
-        # callback runs after the renderer's
-        await self._pilot.pause()
-        await self._pilot.app.screen.wait_for_refresh()
-        await self._pilot.pause()
+class TextualBase(TextualTools):
+    @override
+    def open(
+        self, view: View, *, build: Callable[[], View] | None = None
+    ) -> AbstractAsyncContextManager[None]:
+        assert isinstance(view, MainView)
+        skip_unless_shown(view, self.backend)
+        return super().open(view, build=build)
 
     async def wait_until(self, condition: Callable[[], bool]) -> None:
         assert self._pilot is not None
@@ -122,27 +90,8 @@ class TextualBase:
         msg = "Tab never comes back to the first field"
         raise AssertionError(msg)
 
-    async def _focus(self, widget: Widget) -> None:
-        assert self._pilot is not None
-        # `focus()` only asks the app to focus it later: a key could come first, and an input's
-        # `Focus`, which selects all its text, after it. `set_focus` posts `Focus` now, and the
-        # pause waits for the messages already posted to each widget.
-        self._pilot.app.screen.set_focus(widget)
-        await self._pilot.pause()
-
     async def _click(self, widget: Widget) -> None:
-        """Click `widget`, once it takes a click, maybe disabled, and wait for what that does."""
-        assert self._pilot is not None
-        await _click_laid_out(self._pilot, widget)
-        # it comes in messages: a list opened is laid out after them
-        async with self.by_code():
-            pass
-
-    async def _press(self, *keys: str) -> None:
-        assert self._pilot is not None
-        await self._pilot.press(*keys)
-        # a key's `Changed` comes in a message handled after it
-        await self._pilot.pause()
+        await self.click(widget)
 
 
 def _widget(view: View) -> Widget:

@@ -964,6 +964,15 @@ report = [
 terminal-images = [
     { name = "textual-image", marker = "python_full_version >= '3.12'" },
 ]
+testing = [
+    { name = "httpx", marker = "python_full_version < '3.11'" },
+    { name = "httpx2", marker = "python_full_version >= '3.11'" },
+    { name = "pytest", version = "8.4.2", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.10'" },
+    { name = "pytest", version = "9.2.0", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.10'" },
+    { name = "pytest-asyncio", version = "1.2.0", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.10'" },
+    { name = "pytest-asyncio", version = "1.4.0", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.10'" },
+    { name = "pytest-qt" },
+]
 tui = [
     { name = "plotext" },
     { name = "pygments" },
@@ -1066,6 +1075,8 @@ typecheck = [
 requires-dist = [
     { name = "attrs", specifier = ">=26.1.0" },
     { name = "cattrs", specifier = ">=25.3.0" },
+    { name = "httpx", marker = "python_full_version < '3.11' and extra == 'testing'", specifier = ">=0.28.1" },
+    { name = "httpx2", marker = "python_full_version >= '3.11' and extra == 'testing'", specifier = ">=2.16.2" },
     { name = "itsdangerous", marker = "extra == 'web'", specifier = ">=2.2.0" },
     { name = "markdown-it-py", marker = "extra == 'web'", specifier = ">=3.0.0" },
     { name = "markupsafe", marker = "extra == 'web'", specifier = ">=3.0.2" },
@@ -1080,6 +1091,9 @@ requires-dist = [
     { name = "pygments", marker = "extra == 'web'", specifier = ">=2.17" },
     { name = "pyqtgraph", marker = "extra == 'pyside6'", specifier = ">=0.13.7" },
     { name = "pyside6", marker = "extra == 'pyside6'", specifier = ">=6.10.3" },
+    { name = "pytest", marker = "extra == 'testing'", specifier = ">=8.4.2" },
+    { name = "pytest-asyncio", marker = "extra == 'testing'", specifier = ">=1.2.0" },
+    { name = "pytest-qt", marker = "extra == 'testing'", specifier = ">=4.5.0" },
     { name = "python-multipart", marker = "python_full_version >= '3.10' and extra == 'web'", specifier = ">=0.0.31" },
     { name = "python-multipart", marker = "python_full_version < '3.10' and extra == 'web'", specifier = ">=0.0.20" },
     { name = "qtpy", marker = "extra == 'pyside6'", specifier = ">=2.4.3" },
@@ -1095,7 +1109,7 @@ requires-dist = [
     { name = "vtk", marker = "extra == 'vtk'", specifier = ">=9.6" },
     { name = "watchfiles", marker = "extra == 'reload'", specifier = ">=1.1.1" },
 ]
-provides-extras = ["pyside6", "tui", "web", "report", "mesh", "vtk", "terminal-images", "reload"]
+provides-extras = ["pyside6", "tui", "web", "report", "mesh", "vtk", "terminal-images", "reload", "testing"]
 
 [package.metadata.requires-dev]
 browser = [{ name = "playwright", specifier = ">=1.60.0" }]

@@ -23,6 +23,7 @@ from composeui.core.registry import RendererType
 from composeui.core.renderer import RendererContainer
 from composeui.qtcore.qtrenderer import QtWidgetRenderer
 from composeui.qtcore.widgets.qfiltertable import QFilterTable
+from composeui.testing.qt import widget_of
 from tests.dialogs import DialogsMainView
 from tests.latepages import LatePagesMainView
 
@@ -45,11 +46,7 @@ def _field_widget(view: View) -> QWidget:
     return widget
 
 
-def _widget(view: View) -> QWidget:
-    assert isinstance(view.renderer, QtWidgetRenderer)
-    widget = view.renderer.qt_object
-    assert isinstance(widget, QWidget)
-    return widget
+_widget = widget_of
 
 
 def _table(view: View) -> QTextTableView:
