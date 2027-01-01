@@ -274,7 +274,7 @@ def test_a_window_asks_for_its_page_s_size_and_scrolls_a_wider_page(qtbot: QtBot
     # to a share of the screen
     assert window.sizeHint().height() > column.sizeHint().height()
     # narrower than its fields: they scroll sideways, rather than being cut on the right
-    view.minimum_width = 100
+    window.setMinimumWidth(100)
     window.resize(100, window.height())
     qtbot.waitUntil(page.horizontalScrollBar().isVisible)
 

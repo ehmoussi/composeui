@@ -45,6 +45,7 @@ from composeui.core._json import (
 from composeui.core._views import base
 from composeui.core._views.actions import FileMenu, LanguageMenu, ThemeMenu
 from composeui.core._views.address import ViewsAddress
+from composeui.core._views.backendlooks import QtWindow
 from composeui.core._views.base import (
     _BAD_STATE_ERRORS,
     _OMITTED_TYPES,
@@ -747,6 +748,10 @@ class MainView(View):
     #: Without it, no page shows one either.
     has_card: ClassVar[bool] = True
 
+    #: the window on Qt, its size at the start and its least size; a subclass sets it:
+    #: ``qt = QtWindow(size=(1200, 800))``. The browser or the terminal sizes the others' window
+    qt: ClassVar[QtWindow] = QtWindow()
+
     #: the app's name, in the window's title; a subclass sets it: ``app_title = T("Pipes")``
     app_title: ClassVar[str] = ""
     #: the extension of the app's study files; a subclass sets it: ``extension = ".pipe"``
@@ -792,11 +797,6 @@ class MainView(View):
         on_setattr=attrs.setters.frozen,
     )
     state_filepath: Optional[Path] = None
-
-    #: the window's least width, in pixels; the app's setup, not study data
-    minimum_width: int = attrs.field(default=720, metadata={OMIT: True})
-    #: the window's least height, in pixels; the app's setup, not study data
-    minimum_height: int = attrs.field(default=480, metadata={OMIT: True})
 
     file_menu: FileMenu = attrs.Factory(FileMenu)
     # study_toolbar: StudyToolbar = StudyToolbar(title="study")

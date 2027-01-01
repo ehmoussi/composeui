@@ -30,6 +30,7 @@ __all__ = [
 class Preview(v.MainView):
     app_title = "Widget preview"
     has_file_menu = False
+    qt = v.QtWindow(minimum_size=(0, 0))
 
     sample: v.View
 
@@ -122,10 +123,10 @@ def preview_factory(name: str) -> Callable[[], v.MainView]:
             sample = SampleForm(field=sample)
         content = v.LabelView(text="North wing inspection")
         if isinstance(sample, v.StatusBar):
-            return Preview(sample=content, status_bar=sample, minimum_width=0, minimum_height=0)
+            return Preview(sample=content, status_bar=sample)
         if isinstance(sample, v.NotificationBar):
-            return Preview(sample=content, notification=sample, minimum_width=0, minimum_height=0)
-        return Preview(sample=sample, minimum_width=0, minimum_height=0)
+            return Preview(sample=content, notification=sample)
+        return Preview(sample=sample)
 
     return build
 

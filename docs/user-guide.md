@@ -85,6 +85,7 @@ not in the package: run them from a clone of the repository (see
   - [Notifications](user-guide/main-view.md#notifications)
   - [System notifications](user-guide/main-view.md#system-notifications)
   - [The app's icon](user-guide/main-view.md#the-apps-icon)
+  - [The window's size](user-guide/main-view.md#the-windows-size)
   - [Command-line options of your own](user-guide/main-view.md#command-line-options-of-your-own)
   - [The File menu and picking a file](user-guide/main-view.md#the-file-menu-and-picking-a-file)
 - [Running work in threads](user-guide/threads.md)

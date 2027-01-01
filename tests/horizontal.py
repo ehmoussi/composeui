@@ -16,6 +16,7 @@ from composeui.core.view import (
     LabelView,
     MainView,
     MarkdownView,
+    QtWindow,
     SourceTableView,
     TableView,
     TreeNode,
@@ -163,7 +164,7 @@ class ManyButtonsMainView(MainView):
     app_title = "Many buttons"
     extension = ".many"
     # for the window to be narrower than its rows of buttons
-    minimum_width: int = 300
+    qt = QtWindow(minimum_size=(300, 480))
 
     start: ManyStartButtons = Factory(ManyStartButtons)
     end: ManyEndButtons = Factory(ManyEndButtons)

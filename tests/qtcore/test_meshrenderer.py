@@ -55,6 +55,7 @@ from composeui.core.view import (
     MeshView,
     OtherCells,
     PageView,
+    QtWindow,
     Router,
     UndeformedEdges,
     UndeformedSurface,
@@ -462,7 +463,7 @@ def test_a_mesh_view_that_fills_takes_the_window_s_spare_height_past_its_own(
 
 @define_view
 class _LeastMeshMainView(MainView):
-    minimum_height: int = 100
+    qt = QtWindow(minimum_size=(720, 100))
     mesh: MeshView = attrs.field(
         factory=lambda: MeshView(title="Beam", can_enlarge=True),
         metadata={FILL: Fill(minimum_height=600)},
@@ -471,7 +472,7 @@ class _LeastMeshMainView(MainView):
 
 @define_view
 class _SmallMeshMainView(MainView):
-    minimum_height: int = 100
+    qt = QtWindow(minimum_size=(720, 100))
     mesh: MeshView = attrs.field(
         factory=lambda: MeshView(title="Beam"), metadata={FILL: Fill(minimum_height=150)}
     )

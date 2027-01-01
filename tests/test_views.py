@@ -74,6 +74,7 @@ from composeui.core.view import (
     ParsedInputView,
     PolygonShape,
     PolylineShape,
+    QtWindow,
     Series,
     SourceTableView,
     StreamContent,
@@ -1822,3 +1823,9 @@ def test_a_converter_runs_on_a_value_that_code_sets_before_the_validator() -> No
     with pytest.raises(ValueError, match="negative"):
         view.count = "-7"  # type: ignore[assignment]
     assert view.count == 7
+
+
+@pytest.mark.parametrize("size", [(600, 800), (1200, 400)])
+def test_a_window_refuses_to_open_below_its_least_size(size: tuple[int, int]) -> None:
+    with pytest.raises(ValueError, match=r"is below minimum_size=\(720, 480\)"):
+        QtWindow(size=size)

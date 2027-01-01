@@ -7,6 +7,7 @@ A subclass of `MainView` is the app. Its class variables configure it:
 - **`has_file_menu = False`** leaves out the File menu, for an app without studies (see
   [The File menu and picking a file](#the-file-menu-and-picking-a-file)).
 - **`app_icon`** is the icon of the app (see [The app's icon](#the-apps-icon)).
+- **`qt`** is the size of the window on Qt (see [The window's size](#the-windows-size)).
 - **`width`** sets the default width of the web content, also in an app without pages
   (see [Page width](../widgets/organizing-the-window.md#page-width)). Qt and Textual ignore it.
 - **`translations_dir`** is the folder of its catalogs (see
@@ -225,6 +226,30 @@ class PipeMainView(cui.MainView):
 - **Textual** shows no icon.
 
 ![The default ComposeUI icon appears beside the title in the browser header](../images/widgets/MainView-web.png)
+
+## The window's size
+
+On Qt, the app's `qt`, a `QtWindow`, gives the size of its window when it opens, and the least size
+that the user can give to it. Each size is a width and a height, in pixels:
+
+```python
+import composeui as cui
+
+
+@cui.define_view
+class PipeMainView(cui.MainView):
+    app_title = "Pipe Form"
+    qt = cui.QtWindow(size=(1200, 800), minimum_size=(720, 480))
+```
+
+- **Without a `size`,** the window opens at the size that its content asks for.
+- **Without a `minimum_size`,** the least size is 720 × 480. A `size` below the least size is an
+  error: give a smaller `minimum_size` too.
+- **On a smaller screen,** the window opens within the screen.
+- **With `--reload`,** the window keeps the size that the user gave to it.
+
+`qt` changes nothing on the other backends: the browser and the terminal set the size of their own
+window.
 
 ## Command-line options of your own
 

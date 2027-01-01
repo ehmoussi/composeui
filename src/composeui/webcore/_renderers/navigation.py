@@ -808,8 +808,6 @@ class WebMainRenderer(MainRenderer[MainView, str]):
                     "is_visible",
                     "is_enabled",
                     "tooltip",
-                    "minimum_width",
-                    "minimum_height",
                     "state_filepath",
                     # in the page's header and `<title>`: the session swaps them
                     "title",

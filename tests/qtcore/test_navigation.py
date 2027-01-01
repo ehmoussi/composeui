@@ -46,6 +46,7 @@ from composeui.core.view import (
     ButtonView,
     InputView,
     MainView,
+    QtWindow,
     Router,
     SourceColumn,
     SourceTableView,
@@ -157,6 +158,53 @@ def test_a_main_view_shown_in_another_s_window_replaces_its_parts(
     assert window.centralWidget() is not content  # deleted
     assert window.isAncestorOf(_widget(view.help))
     assert window.windowIcon().isNull()
+
+
+@define_view
+class _SizedMainView(MainView):
+    qt = QtWindow(size=(760, 600), minimum_size=(300, 200))
+
+
+def test_a_window_opens_at_its_app_s_size_and_the_user_can_make_it_smaller(qtbot: QtBot) -> None:
+    view = _SizedMainView()
+    view.render(RendererType.QT)
+    window = _widget(view)
+    qtbot.addWidget(window)
+    window.show()
+    assert (window.width(), window.height()) == (760, 600)
+
+    window.resize(400, 100)
+
+    assert (window.width(), window.height()) == (400, 200)
+
+
+def test_a_window_larger_than_the_screen_opens_within_it(
+    qtbot: QtBot, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(_SizedMainView, "qt", QtWindow(size=(20_000, 20_000)))
+    view = _SizedMainView()
+    view.render(RendererType.QT)
+    window = _widget(view)
+    qtbot.addWidget(window)
+
+    room = window.screen().availableGeometry()
+    assert window.width() == room.width()
+    assert window.minimumHeight() <= window.height() < room.height()  # its title bar shows too
+
+
+def test_a_reload_keeps_the_size_that_the_user_gave_to_the_window(qtbot: QtBot) -> None:
+    previous = _SizedMainView()
+    previous.render(RendererType.QT)
+    window = _widget(previous)
+    assert isinstance(window, QtMainWindow)
+    qtbot.addWidget(window)
+    window.resize(500, 400)
+    view = _SizedMainView()
+    view.renderer = QtMainRenderer(view, window)
+
+    view.render(RendererType.QT)
+
+    assert (window.width(), window.height()) == (500, 400)
 
 
 def test_main_renderer_builds_the_window_from_view_state(qtbot: QtBot) -> None:
