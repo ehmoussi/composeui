@@ -16,9 +16,16 @@ from qtpy.QtWidgets import (
 )
 from typing_extensions import Protocol, override
 
-from composeui.core.backend import date_hint, finish_edit, parse_decimal, take_typed
+from composeui.core.backend import (
+    date_hint,
+    finish_edit,
+    parse_decimal,
+    take_end,
+    take_number,
+    take_typed,
+    take_value,
+)
 from composeui.core.renderer import ViewLike
-from composeui.core.view import DateRangeInputMixin
 from composeui.qtcore.qtrenderer import QtWidgetRenderer
 from composeui.qtcore.qtslot import connect_slot
 from composeui.qtcore.widgets.qdatefield import QDateField, QDateRangeField
@@ -466,15 +473,7 @@ class QtFloatInputRenderer(QtLineRenderer[FloatInputViewLike, QDecimalEdit]):
         if text != self._rendered_object.text():
             return  # a callback of `text_edited` set the value, which the field shows
         self._is_edited = True
-        is_number = True
-        value = None
-        if text != "":
-            try:
-                value = parse_decimal(text)
-            except ValueError:  # such as "1e", maybe on the way to "1e5"
-                is_number = False
-        with self.taking_text():
-            take_typed(self._view, value, is_unread=not is_number)
+        take_number(self, self._view, text, parse_decimal)
 
     @override
     def _finish_editing(self) -> None:
@@ -780,11 +779,7 @@ class QtDateInputRenderer(QtLineRenderer[DateInputViewLike, QDateField]):
             take_typed(self._view, self._view.value, is_unread=is_unread)
 
     def _update_value(self, value: datetime.date | None) -> None:
-        before = self._view.value
-        with self.taking_text():
-            self._view.value = value
-        if self._view.value != before:  # else the field's converter took it back
-            self._view.value_changed.emit(self._view.value)
+        take_value(self, self._view, value, is_typed=True)
 
     def _finish_date(self) -> None:
         finish_edit(self._view)
@@ -898,18 +893,7 @@ class QtDateRangeInputRenderer(QtWidgetRenderer[DateRangeInputViewLike, QDateRan
         finish_edit(self._view)
 
     def _update_end(self, index: int, date: datetime.date | None) -> None:
-        view = self._view
-        before = view.value
-        # the field reports only a new date, so the range changes
-        value = DateRangeInputMixin.with_end(view.value, index, date)
-        other = 1 - index
-        has_followed = value[other] != before[other]
-        with self.taking_text():
-            if has_followed:
-                take_typed(view, value, part=other)  # it shows a date, whatever was typed there
-            else:
-                view.value = value
-        # the other field, if it followed; not the one typed in, whose text the user writes
-        if has_followed:
-            cast("QDateRangeField", self._rendered_object).fields[other].set_date(value[other])
-        view.value_changed.emit(view.value)
+        take_end(self, self._view, index, date, self._show_end)
+
+    def _show_end(self, index: int, date: datetime.date | None) -> None:
+        cast("QDateRangeField", self._rendered_object).fields[index].set_date(date)

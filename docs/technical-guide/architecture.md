@@ -210,6 +210,11 @@ A field that can refuse its value, such as a number or a date, needs two more ca
 gives the user's text with `take_typed` inside `taking_text()`, and calls `finish_edit` when the
 edit ends (`core/_views/base.py`). The view then shows or hides its message.
 
+What a renderer does with a user's change is the same on each backend. `core/_userchanges.py` holds
+these rules once, such as `take_value`, which sets the view's `value` in one of these blocks, then
+emits `value_changed` if the value changed. `ChoicesChanges` is a base class with the handlers of a
+choice of several values, for Qt and Textual. A backend's renderer keeps what its toolkit asks for.
+
 `call_on_main_thread(callback)` calls the callback directly by default. Each backend of this
 repo overrides it: Qt and Textual run the callback on their main thread, and the web runs it
 under the session's lock. See [A button click](#a-button-click).

@@ -140,6 +140,25 @@ class _Month(DateInputView):
     value: Optional[datetime.date] = attrs.field(default=_JUNE, converter=_first_of_month)
 
 
+def _not_the_first(
+    _view: object,
+    _attribute: object,
+    value: tuple[Optional[datetime.date], Optional[datetime.date]],
+) -> None:
+    if value[0] == _JUNE:
+        msg = "no trip leaves that day"
+        raise ValueError(msg)
+
+
+@define_view
+class _Trip(DateRangeInputView):
+    value: tuple[Optional[datetime.date], Optional[datetime.date]] = attrs.field(
+        default=(datetime.date(2026, 6, 13), None),
+        converter=lambda days: (days[0], days[1]),  # as the base's
+        validator=_not_the_first,
+    )
+
+
 def _doubled(value: Optional[int]) -> Optional[int]:
     return None if value is None else 2 * value
 
@@ -163,6 +182,7 @@ class _CheckedMainView(MainView):
     day: _Day = child(_Day, date_format="yyyy-MM-dd")
     month: _Month = child(_Month, date_format="yyyy-MM-dd")
     pairs: _Pairs = child(_Pairs)
+    trip: _Trip = child(_Trip, date_format="yyyy-MM-dd")
 
 
 @define_view
@@ -536,6 +556,10 @@ async def test_a_refused_text_replaced_by_a_good_one_or_by_the_app_leaves_no_rea
             view.reset_state()  # New: the view has the same value again
         assert driver.shown_text(view.size) == "80"
         await driver.leave(view.size)
+
+        await driver.type(view.trip, "2026-06-13")  # "2026-06-1", refused, is on its way
+        await driver.leave(view.trip)
+        assert driver.shown_text(view.trip) == "2026-06-13"
         assert "refused" not in caplog.text
 
 

@@ -31,7 +31,7 @@ that you change:
   never imports `core/view.py`. Else the imports make a cycle (`tests/test_code_rules.py`).
 - **A backend takes an internal name of the core from `core/backend.py`,** which holds those that
   the three use. `INTERNAL_NAMES_LEFT` lists the others, and refuses a new one
-  (`tests/test_code_rules.py`).
+  (`tests/test_code_rules.py`): add one only for a rule that two backends share.
 - **A base treats none of its families apart.** `core/_views/base.py` names no concrete view, and a
   backend's base (`qtrenderer.py`, `textualrenderer.py`, `webrenderer.py`) imports no module of
   `_renderers/` at run time (`tests/test_code_rules.py`). To treat one view or renderer apart, add a
@@ -69,6 +69,8 @@ that you change:
   ends, or `giving_back()` when the widget must show the new value. They raise a `GivenBackError`.
   The caller of the handler drops it: catch it only to finish the handler's own work.
 - **Emit the view's value, not the user's:** the field's converter may have changed it.
+- **Write what a user's change does once,** in `core/_userchanges.py`, when two backends do the same
+  with it. `take_value` sets and reports the value of most fields.
 
 ## Qt
 

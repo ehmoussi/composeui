@@ -3,16 +3,23 @@
 from __future__ import annotations
 
 from functools import partial
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, cast
 
 from textual.content import Content
 from typing_extensions import Protocol, override
 
 from composeui.core._views.base import is_unread
 from composeui.core._views.content import matches_text
-from composeui.core.backend import date_hint, finish_edit, parse_decimal, take_typed
+from composeui.core.backend import (
+    date_hint,
+    finish_edit,
+    parse_decimal,
+    take_end,
+    take_number,
+    take_typed,
+    take_value,
+)
 from composeui.core.renderer import ViewLike
-from composeui.core.view import DateRangeInputMixin
 from composeui.textualcore.textualrenderer import PIXELS_PER_ROW, TextualWidgetRenderer
 from composeui.textualcore.widgets.composedateinput import ComposeDateInput
 from composeui.textualcore.widgets.composeinput import ComposeInput
@@ -23,7 +30,6 @@ from composeui.textualcore.widgets.composetexteditor import ComposeTextEditorBox
 
 if TYPE_CHECKING:
     import datetime
-    from collections.abc import Callable
     from pathlib import Path
 
     from composeui.core.backend import Lexer, SignalNoArgs
@@ -331,24 +337,6 @@ def _refresh_unit(_view: ViewLike, rendered_object: ComposeInput, value: str) ->
     rendered_object.set_unit(value)
 
 
-def _take_number(
-    renderer: TextualWidgetRenderer[Any, ComposeInput],
-    view: FloatInputViewLike | IntInputViewLike,
-    text: str,
-    parse: Callable[[str], float],
-) -> None:
-    """Give `view` the number typed: none for an empty text, or one that `parse` can't read."""
-    value: float | None = None
-    is_number = True
-    if text != "":
-        try:
-            value = parse(text)
-        except ValueError:  # such as "-", maybe on the way to "-5"
-            is_number = False
-    with renderer.taking_text():
-        take_typed(view, value, is_unread=not is_number)
-
-
 class TextualFloatInputRenderer(TextualWidgetRenderer[FloatInputViewLike, ComposeInput]):
     _marks_invalid = True
 
@@ -395,7 +383,7 @@ class TextualFloatInputRenderer(TextualWidgetRenderer[FloatInputViewLike, Compos
         rendered_object.placeholder = value
 
     def _update_text(self, text: str) -> None:
-        _take_number(self, self._view, text, parse_decimal)
+        take_number(self, self._view, text, parse_decimal)
         self._view.text_changed.emit(text)
         self._view.text_edited.emit(text)
 
@@ -462,7 +450,7 @@ class TextualIntInputRenderer(TextualWidgetRenderer[IntInputViewLike, ComposeInp
         rendered_object.placeholder = value
 
     def _update_text(self, text: str) -> None:
-        _take_number(self, self._view, text, int)
+        take_number(self, self._view, text, int)
         self._view.text_changed.emit(text)
         self._view.text_edited.emit(text)
 
@@ -582,11 +570,7 @@ class TextualDateInputRenderer(TextualWidgetRenderer[DateInputViewLike, ComposeD
         finish_edit(self._view)
 
     def _update_value(self, value: datetime.date | None) -> None:
-        before = self._view.value
-        with self.taking_text():
-            self._view.value = value
-        if self._view.value != before:  # else the field's converter took it back
-            self._view.value_changed.emit(self._view.value)
+        take_value(self, self._view, value, is_typed=True)
 
     def _update_text(self, text: str) -> None:
         self._view.text_changed.emit(text)
@@ -721,19 +705,7 @@ class TextualDateRangeInputRenderer(
         finish_edit(self._view)
 
     def _update_end(self, index: int, date: datetime.date | None) -> None:
-        view = self._view
-        before = view.value
-        # the field reports only a new date, so the range changes
-        value = DateRangeInputMixin.with_end(view.value, index, date)
-        other = 1 - index
-        has_followed = value[other] != before[other]
-        with self.taking_text():
-            if has_followed:
-                take_typed(view, value, part=other)  # it shows a date, whatever was typed there
-            else:
-                view.value = value
-        # the other field, if it followed; not the one typed in, whose text the user writes
-        if has_followed:
-            fields = cast("ComposeDateRangeInput", self._rendered_object).fields
-            fields[other].set_date(value[other])
-        view.value_changed.emit(view.value)
+        take_end(self, self._view, index, date, self._show_end)
+
+    def _show_end(self, index: int, date: datetime.date | None) -> None:
+        cast("ComposeDateRangeInput", self._rendered_object).fields[index].set_date(date)

@@ -14,8 +14,10 @@ from qtpy.QtGui import QColor, QPalette, QPixmap
 from qtpy.QtWidgets import (
     QApplication,
     QCheckBox,
+    QComboBox,
     QMainWindow,
     QPushButton,
+    QRadioButton,
     QSlider,
     QStyle,
     QStyleFactory,
@@ -27,6 +29,13 @@ from composeui.core.registry import RendererType
 from composeui.core.theme import Theme
 from composeui.core.view import (
     ButtonVariant,
+    CheckBoxView,
+    ComboBoxView,
+    MainView,
+    RadioGroupView,
+    SliderView,
+    child,
+    define_view,
 )
 from composeui.qtcore.qtrenderer import QtWidgetRenderer
 from composeui.qtcore.widgets.qrangeslider import QRangeSlider
@@ -48,7 +57,7 @@ if TYPE_CHECKING:
     from composeui.qtcore.theme import AppTheme
 
 
-from tests.qtcore.support import _field_widget, _move_pressed, _press, _release
+from tests.qtcore.support import _field_widget, _move_pressed, _press, _release, _widget
 
 
 def test_a_slider_stops_on_its_steps_its_value_painted_beside_the_track(qtbot: QtBot) -> None:
@@ -524,3 +533,41 @@ def test_a_button_s_icon_alone_leaves_its_text_to_the_tooltip_and_the_screen_rea
     submit.tooltip = ""
     submit.icon = str(tmp_path / "missing.svg")  # no image to show alone
     assert (button.text(), button.toolTip()) == ("Submit", "")
+
+
+@define_view
+class _ChoicesMainView(MainView):
+    box: CheckBoxView = child(CheckBoxView, text="Insulated")
+    level: SliderView = child(SliderView)
+    edge: RadioGroupView[int] = child(RadioGroupView[int], values={"Sharp": 0, "Round": 1})
+    size: ComboBoxView[int] = child(ComboBoxView[int], values={"Small": 0, "Large": 1})
+
+
+@pytest.mark.parametrize("name", ["box", "level", "edge", "size"])
+def test_a_callback_that_raises_keeps_the_next_ones_from_hearing_of_the_change(
+    qtbot: QtBot, name: str
+) -> None:
+    def fail(_value: object) -> None:
+        msg = "the app's"
+        raise RuntimeError(msg)
+
+    view = _ChoicesMainView()
+    signal = view.box.toggled if name == "box" else getattr(view, name).value_changed
+    heard: list[object] = []
+    signal.connect(fail)
+    signal.connect(heard.append)
+    view.render(RendererType.QT)
+    widget = _widget(getattr(view, name))
+
+    with qtbot.capture_exceptions() as errors:
+        if isinstance(widget, QCheckBox):
+            widget.click()
+        elif isinstance(widget, QSlider):
+            widget.setValue(widget.maximum())
+        elif isinstance(widget, QComboBox):
+            widget.setCurrentIndex(1)
+        else:
+            widget.findChildren(QRadioButton)[1].click()
+
+    assert [str(error[1]) for error in errors] == ["the app's"]
+    assert heard == []

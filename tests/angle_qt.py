@@ -31,4 +31,4 @@ class QtAngle(QtWidgetRenderer[Union[AngleView, AngleRow], QDial]):
     def _update_value(self, value: int) -> None:
         with self.stop_refresh():
             self._view.value = value
-        self._view.value_changed.call_callbacks(self._view.value)
+        self._view.value_changed.emit(self._view.value)

@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING, Any, ClassVar
 from qtpy.QtWidgets import QCheckBox, QProgressBar, QPushButton
 from typing_extensions import Protocol, override
 
+from composeui.core.backend import take_checked, take_handles, take_value
 from composeui.core.renderer import ViewLike
 from composeui.core.view import (
     ButtonVariant,
@@ -122,11 +123,7 @@ class QtSliderRenderer(QtWidgetRenderer[SliderViewLike, QValueSlider]):
         rendered_object.update()  # the value painted, even if the handle didn't move
 
     def _update_value(self, value: float) -> None:
-        before = self._view.value
-        with self.stop_refresh():
-            self._view.value = value
-        if self._view.value != before:  # else the field's converter took it back
-            self._view.value_changed.call_callbacks(self._view.value)
+        take_value(self, self._view, value)
 
 
 class QtFloatSliderRenderer(QtSliderRenderer):
@@ -199,12 +196,7 @@ class QtRangeSliderRenderer(QtWidgetRenderer[RangeSliderViewLike, QRangeSlider])
         rendered_object.updateGeometry()  # the ends' slot follows the widest ends
 
     def _update_value(self, low: int, high: int) -> None:
-        view = self._view
-        # the slider reports only a move, so the range changes
-        value = self._range.moved(view.value, (low, high), view.minimum, view.maximum, view.step)
-        with self.stop_refresh():
-            view.value = value
-        view.value_changed.emit(view.value)
+        take_handles(self, self._view, (low, high), self._range)
 
 
 class QtFloatRangeSliderRenderer(QtRangeSliderRenderer):
@@ -252,10 +244,7 @@ class QtCheckBoxRenderer(QtWidgetRenderer[CheckBoxViewLike, QCheckBox]):
         rendered_object.setChecked(value)
 
     def _update_checked(self, is_checked: bool) -> None:
-        with self.stop_refresh():
-            self._view.is_checked = is_checked
-        if self._view.is_checked == is_checked:  # else the field's converter took it back
-            self._view.toggled.call_callbacks(is_checked)
+        take_checked(self, self._view, is_checked=is_checked)
 
 
 class QtSwitchRenderer(QtCheckBoxRenderer):

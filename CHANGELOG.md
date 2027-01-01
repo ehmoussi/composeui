@@ -229,6 +229,10 @@ here.
   read, and `form.is_valid` is `False`. Before, the form passed without a check of the app's. That
   check still comes first, so an app that has one changes nothing. A `ParsedInputView` outside a
   form shows as invalid, without a message.
+- On Qt, when a callback of a check box, a switch, a slider, a radio group or a drop-down list
+  raises an error, the callbacks connected after it no longer hear of the change, as on Textual
+  and the web. The error is still reported. The reactive methods that read what these callbacks
+  change run once, after the last one. Before, they ran at each change.
 - On the web, a `ChartView` whose `series` change follows them faster: the server sends only the
   points that change, not all of them. These are the points added at the end, those that a moving
   window adds, or the values that fill the gaps of a study's curve. With 4 lines of 3,000 points, a

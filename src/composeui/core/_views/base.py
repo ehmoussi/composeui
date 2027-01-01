@@ -171,6 +171,15 @@ class Orientation(enum.Enum):
     VERTICAL = enum.auto()
 
 
+def is_vertical(orientation: Orientation) -> bool:
+    """Tell whether `orientation` lays out the parts one above the other."""
+    if orientation is Orientation.HORIZONTAL:
+        return False
+    if orientation is Orientation.VERTICAL:
+        return True
+    assert_never(orientation)
+
+
 class PageWidth(enum.Enum):
     """How wide the content of a main view, a page or a dialog may grow on the web."""
 

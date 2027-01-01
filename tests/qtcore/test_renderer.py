@@ -13,7 +13,6 @@ from qtpy.QtGui import (
 )
 from qtpy.QtWidgets import (
     QApplication,
-    QCheckBox,
     QComboBox,
     QGroupBox,
     QLabel,
@@ -163,29 +162,27 @@ def test_a_window_s_widgets_run_the_callbacks_and_keep_none_of_its_views() -> No
     window.deleteLater()
 
 
-def test_a_callback_s_error_on_a_widget_s_signal_is_reported_and_the_next_ones_run(
+def test_a_callback_s_error_on_a_typed_text_is_reported_and_the_next_ones_run(
     qtbot: QtBot,
 ) -> None:
-    view = PipeMainView()
+    view = InputView()
     view.render(RendererType.QT)
-    insulated = view.pages.inputs.pipe_form.insulated
-    checkbox = _field_widget(insulated)
-    assert isinstance(checkbox, QCheckBox)
-    toggled: list[bool] = []
+    field = _widget(view)
+    heard: list[str] = []
 
     def fail() -> None:
-        msg = "No insulation"
+        msg = "No such pipe"
         raise ValueError(msg)
 
-    insulated.toggled.connect(fail)
-    insulated.toggled.connect(toggled.append)
+    view.text_edited.connect(fail)
+    view.text_edited.connect(heard.append)
 
     with qtbot.capture_exceptions() as exceptions:
-        checkbox.click()
+        qtbot.keyClicks(field, "a")
 
     # as when each callback was a slot of its own
-    assert [str(error) for _, error, _ in exceptions] == ["No insulation"]
-    assert toggled == [True]
+    assert [str(error) for _, error, _ in exceptions] == ["No such pipe"]
+    assert heard == ["a"]
 
 
 @pytest.mark.usefixtures("qtbot")

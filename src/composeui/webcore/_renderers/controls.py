@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING, Any, ClassVar, Final
 from markupsafe import Markup
 from typing_extensions import Protocol, override
 
-from composeui.core.backend import RANGE_DASH
+from composeui.core.backend import RANGE_DASH, take_checked, take_handles, take_value
 from composeui.core.renderer import ViewLike
 from composeui.core.view import (
     DRAG_REPORT_DELAY_MS,
@@ -89,12 +89,8 @@ class WebCheckBoxRenderer(WebRenderer[CheckBoxViewLike]):
         if event != "change":
             super().dispatch(event, form)
         is_checked = "checked" in form
-        if is_checked == self._view.is_checked:
-            return
-        with self.stop_refresh():
-            self._view.is_checked = is_checked
-        if self._view.is_checked == is_checked:  # else the field's converter took it back
-            self._view.toggled.emit(is_checked)
+        if is_checked != self._view.is_checked:
+            take_checked(self, self._view, is_checked=is_checked)
 
 
 class WebSwitchRenderer(WebCheckBoxRenderer):
@@ -361,13 +357,8 @@ class WebSliderRenderer(WebRenderer[SliderViewLike]):
         position = self._steps.position(posted, minimum, maximum, step)
         value = self._steps.value_at(position, minimum, step)
         # the page can post a value again, e.g. after a post that failed: emitted once
-        before = self._view.value
-        if value == before:
-            return
-        with self.stop_refresh():
-            self._view.value = value
-        if self._view.value != before:  # else the field's converter took it back
-            self._view.value_changed.emit(self._view.value)
+        if value != self._view.value:
+            take_value(self, self._view, value)
 
 
 class WebFloatSliderRenderer(WebSliderRenderer):
@@ -495,13 +486,7 @@ class WebRangeSliderRenderer(WebRenderer[RangeSliderViewLike]):
         view = self._view
         last = self._range.step_rules.last_position(view.minimum, view.maximum, view.step)
         low, high = (min(max(0, position), last) for position in positions)
-        value = self._range.moved(view.value, (low, high), view.minimum, view.maximum, view.step)
-        # each handle posts both positions, which the other's post can hold: emitted once
-        if value == view.value:
-            return
-        with self.stop_refresh():
-            view.value = value
-        view.value_changed.emit(view.value)
+        take_handles(self, view, (low, high), self._range)
 
 
 class WebFloatRangeSliderRenderer(WebRangeSliderRenderer):
