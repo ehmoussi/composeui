@@ -291,6 +291,8 @@ here.
   value again, the log has the error, and the app goes on. A text being typed stays until the user
   leaves the field or presses Enter. Before, Qt kept the refused value on the screen, Textual
   stopped the app, and the web answered with an HTTP error 500.
+- On the web, a link that downloads the study (`/_composeui/state`) shows a page with Save's message
+  when a field holds a value that a study can't. Before, it answered with an HTTP error 500.
 - A range slider or a date range whose field's `converter` changes what the user enters shows the
   value that the app has, as the other fields do. Before, Qt and Textual kept the user's on the
   screen. When the converter gives back the value from before, `value_changed` no longer emits.

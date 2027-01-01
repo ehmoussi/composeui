@@ -7,6 +7,7 @@ import re
 import sys
 import threading
 import time
+from html import unescape
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
 
@@ -23,6 +24,7 @@ from attrs import Factory
 from composeui.core._views.actions import SaveAsAction
 from composeui.core.application import WebSettings
 from composeui.core.registry import RendererType
+from composeui.core.study import UNSAVABLE_MESSAGE
 from composeui.core.view import (
     ActionView,
     ColorScheme,
@@ -858,6 +860,24 @@ def test_a_save_post_fires_its_action_then_downloads(
     assert len(triggered) == 1
     assert "attachment" in response.headers["content-disposition"]
     assert json.loads(response.text)["views"]["form"]["name"]["text"] == "Bob"
+
+
+def test_a_link_to_a_study_that_can_t_be_saved_shows_why_and_the_log_names_the_field(
+    main_view: HelloMainView, client: TestClient, caplog: pytest.LogCaptureFixture
+) -> None:
+    main_view.form.name.text = cast("Any", b"Ada")  # which no study holds
+
+    response = client.get("/_composeui/state")
+
+    assert response.status_code == 409
+    assert "content-disposition" not in response.headers  # a page, not a file
+    page = unescape(response.text)
+    assert "The study wasn't downloaded" in page
+    assert UNSAVABLE_MESSAGE in page
+    assert "Back to the app" in page
+    assert "form.name" not in page
+    assert "bytes" not in page
+    assert "form.name.text can't be saved: bytes isn't" in caplog.text
 
 
 @pytest.mark.parametrize("refusal", ["none", "not-save", "disabled", "hidden"])
