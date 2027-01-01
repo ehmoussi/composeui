@@ -268,14 +268,19 @@ class WebFilterBarRenderer(WebRenderer[TView]):
         self._focused_chip: int | None = None
 
     @staticmethod
-    def _table_part(markup: Markup, *, oob: bool) -> Markup:
-        """Wrap a part of the `<table>` swapped out of band in a `<template>` of its own.
+    def _table_part(part_id: str, markup: Markup, *, oob: bool) -> Markup:
+        """Wrap the part `part_id` of the `<table>` for a swap out of band.
 
         htmx parses an answer as a template's content. A `<tr>` or a `<tbody>` among the
         rest would switch the parser to a table's rules for what follows, mangling the
-        next fragments, e.g. another table swapped whole.
+        next fragments, e.g. another table swapped whole. htmx parses what an `<hx-partial>`
+        holds apart.
         """
-        return Html("<template>{}</template>").format(markup) if oob else markup
+        if not oob:
+            return markup
+        return Html('<hx-partial hx-target="#{}" hx-swap="outerHTML">{}</hx-partial>').format(
+            part_id, markup
+        )
 
     @property
     @abstractmethod
@@ -310,8 +315,6 @@ class WebFilterBarRenderer(WebRenderer[TView]):
         if len(self._filterable_columns()) == 0:
             # a hidden bar draws no count: htmx would find no element to swap it into
             parts.discard("count")
-        # the bar last: it may hold the element that sent the request, which htmx swaps
-        # nothing more from once it's gone
         renders: dict[str, Callable[..., Markup]] = {
             **self._own_parts(),
             "count": self._count_html,
@@ -1068,10 +1071,10 @@ class WebTableRenderer(WebFilterBarRenderer[TableViewLike]):
         )
         # in a frame that scrolls its rows: the headers stay over them
         pinned = _PINNED_HEAD if self._view.max_height is not None else ""
+        head_id = f"{self.widget_id}-head"
         return self._table_part(
-            Html('<thead id="{widget_id}-head"{pinned}{oob}>{rows}</thead>').format(
-                widget_id=self.widget_id, pinned=pinned, oob=self._oob(oob=oob), rows=rows
-            ),
+            head_id,
+            Html('<thead id="{}"{}>{}</thead>').format(head_id, pinned, rows),
             oob=oob,
         )
 
@@ -1124,7 +1127,9 @@ class WebTableRenderer(WebFilterBarRenderer[TableViewLike]):
         positions = {row: position for position, row in enumerate(self._view.shown_rows)}
         looks = self._looks()
         return Markup("").join(
-            self._table_part(self._row_html(row, positions[row], looks, oob=oob), oob=oob)
+            self._table_part(
+                f"{self.widget_id}-row-{row}", self._row_html(row, positions[row], looks), oob=oob
+            )
             for row in sorted(edited)
             # a row hidden or moved since brings the body, which draws it: kept safe if not
             if row in positions
@@ -1156,11 +1161,11 @@ class WebTableRenderer(WebFilterBarRenderer[TableViewLike]):
             rows = Html('<tr><td colspan="{}" class="text-center opacity-70">{}</td></tr>').format(
                 columns, no_match
             )
+        body_id = f"{self.widget_id}-body"
         return self._table_part(
-            Html(
-                '<tbody id="{widget_id}-body" data-version="{version}"{oob}>{rows}</tbody>'
-            ).format(
-                widget_id=self.widget_id, version=self._version, oob=self._oob(oob=oob), rows=rows
+            body_id,
+            Html('<tbody id="{}" data-version="{}">{}</tbody>').format(
+                body_id, self._version, rows
             ),
             oob=oob,
         )
@@ -1303,8 +1308,6 @@ class WebTableRenderer(WebFilterBarRenderer[TableViewLike]):
         index: int,
         position: int,
         looks: _BodyLooks,
-        *,
-        oob: bool = False,
     ) -> Markup:
         """Render a row, at `position` among those shown, as `looks` say its cells look.
 
@@ -1344,7 +1347,7 @@ class WebTableRenderer(WebFilterBarRenderer[TableViewLike]):
             """ hx-vals='{{"event": "select", "row": "{index}"}}'"""
             ' hx-swap="none"'
             # a double click, Enter, or a click then activates it (see `tables.js`)
-            ' data-activate="{index}"{on_click}{digest}{oob}>'
+            ' data-activate="{index}"{on_click}{digest}>'
             "{cells}</tr>"
         ).format(
             widget_id=self.widget_id,
@@ -1353,7 +1356,6 @@ class WebTableRenderer(WebFilterBarRenderer[TableViewLike]):
             digest=_CELLS_START + self._row_digest(index) + _CELLS_END
             if looks.editable
             else Markup(),
-            oob=self._oob(oob=oob),
             selected=selected,
             on_click=_click_marker(
                 click_action(
@@ -1437,7 +1439,7 @@ class WebTableRenderer(WebFilterBarRenderer[TableViewLike]):
             icon=_icon("chevron"),
         )
 
-    def _menu_cell_html(self, row: int, *, oob: bool = False) -> Markup:
+    def _menu_cell_html(self, row: int) -> Markup:
         """Render the cell of a row's "⋮" button, with its list for the menu's row only."""
         # the same for every row but its number: escaped once, rather than for each row
         key = (self._view.menu_text, self.is_enabled)
@@ -1445,7 +1447,7 @@ class WebTableRenderer(WebFilterBarRenderer[TableViewLike]):
             # the button's own id, so htmx gives it the focus back, and `tables.js` shows
             # its list again, when its cell or the body is swapped
             template = Html(
-                '<td id="{widget_id}-menu-cell-{{row}}" class="w-0 px-1"{{oob}}>'
+                '<td id="{widget_id}-menu-cell-{{row}}" class="w-0 px-1">'
                 "<div data-row-menu>"
                 '<button id="{widget_id}-menu-{{row}}" type="button"{{anchor}}'
                 ' class="btn btn-ghost btn-xs btn-square" aria-haspopup="menu"'
@@ -1462,7 +1464,6 @@ class WebTableRenderer(WebFilterBarRenderer[TableViewLike]):
         is_menu_row = row == self._view.menu_row
         return self._menu_cell_template[1].format(
             row=row,
-            oob=self._oob(oob=oob),
             # the list is placed by its button: one list at a time, one name per table
             anchor=Html(' style="anchor-name: --{}-menu"').format(self.widget_id)
             if is_menu_row
@@ -1519,13 +1520,13 @@ class WebTableRenderer(WebFilterBarRenderer[TableViewLike]):
         shown = set(self._view.shown_rows)
         before, row = self._menu_list_row, self._view.menu_row
         self._menu_list_row = row
-        cells = [
-            self._menu_cell_html(before, oob=oob)
-            if before is not None and before != row and before in shown
-            else Markup(),
-            self._menu_cell_html(row, oob=oob) if row is not None and row in shown else Markup(),
-        ]
-        return self._table_part(Markup("").join(cells), oob=oob)
+        return Markup("").join(
+            self._table_part(
+                f"{self.widget_id}-menu-cell-{menu_row}", self._menu_cell_html(menu_row), oob=oob
+            )
+            for menu_row in ((before, row) if before != row else (row,))
+            if menu_row is not None and menu_row in shown
+        )
 
     def _detail_html(self, row: int, detail: View | None, columns: int) -> Markup:
         """Render the row of an expanded row's detail, across the columns; "" for another row."""
@@ -2829,16 +2830,16 @@ class WebSourceTableRenderer(WebFilterBarRenderer[SourceTableViewLike]):
                 ),
                 after=self._filler_html(after, width),
             )
+        rows_id = f"{self.widget_id}-rows"
         return self._table_part(
+            rows_id,
             Html(
-                '<tbody id="{}-rows" data-version="{}" data-asked="{}" data-row-count="{}"{}>'
-                "{}</tbody>"
+                '<tbody id="{}" data-version="{}" data-asked="{}" data-row-count="{}">{}</tbody>'
             ).format(
-                self.widget_id,
+                rows_id,
                 self._version,
                 self._order_asked,
                 view.row_count,
-                Markup(' hx-swap-oob="true"') if oob else Markup(),
                 body,
             ),
             oob=oob,

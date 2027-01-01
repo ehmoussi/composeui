@@ -30,9 +30,10 @@ swaps that the scripts handle.
   under it. A weak `ETag` lets the browser keep its copy (304). A request of a range of bytes, or
   of a file outside the folder's own, goes to Starlette's `StaticFiles`, uncompressed.
 - **Classic scripts, no bundler.** Each script keeps its code in a closure, and shares only what the
-  others use, under `window.ComposeUI`: `dispatch`, `fetch`, `saveFile`, `onceReleased` and the name
-  of the `ANSWER_SHOWN` event from `page.js`, and the `sync` functions of `charts.js`, `maps.js`,
-  `meshes.js` and `widgets.js`, which they add once loaded. `page.js` calls them from its observer.
+  others use, under `window.ComposeUI`: `dispatch`, `fetch`, `saveFile`, `onceReleased` and the
+  names of the `ANSWER_SHOWN` and `BEFORE_PART` events from `page.js`, and the `sync` functions of
+  `charts.js`, `maps.js`, `meshes.js` and `widgets.js`, which they add once loaded. `page.js` calls
+  them from its observer.
 - **The library, then the script.** `page.js` loads uPlot, then `charts.js` (deck.gl, then
   `maps.js`; vtk.js, then `meshes.js`), one after the other. A failed load is forgotten, and asked
   again on a later change of the page, up to five times: never as the other file arrives. Once both
@@ -587,7 +588,8 @@ swaps that the scripts handle.
 - **Types without Node.** The scripts carry JSDoc types. `make js-check` checks them with
   TypeScript's compiler, a binary, in strict mode, with `noUncheckedIndexedAccess`: an element read
   from an array or a map may be missing (`js/tsconfig.json`). `js/composeui.d.ts` declares the
-  globals, the JSON of a chart and of a map, and the events of htmx; `make web-deps` downloads the
-  declarations of htmx and uPlot beside it. The bundles of deck.gl and vtk.js have none: their
-  classes are unchecked. A JSDoc cast, such as of `event.target`, is not checked: it says what the
-  page holds. The command also checks `docs/_static/images.js`, the script of the docs' images.
+  globals, the JSON of a chart and of a map, what `page.js` adds to a request of htmx, and the
+  page's own events; `make web-deps` downloads the declarations of htmx and uPlot beside it. The
+  bundles of deck.gl and vtk.js have none: their classes are unchecked. A JSDoc cast, such as of
+  `event.target`, is not checked: it says what the page holds. The command also checks
+  `docs/_static/images.js`, the script of the docs' images.

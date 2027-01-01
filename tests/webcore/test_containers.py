@@ -524,7 +524,8 @@ def test_a_list_view_swaps_only_the_items_its_records_changed(
 
     def add_last() -> None:
         kept = [pipe for pipe in view.pipes.items if pipe.name != "Feed"]
-        view.pipes.items = [*kept, Pipe(f"Branch {next(branches)}", 2)]
+        # two side by side: the page holds neither, so no fragment can name the first
+        view.pipes.items = [*kept, *(Pipe(f"Branch {next(branches)}", 2) for _ in range(2))]
 
     view.add.clicked.connect(add_last)
     for _ in range(2):
@@ -540,7 +541,13 @@ def test_a_list_view_swaps_only_the_items_its_records_changed(
             f"/_composeui/widget/{_widget_id(branch.delete.renderer)}", data={"event": "click"}
         ).text
     )
-    assert [pipe.name for pipe in view.pipes.items] == ["Main line", "Return", "Branch 2"]
+    assert [pipe.name for pipe in view.pipes.items] == [
+        "Main line",
+        "Return",
+        "Branch 2",
+        "Branch 3",
+        "Branch 4",
+    ]
 
     # reordered: the whole list swaps
     view.add.clicked.connect(lambda: setattr(view.pipes, "items", PIPES[::-1]))

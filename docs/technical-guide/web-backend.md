@@ -134,10 +134,10 @@ a form. `jobs_poll` runs no event: its response sends the changes that the threa
   `chartpoints.py` thins a chart's long lines and finds which of its points changed, and
   `rendertarget.py` holds a session's view tree and its lock (`RenderTarget`).
 - **No code in the markup.** The page's `Content-Security-Policy` (`headers.py`) runs script
-  files only, and htmx runs without `allowEval`: no inline handler, `hx-on`, `js:` value, or
-  trigger filter. A renderer marks its element (`data-post-event`, `data-close-dialog`, ...) or
-  triggers on a custom event (`enter-key`, `escape-key`, `activate`, `typed`), and the page's
-  scripts do the rest (see [The page's scripts](web-scripts.md)).
+  files only, and `page.js` gives htmx functions that run nothing (`NoCode`): no inline handler,
+  `hx-on`, `js:` value, or trigger filter. A renderer marks its element (`data-post-event`,
+  `data-close-dialog`, ...) or triggers on a custom event (`enter-key`, `escape-key`, `activate`,
+  `typed`), and the page's scripts do the rest (see [The page's scripts](web-scripts.md)).
 - **Compressed answers.** `_GZipMiddleware` compresses the answers, such as the pages, the
   fragments, and the surfaces and fields of the meshes, at gzip level 1. On a page of 8 charts of
   4,000 points, level 6 took 3.5 times as long, and level 1 sends 3% more bytes (20% at 1,000
@@ -183,57 +183,61 @@ a form. `jobs_poll` runs no event: its response sends the changes that the threa
   request's start would miss those changes.
   `test_a_page_shows_what_its_request_changed_whatever_the_route` follows the answer of each route
   that acts, as htmx does.
-- **A swap that settles at once.** htmx 2 inserts a fragment, then settles the swap 20 ms later by
-  default: only then does it bind the fragment's `hx-post` and give it its own `class` and
-  `style`. A click or a key in between was lost. `defaultSettleDelay` is 0 in `htmx-config`
-  (`page.py`), so the swap settles in the task that inserts the fragment, and no event of the
-  user's comes in between. The page's `MutationObserver` runs after that task, on a fragment
-  that is bound and has its own attributes. CSS can't animate a fragment from the old one's
-  classes to its own (see the second patch of htmx below). htmx focuses an `autofocus` button of
-  a dialog as the swap settles, before `page.js` opens the dialog. The browser then computes the
-  closed dialog's style, from which daisyUI would zoom its box in: the stylesheet opens the box
-  without a transition.
-- **htmx patched for many out-of-band swaps.** htmx 2, up to 2.0.11 at least, fires
-  `htmx:oobAfterSwap` after each out-of-band swap on every element that the answer swapped so
-  far: an answer of K fragments fires K²/2 events. An answer that changes 1,000 labels took
-  4.7 s in the browser, and a page whose labels changed 5 times a second fell to one update
-  every 3 s: each late answer carried more labels. `make web-deps` patches `htmx.min.js` so that
-  a swap fires the event only on the elements that it adds: the 1,000 labels take 0.15 s. The
-  patch changes the event. An element gets it once, with the details of its own swap. A swap
-  that adds no element, such as `innerHTML`, `beforeend` or `delete`, fires none: htmx fired it
-  on the elements swapped before, and on the element of the request. No script of the page
-  listens to it. A script that must know of each out-of-band swap listens to
-  `htmx:oobBeforeSwap`, which htmx fires once per swap. htmx 4 has no such event: drop the
-  patch with it.
-- **htmx patched to give a new element its own look at once.** To animate a swap, htmx 2 looks,
-  under the parent of the element swapped, for the element that each id of a fragment replaces. It
-  gives the new element the old one's `class`, `style`, `width` and `height`, and puts back its
-  own as the swap settles. Here a swap settles at once, so the animation never shows. But from the
-  second swap of a table, each of these searches read the table's rows: a click on a row of a
-  table of 10,000 rows took 6 s. A second patch of `make web-deps` removes the search, and the
-  click takes 2.3 s. The rest is the server's render, htmx binding each row, and the browser's
-  layout. An element then has its own look at `htmx:oobAfterSwap` and `htmx:afterSwap` already.
-  htmx 4 does no such search when `defaultSettleDelay` is 0: drop the patch with it, and keep the
-  setting.
-- **htmx patched to send each click at once.** htmx 2 sends one request at a time per element.
-  Unpatched, it held a click on a button until the answer to the button's click before. A click on a
-  table's row left meanwhile, and the button then acted on that later row. Of the clicks held, htmx
-  sent only the last, and none when an answer had replaced the button. A third patch of `make
-  web-deps` sends a post at once, whatever its element has under way, and the server handles the
-  posts in the order that they leave (see [Sessions on the web](web-sessions.md)). A `GET`, such as
-  a poll, keeps htmx's queue. So does an element with an `hx-sync`, its own or one of an element
-  around it: the searches of a tree and of a list of choices use `this:queue last`, as only their
-  last text counts. A table's search posts as a text field does (see [The page's
-  scripts](web-scripts.md#listeners-tables-and-types)). `this:queue last` is also on the file inputs
-  of Open and of a `PickFileAction`. The server takes a file once it is received: a small file,
-  chosen while a large one is on its way, would come first, and the large one would replace it. The
-  button of a file's field or cell takes no click while its file goes, also once another answer
-  draws it again.
-- **htmx patched to keep a text all selected.** After a swap, htmx 2 gives the focused field its
-  selection back, but not one that starts at the first character: it takes the 0 for no selection.
-  A user who selected a whole text just before an answer drew its field again then typed before the
-  text, not over it: "3" over "345" gave "3345". A fourth patch of `make web-deps` keeps this
-  selection too.
+- **A swap that settles at once.** htmx inserts a fragment, then settles the swap 1 ms later by
+  default: only then does it bind the fragment's `hx-post`. A click or a key in between is lost.
+  `defaultSettleDelay` is 0 in `htmx-config` (`page.py`), so the swap settles in the task that
+  inserts the fragment, and no event of the user's comes in between. The page's `MutationObserver`
+  runs after that task, on a fragment that is bound. With a delay of 0, htmx doesn't look for the
+  element that each new one replaces to animate the change, a search that costs much in a long
+  table. CSS can't animate a fragment from the old one's classes to its own. htmx focuses an
+  `autofocus` button of a dialog as the swap settles, before `page.js` opens the dialog. The browser
+  then computes the closed dialog's style, from which daisyUI would zoom its box in: the stylesheet
+  opens the box without a transition.
+- **The parts of an answer are swapped together.** htmx finds the place of every `hx-swap-oob`
+  fragment of an answer, then swaps them all in one task. It fires `htmx:before:swap` once per
+  answer. `page.js` then fires an event of its own for each fragment (`BEFORE_PART`), which its
+  other scripts listen to: a listener can change the fragment, or refuse it with `preventDefault`.
+  Once all are swapped, and before the `MutationObserver` runs, it fires `PARTS_SWAPPED`. A fragment
+  can't name an element that the same answer adds: htmx finds no place for it, and drops it without
+  a word. So a `ListView` sends the new items side by side in one fragment. htmx swaps the
+  `hx-swap-oob` fragments of an error too, which `page.js` refuses.
+- **The requests go through `XMLHttpRequest`.** htmx sends with `fetch`, and takes another
+  function in `ctx.fetch`. `page.js` gives one that sends with `XMLHttpRequest`: `fetch` doesn't
+  tell how much of a file has left, which the dialog of a long Open shows. The answer's order also
+  needs to know when each part of an answer comes. `page.js` gives htmx an answer in its turn only
+  (see [Sessions on the web](web-sessions.md)). Its `Response` has its text already, so htmx shows
+  it in the same task, and no click or other answer comes between. A `swap:` or `settle:` delay in
+  an `hx-swap`, a view transition or an `hx-confirm` would end that: use none.
+- **Each click leaves at once.** htmx sends one request at a time per element: it holds the second
+  of two clicks until the answer to the first, and drops the third. A click elsewhere, such as on a
+  table's row, would leave before the one held, which would then act on that later row. htmx keeps
+  the requests that wait on the element that sends, so `page.js` gives each post an element of its
+  own (`ctx.sourceElement`, in `htmx:config:request`). The server handles the posts in the order
+  that they leave (see [Sessions on the web](web-sessions.md)). A `GET`, such as a poll, keeps
+  htmx's queue. So does an element with an `hx-sync`: the searches of a tree and of a list of
+  choices use `this:queue last`, as only their last text counts. A table's search posts as a text
+  field does (see [The page's scripts](web-scripts.md#listeners-tables-and-types)).
+  `this:queue last` is also on the file inputs of Open and of a `PickFileAction`. The server takes a
+  file once it is received: a small file, chosen while a large one is on its way, would come first,
+  and the large one would replace it. The button of a file's field or cell takes no click while its
+  file goes, also once another answer draws it again.
+- **An element replaced before its answer.** A click on a table's row can draw the table again
+  before the answer to an earlier click on another row. htmx shows nothing of an answer whose target
+  left the page, its `hx-swap-oob` fragments included. For such an answer, `page.js` gives htmx the
+  page's `<body>` as the target. The element that asked for itself, such as the status bar, is found
+  by its id.
+- **Requests to the app's own server only.** htmx leaves this check to `fetch`, and `XMLHttpRequest`
+  has none: `page.js` refuses a request to another origin before it leaves.
+- **A post holds only what its element asks for.** htmx adds to a post every named field inside
+  its element. The Escape of a dialog, or the border of a splitter, would then send the texts typed
+  there, a password included. `page.js` keeps the element's own values (`hx-vals`, or those given to
+  `htmx.ajax`). A field, a button, a form and an element with an `hx-include` post as htmx does.
+- **A fixed element after `<body>`.** At each swap, htmx adds an element after `<body>`, then
+  removes it. `<body>` stops being the last child, then is again. Each time, Chromium computes the
+  style of every field of the page again, for the rules with a `:last-child`: 2,000 elements for a
+  click in a page of 160 rows, not 80. `page.js` puts an element there for good.
+- **No time limit.** htmx stops a request after 60 s by default. A large file or a slow callback can
+  take longer, and the server would still handle the post: `defaultTimeout` is 0.
 - **A click on a button drawn again.** A press of the mouse lasts about 0.1 s. When an answer
   replaces the button, the check box or the row pressed meanwhile, the browser sends no click.
   `page.js` then sends one to the element of the same id, if it is enabled and the mouse is still
@@ -364,18 +368,17 @@ a form. `jobs_poll` runs no event: its response sends the changes that the threa
 - **A part that scrolls under `max_height`.** A swap puts an element scrolled to its top in the
   place of the old one: a table of records whose frame the user scrolled would jump to its first
   row at a click on a row. So `page.js` reads the scroll of each `data-keep-scroll` element at
-  `htmx:oobBeforeSwap`, and sets it on the new element of the same id at `htmx:oobAfterSwap`,
+  `BEFORE_PART`, and sets it on the new element of the same id at `PARTS_SWAPPED`,
   if the attribute's value, a key, is the same. The page compares the keys, not the renderer:
   a renderer can render a part twice for one answer, once alone and once in its container, and
-  one session serves several tabs. Each fragment's swap empties what the last one read: a
-  deletion adds no element and fires no `oobAfterSwap`.
+  one session serves several tabs.
 - **A drop-down list swapped while open.** When the app updates a multi-combobox, the response
   replaces the entire control.
   Each box has an id made from its key, so htmx gives it the focus back. But the dropdown is
   open only while the focus is in it, and a closed one's boxes take no focus. So `page.js` keeps
   the new element open with `dropdown-open` until the swap settles: htmx gives the focus back
   before. The swapped element can also be a view around the dropdown, such as an expander whose
-  title changed. htmx fires `htmx:afterSettle` on the swapped element, not on those inside it. So
+  title changed. htmx fires `htmx:after:settle` on the swapped element, not on those inside it. So
   `page.js` takes `dropdown-open` off each dropdown that it kept open, the swapped element or one
   inside it.
 - **Ranges.** A range slider stacks two range inputs on one track, only their handles taking
@@ -394,7 +397,7 @@ a form. `jobs_poll` runs no event: its response sends the changes that the threa
 - **A large table's frame.** `WebSourceTableRenderer` draws a window of rows between two filler
   rows (`style` heights, which the policy allows) that give the scroll bar every row's height.
   `tables.js` posts the first row shown once the scroll stops outside the window. Only the
-  `<tbody>` comes back (in a `<template>`, as a table's parts), so the scroll position stays.
+  `<tbody>` comes back (in an `<hx-partial>`, as a table's parts), so the scroll position stays.
   Browsers cap an element's height: past `SOURCE_TABLE_SCROLLED_ROWS`, a filler's row height
   stands for more than one row. The page maps the scroll position through the fillers as drawn,
   and posts the row under the headers with its offset. The server sizes the filler above the
@@ -424,11 +427,9 @@ a form. `jobs_poll` runs no event: its response sends the changes that the threa
   tab sorted the table: the page then asks for the frame again.
 - **A table's parts.** A sort, a search, or a filter swaps only what it changes (the headers'
   row, the `<tbody>`, the count, the filter bar), never the search field being typed in. The
-  bar goes last in the response: it may hold the element that sent the request (the filter
-  editor's form), and htmx swaps no fragment after that one is gone. The `<tr>` and `<tbody>`
-  go each in a `<template>` of its own: bare, they switch htmx's parsing of the whole answer to
-  a table's rules, which mangles the fragments after them. An invalid filter value swaps only
-  its message, which `syncInvalidFields` marks the field by.
+  `<tr>` and `<tbody>` go each in an `<hx-partial>` of its own: bare, they switch htmx's parsing
+  of the whole answer to a table's rules, which mangles the fragments after them. An invalid
+  filter value swaps only its message, which `syncInvalidFields` marks the field by.
 - **A row's detail is a row of the body.** An expanded row of a `RecordTableView` is followed
   by a `<tr>` whose one cell spans the columns and holds the detail's fragment. A toggle swaps
   the `<tbody>`, details included: the detail's renderer is kept while its row is collapsed, as

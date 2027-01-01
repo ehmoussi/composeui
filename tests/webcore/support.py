@@ -212,9 +212,12 @@ def _element(markup: str, element_id: str) -> _Element:
 
 
 def _swapped(markup: str, element_id: str) -> _Element:
-    """Return the element, which must arrive as an htmx out-of-band swap."""
+    """Return the element, which must arrive as an htmx out-of-band swap, or as a partial one."""
     element = _element(markup, element_id)
-    assert element.attributes.get("hx-swap-oob") == "true"
+    assert (
+        element.attributes.get("hx-swap-oob") == "true"
+        or f'<hx-partial hx-target="#{element_id}" hx-swap="outerHTML"><' in markup
+    )
     return element
 
 

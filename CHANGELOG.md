@@ -276,6 +276,14 @@ here.
   point more on each shows after 23 ms, not 39 ms, and the answer takes 1 kB, not 120 kB. The app
   sets its `series` as before. The first value of a series with only gaps no longer draws the chart
   again when it has decimals.
+- On the web, the page uses htmx 4, which shows a large change sooner. In a table of 10,000 rows, a
+  click on a row shows after about 0.5 s, not 1 s. An app that only uses ComposeUI changes
+  nothing.
+- **Breaking:** The scripts and the HTML of a web renderer of your own must follow
+  [what htmx 4 changes](https://four.htmx.org/docs/#migrating-from-htmx-2x-to-4x). Its events have
+  other names, such as `htmx:after:process` for `htmx:load`, and an element no longer takes the
+  `hx-` attributes of the one around it. The page also changes what it reads (see
+  [Move a web renderer to htmx 4](https://ehmoussi.github.io/composeui/technical-guide/extending.html#move-a-web-renderer-to-htmx-4)).
 
 ### Fixed
 

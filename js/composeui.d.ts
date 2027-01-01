@@ -3,6 +3,27 @@
    and what they keep on elements. */
 import type htmxApi from "./htmx";
 
+/* what the page adds to a request of htmx (see `page.js`) */
+declare module "./htmx" {
+  interface HtmxRequestCtx {
+    /* the element that sent it, also once a swap took it away */
+    element: HTMLElement;
+    xhr: XMLHttpRequest;
+    fetch: (url: string, options: HtmxRequestOptions) => Promise<Response>;
+    /* the values of `hx-vals`, and those given to `htmx.ajax` */
+    vals?: Record<string, unknown>;
+    values?: Record<string, unknown>;
+    /* an answer too old to show */
+    isDropped?: boolean;
+    /* called once htmx is done with its answer */
+    onShown?: () => void;
+  }
+  interface HtmxSwapContext {
+    /* the request whose answer it is */
+    xhr?: XMLHttpRequest;
+  }
+}
+
 declare global {
   const htmx: typeof htmxApi;
   /* deck.gl's and vtk.js's bundles have no declarations: their classes, unchecked */
@@ -17,6 +38,8 @@ declare global {
     saveFile(blob: Blob, name: string): void;
     /* the event that a request gets once its answer shows, or once it failed */
     ANSWER_SHOWN: string;
+    /* the document's event for a part of an answer, before its swap, which it can refuse */
+    BEFORE_PART: "composeui:before-part";
     /* posts now, or once the key held down is released, in place of its last post */
     onceReleased(post: () => void): void;
     /* added by `charts.js`; `drawn`: each element drawn, or waiting for a width (null) */
@@ -52,31 +75,21 @@ declare global {
     composeuiCanceled?: boolean;
   }
 
-  /* the events of htmx that the scripts handle: their `detail`, in part */
-  interface HtmxRequestDetail {
-    elt: HTMLElement;
-    xhr: XMLHttpRequest;
-    requestConfig: { verb: string; path: string; parameters: Record<string, unknown> };
+  /* a part of an answer, which htmx swaps: `main` in place of the element that asked, `oob`
+     (`hx-swap-oob`) and `partial` (`<hx-partial>`) elsewhere */
+  interface HtmxSwapTask {
+    type: "main" | "oob" | "partial";
+    fragment: DocumentFragment;
     target: Element;
+    swapSpec: { style: string };
   }
   interface DocumentEventMap {
-    "htmx:configRequest": CustomEvent<{
-      elt: HTMLElement;
-      parameters: Record<string, unknown>;
-      headers: Record<string, string>;
-      triggeringEvent: Event;
+    /* `target`: the element that the fragment replaces; `xhr`: the request whose answer it is */
+    "composeui:before-part": CustomEvent<{
+      fragment: DocumentFragment;
+      target: Element;
+      xhr: XMLHttpRequest | null;
     }>;
-    "htmx:beforeRequest": CustomEvent<HtmxRequestDetail>;
-    "htmx:beforeSend": CustomEvent<HtmxRequestDetail>;
-    "htmx:afterRequest": CustomEvent<HtmxRequestDetail>;
-    "htmx:beforeOnLoad": CustomEvent<HtmxRequestDetail>;
-    "htmx:beforeSwap": CustomEvent<HtmxRequestDetail>;
-    /* `target`: the element that the fragment replaces */
-    "htmx:oobBeforeSwap": CustomEvent<{ fragment: Element; target: Element }>;
-    /* `content`: a fragment whose element isn't in the page */
-    "htmx:oobErrorNoTarget": CustomEvent<{ content: Element }>;
-    "htmx:afterSettle": CustomEvent<{ elt: HTMLElement }>;
-    "htmx:load": CustomEvent<{ elt: HTMLElement }>;
   }
 
   /* what turns the points of a chart that the page has into the next ones: the first rows

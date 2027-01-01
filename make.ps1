@@ -101,30 +101,19 @@ $EverystateSha256 = @{
 # imports: committed, so the package needs no download. Change a version and its SHA-256,
 # run `.\make.ps1 web-deps css`, and commit the files.
 $Static = 'src/composeui/webcore/static'
-$HtmxVersion = '2.0.10'
+$HtmxVersion = '4.0.2'
 $UplotVersion = '1.6.32'
 $CallyVersion = '0.9.2'
 $DeckglVersion = '9.2.6'
 $VtkjsVersion = '38.0.9'
 # vtk.js's file without its style block (see Invoke-WebDeps)
 $VtkjsStrippedSha256 = 'e264a02c45fbca3111214212fa1a0694d59b55bf0e937a5f7a2512f2e070a6ae'
-# htmx's file once patched (see Invoke-WebDeps)
-$HtmxPatchedSha256 = '19ada94524fd4a063464dc36943db49a2d3c54c03adea0b633dd48f68782f866'
-$HtmxOobSwapped = 'if(r.shouldSwap){Re(t);je(s,e,e,t,i);Te()}ie(i.elts,'
-$HtmxOobPatched = 'const l=i.elts,k=l.length;if(r.shouldSwap){Re(t);je(s,e,e,t,i);Te()}' +
-    'ie(i.elts.slice(i.elts===l?k:k-(l.indexOf(e)>=0?1:0)),'
-$HtmxLookGiven = 'function u(e,t,n,r){qe(e,n,r);'
-$HtmxLookPatched = 'function u(e,t,n,r){'
-$HtmxPostGiven = 'if(c.xhr){if(c.abortable)'
-$HtmxPostPatched = 'if(c.xhr&&!(!d&&t==="post")){if(c.abortable)'
-$HtmxSelectGiven = 'if(t.start&&f.setSelectionRange)'
-$HtmxSelectPatched = 'if(t.start!=null&&f.setSelectionRange)'
 $WebDeps = @(
     # the declarations of htmx and uPlot, for js-check, not in the package
     @{
-        Url    = "https://unpkg.com/htmx.org@$HtmxVersion/dist/htmx.esm.d.ts"
+        Url    = "https://unpkg.com/htmx.org@$HtmxVersion/dist/htmx.d.ts"
         Path   = 'js/htmx.d.ts'
-        Sha256 = 'bdd6a73baa16cc0e10e892e3d7a7ebe9119d1d6761c6c6b8b42a4f98b53a338a'
+        Sha256 = 'e7329086bb7fb273e6e631fb0272285a56bb1a7d6432eef38b5a4a6d06a19916'
     }
     @{
         Url    = "https://unpkg.com/uplot@$UplotVersion/dist/uPlot.d.ts"
@@ -153,8 +142,8 @@ $WebDeps = @(
     }
     @{
         Url    = "https://unpkg.com/htmx.org@$HtmxVersion/dist/htmx.min.js"
-        Path   = "$Static/htmx.dist.js"
-        Sha256 = '71ea67185bfa8c98c39d31717c6fce5d852370fcdfd129db4543774d3145c0de'
+        Path   = "$Static/htmx.min.js"
+        Sha256 = 'fd25ba3fe5e44768756f23862a6daa4f928192199a121e825e882e719bc8aabd'
     }
     @{
         Url    = "https://unpkg.com/uplot@$UplotVersion/dist/uPlot.iife.min.js"
@@ -464,19 +453,7 @@ function Invoke-Specs {
 # address, and its LICENSE goes beside it. vtk.js's file starts with a block (lines 1 to 5)
 # that adds a <style> element, the CSS of vtk.js's own widgets, which the page doesn't use and
 # whose policy refuses it (`style-src 'self'`, headers.py): removed, and the result checked
-# too, so a change of that block upstream fails here. htmx 2 fires `htmx:oobAfterSwap`, after
-# each out-of-band swap, on every element that the answer swapped so far: K²/2 events for K
-# fragments. The patch fires it on the elements that the swap adds, and the result is checked
-# too (see "Requests and updates" in the technical guide). To animate a swap, htmx also looks,
-# under the parent of the element swapped, for the one that each id of a fragment replaces, and
-# gives the new one its look until the swap settles. The page settles a swap at once
-# (`defaultSettleDelay`): nothing shows, and the search took 4 s for a table of 10,000 rows. The
-# second patch removes it. htmx sends one request at a time per element: a click waited for the
-# answer to the one before it, overtaken by a click elsewhere, and only the last one that waited
-# was sent. The third patch sends a post at once, unless its element, or one around it, has an
-# `hx-sync`: the server handles the page's posts in the order they leave (`order.py`). htmx gives
-# the focused field its selection back after a swap, but not one that starts at the first
-# character: a text all selected was no longer. The fourth patch does.
+# too, so a change of that block upstream fails here.
 function Invoke-WebDeps {
     foreach ($dependency in $WebDeps) {
         Save-Verified $dependency.Url $dependency.Path $dependency.Sha256
@@ -505,20 +482,6 @@ function Invoke-WebDeps {
         throw "The SHA-256 of vtk.js without its style block is not ${VtkjsStrippedSha256}"
     }
     Move-Item -Force $stripped "$Static/vtk.min.js"
-    $htmx = [IO.File]::ReadAllText("$PSScriptRoot/$Static/htmx.dist.js")
-    $patched = "$PSScriptRoot/$Static/htmx.min.js.tmp"
-    # UTF-8 without a BOM, as sed writes it
-    $htmx = $htmx.Replace($HtmxOobSwapped, $HtmxOobPatched)
-    $htmx = $htmx.Replace($HtmxLookGiven, $HtmxLookPatched)
-    $htmx = $htmx.Replace($HtmxPostGiven, $HtmxPostPatched)
-    [IO.File]::WriteAllText($patched, $htmx.Replace($HtmxSelectGiven, $HtmxSelectPatched),
-        (New-Object System.Text.UTF8Encoding $false))
-    Remove-Item "$Static/htmx.dist.js" -Force
-    if (-not (Test-Sha256 $patched $HtmxPatchedSha256)) {
-        Remove-Item $patched -Force
-        throw "The SHA-256 of htmx once patched is not ${HtmxPatchedSha256}"
-    }
-    Move-Item -Force $patched "$Static/htmx.min.js"
 }
 
 # git's hooks of .githooks/ in this clone: a commit's message and branch follow AGENTS.md
