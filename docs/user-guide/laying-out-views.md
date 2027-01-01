@@ -29,9 +29,11 @@ room they take. To split the window into pages, see
   `grid_cell(GridPosition(1, 0, column_span=2), TableView, headers=["Name"])`. A field that
   needs other metadata sets its cell itself: `metadata={GRID_POSITION: (1, 0)}`.
 
-| Row | Column | Grid |
-| --- | --- | --- |
-| ![Apply and Reset sit in one row](../images/widgets/HorizontalView-web.png) | ![A room name and its Inspect button sit in one column](../images/widgets/VerticalView-qt.png) | ![Room and capacity labels align with their input fields](../images/widgets/GridView-web.png) |
+| Layout | Web | Qt | Textual |
+| --- | --- | --- | --- |
+| Row | ![Apply and Reset sit in one row](../images/widgets/HorizontalView-web.png) | ![Apply and Reset sit in one row, on Qt](../images/widgets/HorizontalView-qt.png) | ![Apply and Reset sit in one row, in a terminal](../images/widgets/HorizontalView-textual.png) |
+| Column | ![A room name and its Inspect button sit in one column](../images/widgets/VerticalView-web.png) | ![A room name and its Inspect button sit in one column, on Qt](../images/widgets/VerticalView-qt.png) | ![A room name and its Inspect button sit in one column, in a terminal](../images/widgets/VerticalView-textual.png) |
+| Grid | ![Room and capacity labels align with their input fields](../images/widgets/GridView-web.png) | ![Room and capacity labels align with their input fields, on Qt](../images/widgets/GridView-qt.png) | ![Room and capacity labels align with their input fields, in a terminal](../images/widgets/GridView-textual.png) |
 
 For panes that the user resizes, see
 [Resizable panes](../widgets/tabs-and-panes.md#resizable-panes).

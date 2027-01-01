@@ -60,7 +60,9 @@ class VariablesMainView(cui.MainView):
     )
 ```
 
-![The table shows editable check boxes and choices inside its cells](../images/guide/table-cell-widgets-web.png)
+| Web | Qt | Textual |
+| --- | --- | --- |
+| ![The table shows editable check boxes and choices inside its cells](../images/guide/table-cell-widgets-web.png) | ![The table shows editable check boxes and choices inside its cells, on Qt](../images/guide/table-cell-widgets-qt.png) | ![The table shows editable check boxes and choices inside its cells, in a terminal](../images/guide/table-cell-widgets-textual.png) |
 
 On a `TableView`, `cell_widgets` maps each column's index to its `CellWidget`. To give each
 row its own, see [A widget per row](#a-widget-per-row).
@@ -222,7 +224,9 @@ class StudyFilesMainView(cui.MainView):
     )
 ```
 
-![The Mesh input file and Results output folder share one path column](../images/guide/paths-by-kind-web.png)
+| Web | Qt | Textual |
+| --- | --- | --- |
+| ![The Mesh input file and Results output folder share one path column](../images/guide/paths-by-kind-web.png) | ![The Mesh input file and Results output folder share one path column, on Qt](../images/guide/paths-by-kind-qt.png) | ![The Mesh input file and Results output folder share one path column, in a terminal](../images/guide/paths-by-kind-textual.png) |
 
 - **The row's kind picks the widget.** The "Input file" row's "…" button picks a file, and
   the "Output folder" row's a folder. When the user changes the kind, the path cell's
@@ -277,7 +281,9 @@ class StudyInputsMainView(cui.MainView):
         self.inputs.show_inputs([["Mesh", "mesh.med"], ["Mesh", "materials"]], folders=(1,))
 ```
 
-![The two Mesh rows show mesh.med and the materials folder in their Path cells](../images/guide/widget-per-row-web.png)
+| Web | Qt | Textual |
+| --- | --- | --- |
+| ![The two Mesh rows show mesh.med and the materials folder in their Path cells](../images/guide/widget-per-row-web.png) | ![The two Mesh rows show mesh.med and the materials folder in their Path cells, on Qt](../images/guide/widget-per-row-qt.png) | ![The two Mesh rows show mesh.med and the materials folder in their Path cells, in a terminal](../images/guide/widget-per-row-textual.png) |
 
 - **Every backend uses it.** Qt, Textual, and the web draw each cell with the widget that
   `cell_widget` gives, and its "…" button picks a path of that kind. On the web, the list of the

@@ -284,7 +284,9 @@ A field holds values on the points, on the cells, or on the corners of each cell
 such as a temperature, a displacement or a stress. The view colors the mesh by one field, through a
 [color scale](color-scales.md), and shows the scale's legend under the mesh.
 
-![The beam is colored by the DZ component of its displacement](../images/guide/mesh-field-web.png)
+| Web | Qt |
+| --- | --- |
+| ![The beam is colored by the DZ component of its displacement](../images/guide/mesh-field-web.png) | ![The beam is colored by the DZ component of its displacement, on Qt](../images/guide/mesh-field-qt.png) |
 
 ```python
 import numpy as np
@@ -379,7 +381,9 @@ that share a point give it two values there: a MED file's ELNO field holds them.
 the points would keep one value per point, a mean that hides the jump between the cells and
 lowers a peak. A field on `FieldLocation.CORNERS` keeps a value per corner of each cell.
 
-![A beam colored by its bending stress at its cells' corners: it changes over each cell's height and steps from one cell to the next](../images/guide/mesh-corner-field-web.png)
+| Web | Qt |
+| --- | --- |
+| ![Two cells colored by the stress at their corners: it changes across each cell and jumps at the side that they share](../images/guide/mesh-corner-field-web.png) | ![Two cells colored by the stress at their corners: it changes across each cell and jumps at the side that they share, on Qt](../images/guide/mesh-corner-field-qt.png) |
 
 ```python
 import numpy as np
@@ -486,7 +490,9 @@ The view can draw the mesh deformed by a field on its points, such as the displa
 solver computes. A displacement is often small beside the mesh: a scale magnifies it, so that
 the deformed shape shows.
 
-![A cantilever beam bent down by 30 times its displacement, in a rainbow by it, with the legend, and the edges of the straight beam in grey](../images/guide/mesh-deformation-web.png)
+| Web | Qt |
+| --- | --- |
+| ![A cantilever beam bent down by 30 times its displacement, in a rainbow by it, with the legend, and the edges of the straight beam in grey](../images/guide/mesh-deformation-web.png) | ![A cantilever beam bent down by 30 times its displacement, in a rainbow by it, with the legend, and the edges of the straight beam in grey, on Qt](../images/guide/mesh-deformation-qt.png) |
 
 ```python
 import numpy as np
@@ -617,7 +623,7 @@ the other built-in text. A disabled view disables its button too.
 
 | Web | Qt |
 | --- | --- |
-| ![The browser draws the same beam with its edges](../images/widgets/MeshView-web.png) | ![The beam surface and its edges appear in a Qt mesh view](../images/widgets/MeshView-qt.png) |
+| ![A floor colored by a distance, with the edges of its cells, in the browser](../images/widgets/MeshView-web.png) | ![The same floor and its edges, on Qt](../images/widgets/MeshView-qt.png) |
 
 To show a table of the groups instead on a backend without meshes, see
 [Adapt the views to the backend](../user-guide/running-the-app.md#adapt-the-views-to-the-backend).

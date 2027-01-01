@@ -10,7 +10,9 @@ The user cannot edit it. On every backend, each line break (`\n`) in the text st
 and a line too long for the page wraps to the next line. A word longer than a line, such as a
 path, breaks where the line ends.
 
-![The read-only label says No pipe yet](../images/guide/label-web.png)
+| Web | Qt | Textual |
+| --- | --- | --- |
+| ![The read-only label says No pipe yet](../images/guide/label-web.png) | ![The read-only label says No pipe yet, on Qt](../images/guide/label-qt.png) | ![The read-only label says No pipe yet, in a terminal](../images/guide/label-textual.png) |
 
 ```python
 import composeui as cui
@@ -115,7 +117,9 @@ or collapse the section (`toggled`). Whether it's expanded is layout: a study do
 and New and Open leave it as it is. A session keeps it (see
 [What a session keeps](../user-guide/saving-and-loading-state.md#what-a-session-keeps)).
 
-![The expanded Room details section reveals a sentence about the windows](../images/widgets/ExpanderView-web.png)
+| Web | Qt | Textual |
+| --- | --- | --- |
+| ![The expanded Room details section reveals a sentence about the windows](../images/widgets/ExpanderView-web.png) | ![The expanded Room details section reveals a sentence about the windows, on Qt](../images/widgets/ExpanderView-qt.png) | ![The expanded Room details section reveals a sentence about the windows, in a terminal](../images/widgets/ExpanderView-textual.png) |
 
 Qt shows a header button with an arrow, Textual a `Collapsible`, and the web a `<details>`
 element.

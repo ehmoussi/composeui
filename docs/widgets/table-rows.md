@@ -75,7 +75,9 @@ class OrdersMainView(cui.MainView):
         ]
 ```
 
-![The expanded row contains a framed Order 101 items table with Pump and Sensor](../images/guide/table-details-web.png)
+| Web | Qt | Textual |
+| --- | --- | --- |
+| ![The expanded row contains a framed Order 101 items table with Pump and Sensor](../images/guide/table-details-web.png) | ![The expanded row contains a framed Order 101 items table with Pump and Sensor, on Qt](../images/guide/table-details-qt.png) | ![The Order 101 items table shows under the table of the orders, titled 101 Martin, in a terminal](../images/guide/table-details-textual.png) |
 
 - **Which rows expand.** `has_detail` says which records have a detail: all of them by
   default. A row with a detail starts with an arrow. A click on the arrow expands or collapses

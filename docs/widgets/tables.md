@@ -73,7 +73,7 @@ class RunsMainView(cui.MainView):
 
 | Web | Qt | Textual |
 | --- | --- | --- |
-| ![The browser shows the same runs and radii](../images/guide/table-records-web.png) | ![Run names and radii appear in two table columns](../images/guide/table-records-qt.png) | ![The terminal shows the Run and Radius columns](../images/guide/table-records-textual.png) |
+| ![Run names and radii appear in two table columns, in the browser](../images/guide/table-records-web.png) | ![The same runs and radii on Qt](../images/guide/table-records-qt.png) | ![The terminal shows the Run and Radius columns](../images/guide/table-records-textual.png) |
 
 - **Update.** Set `records` to update the table (`table.records = model.study.runs.above(0.1)`).
   A record changed in place, such as `table.records[0].name = "B"`, does not reach the table:
@@ -144,7 +144,9 @@ Mark a column that the user sorts and filters:
 `Column("radius", T("Radius"), sortable=True, filterable=True)`. On a `TableView`,
 `sortable_columns` and `filterable_columns` list these columns.
 
-![The active Radius filter keeps the values from 18 to 24](../images/guide/table-filters-web.png)
+| Web | Qt | Textual |
+| --- | --- | --- |
+| ![The active Radius filter keeps the values from 18 to 24](../images/guide/table-filters-web.png) | ![The active Radius filter keeps the values from 18 to 24, on Qt](../images/guide/table-filters-qt.png) | ![The active Radius filter keeps the values from 18 to 24, in a terminal](../images/guide/table-filters-textual.png) |
 
 A click on a sortable header sorts by its column: ascending, then descending, then back in
 the app's order.
@@ -259,7 +261,9 @@ table.cell_styles = {
 }
 ```
 
-![A shared header spans two columns and colors distinguish the cell states](../images/guide/table-header-styles-web.png)
+| Web | Qt | Textual |
+| --- | --- | --- |
+| ![A shared header spans two columns and colors distinguish the cell states](../images/guide/table-header-styles-web.png) | ![A shared header spans two columns and colors distinguish the cell states, on Qt](../images/guide/table-header-styles-qt.png) | ![A shared header spans two columns and colors distinguish the cell states, in a terminal](../images/guide/table-header-styles-textual.png) |
 
 - **`background`** is a color as `#rrggbb`, the same in every theme. The text on it is black
   or white, whichever reads better (`CellStyle.text_color`).
@@ -344,7 +348,9 @@ runs.cell_styles = {
 }
 ```
 
-![Mesh shows its start time and Load shows its queue position](../images/guide/table-job-states-web.png)
+| Web | Qt | Textual |
+| --- | --- | --- |
+| ![Mesh shows its start time and Load shows its queue position](../images/guide/table-job-states-web.png) | ![Mesh shows its start time and Load shows its queue position, on Qt](../images/guide/table-job-states-qt.png) | ![Mesh shows its start time and Load shows its queue position, in a terminal](../images/guide/table-job-states-textual.png) |
 
 The badges are optional. Each one shows the cell's text in a pill of its tone's color. The
 web puts the mark inside the pill, and Qt and Textual put it before the pill.

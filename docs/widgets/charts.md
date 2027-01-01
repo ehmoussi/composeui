@@ -59,7 +59,9 @@ with the options of that kind only:
 Code that draws each kind in its own way uses `isinstance`, so that mypy knows the options of
 each series. A series' `kind` (a `ChartKind`) also names its kind.
 
-![Grouped Shop and Online bars appear with a Target line](../images/guide/grouped-bars-web.png)
+| Web | Qt | Textual |
+| --- | --- | --- |
+| ![Grouped Shop and Online bars appear with a Target line](../images/guide/grouped-bars-web.png) | ![Grouped Shop and Online bars appear with a Target line, on Qt](../images/guide/grouped-bars-qt.png) | ![Grouped Shop and Online bars appear with a Target line, in a terminal](../images/guide/grouped-bars-textual.png) |
 
 A chart can mix the kinds. The chart draws the bars and the bins first, then the lines and the
 dots over them.
@@ -114,7 +116,9 @@ energy = cui.ChartView(
 )
 ```
 
-![Heating and Cooling stack above zero and Solar extends below it](../images/guide/stacked-bars-web.png)
+| Web | Qt | Textual |
+| --- | --- | --- |
+| ![Heating and Cooling stack above zero and Solar extends below it](../images/guide/stacked-bars-web.png) | ![Heating and Cooling stack above zero and Solar extends below it, on Qt](../images/guide/stacked-bars-qt.png) | ![Heating and Cooling stack above zero and Solar extends below it, in a terminal](../images/guide/stacked-bars-textual.png) |
 
 - **Each side of 0.** A value over 0 stacks up on the values over 0 before it, and a value
   under 0 stacks down. A gap adds nothing.
@@ -162,7 +166,9 @@ languages = cui.ChartView(
 )
 ```
 
-![Developer counts by language use horizontal bars and a target line](../images/guide/horizontal-bars-web.png)
+| Web | Qt | Textual |
+| --- | --- | --- |
+| ![Developer counts by language use horizontal bars and a target line](../images/guide/horizontal-bars-web.png) | ![Developer counts by language use horizontal bars and a target line, on Qt](../images/guide/horizontal-bars-qt.png) | ![Developer counts by language use horizontal bars and a target line, in a terminal](../images/guide/horizontal-bars-textual.png) |
 
 - **The same axes.** `x` and `y` keep their meaning: only where the chart draws them changes.
   Set `horizontal` back to `False`, and the same series stand again.
@@ -191,7 +197,9 @@ A histogram shows how values spread, for example the durations of trips.
 next, on an x axis of numbers or of dates. Give at least two finite edges in increasing order,
 and one height for each bin: one fewer than the edges. The bins can have different widths.
 
-![Trip durations are grouped into intervals measured in minutes](../images/guide/histogram-web.png)
+| Web | Qt | Textual |
+| --- | --- | --- |
+| ![Trip durations are grouped into intervals measured in minutes](../images/guide/histogram-web.png) | ![Trip durations are grouped into intervals measured in minutes, on Qt](../images/guide/histogram-qt.png) | ![Trip durations are grouped into intervals measured in minutes, in a terminal](../images/guide/histogram-textual.png) |
 
 ```python
 import composeui as cui
@@ -280,9 +288,7 @@ its own: a hairline around its title, plot and legend. These are the exceptions:
   as a dot. With `fill`, the line draws a step area. When the user hovers over the series, the
   chart shows the value held at the cursor.
   The chart of [`src/examples/gallery.py`](../../src/examples/gallery.py) draws its "Heating" line
-  this way.
-
-![A chart of room temperatures, its Heating line in steps](../images/widgets/ChartView-web.png)
+  this way: see the screenshots under [What each backend draws](#what-each-backend-draws).
 
 `height` sets the height of the chart on screen, in pixels, for example to keep the proportions of a
 shape. A terminal row is about 16 pixels. `None`, the default, leaves the height to the backend. On
@@ -323,7 +329,7 @@ much room in the page. To send fewer points, give fewer, for example one in thre
 
 | Web | Qt | Textual |
 | --- | --- | --- |
-| ![The same temperatures are plotted on a browser grid](../images/widgets/ChartView-web.png) | ![The chart draws a line through the measured temperatures](../images/widgets/ChartView-qt.png) | ![The same temperatures are plotted in a terminal](../images/widgets/ChartView-textual.png) |
+| ![A chart of room temperatures, its Heating line in steps, in the browser](../images/widgets/ChartView-web.png) | ![The same chart on Qt](../images/widgets/ChartView-qt.png) | ![The same chart in a terminal](../images/widgets/ChartView-textual.png) |
 
 A new `series` list keeps the user's zoom, and the series that the user hid (see
 [Hide series](chart-interactions.md#hide-series)). On the web, when only the points change, for

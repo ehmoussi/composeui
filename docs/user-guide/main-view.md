@@ -112,7 +112,9 @@ import composeui as cui
 main_view.notify("Can't save to study.pipe: the disk is full.", cui.LogType.ERROR)
 ```
 
-![An error notification says the disk is full](../images/guide/notification-web.png)
+| Web | Qt | Textual |
+| --- | --- | --- |
+| ![An error notification says the disk is full](../images/guide/notification-web.png) | ![An error notification says the disk is full, on Qt](../images/guide/notification-qt.png) | ![An error notification says the disk is full, in a terminal](../images/guide/notification-textual.png) |
 
 - **A warning or an error stays** until the user closes it, the next message replaces it, or
   the app calls `main_view.clear_notification()`.

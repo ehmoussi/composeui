@@ -5,7 +5,9 @@ never reads all the rows. It reads only the rows that it shows, a window at a ti
 `TableView` keeps every row as text. It suits a table of up to about 1,000 rows, and a table whose
 cells the user edits. [Choose a table](tables.md#choose-a-table) compares the two.
 
-![The source table shows sensor readings formatted to two decimal places](../images/guide/source-readings-web.png)
+| Web | Qt | Textual |
+| --- | --- | --- |
+| ![The source table shows sensor readings formatted to two decimal places](../images/guide/source-readings-web.png) | ![The source table shows sensor readings formatted to two decimal places, on Qt](../images/guide/source-readings-qt.png) | ![The source table shows sensor readings formatted to two decimal places, in a terminal](../images/guide/source-readings-textual.png) |
 
 ```python
 import attrs

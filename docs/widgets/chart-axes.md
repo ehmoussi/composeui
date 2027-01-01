@@ -139,7 +139,9 @@ sales: cui.ChartView = cui.child(
 )
 ```
 
-![Units sold use the left axis and revenue uses the logarithmic right axis](../images/guide/dual-axis-web.png)
+| Web | Qt | Textual |
+| --- | --- | --- |
+| ![Units sold use the left axis and revenue uses the logarithmic right axis](../images/guide/dual-axis-web.png) | ![Units sold use the left axis and revenue uses the logarithmic right axis, on Qt](../images/guide/dual-axis-qt.png) | ![Units sold use the left axis and revenue uses the logarithmic right axis, in a terminal](../images/guide/dual-axis-textual.png) |
 
 - **Shown when used.** The chart shows the second axis only when a series or a horizontal
   reference line is on it. A vertical line stands at an x, so `on_y2` has no effect on it.
@@ -165,7 +167,9 @@ its legend beside the plot, because the legend can cover what either axis draws.
 - With `vertical=True`, a vertical line at an x, for example now. On a chart with
   categories, the x is the index of a category.
 
-![The heat sink study's chart marks the temperature limit with a dashed line across the curves](../images/heatsink_study-web.png)
+| Web | Qt | Textual |
+| --- | --- | --- |
+| ![The heat sink study's chart marks the temperature limit with a dashed line across the curves](../images/heatsink_study-web.png) | ![The heat sink study's chart marks the temperature limit with a dashed line across the curves, on Qt](../images/heatsink_study-qt.png) | ![The heat sink study's chart marks the temperature limit with a line across the curves, in a terminal](../images/heatsink_study-textual.png) |
 
 ```python
 import composeui as cui

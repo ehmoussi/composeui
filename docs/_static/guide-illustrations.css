@@ -9,3 +9,7 @@ table.guide-comparison {
     text-align: center;
     vertical-align: middle;
 }
+
+.guide-comparison-named th:first-child {
+    width: 6rem;
+}

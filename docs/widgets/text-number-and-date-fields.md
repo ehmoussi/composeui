@@ -9,7 +9,9 @@ in the app's own format, a date, or a number picked with a handle.
 A `TextAreaView` takes several lines of text, for example a comment. Its `text` holds the
 lines, separated by `"\n"`. In a form, use `FormTextAreaView`.
 
-![A labeled text area holds two lines about a room](../images/widgets/FormTextAreaView-web.png)
+| Web | Qt | Textual |
+| --- | --- | --- |
+| ![A labeled text area holds two lines about a room](../images/widgets/FormTextAreaView-web.png) | ![A labeled text area holds two lines about a room, on Qt](../images/widgets/FormTextAreaView-qt.png) | ![A labeled text area holds two lines about a room, in a terminal](../images/widgets/FormTextAreaView-textual.png) |
 
 - **Enter** starts a new line. The field emits `editing_finished` when it loses the focus after
   a change.
@@ -138,7 +140,9 @@ memory typed as "4 GB" or "4096 MB". The app gives two functions:
 - **`parse`** reads a text into a value. It raises `ValueError` for a text that it can't read.
 - **`format`** writes a value as text. `parse` must read that text back.
 
-![The input displays a numeric value with its GB unit](../images/guide/parsed-input-web.png)
+| Web | Qt | Textual |
+| --- | --- | --- |
+| ![The input displays a numeric value with its MB unit](../images/guide/parsed-input-web.png) | ![The input displays a numeric value with its MB unit, on Qt](../images/guide/parsed-input-qt.png) | ![The input displays a numeric value with its MB unit, in a terminal](../images/guide/parsed-input-textual.png) |
 
 ```python
 from __future__ import annotations
@@ -236,7 +240,9 @@ A `DateRangeInputView` takes a range of dates, for example the days of the trips
 side. It shows two date fields, each typed or picked as a [date input](#date-input)'s, named by
 `start_text` ("Start") and `end_text` ("End").
 
-![The first date is September 1, 2014, and the end date is empty](../images/guide/date-range-web.png)
+| Web | Qt | Textual |
+| --- | --- | --- |
+| ![The first date is September 1, 2014, and the end date is empty](../images/guide/date-range-web.png) | ![The first date is September 1, 2014, and the end date is empty, on Qt](../images/guide/date-range-qt.png) | ![The first date is September 1, 2014, and the end date is empty, in a terminal](../images/guide/date-range-textual.png) |
 
 ```python
 import datetime
@@ -321,7 +327,9 @@ of the saved range moves to its nearest limit
 A `FloatSliderView` is a slider for a decimal number, for example an opacity from 0 to 1. It has
 the same fields and signal as a `SliderView`, as `float` values.
 
-![The opacity slider shows 0.5](../images/guide/decimal-slider-web.png)
+| Web | Qt | Textual |
+| --- | --- | --- |
+| ![The opacity slider shows 0.5](../images/guide/decimal-slider-web.png) | ![The opacity slider shows 0.5, on Qt](../images/guide/decimal-slider-qt.png) | ![The opacity slider shows 0.5, in a terminal](../images/guide/decimal-slider-textual.png) |
 
 ```python
 import composeui as cui
@@ -341,9 +349,10 @@ to show. Its `value` is a pair, the low and the high end, from `minimum` to `max
 `step`. A `FloatRangeSliderView` does the same with decimal numbers, with the exact steps of a
 [decimal slider](#decimal-slider).
 
-| Whole number | Decimal |
-| --- | --- |
-| ![The range covers hour 8 to hour 18](../images/guide/integer-range-web.png) | ![The distance ranges from 2.5 to 12.0](../images/guide/decimal-range-web.png) |
+| Values | Web | Qt | Textual |
+| --- | --- | --- | --- |
+| Whole number | ![The range covers hour 8 to hour 18](../images/guide/integer-range-web.png) | ![The range covers hour 8 to hour 18, on Qt](../images/guide/integer-range-qt.png) | ![The range covers hour 8 to hour 18, in a terminal](../images/guide/integer-range-textual.png) |
+| Decimal | ![The distance ranges from 2.5 to 12.0](../images/guide/decimal-range-web.png) | ![The distance ranges from 2.5 to 12.0, on Qt](../images/guide/decimal-range-qt.png) | ![The distance ranges from 2.5 to 12.0, in a terminal](../images/guide/decimal-range-textual.png) |
 
 ```python
 import composeui as cui

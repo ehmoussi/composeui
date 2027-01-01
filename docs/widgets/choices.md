@@ -10,9 +10,10 @@ A `SwitchView` is a check box drawn as a switch: a track with a knob. Use it for
 that applies as soon as the user turns it on or off, such as live updates. Use a check box
 for an option that the app reads later, for example when the user submits a form.
 
-| Check box | Switch |
-| --- | --- |
-| ![A checked box labeled Live updates](../images/guide/checkbox-web.png) | ![The Live updates switch is on](../images/guide/switch-web.png) |
+| View | Web | Qt | Textual |
+| --- | --- | --- | --- |
+| Check box | ![A checked box labeled Live updates](../images/guide/checkbox-web.png) | ![A checked box labeled Live updates, on Qt](../images/guide/checkbox-qt.png) | ![A checked box labeled Live updates, in a terminal](../images/guide/checkbox-textual.png) |
+| Switch | ![The Live updates switch is on](../images/guide/switch-web.png) | ![The Live updates switch is on, in a Qt window](../images/guide/switch-qt.png) | ![The Live updates switch is on, in a terminal](../images/guide/switch-textual.png) |
 
 ```python
 import composeui as cui
@@ -49,7 +50,9 @@ With `has_search`, a `ComboBoxView` opens its list with a search field, for a lo
 `values`, such as the groups of a mesh. The list shows only the choices whose label holds the
 text of the search, in any case.
 
-![The Mesh group search for 0012 shows matching group names](../images/guide/searchable-choice-web.png)
+| Web | Qt | Textual |
+| --- | --- | --- |
+| ![The Mesh group search for 0012 shows matching group names](../images/guide/searchable-choice-web.png) | ![The Mesh group search for 0012 shows matching group names, on Qt](../images/guide/searchable-choice-qt.png) | ![The Mesh group search for 0012 shows matching group names, in a terminal](../images/guide/searchable-choice-textual.png) |
 
 ```python
 import composeui as cui
@@ -107,7 +110,9 @@ A `CheckListView` and a `MultiComboBoxView` pick several of their `values`, for 
 that a dashboard shows. A check list shows a check box per choice. A multi-combobox shows the
 same list in a drop-down list, for a long list or a narrow sidebar.
 
-![The Bases field shows Unter above the selected Morning, Noon, and Evening choices](../images/guide/multiple-choices-web.png)
+| Web | Qt | Textual |
+| --- | --- | --- |
+| ![The Bases field shows Unter above the selected Morning, Noon, and Evening choices](../images/guide/multiple-choices-web.png) | ![The Bases field shows Unter above the selected Morning, Noon, and Evening choices, on Qt](../images/guide/multiple-choices-qt.png) | ![The Bases field shows Unter above the selected Morning, Noon, and Evening choices, in a terminal](../images/guide/multiple-choices-textual.png) |
 
 ```python
 import composeui as cui

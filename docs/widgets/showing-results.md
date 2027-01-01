@@ -12,7 +12,9 @@ point: `delta` is the change, and `delta_text` says the point, for example "sinc
 yesterday". A rise shows green and a fall red, by default. To show a row of metrics, put
 them in a `HorizontalView`.
 
-![Completed tasks shows 42 with a change since yesterday](../images/guide/metric-web.png)
+| Web | Qt | Textual |
+| --- | --- | --- |
+| ![Completed tasks shows 42 with a change since yesterday](../images/guide/metric-web.png) | ![Completed tasks shows 42 with a change since yesterday, on Qt](../images/guide/metric-qt.png) | ![Completed tasks shows 42 with a change since yesterday, in a terminal](../images/guide/metric-textual.png) |
 
 Set `delta_format` to a Python number format, such as `".1f"` for one decimal place:
 
@@ -69,7 +71,9 @@ main_view.import_log.log_message = "The file has no column named radius."
 main_view.import_log.log_type = cui.LogType.WARNING
 ```
 
-![The warning says the file has no column named radius](../images/guide/log-message-web.png)
+| Web | Qt | Textual |
+| --- | --- | --- |
+| ![The warning says the file has no column named radius](../images/guide/log-message-web.png) | ![The warning says the file has no column named radius, on Qt](../images/guide/log-message-qt.png) | ![The warning says the file has no column named radius, in a terminal](../images/guide/log-message-textual.png) |
 
 The view hides while `log_message` is empty. An error shows in red and a warning in orange. A
 [check of a row](../user-guide/forms.md#check-a-form) writes the same two fields of the row, and the
@@ -105,7 +109,9 @@ A `MarkdownView` shows read-only Markdown `text`, for example a help page or the
 a report. Its links open in the browser. The view never reads raw HTML in the text as
 markup: it shows it as text.
 
-![A Markdown heading and two list items render as formatted text](../images/widgets/MarkdownView-web.png)
+| Web | Qt | Textual |
+| --- | --- | --- |
+| ![A Markdown heading and two list items render as formatted text](../images/widgets/MarkdownView-web.png) | ![A Markdown heading and two list items render as formatted text, on Qt](../images/widgets/MarkdownView-qt.png) | ![A Markdown heading and two list items render as formatted text, in a terminal](../images/widgets/MarkdownView-textual.png) |
 
 By default, the web and Textual show the whole text, and Qt gives the view the spare height of
 its column. Set `max_height`, in pixels, to keep a long text short, for example
@@ -146,7 +152,7 @@ class ReportMainView(cui.MainView):
 
 | Web | Qt | Textual without pixel graphics |
 | --- | --- | --- |
-| ![The browser shows the same Matplotlib curve](../images/guide/image-web.png) | ![Qt shows the Matplotlib curve for pressure over time](../images/guide/image-qt.png) | ![The terminal shows the description Pressure over time](../images/guide/image-textual.png) |
+| ![The browser shows a Matplotlib curve of the pressure over time](../images/guide/image-web.png) | ![Qt shows the same curve](../images/guide/image-qt.png) | ![The terminal shows the description Pressure over time](../images/guide/image-textual.png) |
 
 Set `image` again to show another image. `show_figure` draws the figure once: call it again after
 the figure changes. A file is read each time the image shows, so set `image` again after the file
@@ -188,7 +194,7 @@ new `shapes` list. Each backend draws the shapes itself, without an image.
 
 | Web | Qt | Textual |
 | --- | --- | --- |
-| ![The web draws the same beam and load](../images/guide/drawing-web.png) | ![A beam has a point load labeled F = 25 kN](../images/guide/drawing-qt.png) | ![Terminal characters draw the beam and its load](../images/guide/drawing-textual.png) |
+| ![A beam has a point load labeled F = 25 kN, in the browser](../images/guide/drawing-web.png) | ![The same beam and load on Qt](../images/guide/drawing-qt.png) | ![Terminal characters draw the beam and its load](../images/guide/drawing-textual.png) |
 
 ```python
 import composeui as cui

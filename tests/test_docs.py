@@ -702,6 +702,10 @@ def test_each_example_has_its_row_section_and_screenshots_in_the_examples_guide(
     assert alone == [], "put the screenshots side by side, in one table"
 
 
+#: in the order of a table's columns
+BACKENDS = ("web", "qt", "textual")
+
+
 @pytest.mark.parametrize("page", PAGES, ids=lambda page: page.relative_to(ROOT).as_posix())
 def test_each_table_shows_the_backends_in_one_order(page: Path) -> None:
     headers = re.findall(r"^(\|.+\|)\n\|[ :|-]+\|$", page.read_text(encoding="utf-8"), re.MULTILINE)
@@ -713,9 +717,35 @@ def test_each_table_shows_the_backends_in_one_order(page: Path) -> None:
             for cell in header.split("|")
             if (name := re.search(r"\b(?:[Ww]eb|Qt|Textual)\b", cell))
         ]
-        if backends != sorted(backends, key=["web", "qt", "textual"].index):
+        if backends != sorted(backends, key=BACKENDS.index):
             wrong.append(header)
     assert wrong == [], "the columns go in this order: the web, Qt, Textual"
+
+
+#: the images that a page shows for some backends only, as the text beside them is about these
+SHOWN_APART = {
+    "widgets/InputView",  # the column "On the web" of a table of views
+    "widgets/FormInputView",
+    "widgets/MainView",  # the icon in the web's header
+    "widgets/ThemeMenu",  # Textual has no such menu: its image is empty
+}
+
+
+@pytest.mark.parametrize("page", PAGES, ids=lambda page: page.relative_to(ROOT).as_posix())
+def test_each_screenshot_stands_beside_those_of_the_other_backends(page: Path) -> None:
+    alone = []
+    for line in page.read_text(encoding="utf-8").splitlines():
+        shown = re.findall(r"\]\(([^)\s]*images/([^)\s]+)-(web|qt|textual)\.png)\)", line)
+        for path, name, _backend in shown:
+            others = {
+                backend
+                for backend in BACKENDS
+                if (page.parent / path).with_name(f"{Path(name).name}-{backend}.png").is_file()
+            }
+            beside = [backend for _, other, backend in shown if other == name]
+            if name not in SHOWN_APART and [b for b in BACKENDS if b in others] != beside:
+                alone.append(path)
+    assert alone == [], "show the web's, Qt's and Textual's screenshots in one row, in this order"
 
 
 def test_the_examples_guide_lists_its_sections() -> None:

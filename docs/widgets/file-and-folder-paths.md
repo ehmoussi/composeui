@@ -9,9 +9,9 @@ A `FilePathInputView` takes the path of a file, for example a data file or a tem
 for the app to read. The user types the path, or picks the file with the "…" button beside
 the field.
 
-| Web | Qt |
-| --- | --- |
-| ![The Measurements field offers browsing and reloading](../images/guide/file-path-web.png) | ![The Measurements field has a browse button and a reload button](../images/guide/file-path-qt.png) |
+| Web | Qt | Textual |
+| --- | --- | --- |
+| ![The Measurements field offers browsing and reloading](../images/guide/file-path-web.png) | ![The Measurements field has a browse button and a reload button](../images/guide/file-path-qt.png) | ![The Measurements field offers browsing and reloading, in a terminal](../images/guide/file-path-textual.png) |
 
 ```python
 import composeui as cui
@@ -149,7 +149,9 @@ class MeshForm(cui.FormView):
     )
 ```
 
-![The Mesh field holds the relative path inputs/model.med](../images/guide/relative-path-web.png)
+| Web | Qt | Textual |
+| --- | --- | --- |
+| ![The Mesh field holds the relative path inputs/model.med](../images/guide/relative-path-web.png) | ![The Mesh field holds the relative path inputs/model.med, on Qt](../images/guide/relative-path-qt.png) | ![The Mesh field holds the relative path inputs/model.med, in a terminal](../images/guide/relative-path-textual.png) |
 
 - **`text` keeps the relative path.** `path` reads it from `base_folder`: "inputs/model.med"
   reads as `~/studies/beam/inputs/model.med`. An absolute path reads as it is.
@@ -201,7 +203,9 @@ gave, and `path` reads it through `normalize_text` too: return a path of the sys
 A `FolderPathInputView` takes the path of a folder, for example where the app writes its
 results. The user types the path, or picks the folder with the "…" button beside the field.
 
-![The Results folder field has an ellipsis button](../images/guide/folder-path-web.png)
+| Web | Qt | Textual |
+| --- | --- | --- |
+| ![The Results folder field has an ellipsis button](../images/guide/folder-path-web.png) | ![The Results folder field has an ellipsis button, on Qt](../images/guide/folder-path-qt.png) | ![The Results folder field has an ellipsis button, in a terminal](../images/guide/folder-path-textual.png) |
 
 ```python
 from pathlib import Path
@@ -246,7 +250,9 @@ A `SavePathInputView` takes the path of a file to save, for example a report tha
 writes. The file may not exist yet. The user types the path, or picks it with the "…"
 button beside the field.
 
-![The Report field has an ellipsis button for choosing a PDF path](../images/guide/save-path-web.png)
+| Web | Qt | Textual |
+| --- | --- | --- |
+| ![The Report field has an ellipsis button for choosing a PDF path](../images/guide/save-path-web.png) | ![The Report field has an ellipsis button for choosing a PDF path, on Qt](../images/guide/save-path-qt.png) | ![The Report field has an ellipsis button for choosing a PDF path, in a terminal](../images/guide/save-path-textual.png) |
 
 ```python
 from pathlib import Path

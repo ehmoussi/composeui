@@ -6,11 +6,13 @@ import argparse
 import io
 import random
 from functools import partial
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any, cast
 
 import guide_examples as guide
 from PIL import Image, ImageDraw
 from playwright.sync_api import sync_playwright
+from qtpy.QtCore import QPoint
+from qtpy.QtWidgets import QApplication, QComboBox, QLineEdit, QPushButton
 from screenshots import (
     BACKENDS,
     IMAGES,
@@ -20,10 +22,12 @@ from screenshots import (
     configure_offscreen,
     prepare_pickups,
     prepare_velib,
+    qt_screenshot,
     serve,
     setup_pickups,
     setup_velib,
 )
+from textual.containers import ScrollableContainer
 from widget_previews import (
     Preview,
     SampleForm,
@@ -33,6 +37,7 @@ from widget_previews import (
 )
 
 from composeui.core import view as views
+from composeui.qtcore.widgets.qmap import QMap
 from composeui.webcore.webapplication import WebApplication
 from examples import uberpickups, velib
 
@@ -41,6 +46,8 @@ if TYPE_CHECKING:
     from pathlib import Path
 
     from playwright.sync_api import FloatRect, Locator, Page
+    from qtpy.QtWidgets import QMainWindow, QWidget
+    from textual.pilot import Pilot
 
 
 @views.define_view
@@ -154,6 +161,43 @@ def _open_choices(page: Page) -> None:
     page.get_by_role("searchbox", name="Search").fill("0012")
     page.get_by_role("option", name="GROUP_00012", exact=True).wait_for()
     page.get_by_role("option", name="GROUP_00001", exact=True).wait_for(state="hidden")
+
+
+def _open_menu(window: QMainWindow) -> None:
+    menus = [button.menu() for button in window.findChildren(QPushButton)]
+    menu = next(menu for menu in menus if menu is not None)
+    menu.popup(window.mapToGlobal(QPoint(10, 40)))
+
+
+def _search_group(window: QMainWindow) -> None:
+    choices = cast("QComboBox", window.findChild(QComboBox))
+    choices.showPopup()
+    popup = cast("QWidget", QApplication.activePopupWidget())
+    search = cast("QLineEdit", popup.findChild(QLineEdit))
+    search.setText("0012")
+    search.textEdited.emit("0012")
+
+
+async def _press_first(pilot: Pilot[Any]) -> None:
+    """Press the first control of the page."""
+    shown = [
+        widget
+        for widget in pilot.app.screen.query("*")
+        # not the hidden button of the notifications, nor a container, which takes the focus too
+        if widget.focusable and widget.region and not isinstance(widget, ScrollableContainer)
+    ]
+    shown[0].focus()
+    await pilot.press("enter")
+
+
+async def _search_in_terminal(pilot: Pilot[Any]) -> None:
+    await _press_first(pilot)
+    await pilot.pause()
+    await pilot.press(*"0012")
+
+
+def _map_of(window: QMainWindow) -> QWidget:
+    return cast("QWidget", window.findChild(QMap))
 
 
 def _open_sidebar(page: Page) -> None:
@@ -374,18 +418,21 @@ def _map_examples(card: str) -> list[Example]:
             prepare_pickups,
             uberpickups.UberPickupsModel,
             setup_pickups,
-            backends=("web",),
-            window=(1200, 1300),
+            window=(1200, 1000),
+            web_window=(1200, 1300),
             has_map=True,
             web_target=figure,
+            backends=("qt", "web"),
+            qt_target=_map_of,
         ),
         Example(
             "map-values",
             partial(guide.sample, "maps", "Points that carry data", "TurbinesMainView"),
-            backends=("web",),
             window=(750, 800),
             has_map=True,
             web_target=card,
+            backends=("qt", "web"),
+            fits_height=("qt",),
         ),
         Example(
             "map-selection",
@@ -396,20 +443,22 @@ def _map_examples(card: str) -> list[Example]:
                 "StationsMainView",
                 setup=guide.select_station,
             ),
-            backends=("web",),
             window=(750, 900),
             has_map=True,
             web_target=card,
+            backends=("qt", "web"),
+            fits_height=("qt",),
         ),
         Example(
             "map-countries",
             partial(
                 guide.sample, "maps", "The countries, without a network", "EarthquakesMainView"
             ),
-            backends=("web",),
             window=(750, 800),
             has_map=True,
             web_target=card,
+            backends=("qt", "web"),
+            fits_height=("qt",),
         ),
         Example(
             "map-areas",
@@ -417,10 +466,11 @@ def _map_examples(card: str) -> list[Example]:
             prepare_velib,
             services=(velib.velib,),
             setup=setup_velib,
-            backends=("web",),
             window=(1500, 1300),
             has_map=True,
             web_target=figure,
+            backends=("qt", "web"),
+            qt_target=_map_of,
         ),
     ]
 
@@ -472,10 +522,10 @@ def _documented_examples(card: str) -> list[Example]:
             Example(
                 name,
                 partial(guide.sample, *case),
-                backends=("qt", "web") if name == "file-path" else ("web",),
                 window=(750, 650),
+                terminal=(62, 24),
                 web_target=card,
-                fits_height=("qt",),
+                fits_height=("qt", "textual"),
             )
             for name, case in direct.items()
         ],
@@ -510,21 +560,34 @@ def _documented_examples(card: str) -> list[Example]:
         Example(
             "notification",
             guide.notification,
-            backends=("web",),
             web_target='[data-cui="notification_bar"]',
+            window=(680, 300),
+            terminal=(62, 24),
+            fits_height=("qt", "textual"),
         ),
-        Example("log-message", guide.log_message, backends=("web",), web_target=card),
+        Example(
+            "log-message",
+            guide.log_message,
+            web_target=card,
+            window=(680, 300),
+            terminal=(62, 24),
+            fits_height=("qt", "textual"),
+        ),
         Example(
             "switch",
             partial(guide.sample, "choices", "Switch", "main_view"),
-            backends=("web",),
             web_target=card,
+            window=(680, 300),
+            terminal=(62, 24),
+            fits_height=("qt", "textual"),
         ),
         Example(
             "checkbox",
             partial(_preview, partial(views.CheckBoxView, text="Live updates", is_checked=True)),
-            backends=("web",),
             web_target=card,
+            window=(680, 300),
+            terminal=(62, 24),
+            fits_height=("qt", "textual"),
         ),
         Example(
             "tree",
@@ -536,9 +599,19 @@ def _documented_examples(card: str) -> list[Example]:
         Example(
             "menu-button",
             partial(guide.sample, "menus-and-toolbars", "A button with a menu", "MoreButton"),
-            backends=("web",),
-            window=(620, 320),
+            window=(620, 120),
+            web_window=(620, 320),
             menu_label="More",
+            terminal=(52, 9),
+            qt_action=_open_menu,
+            textual_action=_press_first,
+        ),
+        Example(
+            "ribbon",
+            partial(guide.sample, "menus-and-toolbars", "Ribbon", "AppMainView"),
+            backends=("textual",),
+            terminal=(62, 10),
+            textual_action=_press_first,
         ),
         Example(
             "text-editor",
@@ -549,9 +622,9 @@ def _documented_examples(card: str) -> list[Example]:
                 "StudyView",
                 setup=guide.editor_contents,
             ),
-            backends=("qt", "web"),
             window=(700, 580),
             web_target=card,
+            terminal=(84, 20),
         ),
         Example(
             "relative-path",
@@ -562,8 +635,10 @@ def _documented_examples(card: str) -> list[Example]:
                 "MeshForm",
                 setup=guide.relative_path,
             ),
-            backends=("web",),
             web_target=card,
+            window=(680, 300),
+            terminal=(62, 24),
+            fits_height=("qt", "textual"),
         ),
         Example(
             "pipe-list",
@@ -574,21 +649,26 @@ def _documented_examples(card: str) -> list[Example]:
                 "PipesMainView",
                 setup=guide.expand_pipe,
             ),
-            backends=("web",),
             web_target=card,
+            window=(680, 300),
+            terminal=(62, 24),
+            fits_height=("qt", "textual"),
         ),
         Example(
             "paths-by-kind",
             partial(guide.sample, "table-cells", "Paths by the row's kind", "StudyFilesMainView"),
-            backends=("web",),
             web_target=card,
+            window=(620, 110),
+            terminal=(62, 8),
+            fits_height=("qt",),
         ),
         Example(
             "file-upload",
             partial(guide.sample, "file-upload", "File upload", "ExplorerView"),
-            backends=("textual", "web"),
             terminal=(52, 8),
             web_target=card,
+            window=(680, 300),
+            fits_height=("qt",),
         ),
         Example(
             "table-records",
@@ -600,8 +680,10 @@ def _documented_examples(card: str) -> list[Example]:
         Example(
             "source-readings",
             partial(guide.sample, "large-tables", "A large table", "ReadingsMainView"),
-            backends=("web",),
             web_target=card,
+            window=(620, 210),
+            terminal=(62, 10),
+            fits_height=("qt",),
         ),
         Example(
             "table-details",
@@ -612,10 +694,12 @@ def _documented_examples(card: str) -> list[Example]:
                 "OrdersMainView",
                 setup=guide.expand_order,
             ),
-            backends=("web",),
             web_window=(620, 560),
             web_target=card,
             web_action=_focus_order_detail,
+            window=(620, 240),
+            terminal=(62, 16),
+            fits_height=("qt",),
         ),
         Example(
             "pages",
@@ -702,9 +786,10 @@ def _documented_examples(card: str) -> list[Example]:
             "form-dialog",
             partial(guide.sample, "dialogs", "Form dialogs", "dialog"),
             open_dialog,
-            backends=("web",),
             window=(570, 350),
             web_target=dialog_target,
+            dialog=True,
+            terminal=(62, 17),
         ),
         Example(
             "content-dialog",
@@ -716,17 +801,19 @@ def _documented_examples(card: str) -> list[Example]:
                 setup=guide.pick_folder_entries,
             ),
             open_dialog,
-            backends=("web",),
             window=(600, 400),
             web_target=dialog_target,
+            dialog=True,
+            terminal=(62, 18),
         ),
         Example(
             "dialog-buttons",
             partial(guide.sample, "dialogs", "Buttons and checks of a dialog", "dialog"),
             open_dialog,
-            backends=("web",),
             window=(600, 350),
             web_target=dialog_target,
+            dialog=True,
+            terminal=(62, 17),
         ),
         Example(
             "javascript-dial",
@@ -784,18 +871,32 @@ def _documented_examples(card: str) -> list[Example]:
         Example(
             "mesh-field",
             partial(guide.sample, "meshes", "Fields", "view"),
-            backends=("web",),
-            window=(700, 690),
+            window=(700, 520),
+            web_window=(700, 690),
             web_target=card,
             web_ready='[data-mesh][aria-busy="false"]',
+            backends=("qt", "web"),
+            on_display=True,
+        ),
+        Example(
+            "mesh-corner-field",
+            partial(guide.sample, "meshes", "Values at the corners of each cell", "view"),
+            backends=("qt", "web"),
+            window=(700, 520),
+            web_window=(700, 690),
+            web_target=card,
+            web_ready='[data-mesh][aria-busy="false"]',
+            on_display=True,
         ),
         Example(
             "mesh-deformation",
             partial(guide.sample, "meshes", "Deformation", "view"),
-            backends=("web",),
-            window=(700, 690),
+            window=(700, 520),
+            web_window=(700, 690),
             web_target=card,
             web_ready='[data-mesh][aria-busy="false"]',
+            backends=("qt", "web"),
+            on_display=True,
         ),
     ]
 
@@ -803,10 +904,11 @@ def _documented_examples(card: str) -> list[Example]:
 def _examples() -> list[Example]:
     card = '[data-cui="card"]'
     cases = {
-        "table-filters": _table_filters,
-        "table-cell-widgets": _table_cell_widgets,
-        "table-header-styles": _table_header_styles,
-        "table-job-states": _table_job_states,
+        # with the height of its table on Qt and Textual
+        "table-filters": (_table_filters, 180, 10),
+        "table-cell-widgets": (_table_cell_widgets, 120, 8),
+        "table-header-styles": (_table_header_styles, 140, 9),
+        "table-job-states": (_table_job_states, 120, 8),
     }
     return [
         *_documented_examples(card),
@@ -815,25 +917,29 @@ def _examples() -> list[Example]:
             Example(
                 name,
                 partial(_preview, make_view),
+                window=(750, height),
+                terminal=(84, rows),
                 web_window=(750, 540),
                 web_target=card,
-                backends=("web",),
             )
-            for name, make_view in cases.items()
+            for name, (make_view, height, rows) in cases.items()
         ],
         Example(
             "form-help",
             partial(_preview, _room_name),
             window=(600, 300),
             web_action=_show_help,
-            backends=("web",),
+            terminal=(52, 24),
+            fits_height=("qt", "textual"),
         ),
         Example(
             "searchable-choice",
             partial(guide.sample, "choices", "Drop-down list with a search", "GroupForm"),
-            backends=("web",),
             window=(650, 400),
             web_action=_open_choices,
+            terminal=(62, 20),
+            qt_action=_search_group,
+            textual_action=_search_in_terminal,
         ),
         Example(
             "narrow-splitter",
@@ -850,10 +956,11 @@ def _examples() -> list[Example]:
                 "Panes one above the other",
                 "ResultMainView",
             ),
-            window=(700, 690),
+            window=(700, 520),
+            web_window=(700, 690),
             web_target=card,
-            backends=("web",),
             web_action=_focus_splitter,
+            terminal=(62, 28),
         ),
         Example(
             "narrow-page", partial(_preview, SamplePage), window=(1360, 290), backends=("web",)
@@ -866,7 +973,8 @@ def _examples() -> list[Example]:
             open_dialog,
             window=(600, 330),
             web_target="dialog[open] .modal-box",
-            backends=("web",),
+            dialog=True,
+            terminal=(62, 17),
         ),
     ]
 
@@ -876,12 +984,17 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("names", nargs="*", help="guide previews to capture")
     parser.add_argument("--backend", choices=BACKENDS)
+    parser.add_argument("--qt-on-display", action="store_true", help=argparse.SUPPRESS)
     arguments = parser.parse_args()
     names = set(arguments.names)
     if unknown := names.difference(["javascript-board"], (example.name for example in examples)):
         parser.error(f"unknown previews: {', '.join(sorted(unknown))}")
     images = IMAGES / "guide"
     images.mkdir(parents=True, exist_ok=True)
+    if arguments.qt_on_display:
+        (example,) = (example for example in examples if example.name in names)
+        qt_screenshot(example, images / f"{example.name}-qt.png")
+        return
     configure_offscreen()
     selected = [example for example in examples if not names or example.name in names]
     capture(selected, images, widgets=False, backend=arguments.backend)
