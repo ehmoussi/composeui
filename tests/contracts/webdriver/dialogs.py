@@ -56,7 +56,7 @@ class WebDialogs(WebActions):
     async def press_escape(self, view: View) -> None:
         # the browser closes the dialog, and htmx posts the `cancel` it triggers on
         dialog = self._element(view)
-        if dialog.attributes.get("hx-trigger") == "cancel":
+        if dialog.attributes.get("hx-trigger") == "cancel from:self":
             self._click(dialog)
 
     def _answers(self, view: View) -> list[_Part]:
