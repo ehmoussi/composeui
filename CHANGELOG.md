@@ -379,6 +379,9 @@ here.
   Ctrl+Q quits the app as before, also while its File menu is disabled.
 - On Qt and Textual, a hidden form row or `LogView` no longer shows its message. Before, a check
   that failed while the row was hidden showed the message alone, without its field.
+- On Textual, a check box or a switch without `text` shows whole, with a block of color beside it
+  while it has the focus. Before, "…" replaced its right side, and nothing showed the focus. The
+  same goes for a choice with an empty label, in a check list or a radio group side by side.
 - On Textual, a radio group that has the focus always shows which button the keys are on. Before, it
   showed none until the first arrow, which went to the second button. When a pick changed the
   `values` of its own group, Space could then stop the app. A radio button held down with the mouse

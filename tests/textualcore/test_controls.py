@@ -11,18 +11,33 @@ pytest.importorskip("textual_fspicker")
 from typing import TYPE_CHECKING, Any
 
 from rich.text import Text
+from textual.widget import Widget
 from textual.widgets import (
     Button,
     Checkbox,
 )
 
 from composeui.core.registry import RendererType
-from composeui.core.view import MainView, SliderView, child, define_view
+from composeui.core.view import (
+    CheckBoxView,
+    CheckListView,
+    MainView,
+    Orientation,
+    RadioGroupView,
+    SliderView,
+    SwitchView,
+    child,
+    define_view,
+)
 from composeui.textualcore._renderers.navigation import TextualMainRenderer
 from composeui.textualcore.textualrenderer import TextualWidgetRenderer
 from composeui.textualcore.widgets import composeslider
+from composeui.textualcore.widgets.composecheckbox import ComposeCheckBox
+from composeui.textualcore.widgets.composechecklist import ComposeCheckAll, _ChoiceBox
+from composeui.textualcore.widgets.composeradioset import ComposeRadioButton
 from composeui.textualcore.widgets.composerange import ComposeRangeSlider
 from composeui.textualcore.widgets.composeslider import ComposeSlider
+from composeui.textualcore.widgets.composeswitch import ComposeSwitch
 from tests.pages import PagesMainView
 from tests.pipeform import PipeMainView
 from tests.ranges import RangesMainView
@@ -34,6 +49,7 @@ if TYPE_CHECKING:
 
     from textual.pilot import Pilot
     from textual.timer import Timer
+    from textual.widgets._toggle_button import ToggleButton
 
 
 from tests.textualcore.support import _app_of, _field_widget, _wait_until
@@ -249,6 +265,63 @@ async def test_the_switch_s_knob_moves_to_the_right_when_it_turns_on() -> None:
         live.is_checked = False
         await pilot.pause()
         assert knob() == off
+
+
+@define_view
+class _NoTextMainView(MainView):
+    """Toggle buttons without a text, as in a form row whose label names them."""
+
+    box: CheckBoxView = child(CheckBoxView)
+    switch: SwitchView = child(SwitchView)
+    hours: CheckListView[int] = child(
+        CheckListView[int],
+        values={"": 0},
+        check_all_text="",
+        orientation=Orientation.HORIZONTAL,
+    )
+    base: RadioGroupView[int] = child(
+        RadioGroupView[int], values={"": 0}, orientation=Orientation.HORIZONTAL
+    )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("kind", "drawn"),
+    [
+        (ComposeCheckBox, "▐X▌  "),
+        (ComposeSwitch, "▐●  ▌  "),
+        (ComposeCheckAll, "▐X▌  "),
+        (_ChoiceBox, "▐X▌  "),
+        (ComposeRadioButton, "▐●▌  "),
+    ],
+)
+async def test_a_toggle_button_without_text_shows_whole_and_shows_its_focus(
+    kind: type[ToggleButton], drawn: str
+) -> None:
+    app = _app_of(_NoTextMainView())
+
+    async with app.run_test() as pilot:
+        await pilot.pause()
+
+        def buttons() -> list[ToggleButton]:
+            """Get those of the exact class: a switch is a check box too."""
+            return [button for button in app.screen.query(kind) if type(button) is kind]
+
+        await _wait_until(pilot, lambda: len(buttons()) == 1)  # a radio group builds its own again
+        (button,) = buttons()
+        app.screen.set_focus(None)
+        await _wait_until(pilot, lambda: button.render_line(0).text == drawn)
+        unfocused = button.render_line(0)
+
+        # a radio group takes the focus for its buttons
+        focused = button if button.focusable else button.parent
+        assert isinstance(focused, Widget)
+        focused.focus()
+        spaces = len(drawn) - 2  # after the button: the focus is drawn there
+        await _wait_until(
+            pilot, lambda: button.render_line(0).crop(spaces) != unfocused.crop(spaces)
+        )
+        assert button.render_line(0).text == drawn
 
 
 @pytest.mark.asyncio

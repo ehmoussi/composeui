@@ -3,9 +3,10 @@ from __future__ import annotations
 from textual.widgets import Checkbox
 
 from composeui.core.signal import Signal
+from composeui.textualcore.widgets.togglebuttons import WholeCheckbox
 
 
-class ComposeCheckBox(Checkbox):
+class ComposeCheckBox(WholeCheckbox):
     """A `Checkbox` re-exposing the user's toggles as a plain composeui `Signal`.
 
     Textual posts `Checkbox.Changed` for any change of `value`, set in code too;
