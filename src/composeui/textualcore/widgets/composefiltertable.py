@@ -8,9 +8,9 @@ from textual.content import Content
 from textual.widgets import Button, Input, Select, Static
 from typing_extensions import override
 
+from composeui.core._userchanges import take_filter
 from composeui.core.backend import SignalNoArgs, split_pattern
 from composeui.core.signal import Signal
-from composeui.core.view import as_pattern
 from composeui.textualcore.widgets.composeenlarge import Enlargeable
 from composeui.textualcore.widgets.composesearchinput import CLEAR, ComposeSearchInput
 from composeui.textualcore.widgets.composetable import ComposeTable
@@ -150,7 +150,7 @@ class ComposeFilterBar(Horizontal):
         self._texts: dict[str, str] = {}
         self._filters: list[tuple[int, str, str, str]] = []
         #: the column whose chip takes the focus once shown, its filter just added
-        self._focused_chip: int | None = None
+        self.focused_chip: int | None = None
         self.search = ComposeSearchInput(id="search")
         self.search_edited = self.search.search_edited
         self.clear_search = Button(CLEAR, id="clear-search", compact=True)
@@ -232,7 +232,7 @@ class ComposeFilterBar(Horizontal):
         self.set_pattern(is_pattern=is_pattern)
         with self.value.prevent(Input.Changed):
             self.value.value = text
-        self._mark_invalid(None)
+        self.mark_invalid(None)
         for widget in (self.column, self.value, self.add):
             widget.display = True
         self.add_filter.display = False
@@ -312,28 +312,17 @@ class ComposeFilterBar(Horizontal):
         ]
         self.chips.mount_all(chips)
         for chip in chips:
-            if chip.column == self._focused_chip:
+            if chip.column == self.focused_chip:
                 self.call_after_refresh(chip.open_button.focus)
-        self._focused_chip = None
+        self.focused_chip = None
 
     def _add(self) -> None:
         column = self.column.value
         if not isinstance(column, int):
             return
-        text = self.value.value
-        if self.is_pattern() and self.takes_pattern(column):
-            text = as_pattern(text)
-        reason = self.check(column, text)
-        if reason is not None:
-            self._mark_invalid(reason)
-            return
-        self.close_editor()
-        # its chip takes the focus: Enter opens it again
-        self._focused_chip = column
-        self.filter_added.emit(column, text)
-        self._focused_chip = None
+        take_filter(self, column, self.value.value, is_pattern=self.is_pattern())
 
-    def _mark_invalid(self, reason: str | None) -> None:
+    def mark_invalid(self, reason: str | None) -> None:
         self.value.set_class(reason is not None, "-invalid")
         self.value.tooltip = None if reason is None else Content(reason)
 
