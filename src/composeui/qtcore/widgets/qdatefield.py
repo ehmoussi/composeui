@@ -15,8 +15,8 @@ from qtpy.QtWidgets import (
 )
 
 from composeui.core._views.inputs import ISO_DATE_FORMAT
-from composeui.core.backend import RANGE_DASH
-from composeui.core.view import format_date, parse_date
+from composeui.core.backend import RANGE_DASH, read_date
+from composeui.core.view import format_date
 
 #: a calendar's own range, Qt's default, for a limit the view leaves out
 _CALENDAR_FIRST, _CALENDAR_LAST = QDate(-4714, 11, 25), QDate(9999, 12, 31)
@@ -103,19 +103,12 @@ class QDateField(QWidget):
         self.calendar.setFocus()
 
     def _read_text(self, text: str) -> None:
-        if text.strip() == "":
-            self._set_unread(is_unread=False)
-            self._edit(None)
-            return
-        try:
-            value = parse_date(text, self._date_format)
-        except ValueError:
-            # not a date yet, e.g. halfway through typing one: the date stays until the user
-            # leaves the field, so that an app filtering its rows doesn't show them all
-            self._set_unread(is_unread=True)
-            return
-        self._set_unread(is_unread=False)
-        self._edit(value)
+        value, is_date = read_date(text, self._date_format)
+        self._set_unread(is_unread=not is_date)
+        # halfway through typing one, the date stays until the user leaves the field, so that an
+        # app filtering its rows doesn't show them all
+        if is_date:
+            self._edit(value)
 
     def _set_unread(self, *, is_unread: bool) -> None:
         if is_unread != self.is_unread:

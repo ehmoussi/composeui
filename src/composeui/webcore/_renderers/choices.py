@@ -6,13 +6,13 @@ import json
 from typing import TYPE_CHECKING, Any, Callable, TypeVar, cast
 
 from markupsafe import Markup
-from typing_extensions import assert_never, override
+from typing_extensions import override
 
 from composeui.core._json import read_json
 from composeui.core._views.choices import walk_tree
-from composeui.core.backend import emit_if_made
+from composeui.core.backend import emit_if_made, is_vertical, take_value
 from composeui.core.renderer import ViewLike
-from composeui.core.view import Orientation, TreeView
+from composeui.core.view import TreeView
 from composeui.webcore.changes import _DIRTY
 from composeui.webcore.markup import Html
 
@@ -39,7 +39,7 @@ if TYPE_CHECKING:
 
     from composeui.core.backend import ChoicesShown, OptionsShown
     from composeui.core.signal import Signal
-    from composeui.core.view import TreeFound
+    from composeui.core.view import Orientation, TreeFound
     from composeui.webcore._renderers.forms import WebFormLabelRenderer
 
 
@@ -86,27 +86,14 @@ class _WebValuesRenderer(WebRenderer[ValuesViewLike[TValue]], Generic[TValue]):
 
     def _pick(self, value: TValue | None) -> None:
         """Take the user's choice, reported unless it's the current one."""
-        before = self._view.value
-        if value == before:
-            return
-        with self.stop_refresh():
-            self._view.value = value
-        if self._view.value != before:  # else the field's converter took it back
-            self._view.value_changed.emit(self._view.value)
+        if value != self._view.value:
+            take_value(self, self._view, value)
 
     def _htmx_attributes(self) -> Markup:
         return Html(
             ' name="{}" hx-post="/_composeui/widget/{}" hx-trigger="change"'
             ' hx-vals=\'{{"event": "change"}}\' hx-swap="none"'
         ).format(self.widget_id, self.widget_id)
-
-
-def _is_vertical(orientation: Orientation) -> bool:
-    if orientation is Orientation.HORIZONTAL:
-        return False
-    if orientation is Orientation.VERTICAL:
-        return True
-    assert_never(orientation)
 
 
 class RadioGroupViewLike(ValuesViewLike[TValue], Protocol):
@@ -149,7 +136,7 @@ class WebRadioGroupRenderer(_WebValuesRenderer[TValue]):
         ).format(
             root_attributes=self._root_attributes(oob=oob),
             row_attributes=self._row_attributes(),
-            layout=_VERTICAL_CLASS if _is_vertical(orientation) else _HORIZONTAL_CLASS,
+            layout=_VERTICAL_CLASS if is_vertical(orientation) else _HORIZONTAL_CLASS,
             options=options,
         )
 
@@ -574,12 +561,12 @@ class _WebChoicesRenderer(WebRenderer[MultiValuesViewLike]):
             "{boxes}</div>"
         ).format(
             widget_id=self.widget_id,
-            layout=_VERTICAL_CLASS if self._is_vertical() else _HORIZONTAL_CLASS,
+            layout=_VERTICAL_CLASS if self.is_vertical() else _HORIZONTAL_CLASS,
             oob=self._oob(oob=oob),
             boxes=boxes,
         )
 
-    def _is_vertical(self) -> bool:
+    def is_vertical(self) -> bool:
         """Get whether the boxes are one above the other: a drop-down list's always are."""
         return True
 
@@ -628,8 +615,8 @@ class WebCheckListRenderer(_WebChoicesRenderer):
         self._refresh_dispatcher["orientation"] = self._mark_dirty
 
     @override
-    def _is_vertical(self) -> bool:
-        return _is_vertical(cast("CheckListViewLike", self._view).orientation)
+    def is_vertical(self) -> bool:
+        return is_vertical(cast("CheckListViewLike", self._view).orientation)
 
 
 class WebMultiComboBoxRenderer(_WebChoicesRenderer):

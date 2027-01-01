@@ -5,9 +5,10 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any, ClassVar, Generic, TypeVar, cast
 
 from textual.content import Content
-from typing_extensions import Protocol, assert_never, override
+from typing_extensions import Protocol, override
 
-from composeui.core.backend import emit_if_made
+from composeui.core._userchanges import ChoicesChanges, ChoicesViewLike
+from composeui.core.backend import emit_if_made, is_vertical, take_value
 from composeui.core.renderer import ViewLike
 from composeui.core.view import Orientation, TreeView
 from composeui.textualcore.textualrenderer import PIXELS_PER_ROW, TextualWidgetRenderer
@@ -17,7 +18,7 @@ from composeui.textualcore.widgets.composeradioset import ComposeRadioSet
 from composeui.textualcore.widgets.composetree import ComposeSearchTree
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Mapping
+    from collections.abc import Callable
 
     from textual.widget import Widget
 
@@ -33,14 +34,6 @@ class ValuesViewLike(ViewLike, Protocol, Generic[TValue]):
     value: TValue | None
     values: dict[str, TValue]
     value_changed: Signal[TValue | None]
-
-
-def _is_vertical(orientation: Orientation) -> bool:
-    if orientation is Orientation.HORIZONTAL:
-        return False
-    if orientation is Orientation.VERTICAL:
-        return True
-    assert_never(orientation)
 
 
 class RadioGroupViewLike(ValuesViewLike[TValue], Protocol):
@@ -94,14 +87,10 @@ class TextualRadioGroupRenderer(
         rendered_object: ComposeRadioSet[TValue],
         value: Orientation,
     ) -> None:
-        rendered_object.set_vertical(_is_vertical(value))
+        rendered_object.set_vertical(is_vertical(value))
 
     def _update_value(self, value: TValue | None) -> None:
-        before = self._view.value
-        with self.stop_refresh():
-            self._view.value = value
-        if self._view.value != before:  # else the field's converter took it back
-            self._view.value_changed.emit(self._view.value)
+        take_value(self, self._view, value)
 
 
 class ComboBoxViewLike(ValuesViewLike[TValue], Protocol):
@@ -180,11 +169,7 @@ class TextualComboBoxRenderer(
         widget.set_search_text(value)
 
     def _update_value(self, value: TValue | None) -> None:
-        before = self._view.value
-        with self.stop_refresh():
-            self._view.value = value
-        if self._view.value != before:  # else the field's converter took it back
-            self._view.value_changed.emit(self._view.value)
+        take_value(self, self._view, value)
 
     def _search(self, text: str) -> None:
         with self.stop_refresh():
@@ -195,36 +180,19 @@ class TextualComboBoxRenderer(
         emit_if_made(cast("View", self._view), "opened")
 
 
-class MultiValuesViewLike(ViewLike, Protocol):
-    selected: list[Any]
-    has_search: bool
-    search: str
-    has_check_all: bool
-    check_all_text: str
-    search_text: str
-    selected_changed: Signal[list[Any]]
-
-    @property
-    def shown(self) -> ChoicesShown: ...
-
-    def shown_once(self, name: str, value: Any) -> ChoicesShown: ...
-
-    def select_keys(self, keys: Mapping[str, bool]) -> bool: ...
-
-    def check_all(self, *, is_checked: bool) -> bool: ...
-
-
 TChoicesWidget = TypeVar("TChoicesWidget", bound="Widget")
 
 
 class _TextualChoicesRenderer(
-    TextualWidgetRenderer[MultiValuesViewLike, TChoicesWidget], Generic[TChoicesWidget]
+    ChoicesChanges[TChoicesWidget],
+    TextualWidgetRenderer[ChoicesViewLike, TChoicesWidget],
+    Generic[TChoicesWidget],
 ):
     """A choice of several values: a `ComposeCheckList`, alone or in a drop-down list."""
 
     _marks_invalid = True
 
-    def __init__(self, view: MultiValuesViewLike) -> None:
+    def __init__(self, view: ChoicesViewLike) -> None:
         super().__init__(view)
         self._refresh_dispatcher.update(
             {
@@ -259,13 +227,12 @@ class _TextualChoicesRenderer(
             check_list.all_clicked.connect(self._check_all)
             check_list.searched.connect(self._search)
 
+    @override
     def _show(self, widget: TChoicesWidget, shown: ChoicesShown) -> None:
         self._check_list(widget).show(shown)
 
-    def _shown_refresher(
-        self, name: str
-    ) -> Callable[[MultiValuesViewLike, TChoicesWidget, Any], None]:
-        def refresh(view: MultiValuesViewLike, widget: TChoicesWidget, value: Any) -> None:
+    def _shown_refresher(self, name: str) -> Callable[[ChoicesViewLike, TChoicesWidget, Any], None]:
+        def refresh(view: ChoicesViewLike, widget: TChoicesWidget, value: Any) -> None:
             if name == "search":
                 self._check_list(widget).set_search(value)
             elif name == "check_all_text":
@@ -275,56 +242,33 @@ class _TextualChoicesRenderer(
         return refresh
 
     def _refresh_has_search(
-        self, _view: MultiValuesViewLike, widget: TChoicesWidget, value: bool
+        self, _view: ChoicesViewLike, widget: TChoicesWidget, value: bool
     ) -> None:
         self._check_list(widget).search_input.display = value
 
     def _refresh_has_check_all(
-        self, _view: MultiValuesViewLike, widget: TChoicesWidget, value: bool
+        self, _view: ChoicesViewLike, widget: TChoicesWidget, value: bool
     ) -> None:
         self._check_list(widget).check_all.display = value
 
     def _refresh_search_text(
-        self, _view: MultiValuesViewLike, widget: TChoicesWidget, value: str
+        self, _view: ChoicesViewLike, widget: TChoicesWidget, value: str
     ) -> None:
         self._check_list(widget).search_input.placeholder = value
-
-    def _after_user_change(self, *, is_changed: bool) -> None:
-        """Show the view as the user left it, and tell if the choice changed."""
-        # only the widget's own signals call it
-        self._show(cast("TChoicesWidget", self._rendered_object), self._view.shown)
-        if is_changed:
-            self._view.selected_changed.emit(self._view.selected)
-
-    def _toggle(self, key: str, is_checked: bool) -> None:
-        with self.stop_refresh():
-            is_changed = self._view.select_keys({key: is_checked})
-        self._after_user_change(is_changed=is_changed)
-
-    def _check_all(self, is_checked: bool) -> None:
-        # the box's state as the user saw it change, partly checked (unchecked) to checked
-        with self.stop_refresh():
-            is_changed = self._view.check_all(is_checked=is_checked)
-        self._after_user_change(is_changed=is_changed)
-
-    def _search(self, text: str) -> None:
-        with self.stop_refresh():
-            self._view.search = text
-        self._after_user_change(is_changed=False)
 
 
 class TextualCheckListRenderer(_TextualChoicesRenderer[ComposeCheckList]):
     """A list of check boxes, with a search field and a check-all box."""
 
-    def __init__(self, view: MultiValuesViewLike) -> None:
+    def __init__(self, view: ChoicesViewLike) -> None:
         super().__init__(view)
         self._refresh_dispatcher["orientation"] = self._refresh_orientation
 
     @staticmethod
     def _refresh_orientation(
-        _view: MultiValuesViewLike, widget: ComposeCheckList, value: Orientation
+        _view: ChoicesViewLike, widget: ComposeCheckList, value: Orientation
     ) -> None:
-        widget.set_vertical(_is_vertical(value))
+        widget.set_vertical(is_vertical(value))
 
 
 class TextualMultiComboBoxRenderer(_TextualChoicesRenderer[ComposeMultiComboBox]):

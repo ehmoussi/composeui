@@ -20,10 +20,13 @@ from composeui.core.backend import (
     date_hint,
     highlight_lines,
     parse_decimal,
+    read_date,
+    take_end,
+    take_number,
     take_typed,
+    take_value,
 )
 from composeui.core.renderer import ViewLike
-from composeui.core.view import DateRangeInputMixin, parse_date
 from composeui.webcore.changes import _DIRTY
 from composeui.webcore.markup import Html
 from composeui.webcore.webrenderer import WebRenderer, _icon
@@ -600,15 +603,7 @@ class _WebNumberFieldRenderer(_WebTextFieldRenderer[TNumberField]):
     @override
     def _apply_text(self, text: str) -> str:
         self._last_posted_text = text
-        value: Any = None
-        is_number = True
-        if text != "":
-            try:
-                value = self._parse(text)
-            except ValueError:  # such as "-", maybe on the way to "-5"
-                is_number = False
-        with self.taking_text():
-            take_typed(self._view, value, is_unread=not is_number)
+        take_number(self, self._view, text, self._parse)
         return text
 
 
@@ -695,16 +690,6 @@ class DateInputViewLike(TextFieldViewLike, Protocol):
     value_changed: Signal[datetime.date | None]
 
     def shown_text(self, value: datetime.date | None) -> str: ...
-
-
-def _read_date(text: str, date_format: str) -> tuple[datetime.date | None, bool]:
-    """Read the text of a date field: its date, None for none, and whether it could be read."""
-    if text.strip() == "":
-        return None, True
-    try:
-        return parse_date(text, date_format), True
-    except ValueError:  # not a date yet, e.g. halfway through typing one
-        return None, False
 
 
 class _DateTextsLike(Protocol):
@@ -883,7 +868,7 @@ class WebDateInputRenderer(WebRenderer[DateInputViewLike]):
         text = form.get("value", "")
         if text != self._posted_text():
             self._last_posted_text = text
-            date, is_date = _read_date(text, self._view.date_format)
+            date, is_date = read_date(text, self._view.date_format)
             with _ending_edit(ends=event == "change"):
                 with self.taking_text():
                     take_typed(self._view, self._view.value, is_unread=not is_date)
@@ -904,11 +889,7 @@ class WebDateInputRenderer(WebRenderer[DateInputViewLike]):
         """Give the view the user's date; get whether it changed."""
         if value == self._view.value:
             return False
-        before = self._view.value
-        with self.taking_text():
-            self._view.value = value
-        if self._view.value != before:  # else the field's converter took it back
-            self._view.value_changed.emit(self._view.value)
+        take_value(self, self._view, value, is_typed=True)
         return True
 
     def _posted_text(self) -> str:
@@ -1083,7 +1064,7 @@ class WebDateRangeInputRenderer(WebRenderer[DateRangeInputViewLike]):
         text = form.get("value", "")
         if text != self._posted_text(index):
             self._last_posted_texts[index] = text
-            date, is_date = _read_date(text, self._view.date_format)
+            date, is_date = read_date(text, self._view.date_format)
             with _ending_edit(ends=event == "change"):
                 with self.taking_text():
                     take_typed(self._view, self._view.value, is_unread=not is_date, part=index)
@@ -1098,20 +1079,7 @@ class WebDateRangeInputRenderer(WebRenderer[DateRangeInputViewLike]):
             self._finish_edit()
 
     def _edit(self, index: int, date: datetime.date | None) -> None:
-        view = self._view
-        value = DateRangeInputMixin.with_end(view.value, index, date)
-        if value == view.value:
-            return
-        other = 1 - index
-        followed = value[other] != view.value[other]
-        with self.taking_text():
-            if followed:
-                take_typed(view, value, part=other)  # it shows a date, whatever was typed there
-            else:
-                view.value = value
-        if followed:
-            self._mark_end(other)
-        view.value_changed.emit(view.value)
+        take_end(self, self._view, index, date, lambda other, _date: self._mark_end(other))
 
     def _posted_text(self, index: int) -> str:
         posted = self._last_posted_texts[index]

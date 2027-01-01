@@ -8,6 +8,7 @@ from textual.content import Content
 from textual.widgets import ProgressBar
 from typing_extensions import Protocol, override
 
+from composeui.core.backend import take_checked, take_handles, take_value
 from composeui.core.renderer import ViewLike
 from composeui.core.view import (
     ButtonVariant,
@@ -115,11 +116,7 @@ class TextualSliderRenderer(TextualWidgetRenderer[SliderViewLike, ComposeSlider]
         )
 
     def _update_value(self, value: float) -> None:
-        before = self._view.value
-        with self.stop_refresh():
-            self._view.value = value
-        if self._view.value != before:  # else the field's converter took it back
-            self._view.value_changed.emit(self._view.value)
+        take_value(self, self._view, value)
 
 
 class TextualFloatSliderRenderer(TextualSliderRenderer):
@@ -187,12 +184,7 @@ class TextualRangeSliderRenderer(TextualWidgetRenderer[RangeSliderViewLike, Comp
         return refresh
 
     def _update_value(self, low: int, high: int) -> None:
-        view = self._view
-        # the slider reports only a move, so the range changes
-        value = self._range.moved(view.value, (low, high), view.minimum, view.maximum, view.step)
-        with self.stop_refresh():
-            view.value = value
-        view.value_changed.emit(view.value)
+        take_handles(self, self._view, (low, high), self._range)
 
 
 class TextualFloatRangeSliderRenderer(TextualRangeSliderRenderer):
@@ -240,10 +232,7 @@ class TextualCheckBoxRenderer(TextualWidgetRenderer[CheckBoxViewLike, ComposeChe
         rendered_object.set_checked(value)
 
     def _update_checked(self, is_checked: bool) -> None:
-        with self.stop_refresh():
-            self._view.is_checked = is_checked
-        if self._view.is_checked == is_checked:  # else the field's converter took it back
-            self._view.toggled.emit(is_checked)
+        take_checked(self, self._view, is_checked=is_checked)
 
 
 class TextualSwitchRenderer(TextualCheckBoxRenderer):

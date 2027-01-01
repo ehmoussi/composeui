@@ -8,6 +8,13 @@ These names are ComposeUI's own: they can change in any release.
 
 from __future__ import annotations
 
+from composeui.core._userchanges import (
+    take_checked,
+    take_end,
+    take_handles,
+    take_number,
+    take_value,
+)
 from composeui.core._views.base import (
     FilledView,
     RefusingInput,
@@ -15,6 +22,7 @@ from composeui.core._views.base import (
     filled_view,
     filled_views,
     finish_edit,
+    is_vertical,
     take_typed,
 )
 from composeui.core._views.choices import ChoicesShown, OptionsShown
@@ -27,7 +35,13 @@ from composeui.core._views.content import (
 from composeui.core._views.controls import RANGE_DASH, StepRules
 from composeui.core._views.dialogs import HoldingDialogView
 from composeui.core._views.files import upload_summary, with_extension
-from composeui.core._views.inputs import Lexer, date_hint, highlight_lines, parse_decimal
+from composeui.core._views.inputs import (
+    Lexer,
+    date_hint,
+    highlight_lines,
+    parse_decimal,
+    read_date,
+)
 from composeui.core._views.navigation import (
     entries_place,
     inner_routers,
@@ -74,17 +88,24 @@ __all__ = [
     "highlight_lines",
     "image_content",
     "inner_routers",
+    "is_vertical",
     "lists_pages",
     "outer_router",
     "outermost_router",
     "parse_decimal",
     "path_inside",
+    "read_date",
     "series_color",
     "shown_index",
     "shown_last_line",
     "shown_lines_after",
     "split_pattern",
+    "take_checked",
+    "take_end",
+    "take_handles",
+    "take_number",
     "take_typed",
+    "take_value",
     "text_color",
     "upload_summary",
     "with_extension",

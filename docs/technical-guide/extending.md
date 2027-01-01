@@ -57,12 +57,12 @@ Qt and Textual widgets, and how a package outside ComposeUI adds a widget.
    [Textual](../../src/composeui/textualcore/_renderers/content.py), and
    [the web](../../src/composeui/webcore/_renderers/content.py).
 
-   When the user can change the widget, `render` also connects the widget's signal to a method. The
-   method sets the view attribute inside `stop_refresh()`, as `QtSliderRenderer` does for the value
-   of a slider. For a text being typed, it uses `taking_text()`, as `QtInputRenderer` does (see
-   [Views and renderers](architecture.md#views-and-renderers)). A Qt renderer connects a widget's
-   signal with `self._connect(widget.signal, method, ...)`, and a view's signal with
-   `self._relay(...)`, not with a bare `connect`.
+   When the user can change the widget, `render` also connects the widget's signal to a method.
+   The method sets the view attribute inside `stop_refresh()`, as `QtSliderRenderer` does for the
+   value of a slider, through `take_value`. For a text being typed, it uses `taking_text()`, as
+   `QtInputRenderer` does (see [Views and renderers](architecture.md#views-and-renderers)). A Qt
+   renderer connects a widget's signal with `self._connect(widget.signal, method, ...)`, and a
+   view's signal with `self._relay(...)`, not with a bare `connect`.
 
    A web renderer has no widget to keep. It renders its fragment in `to_html`, and applies the
    browser's events to the view in `dispatch`. Its handlers mark it dirty (`_mark_dirty`). See
@@ -172,7 +172,7 @@ class QtAngle(QtWidgetRenderer[AngleView, QDial]):
     def _update_value(self, value: int) -> None:
         with self.stop_refresh():
             self._view.value = value
-        self._view.value_changed.call_callbacks(self._view.value)
+        self._view.value_changed.emit(self._view.value)
 ```
 
 This Textual widget emits a signal of its own, `turned`, which the renderer connects. In

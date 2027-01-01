@@ -15,9 +15,9 @@ from textual.widgets import Button
 from typing_extensions import override
 
 from composeui.core._views.inputs import ISO_DATE_FORMAT
-from composeui.core.backend import GivenBackError, SignalNoArgs
+from composeui.core.backend import GivenBackError, SignalNoArgs, read_date
 from composeui.core.signal import Signal
-from composeui.core.view import format_date, parse_date
+from composeui.core.view import format_date
 from composeui.textualcore.widgets.composeinput import ComposeInput
 
 if TYPE_CHECKING:
@@ -310,19 +310,12 @@ class ComposeDateInput(Horizontal):
         self.input.focus()
 
     def _read_text(self, text: str) -> None:
-        if text.strip() == "":
-            self._set_unread(is_unread=False)
-            self._edit(None)
-            return
-        try:
-            value = parse_date(text, self.date_format)
-        except ValueError:
-            # not a date yet, e.g. halfway through typing one: the date stays until the user
-            # leaves the field, so that an app filtering its rows doesn't show them all
-            self._set_unread(is_unread=True)
-            return
-        self._set_unread(is_unread=False)
-        self._edit(value)
+        value, is_date = read_date(text, self.date_format)
+        self._set_unread(is_unread=not is_date)
+        # halfway through typing one, the date stays until the user leaves the field, so that an
+        # app filtering its rows doesn't show them all
+        if is_date:
+            self._edit(value)
 
     def _set_unread(self, *, is_unread: bool) -> None:
         if is_unread != self.is_unread:

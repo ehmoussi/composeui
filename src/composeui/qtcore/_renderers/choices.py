@@ -8,10 +8,11 @@ from typing import TYPE_CHECKING, Any, ClassVar, Generic, TypeVar, cast
 from qtpy.QtCore import QItemSelectionModel, QModelIndex, QSignalBlocker, Qt
 from qtpy.QtGui import QIcon
 from qtpy.QtWidgets import QHeaderView, QTreeWidget, QTreeWidgetItem, QWidget
-from typing_extensions import Protocol, assert_never, override
+from typing_extensions import Protocol, override
 
+from composeui.core._userchanges import ChoicesChanges, ChoicesViewLike
 from composeui.core._views.choices import walk_tree
-from composeui.core.backend import emit_if_made
+from composeui.core.backend import emit_if_made, is_vertical, take_value
 from composeui.core.renderer import ViewLike
 from composeui.core.view import NodeMark, Orientation, TreeView
 from composeui.qtcore._renderers.containers import _cap_part
@@ -24,7 +25,7 @@ from composeui.qtcore.widgets.qsearchtree import QSearchTree
 from composeui.qtcore.widgets.qvaluecombobox import QValueComboBox
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Iterable, Mapping
+    from collections.abc import Callable, Iterable
 
     from composeui.core.backend import ChoicesShown, OptionsShown
     from composeui.core.signal import Signal
@@ -38,14 +39,6 @@ class ValuesViewLike(ViewLike, Protocol, Generic[TValue]):
     value: TValue | None
     values: dict[str, TValue]
     value_changed: Signal[TValue | None]
-
-
-def _is_vertical(orientation: Orientation) -> bool:
-    if orientation is Orientation.HORIZONTAL:
-        return False
-    if orientation is Orientation.VERTICAL:
-        return True
-    assert_never(orientation)
 
 
 class RadioGroupViewLike(ValuesViewLike[TValue], Protocol):
@@ -93,14 +86,10 @@ class QtRadioGroupRenderer(
     def _refresh_orientation(
         _view: RadioGroupViewLike[TValue], rendered_object: QRadioGroup, value: Orientation
     ) -> None:
-        rendered_object.set_vertical(_is_vertical(value))
+        rendered_object.set_vertical(is_vertical(value))
 
     def _update_value(self, value: TValue | None) -> None:
-        before = self._view.value
-        with self.stop_refresh():
-            self._view.value = value
-        if self._view.value != before:  # else the field's converter took it back
-            self._view.value_changed.call_callbacks(self._view.value)
+        take_value(self, self._view, value)
 
 
 class ComboBoxViewLike(ValuesViewLike[TValue], Protocol):
@@ -186,11 +175,7 @@ class QtComboBoxRenderer(
         widget.set_search_text(value)
 
     def _update_value(self, value: TValue | None) -> None:
-        before = self._view.value
-        with self.stop_refresh():
-            self._view.value = value
-        if self._view.value != before:  # else the field's converter took it back
-            self._view.value_changed.call_callbacks(self._view.value)
+        take_value(self, self._view, value)
 
     def _search(self, text: str) -> None:
         with self.stop_refresh():
@@ -201,30 +186,13 @@ class QtComboBoxRenderer(
         emit_if_made(cast("View", self._view), "opened")
 
 
-class MultiValuesViewLike(ViewLike, Protocol):
-    selected: list[Any]
-    has_search: bool
-    search: str
-    has_check_all: bool
-    check_all_text: str
-    search_text: str
-    selected_changed: Signal[list[Any]]
-
-    @property
-    def shown(self) -> ChoicesShown: ...
-
-    def shown_once(self, name: str, value: Any) -> ChoicesShown: ...
-
-    def select_keys(self, keys: Mapping[str, bool]) -> bool: ...
-
-    def check_all(self, *, is_checked: bool) -> bool: ...
-
-
 TChoicesWidget = TypeVar("TChoicesWidget", bound=QWidget)
 
 
 class _QtChoicesRenderer(
-    QtWidgetRenderer[MultiValuesViewLike, TChoicesWidget], Generic[TChoicesWidget]
+    ChoicesChanges[TChoicesWidget],
+    QtWidgetRenderer[ChoicesViewLike, TChoicesWidget],
+    Generic[TChoicesWidget],
 ):
     """A choice of several values: a `QCheckList`, alone or in a drop-down list."""
 
@@ -236,7 +204,7 @@ class _QtChoicesRenderer(
         "check_all_text",
     )
 
-    def __init__(self, view: MultiValuesViewLike) -> None:
+    def __init__(self, view: ChoicesViewLike) -> None:
         super().__init__(view)
         self._refresh_dispatcher.update(
             {
@@ -264,13 +232,12 @@ class _QtChoicesRenderer(
             self._connect(check_list.searched, self._search)
             self.refresh()
 
+    @override
     def _show(self, widget: TChoicesWidget, shown: ChoicesShown) -> None:
         self._check_list(widget).show_choices(shown)
 
-    def _shown_refresher(
-        self, name: str
-    ) -> Callable[[MultiValuesViewLike, TChoicesWidget, Any], None]:
-        def refresh(view: MultiValuesViewLike, widget: TChoicesWidget, value: Any) -> None:
+    def _shown_refresher(self, name: str) -> Callable[[ChoicesViewLike, TChoicesWidget, Any], None]:
+        def refresh(view: ChoicesViewLike, widget: TChoicesWidget, value: Any) -> None:
             if name == "search":
                 self._check_list(widget).set_search(value)
             elif name == "check_all_text":
@@ -280,42 +247,19 @@ class _QtChoicesRenderer(
         return refresh
 
     def _refresh_has_search(
-        self, _view: MultiValuesViewLike, widget: TChoicesWidget, value: bool
+        self, _view: ChoicesViewLike, widget: TChoicesWidget, value: bool
     ) -> None:
         self._check_list(widget).search_field.setVisible(value)
 
     def _refresh_has_check_all(
-        self, _view: MultiValuesViewLike, widget: TChoicesWidget, value: bool
+        self, _view: ChoicesViewLike, widget: TChoicesWidget, value: bool
     ) -> None:
         self._check_list(widget).check_all.setVisible(value)
 
     def _refresh_search_text(
-        self, _view: MultiValuesViewLike, widget: TChoicesWidget, value: str
+        self, _view: ChoicesViewLike, widget: TChoicesWidget, value: str
     ) -> None:
         self._check_list(widget).search_field.setPlaceholderText(value)
-
-    def _after_user_change(self, *, is_changed: bool) -> None:
-        """Show the view as the user left it, and tell if the choice changed."""
-        # only the widget's own signals call it
-        self._show(cast("TChoicesWidget", self._rendered_object), self._view.shown)
-        if is_changed:
-            self._view.selected_changed.emit(self._view.selected)
-
-    def _toggle(self, key: str, is_checked: bool) -> None:
-        with self.stop_refresh():
-            is_changed = self._view.select_keys({key: is_checked})
-        self._after_user_change(is_changed=is_changed)
-
-    def _check_all(self, is_checked: bool) -> None:
-        # the box's state as the user saw it change, partly checked to checked
-        with self.stop_refresh():
-            is_changed = self._view.check_all(is_checked=is_checked)
-        self._after_user_change(is_changed=is_changed)
-
-    def _search(self, text: str) -> None:
-        with self.stop_refresh():
-            self._view.search = text
-        self._after_user_change(is_changed=False)
 
 
 class QtCheckListRenderer(_QtChoicesRenderer[QCheckList]):
@@ -323,15 +267,15 @@ class QtCheckListRenderer(_QtChoicesRenderer[QCheckList]):
 
     _invalid_style = "QListWidget {{ border: 1px solid {error}; }}"
 
-    def __init__(self, view: MultiValuesViewLike) -> None:
+    def __init__(self, view: ChoicesViewLike) -> None:
         super().__init__(view)
         self._refresh_dispatcher["orientation"] = self._refresh_orientation
 
     @staticmethod
     def _refresh_orientation(
-        _view: MultiValuesViewLike, widget: QCheckList, value: Orientation
+        _view: ChoicesViewLike, widget: QCheckList, value: Orientation
     ) -> None:
-        widget.set_vertical(_is_vertical(value))
+        widget.set_vertical(is_vertical(value))
 
 
 class QtMultiComboBoxRenderer(_QtChoicesRenderer[QMultiComboBox]):

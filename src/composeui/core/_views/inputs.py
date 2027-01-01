@@ -504,6 +504,16 @@ def date_hint(placeholder: str, date_format: str) -> str:
     return placeholder or date_format.lower()
 
 
+def read_date(text: str, date_format: str) -> tuple[Optional[datetime.date], bool]:
+    """Read the text of a date field: its date, None for none, and whether it could be read."""
+    if text.strip() == "":
+        return None, True
+    try:
+        return parse_date(text, date_format), True
+    except ValueError:  # not a date yet, e.g. halfway through typing one
+        return None, False
+
+
 def parse_date(text: str, date_format: str) -> datetime.date:
     """Read a date typed as `date_format` says, or as ISO 8601 (2026-10-18) whatever it is.
 
