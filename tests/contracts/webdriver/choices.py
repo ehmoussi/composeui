@@ -42,6 +42,12 @@ class WebChoices(WebBase):
 
     async def check(self, view: View, label: str) -> None:
         (box,) = [box for box in self._boxes(view) if box.text == label]
+        self._post_box(view, box)
+
+    async def check_all(self, view: View) -> None:
+        self._post_box(view, self._all_box(view))
+
+    def _post_box(self, view: View, box: _Control) -> None:
         values: dict[str, str] = json.loads(str(box.attributes["hx-vals"]))
         # an unchecked box posts no value
         self._send(view, values if "checked" in box.attributes else {**values, "checked": "on"})
@@ -60,12 +66,13 @@ class WebChoices(WebBase):
     def checks(self, view: View) -> list[tuple[str, bool]]:
         return [(box.text, "checked" in box.attributes) for box in self._boxes(view)]
 
+    def _all_box(self, view: View) -> _Control:
+        box_id = f"{_view_id(view)}-all-box"
+        (box,) = [box for box in self._controls(view) if box.attributes.get("id") == box_id]
+        return box
+
     def check_all_state(self, view: View) -> Optional[bool]:
-        (box,) = [
-            control
-            for control in self._controls(view)
-            if control.attributes.get("id") == f"{_view_id(view)}-all-box"
-        ]
+        box = self._all_box(view)
         # partly checked, as the page's script shows it
         return None if "data-indeterminate" in box.attributes else "checked" in box.attributes
 

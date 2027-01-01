@@ -22,6 +22,7 @@ from composeui.core.view import (
     SourceTableView,
     T,
     TableView,
+    child,
     define_view,
 )
 from tests.colorscales import SAMPLES, ColoredTablesMainView
@@ -703,6 +704,31 @@ async def test_each_click_adds_or_removes_its_row_in_a_table_selecting_several(
         await driver.click_row(table, 1)
         assert await driver.selected_positions(table) == [1]
         assert rooms.selections[3:] == [["Hall"]]
+
+
+@define_view
+class _SortedTownsMainView(MainView):
+    towns: TableView = child(
+        TableView,
+        headers=["Town"],
+        rows=[["Metz"], ["Brest"], ["Lyon"]],
+        sortable_columns=[0],
+        sort_column=0,
+        selection_mode=SelectionMode.MULTIPLE,
+    )
+
+
+@pytest.mark.asyncio
+async def test_a_sorted_table_gives_its_rows_selected_in_the_order_of_rows(driver: Driver) -> None:
+    view = _SortedTownsMainView()
+    reported: list[list[int]] = []
+    view.towns.selection_changed.connect(reported.append)
+    async with driver.open(view):
+        await driver.click_row(view.towns, 1)  # Lyon, the last of `rows`
+        await driver.click_row(view.towns, 2)  # Metz, the first
+        assert view.towns.selected_rows == [0, 2]
+        assert await driver.selected_positions(view.towns) == [1, 2]
+        assert reported == [[2], [0, 2]]
 
 
 @pytest.mark.asyncio

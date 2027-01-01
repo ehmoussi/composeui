@@ -4,13 +4,14 @@ from __future__ import annotations
 
 import datetime
 from functools import partial
-from typing import TYPE_CHECKING, NamedTuple, Optional
+from typing import TYPE_CHECKING, NamedTuple, Optional, Union
 
 import attrs
 import pytest
 
 from composeui.core.view import (
     CheckBoxView,
+    CheckListView,
     ComboBoxView,
     DateInputView,
     DateRangeInputView,
@@ -26,6 +27,7 @@ from composeui.core.view import (
     InputView,
     IntInputView,
     MainView,
+    MultiComboBoxView,
     ParsedInputView,
     PasswordInputView,
     RadioGroupView,
@@ -516,6 +518,8 @@ async def test_the_user_can_type_a_value_whose_first_keys_the_app_s_validator_re
         assert driver.shown_text(view.day) == "2026-06-02"
 
         await driver.type(view.day, "2026-05-01")
+        # the web's page shows it already, and the driver would load that page again
+        assert driver.edits("ab") == ["ab"] or driver.shown_text(view.day) == "2026-05-01"
         await driver.leave(view.day)
         assert view.day.value == datetime.date(2026, 6, 2)
         assert driver.shown_text(view.day) == "2026-06-02"
@@ -722,6 +726,123 @@ async def test_what_the_user_picks_and_the_app_s_validator_refuses_goes_at_once(
         assert heard == []
         for name in ("_Box", "_Level", "_Nodes", "_Places"):
             assert f"{name} refused the user's change" in caplog.text
+
+
+def _not_wanted(_view: object, _attribute: object, value: object) -> None:
+    if "B" in str(value):
+        msg = f"the app refuses {value}"
+        raise ValueError(msg)
+
+
+@define_view
+class _Teams(CheckListView[str]):
+    selected: list[str] = attrs.field(factory=list, converter=list, validator=_not_wanted)
+    search: str = attrs.field(default="", validator=_not_wanted)
+
+
+@define_view
+class _ListedTeams(MultiComboBoxView[str]):
+    selected: list[str] = attrs.field(factory=list, converter=list, validator=_not_wanted)
+    search: str = attrs.field(default="", validator=_not_wanted)
+
+
+@define_view
+class _TeamsMainView(MainView):
+    teams: _Teams = child(_Teams, values=_letters(), has_search=True, has_check_all=True)
+
+
+@define_view
+class _ListedTeamsMainView(MainView):
+    teams: _ListedTeams = child(
+        _ListedTeams, values=_letters(), has_search=True, has_check_all=True
+    )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("main_view", [_TeamsMainView, _ListedTeamsMainView])
+async def test_a_choice_of_several_goes_back_when_the_app_refuses_a_check_or_a_search(
+    driver: Driver,
+    caplog: pytest.LogCaptureFixture,
+    main_view: type[Union[_TeamsMainView, _ListedTeamsMainView]],
+) -> None:
+    view = main_view()
+    teams: Union[_Teams, _ListedTeams] = view.teams
+    heard: list[list[str]] = []
+    teams.selected_changed.connect(heard.append)
+    before = [(label, label == "A") for label in teams.values]
+    async with driver.open(view):
+        await driver.check(teams, "A")
+        for _ in range(2):  # the second one too
+            await driver.check(teams, "B")
+            assert (teams.selected, driver.checks(teams)) == (["A"], before)
+        await driver.check_all(teams)  # B too
+        assert (teams.selected, driver.checks(teams)) == (["A"], before)
+        assert driver.check_all_state(teams) is None
+        refusals = len(caplog.records)
+        assert refusals == 3
+        await driver.search(teams, "B")
+        assert (teams.search, driver.checks(teams)) == ("", before)
+        assert len(caplog.records) > refusals
+        assert heard == [["A"]]
+
+
+def _keeps_a_filter(view: TableView, _attribute: object, filters: dict[int, str]) -> None:
+    if filters == {} and getattr(view, "filters", {}) != {}:
+        msg = "the app keeps a filter"
+        raise ValueError(msg)
+    _not_wanted(view, _attribute, filters)
+
+
+@define_view
+class _Towns(TableView):
+    selected_rows: list[int] = attrs.field(factory=list, validator=attrs.validators.max_len(1))
+    filters: dict[int, str] = attrs.field(factory=dict, validator=_keeps_a_filter)
+
+
+@define_view
+class _TownsMainView(MainView):
+    towns: _Towns = child(
+        _Towns,
+        headers=["Town", "Country"],
+        rows=[["Lyon", "France"], ["Lille", "France"], ["Liège", "Belgium"]],
+        filterable_columns=[0, 1],
+        selection_mode=SelectionMode.MULTIPLE,
+    )
+
+
+@pytest.mark.asyncio
+async def test_a_table_goes_back_when_the_app_refuses_a_range_or_a_filter(
+    driver: Driver,
+) -> None:
+    view = _TownsMainView()
+    towns = view.towns
+    heard: list[list[int]] = []
+    towns.selection_changed.connect(heard.append)
+    async with driver.open(view):
+        await driver.click_row(towns, 0)
+        await driver.click_row(towns, 2, extends=True)
+        assert (towns.selected_rows, await driver.selected_positions(towns)) == ([0], [0])
+        assert heard == [[0]]
+
+        await driver.add_filter(towns, "Country", "Belgium")
+        assert (towns.filters, driver.filter_chips(towns)) == ({}, [])
+
+
+@pytest.mark.asyncio
+async def test_a_table_keeps_its_filters_when_the_app_refuses_their_removal(
+    driver: Driver,
+) -> None:
+    view = _TownsMainView()
+    towns = view.towns
+    async with driver.open(view):
+        await driver.add_filter(towns, "Town", "li")
+        await driver.add_filter(towns, "Country", "fr")
+        await driver.clear_filters(towns)
+        assert towns.filters == {0: "li", 1: "fr"}
+        assert driver.filter_chips(towns) == ["Town: li", "Country: fr"]
+        await driver.remove_filter(towns, "Country: fr")
+        await driver.remove_filter(towns, "Town: li")
+        assert (towns.filters, driver.filter_chips(towns)) == ({0: "li"}, ["Town: li"])
 
 
 def _shows(driver: Driver, choice: View, label: str) -> bool:
