@@ -13,7 +13,7 @@ import textwrap
 import time
 import types
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, ClassVar
+from typing import TYPE_CHECKING, Any, ClassVar, cast
 
 import attrs
 import pytest
@@ -281,6 +281,34 @@ def test_a_reload_save_keeps_the_snapshot_if_the_initial_view_cannot_be_built(
     load_reloaded_state(reloaded, None, tmp_path)
 
     assert not reloaded.is_enabled
+
+
+@define_view
+class _SizesMainView(MainView):
+    sizes: list[float] = attrs.Factory(list)
+
+
+@define_view
+class _GridMainView(MainView):
+    """`_SizesMainView` after an edit of the type of `sizes` in its code."""
+
+    sizes: list[list[float]] = attrs.Factory(list)
+
+
+def test_a_reload_keeps_a_value_that_only_the_edited_code_takes(tmp_path: Path) -> None:
+    previous = _SizesMainView()
+    previous.sizes = cast("Any", [[1.0]])
+    save_reloaded_state(previous, None, tmp_path)
+    edited = _GridMainView()
+    load_reloaded_state(edited, None, tmp_path)
+    assert edited.sizes == [[1.0]]
+
+
+def test_a_session_that_the_same_code_could_not_open_again_isn_t_put_away(tmp_path: Path) -> None:
+    previous = _SizesMainView()
+    previous.sizes = cast("Any", [[1.0]])
+    with pytest.raises(TypeError, match=r"^sizes can't be saved: "):
+        save_reloaded_state(previous, None, tmp_path, code_edits=False)
 
 
 @define_view

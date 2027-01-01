@@ -502,6 +502,11 @@ be excluded:
   a choice and a table of records' records first, then the other fields. A view field stays the
   live view, with its renderer, and only its own fields change. A field that the view sets itself
   (`init=False`) keeps its value, unless it holds a view: a study saves and loads this view too.
+- **Save refuses what Open would refuse.** `MainView.file_data` reads each value again by its
+  field's type (`_check_opens`). It doesn't call `check_state_data`, which builds a new view: that
+  takes 0.8 s for the gallery, on the main thread at each autosave. So it refuses nothing that Open
+  takes, but Open can refuse more, such as a value that a field's validator refuses. A reload after
+  an edit of the code skips the check, as the new code can give the field another type.
 - **A value that no longer fits is left out.** A view that drops a saved value as it loads, such as
   a table's selection beyond its rows (`TableMixin.loadable`) or a choice no longer offered, calls
   `leave_out`, not the log. During a load (`MainView.load_state_data`), the context variable

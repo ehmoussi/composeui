@@ -410,8 +410,10 @@ class Autosave:
         self._thread: threading.Thread | None = None
         #: set when the folder can't be used: the app goes on without autosave
         self._is_stopped = False
-        #: the user knows that a field holds a value that no study can
+        #: the user knows that a field holds a value that no study can, or that Open would refuse
         self._has_told_unsavable = False
+        #: the mark of the last study that Open would refuse: not checked again at each tick
+        self._refused_mark: tuple[str, int, int] | None = None
 
     @classmethod
     def start(cls, main_view: MainView, model: Model | None, *, restores: bool) -> Autosave | None:
@@ -540,11 +542,14 @@ class Autosave:
         saved = main_view._saved_study  # noqa: SLF001 (the main view's study, which only the core and backends keep)
         folder = self._folder
         if saved is None or saved == study_mark:  # nothing to lose, e.g. a change undone
+            self._has_told_unsavable = False
             if folder.record is not None:
                 folder.forget()
             return
         previous = folder.record
-        if mark == folder.mark:
+        # before the data, which takes longer to copy
+        file_data = self._file_data(mark)
+        if file_data is None:
             return
         name = uuid.uuid4().hex
         views = f"views-{name}.json"
@@ -578,7 +583,7 @@ class Autosave:
         snapshot = _Snapshot(
             folder.generation,
             mark,
-            main_view.file_data(),
+            file_data,
             _Record(views, data, *_study_file_of(main_view)),
             pinned,
             tuple(written),
@@ -609,14 +614,34 @@ class Autosave:
         try:
             mark = self._main_view._study_mark()  # noqa: SLF001 (Save's own)
         except UnsavableStateError as error:
-            if not self._has_told_unsavable:  # not again at each tick
-                self._has_told_unsavable = True
-                LOGGER.warning("The unsaved work can't be autosaved: %s", error)
-                message = self._main_view.tr(UNSAVABLE_MESSAGE)
-                self._main_view.notify(message, LogType.ERROR)
+            self._tell_unsavable(error)
+            return None
+        return mark
+
+    def _file_data(self, mark: tuple[str, int, int]) -> dict[str, Any] | None:
+        """Get what the study's file holds; None if there is nothing to write.
+
+        The last snapshot holds it already, or Open would refuse it, which the user is told.
+        """
+        if mark == self._refused_mark and self._has_told_unsavable:
+            return None
+        if mark == self._folder.mark:
+            self._has_told_unsavable = False
+            return None
+        try:
+            file_data = self._main_view.file_data()
+        except UnsavableStateError as error:
+            self._refused_mark = mark
+            self._tell_unsavable(error)
             return None
         self._has_told_unsavable = False
-        return mark
+        return file_data
+
+    def _tell_unsavable(self, error: UnsavableStateError) -> None:
+        if not self._has_told_unsavable:  # not again at each tick
+            self._has_told_unsavable = True
+            LOGGER.warning("The unsaved work can't be autosaved: %s", error)
+            self._main_view.notify(self._main_view.tr(UNSAVABLE_MESSAGE), LogType.ERROR)
 
     def wait(self) -> None:
         """Wait for the snapshot being written, if any."""
