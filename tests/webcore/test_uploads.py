@@ -13,7 +13,7 @@ import threading
 import tracemalloc
 import types
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 from unittest import mock
 
 import pytest
@@ -23,6 +23,7 @@ pytest.importorskip("starlette")
 # Starlette's test client: httpx2, which needs Python 3.11, or httpx before it
 pytest.importorskip("httpx2" if sys.version_info >= (3, 11) else "httpx")
 
+import attrs
 from hypothesis import settings
 from hypothesis.stateful import (
     Bundle,
@@ -112,11 +113,8 @@ def _files_in(folder: Path) -> list[Path]:
 
 
 @pytest.mark.parametrize("limit", [1024, 8 * 1024 * 1024])
-def test_a_main_view_sets_the_largest_file_a_user_can_upload(
-    monkeypatch: pytest.MonkeyPatch, limit: int
-) -> None:
+def test_the_app_sets_the_largest_file_a_user_can_upload(limit: int) -> None:
     """A limit above the default passes the body's limit too; one below refuses earlier."""
-    monkeypatch.setattr(_UploadMainView, "max_upload_size", limit)
     views: list[_UploadMainView] = []
 
     class UploadApp(WebApplication[_UploadMainView]):
@@ -125,7 +123,9 @@ def test_a_main_view_sets_the_largest_file_a_user_can_upload(
             main_view.status_bar.timeout = 0
             views.append(main_view)
 
-    with _Browser(UploadApp(build_main_view=_UploadMainView).create_starlette_app()) as client:
+    settings = WebSettings(max_upload_size=limit)
+    app = UploadApp(build_main_view=_UploadMainView, settings=settings)
+    with _Browser(app.create_starlette_app()) as client:
         page = client.get("/").text
         (main_view,) = views
         url = f"/_composeui/widget/{_widget_id(main_view.field.renderer)}/file"
@@ -147,7 +147,6 @@ def test_a_server_of_one_user_takes_a_file_over_the_app_s_limit_through_each_lay
 ) -> None:
     """The body's middleware and the route take it, and the page sends it: no limit to name."""
     monkeypatch.setattr("composeui.core.client._Current.capabilities", None)  # restored after
-    monkeypatch.setattr(_UploadMainView, "max_upload_size", 1024)
     monkeypatch.setattr(tempfile, "tempdir", str(tmp_path))
     views: list[_UploadMainView] = []
 
@@ -156,7 +155,7 @@ def test_a_server_of_one_user_takes_a_file_over_the_app_s_limit_through_each_lay
         def setup_session(self, main_view: _UploadMainView) -> None:
             views.append(main_view)
 
-    local = WebSettings(client=ClientCapabilities.local())
+    local = WebSettings(client=ClientCapabilities.local(), max_upload_size=1024)
     app = UploadApp(build_main_view=_UploadMainView, settings=local)
     # past the middleware's limit of a served app too: the limit plus room for the form
     size = 2 * 1024 * 1024
@@ -375,7 +374,10 @@ def test_a_file_that_would_fill_the_disk_is_refused_and_keeps_the_field_s_file(
         assert kept is not None
 
         # more than any disk holds: the check itself is real
-        monkeypatch.setattr(DataFileMainView, "min_free_disk", 2**62)
+        session = _session_of(cast("Starlette", client.app), client)
+        monkeypatch.setattr(
+            session, "settings", attrs.evolve(session.settings, min_free_disk=2**62)
+        )
         response = client.post(url, files={"file": ("new.csv", b"2")})
 
         status = _swapped(response.text, _widget_id(main_view.notification.renderer))
@@ -904,11 +906,15 @@ def test_open_takes_a_study_over_the_default_size_through_each_layer(
 ) -> None:
     """The body's middleware, the route and the page take it: by the app's limit, or none."""
     monkeypatch.setattr("composeui.core.client._Current.capabilities", None)  # restored after
-    # nor does Open keep the room of the disk that belongs to its one user
-    monkeypatch.setattr(HelloMainView, "min_free_disk", 2**80 if is_local else 0)
     limit = 8 * 1024 * 1024
-    # on a server of one user, Open and Save leave the app's limit out, however small
-    monkeypatch.setattr(HelloMainView, "max_study_size", 1 if is_local else limit)
+    client_of = ClientCapabilities.local if is_local else ClientCapabilities.served
+    settings = WebSettings(
+        client=client_of(),
+        # nor does Open keep the room of the disk that belongs to its one user
+        min_free_disk=2**80 if is_local else 0,
+        # on a server of one user, Open and Save leave the app's limit out, however small
+        max_study_size=1 if is_local else limit,
+    )
     views: list[HelloMainView] = []
 
     class HelloApp(WebApplication[HelloMainView]):
@@ -916,8 +922,7 @@ def test_open_takes_a_study_over_the_default_size_through_each_layer(
         def setup_session(self, main_view: HelloMainView) -> None:
             views.append(main_view)
 
-    client_of = ClientCapabilities.local if is_local else ClientCapabilities.served
-    app = HelloApp(build_main_view=HelloMainView, settings=WebSettings(client=client_of()))
+    app = HelloApp(build_main_view=HelloMainView, settings=settings)
     with _Browser(app.create_starlette_app()) as client:
         page = client.get("/").text
         (main_view,) = views
@@ -1141,8 +1146,6 @@ def test_the_app_s_file_limits_reach_no_other_route(
 ) -> None:
     """Their form parser would keep the body, under no limit of the disk: none lifted either."""
     monkeypatch.setattr("composeui.core.client._Current.capabilities", None)  # restored after
-    monkeypatch.setattr(HelloMainView, "max_upload_size", 100 * 1024 * 1024)
-    monkeypatch.setattr(HelloMainView, "max_study_size", 100 * 1024 * 1024)
     monkeypatch.setattr(tempfile, "tempdir", str(tmp_path))
     views: list[HelloMainView] = []
 
@@ -1151,7 +1154,9 @@ def test_the_app_s_file_limits_reach_no_other_route(
         def setup_session(self, main_view: HelloMainView) -> None:
             views.append(main_view)
 
-    app = HelloApp(build_main_view=HelloMainView, settings=WebSettings(client=capabilities))
+    size = 100 * 1024 * 1024
+    settings = WebSettings(client=capabilities, max_upload_size=size, max_study_size=size)
+    app = HelloApp(build_main_view=HelloMainView, settings=settings)
     with _Browser(app.create_starlette_app()) as client:
         client.get("/")
         address = path.format(_widget_id(views[0].status_bar.renderer))

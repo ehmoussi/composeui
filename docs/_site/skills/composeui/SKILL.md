@@ -245,8 +245,8 @@ See https://ehmoussi.github.io/composeui/user-guide/building-views.html#structur
 - **Take a user's file with `FileUploadView`**, not a file path input, on a public app: it has no
   text field, so the user cannot type a path of the server. Connect `uploaded`, which gives an
   `UploadedFile`, and read its `path`. On the web, that copy stays for a job that reads it, until
-  the session's end at the latest; `MainView.max_upload_size` sets the largest file (no limit
-  with `--local`), and `MainView.max_study_size` the largest study that Open takes. With
+  the session's end at the latest; `WebSettings.max_upload_size` sets the largest file (no limit
+  with `--local`), and `WebSettings.max_study_size` the largest study that Open takes. With
   `multiple=True`, connect `files_uploaded`, which gives the files of one choice together.
   `drop_area=True` also takes the files dropped on the view, with the same signals.
 - **Open a folder, a file or a page with `main_view.open_folder(path)`, `open_file(path)` and

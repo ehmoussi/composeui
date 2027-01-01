@@ -518,7 +518,7 @@ class WebActionRenderer(WebRenderer[ActionView]):
                 if isinstance(main_view, MainView)
                 else ""
             )
-            limit = study_limit(main_view) if isinstance(main_view, MainView) else None
+            limit = None if self._target is None else study_limit(self._target.settings)
             max_size = "" if limit is None else Html(' data-max-study="{}"').format(limit)
             # emptied once sent: picking the same file again is a change too
             return Html(

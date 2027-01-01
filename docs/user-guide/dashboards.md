@@ -286,9 +286,10 @@ of an [uploaded file](../widgets/file-upload.md). `backend` is the library that 
 
 A refused file raises a `ValueError`, which a task shows as its error. Each session reads its
 whole file into memory. A Parquet file's columns are compressed: it can take much more memory than
-its size. Before you give such an app to the public, set `max_upload_size` for your server's
-memory, or read the file in a process with a memory limit. The
-[data explorer example](../../src/examples/dataexplorer.py) reads a user's file with it.
+its size. Before you give such an app to the public, set
+`WebSettings(max_upload_size=...)` for your server's memory, or read the file in a process with a
+memory limit. The [data explorer example](../../src/examples/dataexplorer.py) reads a user's file
+with it.
 
 ## Download a frame
 

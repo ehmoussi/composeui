@@ -1,6 +1,6 @@
 """Refuse a request body larger than any upload the app accepts, or a form of too many fields.
 
-A route reads a file only up to its limit (`MainView.max_study_size`, `max_upload_size`), but
+A route reads a file only up to its limit (`WebSettings.max_study_size`, `max_upload_size`), but
 it still reads the whole body, and Starlette's form parser spools files with no limit. An upload
 of many gigabytes would fill the disk, or keep the server busy, before the route could answer.
 

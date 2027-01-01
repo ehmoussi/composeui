@@ -291,9 +291,9 @@ Above the tabs, the metrics show the file's rows, columns, and size. The tabs sh
   both have a number, for the first 20 numeric columns.
 
 Each session reads its whole file into memory: the catalogue takes about 86 MB with Polars. On the
-web, the app refuses a file of more than 50 MiB (`max_upload_size`), unless it runs with `--local`.
-A Parquet file is compressed, so it can take much more memory than its size. Before you give this
-app to the public, set `max_upload_size` for your server's memory, or read the file in a process
+web, the app refuses a file of more than 50 MiB (`WebSettings.max_upload_size`), unless it runs with
+`--local`. A Parquet file is compressed, so it can take much more memory than its size. Before you
+give this app to the public, set this limit for your server's memory, or read the file in a process
 with a memory limit.
 
 | Web | Qt | Textual |
