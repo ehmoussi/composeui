@@ -2055,6 +2055,41 @@ def test_a_mesh_view_deleted_with_its_page_lets_go_of_qt_s_opengl_surface(qtbot:
 
 
 @pytest.mark.usefixtures("vtk_shown")
+@pytest.mark.parametrize("deleted_by", ["qt", "python"])
+def test_a_deleted_mesh_view_leaves_nothing_in_memory(
+    qtbot: QtBot, capsys: pytest.CaptureFixture[str], deleted_by: str
+) -> None:
+    """Its mesh takes hundreds of megabytes, which each page opened then closed would add."""
+    mesh = _two_cubes()
+    view = MeshView(mesh=mesh)
+    view.render(RendererType.QT)
+    assert isinstance(view.renderer, QtWidgetRenderer)
+    widget: Any = view.renderer.qt_object
+    widget.show()
+    qtbot.waitUntil(widget.canvas.render_window.GetReadyForRendering)
+    frees: list[bool] = []  # not the render window itself: held, it would free later than in an app
+    widget.canvas.render_window.AddObserver(
+        "WindowMakeCurrentEvent",
+        lambda *_: frees.append(QOpenGLContext.currentContext() is not None),
+    )
+    deleted: list[str] = []
+    widget.canvas.render_window.AddObserver("DeleteEvent", lambda _, event: deleted.append(event))
+    camera = widget.renderer.GetActiveCamera()
+    left = [weakref.ref(widget), weakref.ref(widget.canvas), weakref.ref(mesh.points)]
+    widget.canvas.doneCurrent()
+    frees.clear()
+    if deleted_by == "qt":
+        _delete(widget)
+    del view, widget, mesh
+    gc.collect()
+    assert [reference() is None for reference in left] == [True, True, True]
+    assert deleted == ["DeleteEvent"]
+    assert any(frees)  # VTK freed what it had on the GPU, in the view's context
+    camera.Azimuth(10)  # an object of VTK that outlives the view calls nothing of it
+    assert not capsys.readouterr().err
+
+
+@pytest.mark.usefixtures("vtk_shown")
 def test_a_quad_starts_at_a_3d_cell_s_lowest_point_and_at_a_2d_cell_s_own_first(
     qtbot: QtBot,
 ) -> None:

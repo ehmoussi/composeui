@@ -5,6 +5,7 @@ from __future__ import annotations
 import ctypes
 import functools
 import math
+import weakref
 from operator import itemgetter
 from typing import TYPE_CHECKING, Any, NamedTuple
 
@@ -100,6 +101,7 @@ if TYPE_CHECKING:
 
     from numpy.typing import NDArray
     from qtpy.QtGui import QOffscreenSurface, QSurface
+    from vtkmodules.vtkCommonCore import vtkObject
     from vtkmodules.vtkCommonDataModel import vtkDataSetAttributes
 
     from composeui.core._views.meshes import FieldColoring, MeshFit, PartFaces
@@ -551,6 +553,22 @@ class _Press(NamedTuple):
     modifiers: Qt.KeyboardModifier
 
 
+def _observe(source: vtkObject, event: int, method: Callable[[object, str], None]) -> None:
+    """Call a widget's bound `method` on each `event` of `source`, while the widget lives.
+
+    VTK would hold the widget by its method, often where Python's garbage collector can't see it:
+    the widget and its mesh would stay in memory once the widget is deleted.
+    """
+    reference = weakref.WeakMethod(method)
+
+    def call(caller: object, name: str) -> None:
+        method = reference()
+        if method is not None:
+            method(caller, name)
+
+    source.AddObserver(event, call)
+
+
 class _CanvasContext:
     """The OpenGL context of a canvas, for its VTK render window, until Qt destroys it.
 
@@ -620,7 +638,7 @@ class VtkCanvas(QOpenGLWidget):
         self.interactor.SetInteractorStyle(vtkInteractorStyleTrackballCamera())
         # Qt paints: a render that VTK asks for is a paint that Qt schedules
         self.interactor.EnableRenderOff()
-        self.interactor.AddObserver(vtkCommand.RenderEvent, self._request_paint)
+        _observe(self.interactor, vtkCommand.RenderEvent, self._request_paint)
         #: the widget's last OpenGL context, from initializeGL
         self._gl: _CanvasContext | None = None
         #: whether Enter last aimed at the center, and not the pointer
@@ -990,8 +1008,8 @@ class QMesh(QWidget):
         render_window = self.canvas.render_window
         render_window.AddRenderer(self.renderer)
         style = self.canvas.interactor.GetInteractorStyle()
-        style.AddObserver(vtkCommand.StartInteractionEvent, self._start_interaction)
-        style.AddObserver(vtkCommand.EndInteractionEvent, self._end_interaction)
+        _observe(style, vtkCommand.StartInteractionEvent, self._start_interaction)
+        _observe(style, vtkCommand.EndInteractionEvent, self._end_interaction)
         self._set_up_drawing()
         #: what a fitted camera fits, while the view keeps no camera of its own
         self._fit: MeshFit | None = None
@@ -1005,7 +1023,7 @@ class QMesh(QWidget):
         self.hover_label.rested.connect(self._tell)
         self.canvas.pointed.connect(self.hover_label.point)
         self.canvas.resized.connect(self.hover_label.rest_again)
-        self.renderer.GetActiveCamera().AddObserver(vtkCommand.ModifiedEvent, self._camera_modified)
+        _observe(self.renderer.GetActiveCamera(), vtkCommand.ModifiedEvent, self._camera_modified)
         # QOpenGLWidget's signal, once its framebuffer takes the new size
         self.canvas.resized.connect(self._fit_width)
         #: each actor shown, with its series color's index, or None for the other cells' grey
@@ -1225,8 +1243,8 @@ class QMesh(QWidget):
             # at once: the canvas paints when Qt does, so VTK's frames between would not show
             axes.AnimateOff()
             # a click on an axis, or a drag of the axes: a move of the user's, as the style's
-            axes.AddObserver(vtkCommand.StartInteractionEvent, self._start_axes)
-            axes.AddObserver(vtkCommand.EndInteractionEvent, self._end_axes)
+            _observe(axes, vtkCommand.StartInteractionEvent, self._start_axes)
+            _observe(axes, vtkCommand.EndInteractionEvent, self._end_axes)
             _style_axes(axes)
         axes.SetEnabled(int(shown))
         self.canvas.update()
