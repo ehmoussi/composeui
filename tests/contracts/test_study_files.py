@@ -10,14 +10,16 @@ import threading
 import zipfile
 from contextlib import contextmanager
 from functools import partial
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
 import pytest
+from attrs import Factory
 from typing_extensions import override
 
 from composeui.core import study
 from composeui.core._files import scratch_directory
 from composeui.core._filework import FileWorkCanceledError
+from composeui.core._views import main
 from composeui.core.application import Application, ModelApplication
 from composeui.core.model import InvalidStateError, Model
 from composeui.core.study import new_study, open_study, save_study
@@ -26,6 +28,7 @@ from composeui.core.view import InputView, MainView, child, define_view
 if TYPE_CHECKING:
     from collections.abc import Callable, Generator
     from pathlib import Path
+    from types import ModuleType
 
     from tests.contracts.driver import Driver
 
@@ -39,6 +42,7 @@ class _NoteMainView(MainView):
     extension = ".note"
 
     note: InputView = child(InputView)
+    sizes: list[float] = Factory(list)
 
 
 @pytest.fixture
@@ -76,10 +80,12 @@ class _Held:
 
 
 @contextmanager
-def _held(monkeypatch: pytest.MonkeyPatch, step: str) -> Generator[_Held]:
-    """Hold `step` of `composeui.core.study`, and show the dialog without the delay."""
+def _held(
+    monkeypatch: pytest.MonkeyPatch, step: str, module: ModuleType = study
+) -> Generator[_Held]:
+    """Hold `step` of `module`, and show the dialog without the delay."""
     held = _Held()
-    original = getattr(study, step)
+    original = getattr(module, step)
 
     def hold(*args: Any, **kwargs: Any) -> Any:
         held.calls += 1
@@ -87,7 +93,7 @@ def _held(monkeypatch: pytest.MonkeyPatch, step: str) -> Generator[_Held]:
         assert held.release.wait(30)
         return original(*args, **kwargs)
 
-    monkeypatch.setattr(study, step, hold)
+    monkeypatch.setattr(module, step, hold)
     monkeypatch.setattr("composeui.core._filework._SHOWN_AFTER", 0)
     try:
         yield held
@@ -185,6 +191,32 @@ async def test_a_long_save_that_fails_says_why(
             await driver.wait_until(lambda: not view.file_progress.is_visible)
         assert view.notification.message.startswith("Can't save to mine.note: ")
         assert view.has_unsaved_changes()
+
+
+@_ON_THE_COMPUTER
+@pytest.mark.asyncio
+@pytest.mark.parametrize("cancels", [False, True])
+async def test_the_dialog_shows_while_save_checks_that_the_study_opens_again(
+    driver: Driver, path: Path, monkeypatch: pytest.MonkeyPatch, *, cancels: bool
+) -> None:
+    view = _started(path)
+    dialog = view.file_progress
+    before = _files(path.parent)
+    async with driver.open(view):
+        with _held(monkeypatch, "as_read", main) as held:
+            async with driver.by_code():
+                view.sizes = cast("list[float]", [[1.0]])  # which Open refuses
+                view.file_menu.save.triggered.emit()
+            await driver.wait_until(held.entered.is_set)
+            assert driver.shown_dialog(dialog) == ("", "Saving mine.note…")
+            if cancels:
+                await driver.click_answer(dialog, "Cancel")
+            async with driver.by_code():
+                held.release.set()
+            await driver.wait_until(lambda: not dialog.is_visible)
+        assert _files(path.parent) == before
+        assert view.has_unsaved_changes()
+        assert view.notification.message == ("" if cancels else study.UNSAVABLE_MESSAGE)
 
 
 @_ON_THE_COMPUTER

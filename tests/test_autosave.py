@@ -25,6 +25,7 @@ import pytest
 from typing_extensions import override
 
 from composeui.core import autosave
+from composeui.core._json import as_read
 from composeui.core.application import Application, ModelApplication
 from composeui.core.autosave import (
     DIRECTORY_VARIABLE,
@@ -41,8 +42,15 @@ from composeui.core.sqlitemodel import (
     per_session,
     table,
 )
-from composeui.core.study import UNSAVABLE_MESSAGE, open_study, save_study
-from composeui.core.view import InputView, MainView, RadioGroupView, define_view
+from composeui.core.study import UNSAVABLE_MESSAGE, new_study, open_study, save_study
+from composeui.core.view import (
+    InputView,
+    MainView,
+    RadioGroupView,
+    RecordTableView,
+    child,
+    define_view,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator
@@ -209,6 +217,26 @@ def held_copy(monkeypatch: pytest.MonkeyPatch) -> Iterator[tuple[threading.Event
         write(path, content)
 
     monkeypatch.setattr(autosave, "_write_synced", held_write)
+    try:
+        yield started, go_on
+    finally:
+        go_on.set()
+
+
+@pytest.fixture
+def held_check(
+    monkeypatch: pytest.MonkeyPatch,
+) -> Iterator[tuple[threading.Event, threading.Event]]:
+    """Hold the check of the sizes `[[3.0]]`, which Open refuses: (it started, let it go on)."""
+    started, go_on = threading.Event(), threading.Event()
+
+    def held_as_read(data: Any) -> Any:
+        if data == [[3.0]]:
+            started.set()
+            assert go_on.wait(_TIMEOUT)
+        return as_read(data)
+
+    monkeypatch.setattr("composeui.core._views.main.as_read", held_as_read)
     try:
         yield started, go_on
     finally:
@@ -1492,6 +1520,7 @@ def test_a_study_that_open_would_refuse_is_told_once_and_keeps_the_last_snapshot
     for sizes in studies:
         app.main_view.sizes = cast("list[float]", sizes)
         _tick(app.main_view)
+        _tick(app.main_view)  # tells what the thread of the one before refused
         told.append(app.main_view.notification.message)
         app.main_view.notification.message = ""
     # once, then again each time that the study was savable since: written, as the last snapshot
@@ -1509,11 +1538,115 @@ def test_a_refused_study_keeps_the_last_snapshot_and_isn_t_checked_at_each_tick(
     _tick(app.main_view)
     app.main_view.sizes = cast("list[float]", [[3.0]])
     with mock.patch.object(app.main_view, "file_data", wraps=app.main_view.file_data) as checks:
-        _tick(app.main_view)
-        _tick(app.main_view)
+        for _ in range(3):
+            _tick(app.main_view)
     assert checks.call_count == 1
     (snapshot,) = _folder_of(app.main_view).glob("views-*")
     assert json.loads(snapshot.read_text())["views"]["sizes"] == [2.0]
+
+
+@attrs.frozen
+class _Pipe:
+    size: float = 0.0
+
+
+@define_view
+class _OwnPipeTable(RecordTableView[_Pipe]):
+    """A table with its own way to read its records: it may read the view, so not in a thread."""
+
+    most: int = 1
+
+    @override
+    def structure_records(self, data: Any) -> list[_Pipe]:
+        assert threading.current_thread() is threading.main_thread()
+        if len(data) > self.most:
+            msg = "too many pipes"
+            raise ValueError(msg)
+        return super().structure_records(data)
+
+
+@define_view
+class _OwnTableMainView(NotesMainView):
+    pipes: _OwnPipeTable = child(_OwnPipeTable)
+
+
+def test_a_table_that_reads_its_records_its_own_way_is_checked_at_the_tick(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    app = _AutosavingViewsApplication(build_main_view=_OwnTableMainView)
+    app.run()
+    main_view = cast("_OwnTableMainView", app.main_view)
+    main_view.pipes.records = [_Pipe(1.0)]
+    _tick(main_view)
+    assert len(list(_folder_of(main_view).glob("views-*"))) == 1
+
+    main_view.pipes.records = [_Pipe(1.0), _Pipe(2.0)]
+    _tick(main_view)
+    assert main_view.notification.message == UNSAVABLE_MESSAGE
+    assert "pipes.records can't be saved: Open would refuse it: too many pipes" in caplog.text
+
+
+def test_a_refused_study_deletes_its_copy_of_the_data() -> None:
+    app = _JsonApplication(build_main_view=NotesMainView, build_model=_JsonModel)
+    app.run()
+    app.model.texts = ["first"]  # copied at the tick, before the thread's check
+    app.main_view.sizes = cast("list[float]", [[3.0]])
+    _tick(app.main_view)
+    assert list(_folder_of(app.main_view).glob("data-*")) == []
+    assert list(_folder_of(app.main_view).glob("views-*")) == []
+
+
+def test_a_study_refused_at_each_tick_is_told_though_the_user_goes_on(
+    apps: Callable[[], _AutosavingApplication], tmp_path: Path
+) -> None:
+    app = apps()
+    for size in (1.0, 2.0, 3.0):
+        app.main_view.sizes = cast("list[float]", [[size]])
+        _tick(app.main_view)
+    assert app.main_view.notification.message == UNSAVABLE_MESSAGE
+
+    app.main_view.sizes = [4.0]
+    save_study(app.main_view, app.model, tmp_path / "study.notes")
+    app.main_view.notification.message = ""
+    app.main_view.sizes = cast("list[float]", [[5.0]])
+    _tick(app.main_view)
+    _tick(app.main_view)  # told again: the study was saved since
+    assert app.main_view.notification.message == UNSAVABLE_MESSAGE
+
+
+@pytest.mark.parametrize("then", ["fixed", "undone", "new"])
+def test_a_refused_study_right_again_before_the_next_tick_isn_t_told(
+    apps: Callable[[], _AutosavingApplication], then: str
+) -> None:
+    app = apps()
+    before = app.main_view.sizes
+    app.main_view.sizes = cast("list[float]", [[3.0]])
+    _tick(app.main_view)
+    if then == "undone":
+        app.main_view.sizes = before
+        _tick(app.main_view)
+    elif then == "new":
+        new_study(app.main_view, app.model)
+    app.main_view.sizes = [2.0]
+    _tick(app.main_view)
+    assert app.main_view.notification.message == ""
+
+
+def test_a_study_replaced_during_its_check_isn_t_told_and_the_window_goes_on(
+    apps: Callable[[], _AutosavingApplication], held_check: tuple[threading.Event, threading.Event]
+) -> None:
+    """The check runs in the autosave's thread: the main thread acts while it is held."""
+    app = apps()
+    started, go_on = held_check
+    app.main_view.sizes = cast("list[float]", [[3.0]])
+    _autosave_of(app.main_view).tick()
+    assert started.wait(_TIMEOUT)
+    new_study(app.main_view, app.model)
+    go_on.set()
+    _autosave_of(app.main_view).wait()
+    app.main_view.sizes = [2.0]
+    _tick(app.main_view)
+    assert app.main_view.notification.message == ""
 
 
 def test_a_number_of_numpy_is_autosaved_and_saved_with_the_model_s_data(

@@ -25,6 +25,7 @@ import uuid
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, NamedTuple
 
+from composeui.core._files import go_on
 from composeui.core._json import UnsavableStateError, write_json
 from composeui.core._views.base import LogType
 from composeui.core.jobs import starting_study
@@ -32,7 +33,7 @@ from composeui.core.model import InvalidStateError, Model
 from composeui.core.study import BAD_ARCHIVE_ERRORS, UNSAVABLE_MESSAGE, has_data
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator
+    from collections.abc import Callable, Iterator
 
     from composeui.core.model import PinnedData
     from composeui.core.view import MainView
@@ -178,12 +179,23 @@ class _Snapshot(NamedTuple):
     #: the study's mark (`MainView._mark_saved`) at the tick, and the data's revision
     mark: tuple[str, int, int]
     file_data: dict[str, Any]
+    #: raises for a value of `file_data` that Open would refuse
+    check_opens: Callable[[Callable[[], None]], None]
     record: _Record
     #: the model's data pinned at the tick, to copy into `record.data`; None when it was
     #: copied at the tick already, or is the previous snapshot's
     pinned: PinnedData | None
     #: the files this snapshot wrote, which a snapshot not swapped in deletes
     written: tuple[str, ...]
+
+
+class _Refused(NamedTuple):
+    """A study that can't be saved, or that Open would refuse: its mark, and why."""
+
+    mark: tuple[str, int, int]
+    reason: str
+    #: whether the one checked before it was refused too
+    is_again: bool
 
 
 class _Folder:
@@ -211,11 +223,16 @@ class _Folder:
         self.mark: tuple[str, int, int] | None = None
         #: the last write's failure, not shown yet
         self.failure: Exception | None = None
+        #: the last study refused, until one is written: not checked again at each tick
+        self.refused: _Refused | None = None
+        #: the user knows that the study can't be saved, until one is written
+        self.has_told_unsavable = False
 
     def forget(self) -> None:
         """Delete the snapshot: the study was saved, or replaced (New, Open)."""
         with self._guard:
             self.generation += 1
+            self.refused, self.has_told_unsavable = None, False
             record, self.record, self.mark = self.record, None, None
             if record is not None:
                 (self.path / _RECORD_NAME).unlink(missing_ok=True)
@@ -224,6 +241,7 @@ class _Folder:
     def write(self, snapshot: _Snapshot) -> None:
         """Write a snapshot's files, then swap its record in: in the autosave's thread."""
         try:
+            snapshot.check_opens(go_on)
             self._write_files(snapshot)
             with self._guard:
                 if snapshot.generation != self.generation:  # forgotten meanwhile
@@ -233,7 +251,8 @@ class _Folder:
                 _write_synced(partial, json.dumps(snapshot.record._asdict()).encode())
                 partial.replace(self.path / _RECORD_NAME)
                 previous, self.record, self.mark = self.record, snapshot.record, snapshot.mark
-                self.failure = None
+                self.failure = self.refused = None
+                self.has_told_unsavable = False
                 if previous is not None:
                     kept = {snapshot.record.views, snapshot.record.data}
                     self._delete(*(n for n in (previous.views, previous.data) if n not in kept))
@@ -242,6 +261,13 @@ class _Folder:
                 self.path,
                 ", the model's data included" if snapshot.record.data in snapshot.written else "",
             )
+        except UnsavableStateError as error:  # the next tick tells it
+            with self._guard:
+                self._delete(*snapshot.written)
+                if snapshot.generation == self.generation:
+                    # its text only: the error's traceback holds the whole snapshot
+                    is_again = self.refused is not None
+                    self.refused = _Refused(snapshot.mark, str(error), is_again)
         except (OSError, sqlite3.Error) as error:
             # e.g. a full disk: the previous snapshot stays, the next tick tries again
             LOGGER.warning("The unsaved work can't be autosaved: %s", error)
@@ -410,10 +436,6 @@ class Autosave:
         self._thread: threading.Thread | None = None
         #: set when the folder can't be used: the app goes on without autosave
         self._is_stopped = False
-        #: the user knows that a field holds a value that no study can, or that Open would refuse
-        self._has_told_unsavable = False
-        #: the mark of the last study that Open would refuse: not checked again at each tick
-        self._refused_mark: tuple[str, int, int] | None = None
 
     @classmethod
     def start(cls, main_view: MainView, model: Model | None, *, restores: bool) -> Autosave | None:
@@ -542,15 +564,16 @@ class Autosave:
         saved = main_view._saved_study  # noqa: SLF001 (the main view's study, which only the core and backends keep)
         folder = self._folder
         if saved is None or saved == study_mark:  # nothing to lose, e.g. a change undone
-            self._has_told_unsavable = False
-            if folder.record is not None:
+            folder.has_told_unsavable = False
+            if folder.record is not None or folder.refused is not None:
                 folder.forget()
             return
         previous = folder.record
         # before the data, which takes longer to copy
-        file_data = self._file_data(mark)
-        if file_data is None:
+        read = self._file_data(mark)
+        if read is None:
             return
+        file_data, check_opens = read
         name = uuid.uuid4().hex
         views = f"views-{name}.json"
         written = [views]
@@ -584,6 +607,7 @@ class Autosave:
             folder.generation,
             mark,
             file_data,
+            check_opens,
             _Record(views, data, *_study_file_of(main_view)),
             pinned,
             tuple(written),
@@ -614,33 +638,39 @@ class Autosave:
         try:
             mark = self._main_view._study_mark()  # noqa: SLF001 (Save's own)
         except UnsavableStateError as error:
-            self._tell_unsavable(error)
+            self._tell_unsavable(str(error))
             return None
         return mark
 
-    def _file_data(self, mark: tuple[str, int, int]) -> dict[str, Any] | None:
-        """Get what the study's file holds; None if there is nothing to write.
+    def _file_data(
+        self, mark: tuple[str, int, int]
+    ) -> tuple[dict[str, Any], Callable[[Callable[[], None]], None]] | None:
+        """Get what the study's file holds, and its check; None if there is nothing to write.
 
-        The last snapshot holds it already, or Open would refuse it, which the user is told.
+        The last snapshot holds it already, or it was refused, which the user is told.
         """
-        if mark == self._refused_mark and self._has_told_unsavable:
+        folder = self._folder
+        if mark == folder.mark:
+            folder.refused, folder.has_told_unsavable = None, False
             return None
-        if mark == self._folder.mark:
-            self._has_told_unsavable = False
-            return None
+        refused = folder.refused
+        if refused is not None:
+            # changed since, it may be right again: told only if it is refused once more
+            if refused.is_again or mark == refused.mark:
+                self._tell_unsavable(refused.reason)
+            if mark == refused.mark:
+                return None
         try:
-            file_data = self._main_view.file_data()
+            return self._main_view._data_to_save()  # noqa: SLF001 (Save's own)
         except UnsavableStateError as error:
-            self._refused_mark = mark
-            self._tell_unsavable(error)
+            folder.refused = _Refused(mark, str(error), is_again=True)
+            self._tell_unsavable(str(error))
             return None
-        self._has_told_unsavable = False
-        return file_data
 
-    def _tell_unsavable(self, error: UnsavableStateError) -> None:
-        if not self._has_told_unsavable:  # not again at each tick
-            self._has_told_unsavable = True
-            LOGGER.warning("The unsaved work can't be autosaved: %s", error)
+    def _tell_unsavable(self, reason: str) -> None:
+        if not self._folder.has_told_unsavable:  # not again at each tick
+            self._folder.has_told_unsavable = True
+            LOGGER.warning("The unsaved work can't be autosaved: %s", reason)
             self._main_view.notify(self._main_view.tr(UNSAVABLE_MESSAGE), LogType.ERROR)
 
     def wait(self) -> None:

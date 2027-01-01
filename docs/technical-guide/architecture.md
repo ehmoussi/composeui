@@ -506,7 +506,12 @@ be excluded:
   field's type (`_check_opens`). It doesn't call `check_state_data`, which builds a new view: that
   takes 0.8 s for the gallery, on the main thread at each autosave. So it refuses nothing that Open
   takes, but Open can refuse more, such as a value that a field's validator refuses. A reload after
-  an edit of the code skips the check, as the new code can give the field another type.
+  an edit of the code skips the check, as the new code can give the field another type. The check
+  takes about 0.6 s for a table of 200,000 records, so the File menu's Save and the autosave run it
+  in their thread, before they write: `_data_to_save` lists the values and their types on the main
+  thread, and the check reads no view. A table that overrides `structure_records` is checked at once
+  on the main thread, as its method can read the view. The autosave tells the user of a
+  refused value at its next tick, unless the study changed since: then only if it is refused again.
 - **A value that no longer fits is left out.** A view that drops a saved value as it loads, such as
   a table's selection beyond its rows (`TableMixin.loadable`) or a choice no longer offered, calls
   `leave_out`, not the log. During a load (`MainView.load_state_data`), the context variable
@@ -537,14 +542,16 @@ be excluded:
   - **A long step works a part at a time.** `write_json` and `digest_json` write 5,000 values at
     once, as `json.dumps` lets no other thread run meanwhile. A database is copied 4 MiB at a time,
     and so is a member of the study's archive. Cancel stops the work between two parts. `json.loads`
-    has no parts: an Open reads the views' state in one step.
+    has no parts: an Open reads the views' state in one step. Nor has a Save's check of one value,
+    such as a table's records.
   - **An Open fills one new study to check the file,** and loads the file with it
     (`MainView._checking_once`). Python's garbage collection waits meanwhile, as it would read all
     the values again and again.
   - **The app's code stays on the main thread:** an overridden `save_state` or `load_state`,
     `Model.save_data` and `open_data`, and the migrations of a database (`_Engine.can_read_apart`).
     A model's `data_writer` and `data_reader` are used only while no subclass overrides `save_data`
-    or `open_data` alone, whose data they don't know (`Model._is_used`).
+    or `open_data` alone, whose data they don't know (`Model._is_used`). The check
+    of a study being saved is an exception: it runs the app's hooks of `CONVERTER` in the thread.
   - **On the web,** the request does the work at once, in its own thread.
 
 ## Temporary files and the exit
