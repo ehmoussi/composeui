@@ -30,6 +30,7 @@ from composeui.core.view import (
     PasswordInputView,
     RadioGroupView,
     RangeSliderView,
+    SelectionMode,
     SliderView,
     TableView,
     TextAreaView,
@@ -655,6 +656,22 @@ class _Places(TableView):
 
 
 @define_view
+class _MovedPlaces(TableView):
+    """The app takes the next row in place of the one that the user clicks."""
+
+    selected_rows: list[int] = attrs.field(
+        factory=list, converter=lambda rows: [min(row + 1, 2) for row in rows]
+    )
+
+
+@define_view
+class _PairOfPlaces(TableView):
+    """The app takes two rows at most."""
+
+    selected_rows: list[int] = attrs.field(factory=list, converter=lambda rows: list(rows[:2]))
+
+
+@define_view
 class _PickedMainView(MainView):
     box: _Box = child(_Box, text="Closed")
     level: _Level = child(_Level, minimum=0, maximum=100)
@@ -788,3 +805,43 @@ async def test_a_range_slider_shows_and_reports_the_range_that_the_app_s_convert
             assert driver.slider_text(view.hours) == "8 \u2013 20"
             assert driver.slider_text(view.shares) == "0.2 \u2013 0.5"
             assert ends == [view.hours.value, view.shares.value] == [(8, 20), (0.2, 0.5)]
+
+
+@define_view
+class _MovedMainView(MainView):
+    places: _MovedPlaces = child(
+        _MovedPlaces, headers=["Place"], rows=[["Lyon"], ["Metz"], ["Nice"]]
+    )
+    pair: _PairOfPlaces = child(
+        _PairOfPlaces,
+        headers=["Place"],
+        rows=[["Lyon"], ["Metz"], ["Nice"]],
+        selection_mode=SelectionMode.MULTIPLE,
+    )
+
+
+@pytest.mark.asyncio
+async def test_a_table_shows_and_reports_the_rows_that_the_app_s_converter_selects(
+    driver: Driver,
+) -> None:
+    view = _MovedMainView()
+    heard: list[list[int]] = []
+
+    def hear(rows: list[int]) -> None:
+        heard.append(list(rows))
+        rows.clear()  # the list is the callback's own
+
+    view.places.selection_changed.connect(hear)
+    view.pair.selection_changed.connect(hear)
+
+    async with driver.open(view):
+        for clicked, selected in ((1, 2), (1, 2), (0, 1)):  # the second click changes nothing
+            await driver.click_row(view.places, clicked)
+            assert await driver.selected_positions(view.places) == [selected]
+            assert view.places.selected_rows == [selected]
+
+        await driver.click_row(view.pair, 0)
+        for _ in range(2):  # the second Shift+click changes nothing
+            await driver.click_row(view.pair, 2, extends=True)
+            assert await driver.selected_positions(view.pair) == [0, 1]
+        assert heard == [[2], [1], [0], [0, 1]]

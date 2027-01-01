@@ -6,7 +6,7 @@ import functools
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from qtpy.QtCore import QPoint, Qt
+from qtpy.QtCore import QItemSelectionModel, QPersistentModelIndex, QPoint, Qt
 from qtpy.QtWidgets import QApplication, QFileDialog, QMenu
 from typing_extensions import Protocol, override
 
@@ -468,6 +468,18 @@ class QtTableRenderer(TableChanges[QFilterTable], QtWidgetRenderer[TableViewLike
         view: TableViewLike, rendered_object: QFilterTable, value: dict[int, str]
     ) -> None:
         rendered_object.bar.set_filters(filter_chips(view.headers, value, view.filter_chip))
+
+    @override
+    def _show_again(self, fields: tuple[str, ...]) -> None:
+        assert self._rendered_object is not None
+        table = self._rendered_object.table
+        reached = QPersistentModelIndex(table.currentIndex())
+        super()._show_again(fields)
+        # the arrow keys go on from the user's row, else they could never pass it
+        index = table.model().index(reached.row(), reached.column())
+        if index.isValid():
+            no_update = QItemSelectionModel.SelectionFlag.NoUpdate
+            table.selectionModel().setCurrentIndex(index, no_update)
 
     @staticmethod
     def _refresh_selected_rows(

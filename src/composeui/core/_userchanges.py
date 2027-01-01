@@ -253,17 +253,22 @@ class TableChanges(Renderer[TableViewLike, TObject]):
     def _extend_selection(self, position: int) -> None:
         row = self._view.shown_rows[position]
         rows = self._view._extended_rows(row)  # noqa: SLF001 (the view's, for its renderers)
-        if rows != self._view.selected_rows:
-            with self.giving_back():
-                self._view.selected_rows = rows  # shown by the widget too, which has not changed
-            self._view.selection_changed.emit(rows)
+        before = self._view.selected_rows
+        with self.giving_back():
+            self._view.selected_rows = rows  # shown by the widget too, which has not changed
+        if self._view.selected_rows != before:
+            self._view.selection_changed.emit(list(self._view.selected_rows))  # the app's own
 
     def _update_selected_rows(self, positions: list[int]) -> None:
         shown = self._view.shown_rows
         rows = sorted(shown[position] for position in positions)
+        before = self._view.selected_rows
         with self.stop_refresh():
             self._view.selected_rows = rows
-        self._view.selection_changed.emit(rows)
+        if self._view.selected_rows != rows:  # as the field's converter changed it
+            self._show_again(("selected_rows",))
+        if self._view.selected_rows != before:
+            self._view.selection_changed.emit(list(self._view.selected_rows))  # the app's own
 
     def _update_cell(self, position: int, column: int, text: str) -> None:
         self._view.edit_cell(self._view.shown_rows[position], column, text, self._assign_rows)
