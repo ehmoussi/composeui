@@ -235,8 +235,7 @@ class QtTextAreaRenderer(_TextReports, QtWidgetRenderer[InputViewLike, QTextArea
 
     @staticmethod
     def _refresh_text(_view: InputViewLike, rendered_object: QTextArea, value: str) -> None:
-        if value != rendered_object.toPlainText():  # the same text keeps the caret
-            rendered_object.setPlainText(value)
+        rendered_object.set_text(value)
 
     @staticmethod
     def _refresh_placeholder(_view: InputViewLike, rendered_object: QTextArea, value: str) -> None:

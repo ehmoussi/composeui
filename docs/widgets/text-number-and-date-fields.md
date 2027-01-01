@@ -16,6 +16,8 @@ lines, separated by `"\n"`. In a form, use `FormTextAreaView`.
 - **Enter** starts a new line. The field emits `editing_finished` when it loses the focus after
   a change.
 - **Tab** goes to the next field, and does not go into the text.
+- **A callback** can correct the text being typed, as in a
+  [text editor](text-editor-and-console.md#text-editor).
 
 Qt shows a `QPlainTextEdit`, Textual a `TextArea`, and the web a `<textarea>`. Each one
 is four lines high.

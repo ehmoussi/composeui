@@ -330,6 +330,10 @@ here.
   every match, then another brings them back, as on Qt. Before, it went back to the first match.
 - On Qt, a `text_edited` or `text_changed` callback can change the text of a `TextEditorView` that
   has a `language`. Before, the app could crash when the user pressed Enter or pasted several lines.
+- On Qt and Textual, a `text_edited` or `text_changed` callback that corrects the text of a
+  `TextAreaView` or a `TextEditorView`, such as to write it in capitals, keeps the caret at its
+  place, and Ctrl+Z undoes what the user typed with its correction. Before, the caret went back to
+  the start, so "abc" became "CBA", and Ctrl+Z did nothing.
 - On Qt, a text field or a text area that the app disables or hides while the user types in it emits
   `editing_finished`, as the number and date fields do. Before, the app never heard of the end of
   the edit.

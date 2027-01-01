@@ -493,6 +493,26 @@ async def test_a_number_field_shows_and_keeps_the_value_that_a_callback_sets_whi
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("signal", ["text_edited", "text_changed"])
+@pytest.mark.parametrize("name", ["notes", "deck"])
+@pytest.mark.parametrize(
+    ("correct", "shown"),
+    [(str.upper, "ONE\nTWO"), (lambda text: f"{text.rstrip(';')};", "one\ntwo;")],
+    ids=["replaced", "added after"],
+)
+async def test_the_caret_stays_as_a_callback_corrects_the_lines_being_typed(
+    driver: Driver, name: str, signal: str, correct: Callable[[str], str], shown: str
+) -> None:
+    view = _FieldsMainView()
+    field = getattr(view, name)
+    getattr(field, signal).connect(lambda text: setattr(field, "text", correct(text)))
+
+    async with driver.open(view):
+        await driver.type(field, "one\ntwo")
+        assert (driver.shown_text(field), field.text) == (shown, shown)
+
+
+@pytest.mark.asyncio
 async def test_a_path_field_outside_a_form_keeps_to_its_roots_once_shown(
     driver: Driver, tmp_path: Path
 ) -> None:

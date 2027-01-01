@@ -745,6 +745,7 @@ INTERNAL_NAMES_LEFT = {
         "TableViewLike",
         "take_filter",
         "take_viewport",
+        "text_change",
     ],
     "_views.actions": [
         "ExitAppAction",
