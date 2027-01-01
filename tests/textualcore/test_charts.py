@@ -670,8 +670,9 @@ async def test_a_chart_shows_the_app_s_region_on_each_of_its_axes() -> None:
         assert limits("load") == ([0, 10], [0, 20])
 
 
+@pytest.mark.asyncio  # on Python 3.9, a Textual widget is built only where a loop runs
 @pytest.mark.parametrize("scale", [Scale.LINEAR, Scale.LOG])
-def test_the_second_y_axis_follows_the_region_in_proportion(scale: Scale) -> None:
+async def test_the_second_y_axis_follows_the_region_in_proportion(scale: Scale) -> None:
     chart = ComposeChart()
     chart.y2 = Axis(scale=scale)
     chart.series = [
