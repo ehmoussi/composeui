@@ -113,7 +113,9 @@ class TurbinesMainView(cui.MainView):
     )
 ```
 
-![Three turbines on a street map take their color from the legend of the availability](../images/guide/map-values-web.png)
+| Web | Qt |
+| --- | --- |
+| ![Three turbines on a street map take their color from the legend of the availability](../images/guide/map-values-web.png) | ![Three turbines on a street map take their color from the legend of the availability, on Qt](../images/guide/map-values-qt.png) |
 
 - **Values.** `value` is a finite number, or `None`. NaN, a dataframe's missing value, gives
   `None`. Infinity raises `ValueError`.
@@ -216,7 +218,9 @@ class StationsMainView(cui.MainView):
         self.places.selected_keys = self.table.selected_ids
 ```
 
-![Bastille has a dark ring on the map, and its row is selected in the table](../images/guide/map-selection-web.png)
+| Web | Qt |
+| --- | --- |
+| ![Bastille has a dark ring on the map, and its row is selected in the table](../images/guide/map-selection-web.png) | ![Bastille has a dark ring on the map, and its row is selected in the table, on Qt](../images/guide/map-selection-qt.png) |
 
 - **Keys.** `key` is a text or an integer. Another type, such as a float, raises `TypeError`. The
   points that have the same key are selected together. The user cannot select a point without a
@@ -313,7 +317,9 @@ class DistrictsMainView(cui.MainView):
 The [Vélib' example](../../src/examples/velib.py) colors the 20 districts of Paris in this way.
 Here, the user selected one:
 
-![The districts of Paris are colored from light to dark red, and one has a thick dark outline](../images/guide/map-areas-web.png)
+| Web | Qt |
+| --- | --- |
+| ![The districts of Paris are colored from light to dark red, and one has a thick dark outline](../images/guide/map-areas-web.png) | ![The districts of Paris are colored from light to dark red, and one has a thick dark outline, on Qt](../images/guide/map-areas-qt.png) |
 
 - **The file.** `areas_of` takes the path of a file, or its content already read, as a `dict`. Each
   feature with a polygon gives an area, with its islands and its holes. `areas_of` leaves out the
@@ -393,9 +399,11 @@ print([area.text for area in view.pickups.areas])  # ['Pickups: 2', 'Pickups: 1'
 ```
 
 The [Uber pickups example](../../src/examples/uberpickups.py) shows the 73,373 pickups of an hour in
-this way, in about 2,250 hexagons. This screenshot uses made-up rows:
+this way, in about 2,250 hexagons. These screenshots use made-up rows:
 
-![Hexagons cover Manhattan and parts of Brooklyn, purple at the edges and yellow in the middle](../images/guide/map-hexagons-web.png)
+| Web | Qt |
+| --- | --- |
+| ![Hexagons cover Manhattan and parts of Brooklyn, purple at the edges and yellow in the middle](../images/guide/map-hexagons-web.png) | ![Hexagons cover Manhattan and parts of Brooklyn, purple at the edges and yellow in the middle, on Qt](../images/guide/map-hexagons-qt.png) |
 
 - **Width.** `width` is the distance between two opposite sides of a hexagon, in meters. The
   hexagons keep this size on the ground when the user zooms. A map stretches the world away from the
@@ -503,7 +511,9 @@ class EarthquakesMainView(cui.MainView):
     )
 ```
 
-![Four earthquakes around the Pacific, on a map of the countries in gray](../images/guide/map-countries-web.png)
+| Web | Qt |
+| --- | --- |
+| ![Four earthquakes around the Pacific, on a map of the countries in gray](../images/guide/map-countries-web.png) | ![Four earthquakes around the Pacific, on a map of the countries in gray, on Qt](../images/guide/map-countries-qt.png) |
 
 - **The detail.** The borders suit a map of the world or of a continent. On a map of one country,
   they show as straight lines. The smallest countries, such as Malta or Singapore, are missing, and
@@ -571,7 +581,7 @@ ComposeUI has no offline street map.
 
 | Web | Qt |
 | --- | --- |
-| ![The same four stations on a map in the browser](../images/widgets/MapView-web.png) | ![Four stations of Paris on a Qt map, colored by their bikes](../images/widgets/MapView-qt.png) |
+| ![Four stations of Paris on a map in the browser, colored by their bikes](../images/widgets/MapView-web.png) | ![The same four stations on a Qt map](../images/widgets/MapView-qt.png) |
 
 The [Uber pickups example](../../src/examples/uberpickups.py) counts
 the pickups of the hour that a slider picks in hexagons

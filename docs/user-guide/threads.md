@@ -111,7 +111,9 @@ acknowledges.
 study in a [task](tasks.md), and stops with `job.raise_if_canceled()` when the user clicks Stop. Its
 progress bar shows the points that the task writes to the model.
 
-![The heat sink study's Run, Stop and Continue buttons above the bar of the points computed](../images/heatsink_study-web.png)
+| Web | Qt | Textual |
+| --- | --- | --- |
+| ![The heat sink study's Run, Stop and Continue buttons above the bar of the points computed](../images/heatsink_study-web.png) | ![The heat sink study's Run, Stop and Continue buttons above the bar of the points computed, on Qt](../images/heatsink_study-qt.png) | ![The heat sink study's Run, Stop and Continue buttons above the bar of the points computed, in a terminal](../images/heatsink_study-textual.png) |
 
 To report rows processed, connect a callback right after starting the job:
 

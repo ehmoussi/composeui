@@ -82,9 +82,9 @@ base language (`fr.json`). Text that no catalog translates shows as written.
   the language shown checked, and it is not study data. A language that it cannot name shows
   its code. Name it in a subclass: `names = {**LanguageMenu.names, "eo": "Esperanto"}`.
 
-| Web | Qt |
-| --- | --- |
-| ![The browser menu offers the two languages by name](../images/widgets/LanguageMenu-web.png) | ![The menu offers English and Français with English selected](../images/widgets/LanguageMenu-qt.png) |
+| Web | Qt | Textual |
+| --- | --- | --- |
+| ![The browser menu offers the two languages by name](../images/widgets/LanguageMenu-web.png) | ![The menu offers English and Français with English selected](../images/widgets/LanguageMenu-qt.png) | ![The footer lists the two languages with their shortcuts, in a terminal](../images/widgets/LanguageMenu-textual.png) |
 
 [`src/examples/earthquakes/application.py`](../../src/examples/earthquakes/application.py) is
 translated into French. Start it with

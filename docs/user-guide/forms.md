@@ -11,9 +11,10 @@ group puts its fields in as many columns as fit, each at least 11rem wide, and i
 phone. To choose the columns, put the fields in a
 [grid](laying-out-views.md#form-fields-in-a-narrow-panel).
 
-| Form | Group form |
-| --- | --- |
-| ![The pipe form has Name, Radius, Material, and Insulated fields](../images/guide/form-feedback-web.png) | ![A group form titled Room details holds a name and a capacity](../images/widgets/GroupFormView-web.png) |
+| View | Web | Qt | Textual |
+| --- | --- | --- | --- |
+| Form | ![The pipe form has Name, Radius, Material, and Insulated fields](../images/guide/form-feedback-web.png) | ![The pipe form has Name, Radius, Material, and Insulated fields, on Qt](../images/guide/form-feedback-qt.png) | ![The pipe form has Name, Radius, Material, and Insulated fields, in a terminal](../images/guide/form-feedback-textual.png) |
+| Group form | ![A group form titled Room details holds a name and a capacity](../images/widgets/GroupFormView-web.png) | ![A group form titled Room details holds a name and a capacity, on Qt](../images/widgets/GroupFormView-qt.png) | ![A group form titled Room details holds a name and a capacity, in a terminal](../images/widgets/GroupFormView-textual.png) |
 
 Each field has two views:
 
@@ -153,7 +154,9 @@ The "?" button's name for screen readers is `help_button_text`, "Help" by defaul
 `FormLabel` doesn't change: to change the help, give the row a new one. A row without help
 takes its label as a text, such as `label="Room name"`.
 
-![The help button reveals a hint beside the room name field](../images/guide/form-help-web.png)
+| Web | Qt | Textual |
+| --- | --- | --- |
+| ![The help button reveals a hint beside the room name field](../images/guide/form-help-web.png) | ![A question mark beside the room name holds the hint, on Qt](../images/guide/form-help-qt.png) | ![The hint shows under the room name, in a terminal](../images/guide/form-help-textual.png) |
 
 ### Decimal numbers
 
@@ -262,7 +265,9 @@ value is good:
 - **The field's own check.** A number, date or parsed field checks its text without a check of the
   app's: see [Values that a field refuses](#values-that-a-field-refuses).
 
-![The Name field in the pipe form shows A name is required](../images/guide/form-feedback-web.png)
+| Web | Qt | Textual |
+| --- | --- | --- |
+| ![The Name field in the pipe form shows A name is required](../images/guide/form-feedback-web.png) | ![The Name field in the pipe form shows A name is required, on Qt](../images/guide/form-feedback-qt.png) | ![The Name field in the pipe form shows A name is required, in a terminal](../images/guide/form-feedback-textual.png) |
 
 In a [form dialog](../widgets/dialogs.md#form-dialogs), OK stays disabled while a
 check fails, or while a field refuses its value.

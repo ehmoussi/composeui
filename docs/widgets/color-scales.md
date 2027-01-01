@@ -149,7 +149,7 @@ class VisitorsView(cui.VerticalView):
 
 | Web | Qt | Textual |
 | --- | --- | --- |
-| ![The same form in the browser](../images/guide/color-form-web.png) | ![The form over a heatmap in six bands](../images/guide/color-form-qt.png) | ![The same form in the terminal](../images/guide/color-form-textual.png) |
+| ![The form over a heatmap in six bands, in the browser](../images/guide/color-form-web.png) | ![The same form on Qt](../images/guide/color-form-qt.png) | ![The same form in the terminal](../images/guide/color-form-textual.png) |
 
 - **`initial`** is the scale that the form starts from. Its colors must be those of a
   `ColorPalette`, else the form raises `ValueError`. Its `low`, `high` and `middle` are your app's:
@@ -228,7 +228,9 @@ class SamplesView(cui.VerticalView):
     )
 ```
 
-![Temperature cells follow a color scale in both tables](../images/guide/table-colors-web.png)
+| Web | Qt | Textual |
+| --- | --- | --- |
+| ![Temperature cells follow a color scale in both tables](../images/guide/table-colors-web.png) | ![Temperature cells follow a color scale in both tables, on Qt](../images/guide/table-colors-qt.png) | ![Temperature cells follow a color scale in both tables, in a terminal](../images/guide/table-colors-textual.png) |
 
 - **A scale without a range takes the column's.** The range goes from the lowest to the
   highest number of the column, in all the rows, also the rows that the search and the
@@ -277,7 +279,7 @@ class ResultsView(cui.VerticalView):
 
 | Web | Qt | Textual |
 | --- | --- | --- |
-| ![The browser shows the same stress scale in MPa](../images/guide/color-legend-web.png) | ![The legend labels the stress scale in MPa](../images/guide/color-legend-qt.png) | ![The terminal labels the same stress scale](../images/guide/color-legend-textual.png) |
+| ![The legend labels the stress scale in MPa, in the browser](../images/guide/color-legend-web.png) | ![The same legend on Qt](../images/guide/color-legend-qt.png) | ![The terminal labels the same stress scale](../images/guide/color-legend-textual.png) |
 
 The bar runs from the color of `low` to the color of `high`: the scale's own, else the
 legend's `low` and `high` fields. Without a range, the legend shows no values. Set `low`

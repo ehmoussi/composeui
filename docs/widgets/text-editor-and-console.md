@@ -33,9 +33,9 @@ class StudyView(cui.MainView):
         (folder / "study.comm").write_text(self.commands.text, encoding="utf-8")
 ```
 
-| Web | Qt |
-| --- | --- |
-| ![The browser shows the same study commands in the editor](../images/guide/text-editor-web.png) | ![The study editor shows command text](../images/guide/text-editor-qt.png) |
+| Web | Qt | Textual |
+| --- | --- | --- |
+| ![The browser shows study commands in the editor](../images/guide/text-editor-web.png) | ![Qt shows the same study commands](../images/guide/text-editor-qt.png) | ![The editor shows the same study commands, in a terminal](../images/guide/text-editor-textual.png) |
 
 - **The text as in a file.** The text shows in a fixed-width font, with the numbers of its
   lines on its left. A long line scrolls sideways rather than wrapping, also in a dialog, except

@@ -150,11 +150,19 @@ def _add_site_verification(
 
 def _style_guide_comparisons(_app: Sphinx, doctree: nodes.document) -> None:
     for table in doctree.findall(nodes.table):
+        if "widget-catalog" in table["classes"]:
+            continue  # it has a style of its own
         entries = [
             entry for body in table.findall(nodes.tbody) for entry in body.findall(nodes.entry)
         ]
-        if entries and all(next(entry.findall(nodes.image), None) is not None for entry in entries):
+        # a first column of texts names what each row shows
+        texts = [entry for entry in entries if next(entry.findall(nodes.image), None) is None]
+        if entries and not texts:
             table["classes"].append("guide-comparison")
+        elif len(texts) < len(entries) and texts == [
+            row[0] for row in table.findall(nodes.row) if row[0] in entries
+        ]:
+            table["classes"] += ["guide-comparison", "guide-comparison-named"]
 
 
 def setup(app: Sphinx) -> None:

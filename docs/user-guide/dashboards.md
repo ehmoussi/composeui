@@ -40,11 +40,13 @@ This dashboard shows the world's earthquakes of 2025, from a Parquet file of the
 Survey's catalogue. The user filters the earthquakes by magnitude, period, depth, and event type.
 A row of metrics, a map, a histogram of the magnitudes, and a table show the earthquakes that the
 filters keep, and the table exports them as CSV. The complete app is the
-[world earthquakes example](../../src/examples/earthquakes/dashboard.py). The screenshot shows the
-complete app, which also has the median depth, a chart of the depth classes, a chart of the events
-per day, and the 5,000 strongest on its map.
+[world earthquakes example](../../src/examples/earthquakes/dashboard.py). The screenshots show
+the complete app, which also has the median depth, a chart of the depth classes, a chart of the
+events per day, and the 5,000 strongest on its map. Textual has no map.
 
-![The dashboard combines filters, metrics, a map, charts, and a table](../images/earthquakes_dashboard-web.png)
+| Web | Qt | Textual |
+| --- | --- | --- |
+| ![The dashboard combines filters, metrics, a map, charts, and a table](../images/earthquakes_dashboard-web.png) | ![The dashboard combines filters, metrics, a map, charts, and a table, on Qt](../images/earthquakes_dashboard-qt.png) | ![The dashboard combines filters, metrics, charts, and a table, in a terminal](../images/earthquakes_dashboard-textual.png) |
 
 ### Read the data in a task
 
@@ -273,7 +275,9 @@ first.
 of an [uploaded file](../widgets/file-upload.md). `backend` is the library that reads it, such as
 `"polars"` or `"pandas"`. It gives a Narwhals frame: `to_native()` gives the library's own.
 
-![A drop area, metrics, and the uploaded file's rows on tabs](../images/dataexplorer-web.png)
+| Web | Qt | Textual |
+| --- | --- | --- |
+| ![A drop area, metrics, and the uploaded file's rows on tabs](../images/dataexplorer-web.png) | ![A drop area, metrics, and the uploaded file's rows on tabs, on Qt](../images/dataexplorer-qt.png) | ![A button that chooses a file, metrics, and the file's rows on tabs, in a terminal](../images/dataexplorer-textual.png) |
 
 - **A file ending in `.parquet`** reads as Parquet. `read_frame` refuses a file that isn't Parquet,
   or whose description of its columns is damaged or larger than `MAX_PARQUET_METADATA_SIZE`

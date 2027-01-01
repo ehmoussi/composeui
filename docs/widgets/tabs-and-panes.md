@@ -90,9 +90,9 @@ class StudyMainView(cui.MainView):
     panes: StudySplitter = cui.child(StudySplitter)
 ```
 
-| Desktop web | Narrow web | Qt |
-| --- | --- | --- |
-| ![A divider separates the panes at desktop width](../images/widgets/SplitterView-web.png) | ![A narrow page stacks the same panes](../images/guide/narrow-splitter-web.png) | ![Room and detail panes sit beside each other](../images/widgets/SplitterView-qt.png) |
+| Desktop web | Narrow web | Qt | Textual |
+| --- | --- | --- | --- |
+| ![A divider separates the panes at desktop width](../images/widgets/SplitterView-web.png) | ![A narrow page stacks the same panes](../images/guide/narrow-splitter-web.png) | ![Room and detail panes sit beside each other](../images/widgets/SplitterView-qt.png) | ![The panes sit beside each other in a terminal](../images/widgets/SplitterView-textual.png) |
 
 `sizes` holds the shares of the panes (here `[1, 3]`). To share the width differently, code
 sets `sizes`.
@@ -162,7 +162,9 @@ with the up and down keys.
 
 On a narrow screen, the web keeps the borders of the panes of a vertical splitter.
 
-![A focused horizontal handle separates the pressure drop chart from the measurements table](../images/guide/vertical-splitter-web.png)
+| Web | Qt | Textual |
+| --- | --- | --- |
+| ![A focused horizontal handle separates the pressure drop chart from the measurements table](../images/guide/vertical-splitter-web.png) | ![The pressure drop chart stands over the measurements table, on Qt](../images/guide/vertical-splitter-qt.png) | ![A line separates the pressure drop chart from the measurements table, in a terminal](../images/guide/vertical-splitter-textual.png) |
 
 ## A list of views
 
@@ -212,7 +214,9 @@ class PipesMainView(cui.MainView):
         self.pipes.items = [Pipe("Feed", 12), Pipe("Drain", 8)]
 ```
 
-![The Feed expander shows its length above the Drain expander](../images/guide/pipe-list-web.png)
+| Web | Qt | Textual |
+| --- | --- | --- |
+| ![The Feed expander shows its length above the Drain expander](../images/guide/pipe-list-web.png) | ![The Feed expander shows its length above the Drain expander, on Qt](../images/guide/pipe-list-qt.png) | ![The Feed expander shows its length above the Drain expander, in a terminal](../images/guide/pipe-list-textual.png) |
 
 `item_key` tells the records apart. By default, the key is the record itself.
 

@@ -3,7 +3,9 @@
 A `DownloadView` is a button that gives the user a file that the app makes, for example a
 report. The web downloads the file in the browser. Qt and Textual ask where to save it.
 
-![The two-pipe summary has an Export CSV button](../images/guide/download-web.png)
+| Web | Qt | Textual |
+| --- | --- | --- |
+| ![The two-pipe summary has an Export CSV button](../images/guide/download-web.png) | ![The two-pipe summary has an Export CSV button, on Qt](../images/guide/download-qt.png) | ![The two-pipe summary has an Export CSV button, in a terminal](../images/guide/download-textual.png) |
 
 `content` is a function of the app that makes the file. ComposeUI calls it at each click, so the
 file holds what the app shows at that moment: rows that the user added after the app started are

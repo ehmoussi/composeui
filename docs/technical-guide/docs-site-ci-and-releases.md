@@ -80,6 +80,10 @@ uv sync --group dev --group docs --all-extras
   It records `javascript-board` as an animated GIF, with Pillow, because a still image doesn't show
   a card that moves.
   Use the catalog images for comparisons that do not accompany a code example.
+  The script captures each backend that draws the example, or one with `--backend`. Show these
+  images in one row of a table, in the order web, Qt, Textual: `tests/test_docs.py` checks both.
+  The Qt captures of the meshes, such as `mesh-field`, need a display with OpenGL: start the script
+  with `xvfb-run` on a machine without one.
 
 ## Continuous integration
 

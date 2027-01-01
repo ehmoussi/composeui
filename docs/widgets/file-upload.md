@@ -6,9 +6,9 @@ path of the server. Use it for a public app. Use a
 [file path input](file-and-folder-paths.md#file-path-input) when the user names a file that stays
 where it is.
 
-| Web | Textual |
-| --- | --- |
-| ![The browser offers a CSV chooser](../images/guide/file-upload-web.png) | ![The terminal offers a CSV chooser](../images/guide/file-upload-textual.png) |
+| Web | Qt | Textual |
+| --- | --- | --- |
+| ![The browser offers a CSV chooser](../images/guide/file-upload-web.png) | ![The Qt window offers a CSV chooser](../images/guide/file-upload-qt.png) | ![The terminal offers a CSV chooser](../images/guide/file-upload-textual.png) |
 
 ```python
 import composeui as cui
@@ -117,7 +117,9 @@ web, the area is a row: an icon, its texts, and the button at its end, or under 
 narrow area, such as on a phone. Its texts already say what to drop, so it shows no `empty_text`,
 only the files' names once it holds some.
 
-![An outlined upload area contains a Choose files button](../images/guide/file-drop-area-web.png)
+| Web | Qt | Textual |
+| --- | --- | --- |
+| ![An outlined upload area contains a Choose files button](../images/guide/file-drop-area-web.png) | ![An outlined upload area contains a Choose files button, on Qt](../images/guide/file-drop-area-qt.png) | ![A Choose files button, without an area, in a terminal](../images/guide/file-drop-area-textual.png) |
 
 ```python
 import composeui as cui

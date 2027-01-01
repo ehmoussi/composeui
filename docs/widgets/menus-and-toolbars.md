@@ -97,7 +97,9 @@ class StudyActions(cui.HorizontalView):
     more: MoreButton = cui.child(MoreButton)
 ```
 
-![More opens Reload original study and Save or load profiles](../images/guide/menu-button-web.png)
+| Web | Qt | Textual |
+| --- | --- | --- |
+| ![More opens Reload original study and Save or load profiles](../images/guide/menu-button-web.png) | ![More opens Reload original study and Save or load profiles, on Qt](../images/guide/menu-button-qt.png) | ![More opens Reload original study and Save or load profiles, in a terminal](../images/guide/menu-button-textual.png) |
 
 - An entry's `triggered` emits when the user picks it, or presses its `shortcut`, as in a
   menu.

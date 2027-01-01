@@ -94,7 +94,9 @@ dialog = EditPipeDialog()
 dialog.form.name.text = "Main pipe"
 ```
 
-![The Name field contains Main pipe](../images/guide/form-dialog-web.png)
+| Web | Qt | Textual |
+| --- | --- | --- |
+| ![The Name field contains Main pipe](../images/guide/form-dialog-web.png) | ![The Name field contains Main pipe, on Qt](../images/guide/form-dialog-qt.png) | ![The Name field contains Main pipe, in a terminal](../images/guide/form-dialog-textual.png) |
 
 - **The form's type.** A `TypedFormDialogView` needs `form=...`, unless its subclass gives
   a default, as above. A type checker then refuses a form of another type, in the
@@ -163,7 +165,9 @@ class OpenStudyDialog(cui.ContentDialogView[FolderView]):
         super().accept()  # closes the dialog, then `accepted` emits
 ```
 
-![Open a study shows Parent folder and a list of entries](../images/guide/content-dialog-web.png)
+| Web | Qt | Textual |
+| --- | --- | --- |
+| ![Open a study shows Parent folder and a list of entries](../images/guide/content-dialog-web.png) | ![The dialog shows Parent folder and a list of entries, on Qt](../images/guide/content-dialog-qt.png) | ![Open a study shows Parent folder and a list of entries, in a terminal](../images/guide/content-dialog-textual.png) |
 
 - **The content.** Any view: a `VerticalView` of a table and buttons, tabs, or a chart.
   The dialog's `text` shows above it. A `ContentDialogView` needs `content=...`, unless its
@@ -362,7 +366,9 @@ dialog.apply.clicked.connect(lambda: print("Applied"))  # the app's own work
 dialog.accepted.connect(lambda: print("Saved"))
 ```
 
-![The settings dialog shows the results folder and offers Apply and Save](../images/guide/dialog-buttons-web.png)
+| Web | Qt | Textual |
+| --- | --- | --- |
+| ![The settings dialog shows the results folder and offers Apply and Save](../images/guide/dialog-buttons-web.png) | ![The settings dialog shows the results folder and offers Apply and Save, on Qt](../images/guide/dialog-buttons-qt.png) | ![The settings dialog shows the results folder and offers Apply and Save, in a terminal](../images/guide/dialog-buttons-textual.png) |
 
 - **The buttons.** Each `DialogButtonView` field shows between Cancel and OK, in the order
   of the fields (`buttons`). A click emits its `clicked`, and the dialog stays open.
@@ -447,7 +453,9 @@ class ReportMainView(cui.MainView):
         self.write_file(self.report, functools.partial(write_report, text=text))
 ```
 
-![The confirmation highlights Replace and focuses Cancel](../images/guide/replace-file-web.png)
+| Web | Qt | Textual |
+| --- | --- | --- |
+| ![The confirmation highlights Replace and focuses Cancel](../images/guide/replace-file-web.png) | ![The confirmation highlights Replace and focuses Cancel, on Qt](../images/guide/replace-file-qt.png) | ![The confirmation highlights Replace and focuses Cancel, in a terminal](../images/guide/replace-file-textual.png) |
 
 - **`write_file(field, write)`** calls `write(path)` at once when no file is at the field's
   path. Otherwise it asks "report.txt already exists. Replace it?", and calls `write` only on

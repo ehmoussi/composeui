@@ -21,7 +21,6 @@ import argparse
 import asyncio
 import contextlib
 import datetime
-import gc
 import gzip
 import importlib
 import json
@@ -34,6 +33,7 @@ import tempfile
 import threading
 import time
 import types
+from collections.abc import Awaitable
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Callable, Optional, cast
 
@@ -42,7 +42,9 @@ import numpy as np
 import uvicorn
 from playwright.sync_api import Page, sync_playwright
 from qtpy.QtCore import QEvent, QObject, QPoint
-from qtpy.QtWidgets import QApplication, QToolBar
+from qtpy.QtGui import QPainter
+from qtpy.QtWidgets import QApplication, QMainWindow, QToolBar, QWidget
+from textual.pilot import Pilot
 from typing_extensions import override
 
 from composeui.core import view as view_module
@@ -72,7 +74,7 @@ if TYPE_CHECKING:
     from collections.abc import Iterator
 
     from playwright.sync_api import Browser
-    from qtpy.QtWidgets import QMainWindow, QWidget
+    from qtpy.QtGui import QPixmap
     from starlette.applications import Starlette
 
     from composeui.core.application import Application
@@ -121,6 +123,11 @@ class Example:
     web_target: str = ""
     web_ready: str = ""
     web_action: Callable[[Page], None] | None = None
+    #: the widget that Qt's image shows, in place of its window
+    qt_target: Callable[[QMainWindow], QWidget] | None = None
+    #: what to do in Qt's window, such as open a list, which the image shows over the window
+    qt_action: Callable[[QMainWindow], None] | None = None
+    textual_action: Callable[[Pilot[Any]], Awaitable[None]] | None = None
     menu_label: str = ""
     dialog: bool = False
     toolbar: bool = False
@@ -521,7 +528,14 @@ class _IgnoreUserInput(QObject):
 
 
 def _qt_target(example: Example, window: QMainWindow) -> QWidget:
-    if example.menu_label and not example.toolbar and example.name != "MenuButtonView":
+    if example.qt_target is not None:
+        return example.qt_target(window)
+    if (
+        example.menu_label
+        and not example.toolbar
+        and example.qt_action is None
+        and example.name != "MenuButtonView"
+    ):
         menu = window.menuBar().actions()[0].menu()
         menu.popup(window.mapToGlobal(QPoint(0, 0)))
         QApplication.processEvents()
@@ -536,6 +550,26 @@ def _qt_target(example: Example, window: QMainWindow) -> QWidget:
         msg = f"{example.name} has no visible Qt widget"
         raise RuntimeError(msg)
     return target
+
+
+def _draw_popups(image: QPixmap, window: QMainWindow) -> None:
+    """Draw the menu or the list open over `window` on its image, and close it."""
+    painter = QPainter(image)
+    for popup in QApplication.topLevelWidgets():
+        if popup is not window and popup.isVisible():
+            painter.drawPixmap(window.mapFromGlobal(popup.mapToGlobal(QPoint(0, 0))), popup.grab())
+            popup.close()
+    painter.end()
+
+
+#: the apps captured on Qt, kept until the end: PySide can crash when Python collects a window
+_CAPTURED: list[Any] = []
+
+
+def _delete_replaced(qt_app: QApplication) -> None:
+    """Delete the widgets to delete later, such as a filter's old chip, as an app's loop does."""
+    qt_app.sendPostedEvents(None, QEvent.Type.DeferredDelete.value)
+    qt_app.processEvents()
 
 
 def qt_screenshot(example: Example, path: Path) -> None:
@@ -558,10 +592,18 @@ def qt_screenshot(example: Example, path: Path) -> None:
             for _ in range(60 if example.has_map else 10):
                 qt_app.processEvents()
                 time.sleep(0.05)
+        _delete_replaced(qt_app)
         try:
             target = _qt_target(example, window)
             try:
-                if not target.grab().save(str(path)):
+                image = target.grab()
+                if example.qt_action is not None:
+                    example.qt_action(window)
+                    for _ in range(10):  # a search waits for the end of the typing
+                        qt_app.processEvents()
+                        time.sleep(0.05)
+                    _draw_popups(image, window)
+                if not image.save(str(path)):
                     msg = f"Could not save {path}"
                     raise OSError(msg)
             finally:
@@ -572,6 +614,7 @@ def qt_screenshot(example: Example, path: Path) -> None:
     finally:
         qt_app.removeEventFilter(ignore_user_input)
     _close(app)
+    _CAPTURED.append(app)
 
 
 def _qt_on_display(example: Example, *, widgets: bool) -> None:
@@ -579,7 +622,7 @@ def _qt_on_display(example: Example, *, widgets: bool) -> None:
     environment = dict(os.environ)
     environment.pop("QT_QPA_PLATFORM", None)  # the platform's own windows, not offscreen
     # the script's own command, from the repository: no input of a user
-    args = [sys.executable, __file__, "--qt-on-display", example.name]
+    args = [sys.executable, sys.argv[0], "--qt-on-display", example.name]
     if widgets:
         args.append("--widgets")
     subprocess.run(args, check=True, env=environment)  # noqa: S603 (this script's own command)
@@ -615,6 +658,9 @@ def textual_svg(example: Example) -> str:
                 if widget.is_scrollable and not isinstance(widget, ComposeConsole):
                     widget.scroll_home(animate=False)
             await pilot.pause(0.2)
+            if example.textual_action is not None:
+                await example.textual_action(pilot)
+                await pilot.pause(0.2)
             if "textual" in example.fits_height:
                 rows = _content_rows(textual_app.screen)
                 await pilot.resize_terminal(example.terminal[0], rows)
@@ -848,6 +894,8 @@ def _web_preview_target(key: str) -> str:
 def _terminal_preview_size(name: str, key: str) -> tuple[int, int]:
     if key in _COMPACT_KEYS | _RIBBON_KEYS:
         return (52, 10)
+    if key == "splitter":
+        return (52, 12)  # its panes fill the terminal's height
     return (52, 34 if name == "ColorScaleDialog" else 23)  # its form and its button, whole
 
 
@@ -875,9 +923,6 @@ def capture(examples: list[Example], images: Path, *, widgets: bool, backend: st
                 _qt_on_display(example, widgets=widgets)
             else:
                 qt_screenshot(example, path)
-                # free the closed window here: PySide can crash when Python collects it later on
-                # another thread, such as that of the next capture's job
-                gc.collect()
             print(path.relative_to(ROOT))  # noqa: T201 (the command's output)
         if "textual" in example.backends and backend in (None, "textual"):
             svgs[images / f"{example.name}-textual.png"] = textual_svg(example)

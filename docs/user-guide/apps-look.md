@@ -111,9 +111,9 @@ Each backend shows the choice in its own way:
 - **The web** shows nothing for it: the header always has a Theme menu, and the browser keeps
   the user's choice. A `scheme` set by the app changes nothing there.
 
-| Qt |
-| --- |
-| ![The menu offers Light, Dark and System with System selected](../images/widgets/ThemeMenu-qt.png) |
+| Web | Qt |
+| --- | --- |
+| ![The browser menu offers Light, Dark and System with System selected](../images/widgets/ThemeMenu-web.png) | ![The menu offers Light, Dark and System with System selected](../images/widgets/ThemeMenu-qt.png) |
 
 ## Change the look of the Qt app
 
