@@ -240,6 +240,9 @@ here.
   deselects the rows from it. Before, it selected them.
 - On Textual, a `TableView` or a `RecordTableView` with `SelectionMode.MULTIPLE` shows the rows that
   the app's code selects faster. With 1,000 rows, it takes about 0.05 s instead of 11 s.
+- On Textual, a `TableView` or a `RecordTableView` of thousands of rows sorts, searches and shows
+  new rows faster. With 20,000 rows of 5 columns, a click on a header takes 1.4 s instead of 3.9 s,
+  and new rows take 1.4 s instead of 2.7 s.
 - **Breaking:** A number or date field refuses a value out of its `minimum` and `maximum` on every
   backend, and a text that isn't a number or a date. The text stays in the field, the form row says
   why, such as "At least 5", and `form.is_valid` is `False`. A field outside a form shows as
@@ -483,6 +486,8 @@ here.
   then "5" typed during a slow callback wrote the "5" in the field that the user left. A
   paste and a click now wait for the key before them too. A key typed after one that opens a dialog
   goes to the dialog, except for the file pickers, such as Open's.
+- On Textual, a `TableView` that a `selection_changed` callback sorts, as a search hides the row
+  selected, shows the order's arrow in its header.
 
 ## [0.7.0] - 2026-12-27
 

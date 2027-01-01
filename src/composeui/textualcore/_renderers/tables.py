@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import functools
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, Any
 
 from typing_extensions import Protocol, override
 
@@ -286,10 +286,11 @@ class TextualTableRenderer(
                 "expands_on_click": self._refresh_expands_on_click,
                 # shown with `shown_rows`, which the view always sends next
                 "rows": lambda _view, _table, _value: None,
-                "sortable_columns": self._refresh_sort,
+                "sort_column": lambda _view, _table, _value: None,
+                "sort_descending": lambda _view, _table, _value: None,
+                # without the sorted column, the view stops sorting: see `sort_column`
+                "sortable_columns": lambda _view, _table, _value: None,
                 "filterable_columns": self._refresh_filterable_columns,
-                "sort_column": self._refresh_sort,
-                "sort_descending": self._refresh_sort,
                 "search": self._refresh_search,
                 "filters": self._refresh_filters,
                 "selected_rows": self._refresh_selected_rows,
@@ -460,12 +461,12 @@ class TextualTableRenderer(
         rendered_object.table.set_multiple_selection(is_multiple=value is SelectionMode.MULTIPLE)
 
     @staticmethod
-    def _refresh_sort(
-        view: TableViewLike, rendered_object: ComposeFilterTable, _value: Any
-    ) -> None:
-        is_sorted = view.sort_column is not None and view.sort_column in view.sortable_columns
-        sort = (view.sort_column, view.sort_descending) if is_sorted else None
-        rendered_object.table.set_sort(cast("tuple[int, bool] | None", sort))
+    def _sort_order(view: TableViewLike) -> tuple[int, bool] | None:
+        """Get the order that the headers show: none by a column that the user can't sort."""
+        column = view.sort_column
+        if column is None or column not in view.sortable_columns:
+            return None
+        return column, view.sort_descending
 
     @staticmethod
     def _refresh_filterable_columns(
@@ -504,7 +505,8 @@ class TextualTableRenderer(
             position for position, row in enumerate(value) if view.row_has_detail(row)
         )
         table.expanded_rows = frozenset(positions[row] for row in details if row in positions)
-        rendered_object.table.fill(
+        table.header_order = cls._sort_order(view)
+        table.fill(
             view.headers,
             [view.rows[row] for row in value],
             shown_positions(value, view.selected_rows),

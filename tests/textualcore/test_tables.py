@@ -21,6 +21,7 @@ from textual.events import Click
 from textual.render import measure
 from textual.screen import ModalScreen
 from textual.widgets import (
+    DataTable,
     Footer,
     Input,
 )
@@ -35,6 +36,7 @@ from composeui.core.view import (
     CellWidget,
     ListSource,
     MainView,
+    NodeMark,
     Orientation,
     PageView,
     Router,
@@ -264,7 +266,8 @@ async def test_a_range_measures_no_column_for_each_of_its_rows(
     async with app.run_test(size=(80, 30)) as pilot:
         await pilot.click(ComposeTable, offset=(6, 2))
         await pilot.pause()
-        assert len(measured) >= len(places.rows)  # each new row's cells: `count` counts
+        # `count` counts, not each new row's cells: their widths were compared without Rich
+        assert 0 < len(measured) < len(places.rows)
         measured.clear()
         await pilot.click(ComposeTable, offset=(6, 5), shift=True)
         await pilot.pause()
@@ -386,8 +389,7 @@ async def test_a_double_click_s_second_click_on_another_row_selects_the_row_that
 @pytest.mark.asyncio
 async def test_selecting_every_row_of_a_table_takes_a_time_that_grows_with_its_rows() -> None:
     view = StyledTablesMainView()
-    tables = [view.numbers, view.runs]
-    for table_view in tables:
+    for table_view in (view.numbers, view.runs):
         table_view.selection_mode = SelectionMode.MULTIPLE
     view.render(RendererType.TEXTUAL)
     assert isinstance(view.renderer, TextualMainRenderer)
@@ -395,18 +397,25 @@ async def test_selecting_every_row_of_a_table_takes_a_time_that_grows_with_its_r
     assert app is not None
 
     async with app.run_test(size=(120, 40)) as pilot:
-        await pilot.pause()
-
-        def select_all(size: int) -> Callable[[], object]:
-            # a table each: each size its own rows
-            table_view = tables.pop()
+        # a table each: each size its own rows
+        sizes = {4000: view.numbers, 16_000: view.runs}
+        for size, table_view in sizes.items():
             table_view.row_headers = []
             table_view.headers = ["Run", "State"]
             table_view.rows = [[f"Run {row}", "Done"] for row in range(size)]
+            # as tall as its rows: a table asked to draw again for each of its rows notes each
+            # of its lines each time
+            table_view.max_height = 2 * size * PIXELS_PER_ROW
+        # its height is known once Textual is idle
+        await pilot.pause()
+
+        def select_all(size: int) -> Callable[[], object]:
+            table_view = sizes[size]
             every = list(range(size))
             assert isinstance(table_view.renderer, TextualWidgetRenderer)
             box = table_view.renderer.widget
             assert isinstance(box, ComposeFilterTable)
+            assert box.table.size.height > size
             # selected before the first run too: else its `[]` changes nothing, and it does
             # half the work of the others, which `growth` can compare with a whole one
             table_view.selected_rows = every
@@ -418,7 +427,8 @@ async def test_selecting_every_row_of_a_table_takes_a_time_that_grows_with_its_r
 
             return select
 
-        # each row's check looking itself up in the selected rows grows with their square
+        # each row's check looking itself up in the selected rows, or drawing the table again,
+        # grows with their square
         assert growth(select_all, 4000) < 6
 
 
@@ -448,13 +458,7 @@ async def test_a_table_s_cells_and_headers_look_as_the_view_says() -> None:
     app = view.renderer.app
     assert app is not None
 
-    def table_of(table_view: TableView) -> ComposeTable:
-        assert isinstance(table_view.renderer, TextualWidgetRenderer)
-        box = table_view.renderer.widget
-        assert isinstance(box, ComposeFilterTable)
-        return box.table
-
-    table, numbers = table_of(view.points), table_of(view.numbers)
+    table, numbers = _table_of(view.points), _table_of(view.numbers)
 
     def x(column: int) -> int:
         return sum(each.get_render_width(table) for each in list(table.columns.values())[:column])
@@ -473,7 +477,7 @@ async def test_a_table_s_cells_and_headers_look_as_the_view_says() -> None:
         assert str(rows[2][3]) == "! 40.0"
         assert any("dim" in str(span.style) for span in rows[1][1].spans)
         # a running mark stands still, even as the app animates: no timer draws the table again
-        runs = table_of(view.runs)
+        runs = _table_of(view.runs)
         assert app.animation_level == "full"
         assert [str(runs.get_row_at(row)[1])[0] for row in range(2)] == ["◌", "◷"]
         assert runs.auto_refresh is None
@@ -855,8 +859,130 @@ def _sorted_rooms(
     return view, app, box
 
 
+def _table_of(table_view: TableView) -> ComposeTable:
+    assert isinstance(table_view.renderer, TextualWidgetRenderer)
+    box = table_view.renderer.widget
+    assert isinstance(box, ComposeFilterTable)
+    return box.table
+
+
 def _shown_column(table: ComposeTable, column: int) -> list[str]:
     return [str(table.get_row_at(row)[column]) for row in range(table.row_count)]
+
+
+@pytest.mark.asyncio
+async def test_a_header_s_click_builds_the_table_once_with_its_order(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    view, app, box = _sorted_rooms()
+    table = box.table
+    cleared: list[DataTable[Any]] = []
+    clear = DataTable.clear
+
+    def count(self: DataTable[Any], *, columns: bool) -> DataTable[Any]:
+        cleared.append(self)
+        return clear(self, columns=columns)
+
+    async with app.run_test(size=(120, 40)) as pilot:
+        await pilot.pause()
+        monkeypatch.setattr(DataTable, "clear", count)
+
+        async def click(column: int) -> list[str]:
+            columns = list(table.columns.values())
+            x = sum(each.get_render_width(table) for each in columns[:column]) + 1
+            cleared.clear()
+            await pilot.click(table, offset=(x, 0))
+            await pilot.pause()
+            assert cleared == [table]
+            return [str(each.label) for each in table.columns.values()][:3]
+
+        assert await click(2) == ["Room", "Temperature", "Occupants ▲"]
+        assert await click(2) == ["Room", "Temperature", "Occupants ▼"]
+        # another column, from a descending one: ascending
+        assert await click(0) == ["Room ▲", "Temperature", "Occupants"]
+        assert await click(0) == ["Room ▼", "Temperature", "Occupants"]
+        assert await click(0) == ["Room", "Temperature", "Occupants"]
+        assert view.rooms.sort_column is None
+
+
+@pytest.mark.asyncio
+async def test_a_table_s_columns_are_as_wide_as_their_widest_cell_in_any_row() -> None:
+    view = StyledTablesMainView()
+    table_view = view.runs
+    table_view.cell_styles = {}
+    table_view.headers = ["Run", "State", "Note"]
+    # the widest of each column in a row of its own: two columns per ideogram, a line of a
+    # cell of two, and a mark that widens a cell
+    table_view.rows = [
+        ["1", "Done", ""],
+        ["実行実行", "Done", "ok"],
+        ["12345", "Waiting", "ok"],
+        ["2", "Done", "short\na longer line"],
+        ["3", "Started", "ok"],
+        ["4", "Done", "ok"],
+    ]
+    table_view.row_headers = ["a", "b", "c", "d", "e", "the last"]
+    table_view.cell_styles = {(4, 1): CellStyle(mark=NodeMark.WARNING)}
+    app = _app_of(view)
+
+    async with app.run_test(size=(120, 40)) as pilot:
+        await pilot.pause()
+        table = _table_of(table_view)
+        assert [column.content_width for column in table.columns.values()] == [8, 9, 13]
+        # the header's text ends where the first column starts
+        assert "the last  4 " in table.render_line(6).text
+        # narrower rows take the widths back
+        table_view.row_headers = []
+        table_view.rows = [["1", "Done", ""]]
+        await pilot.pause()
+        assert [column.content_width for column in table.columns.values()] == [3, 5, 4]
+        # the same beside the checks' column
+        table_view.selection_mode = SelectionMode.MULTIPLE
+        await pilot.pause()
+        assert [column.content_width for column in table.columns.values()][1:] == [3, 5, 4]
+
+
+@pytest.mark.asyncio
+async def test_a_row_s_edit_answered_with_new_rows_leaves_room_for_the_other_rows_cells() -> None:
+    view = EditableTableMainView()
+    places = view.places
+    places.editable_columns = [0, 1]
+    places.rows = [["pump", "a very long note to shorten"], ["valve", "a middle note"]]
+    app = _app_of(view)
+
+    def answer(row: int, column: int, text: str) -> None:
+        if column == 0:  # new rows, then the edit of the next cell before Textual is idle
+            places.rows = [*replace_cell(places.rows, row, column, text), ["tank", "ok"]]
+
+    places.cell_edited.connect(answer)
+
+    async with app.run_test(size=(120, 40)) as pilot:
+        await pilot.pause()
+        table = _table_of(places)
+        await pilot.click(table, offset=(2, 1))
+        await pilot.press("f2")
+        await pilot.pause()
+        await pilot.press("ctrl+u", *"motor", "tab", "ctrl+u", *"short", "enter")
+        await pilot.pause()
+
+        assert places.rows == [["motor", "short"], ["valve", "a middle note"], ["tank", "ok"]]
+        assert "a middle note" in table.render_line(2).text
+
+
+@pytest.mark.asyncio
+async def test_a_sort_answering_a_search_shows_its_arrow(monkeypatch: pytest.MonkeyPatch) -> None:
+    view, app, box = _sorted_rooms()
+    view.rooms.selected_rows = [0]  # the hall, which the search hides
+    view.rooms.selection_changed.connect(lambda: view.rooms.sort_by(0))
+    _set_search_delay(monkeypatch, 10)
+
+    async with app.run_test(size=(120, 40)) as pilot:
+        await pilot.pause()
+        await pilot.click(box.bar.search)
+        await pilot.press("o")
+        await _wait_until(pilot, lambda: _shown_column(box.table, 0) == ["Bedroom"])
+
+        assert str(box.table.ordered_columns[0].label) == "Room ▲"
 
 
 @pytest.mark.asyncio

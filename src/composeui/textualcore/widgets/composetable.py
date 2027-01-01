@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, ClassVar, Final, Optional
 
+from rich.cells import cell_len
 from rich.style import Style
 from rich.text import Text
 from textual.binding import Binding
@@ -40,6 +41,7 @@ if TYPE_CHECKING:
     from textual import events
     from textual.app import ComposeResult
     from textual.binding import BindingType
+    from textual.widgets.data_table import Column, RowKey
     from textual_fspicker import FileOpen, FileSave, SelectDirectory
 
 #: the first column's cell of a selected row, in a table selecting several rows
@@ -60,6 +62,11 @@ _BADGE_STYLES: Final = {
     Tone.WARNING: Style(color="black", bgcolor="orange1"),
     Tone.ERROR: Style(color="black", bgcolor="red1"),
 }
+
+
+def _width(text: Text) -> int:
+    """Get the width of a cell's text, its longest line's, as `DataTable` measures it."""
+    return max(map(cell_len, text.plain.splitlines()), default=0)
 
 
 class ComposeOptionPicker(ModalScreen[Optional[str]]):
@@ -185,7 +192,8 @@ class ComposeTable(DataTable[Text]):
     `set_checked_columns` shows, and its click emits `check_all_clicked`.
 
     `header_clicked` emits the column whose header the user clicked; the header shows
-    the order `set_sort` gives (▲/▼), the table never sorting its rows itself.
+    the order of `header_order` (▲/▼) from the next `fill`, the table never sorting its
+    rows itself.
 
     `fill` gives how the cells look: a background, the text black or white on it; dim
     and never edited when disabled; a mark before the text. A cell spanning rows shows
@@ -252,7 +260,9 @@ class ComposeTable(DataTable[Text]):
         #: the texts asking before a save path replaces a file (see `FILE_TEXTS`)
         self.file_texts: dict[str, str] = {}
         self._checked_columns: dict[int, bool | None] = {}
-        self._sort: tuple[int, bool] | None = None
+        #: the order that the next `fill` shows in the headers: a column, descending or not;
+        #: None for the rows' own
+        self.header_order: tuple[int, bool] | None = None
         self._selected_rows: list[int] = []
         self._is_multiple = False
         self._headers: list[str] = []
@@ -295,7 +305,6 @@ class ComposeTable(DataTable[Text]):
         self._drawn_link_style = None
         self.clear(columns=True)
         self.header_height = 2 if len(self._groups) > 0 else 1
-        check = [Text("")] if self._is_multiple else []
         if self._is_multiple:
             # a width of its own: `DataTable` measures every cell of a column again for each
             # one that gets narrower, so for each row unselected
@@ -306,18 +315,32 @@ class ComposeTable(DataTable[Text]):
             for (row, column), style in self._styles.items()
             for offset in range(1, style.row_span)
         }
+        widths = [0] * len(headers)
+        widest_label = -1
+        labelled: set[RowKey] = set()  # the row of the widest header, if any has one
         for row, cells in enumerate(rows):
             label = self._label(row)
-            self.add_row(
-                *check,
-                *(
-                    Text("") if (row, column) in covered else self._cell(row, column, cells)
-                    for column in range(len(headers))
-                ),
-                label=label,
-            )
+            shown = [
+                Text("") if (row, column) in covered else self._cell(row, column, cells)
+                for column in range(len(headers))
+            ]
+            # a check of its own: `set_selected_rows` changes it in place
+            check = [Text("")] if self._is_multiple else []
+            key = self.add_row(*check, *shown, label=label)
+            widths = list(map(max, widths, map(_width, shown)))
+            if label is not None and _width(label) > widest_label:
+                widest_label, labelled = _width(label), {key}
+        # `DataTable` measures each cell of its new rows through Rich's console, more than half of
+        # the time to show them: give it the same widths, and the widest row header to measure
+        for shown_column, width in zip(self._shown_columns(), widths):
+            shown_column.content_width = max(shown_column.content_width, width)
+        self._new_rows.intersection_update(labelled)
         # clearing moved the cursor back to the first row
         self.set_selected_rows(self._selected_rows)
+
+    def _shown_columns(self) -> list[Column]:
+        """Get the columns of `headers`, without the check's."""
+        return list(self.columns.values())[1 if self._is_multiple else 0 :]
 
     def _label(self, row: int) -> Text | None:
         """Get a row's header: its detail's arrow, if a row has one, then its header text."""
@@ -346,8 +369,7 @@ class ComposeTable(DataTable[Text]):
             return
         # as wide as before, a box for a box: relabelled in place, as rebuilding the table
         # would lose a click being handled, before the row it selects
-        columns = list(self.columns.values())[1 if self._is_multiple else 0 :]
-        for column, label in zip(columns, self._labels(self._headers)):
+        for column, label in zip(self._shown_columns(), self._labels(self._headers)):
             column.label = Text(label)
         self._clear_caches()
         self.refresh()
@@ -427,12 +449,6 @@ class ComposeTable(DataTable[Text]):
         self._clear_caches()
         self.refresh()
 
-    def set_sort(self, sort: tuple[int, bool] | None) -> None:
-        """Show the order: by a column, descending or not; None for the rows' own."""
-        if sort != self._sort:
-            self._sort = sort
-            self.fill(self._headers, self._rows)
-
     def _labels(self, headers: list[str]) -> list[str]:
         labels = [
             f"{_BOXES[self._checked_columns[column]]} {header}"
@@ -440,9 +456,9 @@ class ComposeTable(DataTable[Text]):
             else header
             for column, header in enumerate(headers)
         ]
-        if self._sort is None or self._sort[0] >= len(headers):
+        if self.header_order is None or self.header_order[0] >= len(headers):
             return self._grouped(labels)
-        column, is_descending = self._sort
+        column, is_descending = self.header_order
         labels[column] = f"{labels[column]} {'▼' if is_descending else '▲'}"
         return self._grouped(labels)
 
@@ -470,8 +486,13 @@ class ComposeTable(DataTable[Text]):
         if self._is_multiple:
             # a set: each row looks itself up, among up to all the rows
             selected = set(rows)
-            for row in range(self.row_count):
-                self._show_checked(row, selected)
+            # in place, drawn once: `update_cell_at` marks the whole table to draw again, for
+            # each row a time that grows with the rows
+            check_column = next(iter(self.columns))
+            for row, key in enumerate(self.rows):
+                self.get_cell(key, check_column).plain = _CHECK if row in selected else ""
+            self._clear_caches()
+            self.refresh()
             return
         self.show_cursor = len(rows) > 0
         if len(rows) > 0:
