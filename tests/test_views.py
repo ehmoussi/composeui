@@ -1805,6 +1805,15 @@ class _WidthView(FloatInputView):
 
 
 @define_view
+class _MaterialsView(CheckListView[str]):
+    """Takes oak for wood."""
+
+    selected: list[str] = attrs.field(
+        factory=list, converter=lambda names: ["wood" if name == "oak" else name for name in names]
+    )
+
+
+@define_view
 class _TotalView(View):
     total: float = attrs.field(converter=lambda values: float(sum(values)))
 
@@ -1817,6 +1826,46 @@ def test_a_converter_takes_an_array_and_one_new_in_a_subclass_runs_as_code_sets_
     width = _WidthView()
     width.value = 1.26
     assert width.value == 1.3
+    materials = _MaterialsView(values={"Wood": "wood", "Steel": "steel"}, selected=["steel", "oak"])
+    assert materials.selected == ["wood", "steel"]
+    materials.selected = ["steel"]
+    materials.selected = ["steel", "oak"]
+    assert materials.selected == ["wood", "steel"]
+    with pytest.raises(ValueError, match="glass"):
+        materials.selected = ["glass"]
+
+
+def _with_next(numbers: list[int]) -> list[int]:
+    return sorted({*numbers, max(numbers) + 1}) if numbers else []
+
+
+@define_view
+class _LevelsView(CheckListView[int]):
+    """Checks the next level too: its converter changes its own result."""
+
+    selected: list[int] = attrs.field(factory=list, converter=_with_next)
+
+
+@define_view
+class _LevelsMainView(MainView):
+    levels: _LevelsView = child(
+        _LevelsView, values={str(level): level for level in range(6)}, selected=[1]
+    )
+
+
+def test_a_choice_that_the_view_held_is_not_converted_again(tmp_path: Path) -> None:
+    main_view = _LevelsMainView()
+    levels = main_view.levels
+    assert levels.selected == [1, 2]
+    main_view.save_state(tmp_path / "study")
+    levels.selected = [3]
+    main_view.load_state(tmp_path / "study")
+    assert levels.selected == [1, 2]
+    levels.selected = [3]
+    main_view.reset_state()
+    assert levels.selected == [1, 2]
+    levels.values = {"1": 1, "4": 4}  # 2 is gone: nothing takes its place
+    assert levels.selected == [1]
 
 
 @define_view

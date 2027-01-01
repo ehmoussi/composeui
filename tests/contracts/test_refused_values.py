@@ -742,6 +742,49 @@ async def test_what_the_user_picks_and_the_app_s_validator_refuses_goes_at_once(
             assert f"{name} refused the user's change" in caplog.text
 
 
+def _with_a(letters: list[str]) -> list[str]:
+    return [*letters, "A"]
+
+
+@define_view
+class _NeededTeams(CheckListView[str]):
+    """The app keeps A checked."""
+
+    selected: list[str] = attrs.field(factory=list, converter=_with_a)
+
+
+@define_view
+class _NeededListedTeams(MultiComboBoxView[str]):
+    selected: list[str] = attrs.field(factory=list, converter=_with_a)
+
+
+@define_view
+class _NeededMainView(MainView):
+    teams: _NeededTeams = child(_NeededTeams, values=_letters(), selected=["C"])
+
+
+@define_view
+class _NeededListedMainView(MainView):
+    teams: _NeededListedTeams = child(_NeededListedTeams, values=_letters(), selected=["C"])
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("main_view", [_NeededMainView, _NeededListedMainView])
+async def test_a_check_that_the_app_s_converter_takes_back_is_shown_and_not_reported(
+    driver: Driver, main_view: type[Union[_NeededMainView, _NeededListedMainView]]
+) -> None:
+    view = main_view()
+    teams: Union[_NeededTeams, _NeededListedTeams] = view.teams
+    heard: list[list[str]] = []
+    teams.selected_changed.connect(heard.append)
+    async with driver.open(view):
+        await driver.check(teams, "A")  # unchecks it
+        assert (teams.selected, heard) == (["A", "C"], [])
+        assert driver.checks(teams) == [(name, name in "AC") for name in teams.values]
+        await driver.check(teams, "C")
+        assert (teams.selected, heard) == (["A"], [["A"]])
+
+
 def _not_wanted(_view: object, _attribute: object, value: object) -> None:
     if "B" in str(value):
         msg = f"the app refuses {value}"

@@ -27,6 +27,7 @@ from composeui.core._views.base import (
     View,
     _check_height,
     _fixed,
+    _take_value,
     define_view,
     leave_out,
     notify_renderer,
@@ -336,6 +337,9 @@ def _selected_in_order(selected: Iterable[Any], view: AttrsInstance) -> list[Any
     return _in_values_order(selected, cast("ChoicesMixin[Any]", view))
 
 
+_SELECTED_IN_ORDER = attrs.Converter(_selected_in_order, takes_self=True)
+
+
 @define_view
 class MultiValuesMixin(ChoicesMixin[TValue]):
     """The fields of a choice of several among `values`: the choices by label, and `selected`.
@@ -346,6 +350,16 @@ class MultiValuesMixin(ChoicesMixin[TValue]):
     unchecks the choices shown, and shows partly checked while only some of them are.
     """
 
+    def __attrs_post_init__(self) -> None:
+        super().__attrs_post_init__()  # type: ignore[misc]  # the view that the mixin is for
+        # a subclass's converter replaces the one that puts them in order
+        if (
+            attrs.fields_dict(cast("type[AttrsInstance]", type(self)))["selected"].converter
+            is not _SELECTED_IN_ORDER
+        ):
+            ordered = _in_values_order(self.selected, self)
+            set_value(self, "selected", _fixed(ordered, f"{type(self).__name__}.selected"))
+
     def _check_selected(self, _attribute: attrs.Attribute[Any], selected: list[TValue]) -> None:
         """Reject a `selected` with a value that isn't one of `values`."""
         for value in selected:
@@ -355,6 +369,14 @@ class MultiValuesMixin(ChoicesMixin[TValue]):
                     f"available values {list(self.values)}."
                 )
                 raise ValueError(msg)
+
+    def _convert_selected(
+        self, attribute: attrs.Attribute[Any], selected: list[TValue]
+    ) -> list[TValue]:
+        """Run the converter that a subclass gives: `_order_selected` does what this one's does."""
+        if attribute.converter is _SELECTED_IN_ORDER:
+            return selected
+        return cast("list[TValue]", _take_value(cast("View", self), attribute, selected))
 
     def _order_selected(
         self, attribute: attrs.Attribute[Any], selected: list[TValue]
@@ -371,16 +393,16 @@ class MultiValuesMixin(ChoicesMixin[TValue]):
         """Drop the selected values that the new `values` don't hold, then notify the renderer."""
         kept = [value for value in self.selected if value in values.values()]
         if kept != self.selected:
-            self.selected = kept
+            self._restore_choice(kept)  # the view held them: not converted again
         return cast("dict[str, TValue]", notify_renderer(cast("View", self), attribute, values))
 
     values: dict[str, TValue] = attrs.field(factory=dict[str, TValue], on_setattr=_reconcile_values)
     #: the values the user chose, in the order of `values`
     selected: list[TValue] = attrs.field(
         factory=list,
-        converter=attrs.Converter(_selected_in_order, takes_self=True),
+        converter=_SELECTED_IN_ORDER,
         validator=[_check_selected],
-        on_setattr=[attrs.setters.validate, _order_selected],
+        on_setattr=[_convert_selected, attrs.setters.validate, _order_selected],
     )
     #: whether a search field filters the choices shown
     has_search: bool = attrs.field(default=False, metadata={OMIT: True})
@@ -457,10 +479,11 @@ class MultiValuesMixin(ChoicesMixin[TValue]):
             for index, value in enumerate(self.values.values())
             if self._value_key(index, value) in chosen
         ]
-        if selected == self.selected:
+        before = self.selected
+        if selected == before:
             return False
         self.selected = selected
-        return True
+        return self.selected != before  # False when the field's converter took it back
 
     def check_all(self, *, is_checked: bool) -> bool:
         """Check or uncheck every choice shown, as the check-all box does; get whether it changed.
@@ -491,7 +514,7 @@ class MultiValuesMixin(ChoicesMixin[TValue]):
                     type(self).__name__,
                     list(self.values),
                 )
-        self.selected = found
+        self._restore_choice(found)
 
 
 @define_view
