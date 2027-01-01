@@ -590,4 +590,4 @@ swaps that the scripts handle.
   globals, the JSON of a chart and of a map, and the events of htmx; `make web-deps` downloads the
   declarations of htmx and uPlot beside it. The bundles of deck.gl and vtk.js have none: their
   classes are unchecked. A JSDoc cast, such as of `event.target`, is not checked: it says what the
-  page holds.
+  page holds. The command also checks `docs/_static/images.js`, the script of the docs' images.

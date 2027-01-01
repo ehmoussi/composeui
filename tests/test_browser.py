@@ -3,7 +3,8 @@
 The HTTP tests in `tests/webcore/` check the markup; these check what the page's
 scripts and htmx do with it. Opt in with `make browser-test`, which needs the `browser`
 dependency group and a Chromium from `uv run --group browser playwright install chromium`;
-without them, these tests are skipped.
+without them, these tests are skipped. The last ones check the script of the docs' images
+(`docs/_static/images.js`), without an app.
 """
 
 from __future__ import annotations
@@ -23967,3 +23968,151 @@ def test_a_text_that_the_view_refuses_stays_as_the_user_types_then_goes(browser:
         with _posted(page):  # the app goes on
             name.press("Backspace")
         expect(name).to_have_value("Pip")
+
+
+#: the script and the style of the documentation site's images
+_DOCS_STATIC = Path(__file__).parents[1] / "docs" / "_static"
+
+
+@pytest.fixture
+def docs_page(browser: Browser, tmp_path: Path) -> Iterator[Page]:
+    """Open a page with images as Sphinx writes them, in a window of 1280 by 720 pixels."""
+    for name, width, height in (("wide", 2000, 1000), ("small", 400, 200)):
+        (tmp_path / f"{name}.svg").write_text(
+            f'<svg xmlns="http://www.w3.org/2000/svg" width="{width}" height="{height}">'
+            '<rect width="100%" height="100%" fill="teal"/></svg>',
+            encoding="utf-8",
+        )
+    (tmp_path / "diagram.svg").write_text(
+        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 300"/>', encoding="utf-8"
+    )
+    (tmp_path / "other.html").write_text("<title>Other page</title>", encoding="utf-8")
+    (tmp_path / "index.html").write_text(
+        f"""<!DOCTYPE html><title>Guide</title>
+        <style>img {{ max-width: 100%; height: auto }} /* as the theme does */</style>
+        <link rel="stylesheet" href="{(_DOCS_STATIC / "images.css").as_uri()}">
+        <script src="{(_DOCS_STATIC / "images.js").as_uri()}"></script>
+        <article>
+        <img alt="In a guide" src="small.svg" style="width: 100px">
+        <a class="reference internal image-reference" href="wide.svg">
+        <img alt="In the catalog" src="wide.svg" style="width: 160px"></a>
+        <a href="other.html"><img alt="To a page" src="small.svg" style="width: 100px"></a>
+        <img alt="A diagram" src="diagram.svg" style="width: 500px">
+        <img class="toggler" alt="Fold" src="small.svg" style="width: 20px">
+        <div style="height: 3000px"></div>
+        </article>""",
+        encoding="utf-8",
+    )
+    with browser.new_context(viewport={"width": 1280, "height": 720}) as context:
+        page = context.new_page()
+        page.goto((tmp_path / "index.html").as_uri())
+        yield page
+
+
+def _bounds(locator: Locator) -> tuple[float, float, float, float]:
+    box = _box(locator)
+    return box["x"], box["y"], box["width"], box["height"]
+
+
+def test_a_click_on_an_image_of_the_docs_opens_it_at_its_own_size(docs_page: Page) -> None:
+    page = docs_page
+    popup = page.get_by_role("dialog")
+    page.get_by_role("link", name="In a guide").click()
+    expect(popup).to_be_visible()
+    assert _bounds(popup.get_by_role("img", name="In a guide")) == (440, 260, 400, 200)
+    page.keyboard.press("Escape")
+    expect(popup).to_be_hidden()
+
+    # an image that Sphinx links to its file; larger than the window, it is shrunk to it
+    page.get_by_role("link", name="In the catalog").click()
+    image = popup.get_by_role("img", name="In the catalog")
+    assert _bounds(image) == pytest.approx((32, 56, 1216, 608))
+    image.click()
+    expect(popup).to_be_visible()
+    page.mouse.click(640, 20)  # beside the image
+    expect(popup).to_be_hidden()
+
+    page.get_by_role("link", name="In the catalog").click()
+    popup.get_by_role("button", name="Close").click()
+    expect(popup).to_be_hidden()
+
+    with page.context.expect_page() as opened:
+        page.get_by_role("link", name="In a guide").click(modifiers=["ControlOrMeta"])
+    opened.value.wait_for_url("**/small.svg")
+    expect(popup).to_be_hidden()
+
+    # a diagram without a size of its own, which a browser takes for 300 pixels wide
+    page.get_by_role("link", name="A diagram").click()
+    assert _bounds(popup.get_by_role("img")) == pytest.approx((390, 235, 500, 250))
+    page.keyboard.press("Escape")
+
+    # Sphinx's icon in the index of the modules: its click folds the modules of a package
+    page.get_by_role("img", name="Fold").click()
+    expect(popup).to_be_hidden()
+
+    page.get_by_role("link", name="To a page").click()
+    expect(page).to_have_title("Other page")
+
+
+def test_an_open_image_of_the_docs_changes_its_size_and_moves(docs_page: Page) -> None:
+    page = docs_page
+    page.get_by_role("link", name="In the catalog").click()
+    popup = page.get_by_role("dialog")
+    image = popup.get_by_role("img")
+    larger = popup.get_by_role("button", name="Zoom in")
+    smaller = popup.get_by_role("button", name="Zoom out")
+    opened = _bounds(image)
+
+    larger.click()
+    assert _bounds(image)[2] == pytest.approx(1216 * 1.5)
+    page.keyboard.press("-")
+    assert _bounds(image) == pytest.approx(opened)
+    smaller.click()  # never smaller than when it opened
+    assert _bounds(image) == pytest.approx(opened)
+
+    # the wheel keeps the point under the mouse in its place
+    page.keyboard.press("+")
+    x, y, width, height = _bounds(image)
+    page.mouse.move(900, 500)
+    page.mouse.wheel(0, -100)
+    expect(image).not_to_have_css("width", f"{width:g}px")
+    new_x, new_y, new_width, new_height = _bounds(image)
+    assert new_width > width
+    assert (900 - new_x) / new_width == pytest.approx((900 - x) / width, abs=0.001)
+    assert (500 - new_y) / new_height == pytest.approx((500 - y) / height, abs=0.001)
+
+    page.mouse.down()
+    page.mouse.move(850, 480, steps=5)  # several moves, as a browser's own drag of an image needs
+    page.mouse.up()
+    assert _bounds(image)[:2] == pytest.approx((new_x - 50, new_y - 20), abs=1)
+    expect(popup).to_be_visible()
+
+    # the focus on a button, the arrows still move the image, not the page behind
+    larger.click()
+    x, y, _, _ = _bounds(image)
+    page.keyboard.press("ArrowRight")
+    page.keyboard.press("ArrowDown")
+    assert _bounds(image)[:2] == pytest.approx((x - 128, y - 72), abs=1)
+    assert page.evaluate("window.scrollY") == 0
+
+    for _ in range(5):
+        larger.click()
+    assert _bounds(image)[2] == pytest.approx(2000 * 4)
+
+    # opened again, it has its first size, and it follows the window's
+    page.keyboard.press("Escape")
+    page.get_by_role("link", name="In the catalog").click()
+    assert _bounds(image) == pytest.approx(opened)
+    # a drag that starts or ends beside the image doesn't close the popup
+    for start, end in ((360, 20), (20, 360)):
+        page.mouse.move(640, start)
+        page.mouse.down()
+        page.mouse.move(640, end, steps=5)
+        page.mouse.up()
+        expect(popup).to_be_visible()
+    page.set_viewport_size({"width": 800, "height": 600})
+    expect(image).to_have_css("width", "760px")
+    larger.click()
+    page.set_viewport_size({"width": 1000, "height": 600})
+    larger.click()
+    expect(image).to_have_css("width", f"{760 * 1.5 * 1.5:g}px")  # the larger window left its size

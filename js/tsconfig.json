@@ -19,6 +19,7 @@
     "../src/composeui/webcore/static/charts.js",
     "../src/composeui/webcore/static/maps.js",
     "../src/composeui/webcore/static/meshes.js",
-    "../src/composeui/webcore/static/widgets.js"
+    "../src/composeui/webcore/static/widgets.js",
+    "../docs/_static/images.js"
   ]
 }

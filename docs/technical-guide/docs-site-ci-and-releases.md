@@ -46,6 +46,10 @@ uv sync --group dev --group docs --all-extras
   contents lists follow the pages, that the README's links to the repository's files have a
   target, and the Markdown's form. Read its tests for the full list. `tests/test_llms_txt.py`
   checks that `llms.txt` links to each page and names each module of the API reference.
+- **A click on an image opens it in a popup.** `docs/_static/images.js` shows the image at its own
+  size, or shrunk to the window when it is larger. The reader can then change its size and move it.
+  The script finds the images of a page by itself: write them in Markdown as usual. An image that
+  links to another page keeps its link. `tests/test_browser.py` tests the popup.
 - **The screenshots of the examples are taken by a script.** `make screenshots` runs
   `docs/screenshots.py`, which writes `docs/images/<example>-<backend>.png` for Qt,
   Textual, and the web, in the light theme. The script sets each example up first, for
@@ -130,7 +134,9 @@ branch and on each of its commits, and refuses a fix-up commit.
 
 A change of the documentation and the benchmarks' results only, in `docs/`, the Markdown files
 and `benchmarks/results/`, runs only the `docs` job. That job also lints the Python files of
-`docs/` and runs `tests/test_docs.py`.
+`docs/` and runs `tests/test_docs.py`. A change of `docs/_static/images.js`
+or `docs/_static/images.css` also runs the jobs of a change of the code: the `browser` job tests
+the popup of the images.
 
 On a push to `main` or a `v*` tag, the `pages` job publishes two versions to GitHub Pages.
 Current `main` is at https://ehmoussi.github.io/composeui/. The latest release is at
@@ -139,7 +145,7 @@ A pull request builds both versions without publishing them.
 
 The docs job selects the highest version tag that matches `v[0-9]*`. It builds that tag's
 guides, widget pages, and API reference in a separate environment. Only `docs/conf.py`,
-the sidebar templates, and the version selector's CSS and JavaScript come from the current site.
+the sidebar templates, and the files of `docs/_static/` come from the current site.
 `COMPOSEUI_DOCS_REF` sets the version label, repository links, and canonical URL.
 `COMPOSEUI_DOCS_LATEST_TAG` sets the release option. Without it, the build uses the highest
 local version tag. A local `make docs` build defaults to `main`. Each version generates its
