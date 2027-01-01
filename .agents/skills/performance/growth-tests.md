@@ -21,7 +21,7 @@ ratio to assert. These rules keep such a test from failing at random.
   its highest ratio about 1.5 times below the limit: that margin keeps the test from failing
   at random. The old code's ratio, idle, must be past the limit by 1.2 times or more: if not,
   time a larger size, or `factor=16`, where the gap widens. The Textual select-all test gives
-  up to 4.1 loaded, its old list lookup 7.4 idle: its limit is 6.
+  up to 6.2 on a loaded CI machine, its old code 12.9 idle: its limit is 9.
 - **A flaky growth test, reproduced.** Run the test beside a process that takes its CPU in
   bursts: `taskset` pins both to one CPU, the process at `nice -n -15`. It spins for a burst,
   then sleeps a random gap. Make the gap longer than a small run and shorter than half a large

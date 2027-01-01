@@ -428,8 +428,9 @@ async def test_selecting_every_row_of_a_table_takes_a_time_that_grows_with_its_r
             return select
 
         # each row's check looking itself up in the selected rows, or drawing the table again,
-        # grows with their square
-        assert growth(select_all, 4000) < 6
+        # grows with their square: about 13 here. Work that grows with the rows gave up to
+        # 6.2 on a busy CI machine.
+        assert growth(select_all, 4000) < 9
 
 
 @pytest.mark.asyncio
