@@ -7,7 +7,7 @@ import itertools
 import math
 import re
 import warnings
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Optional
 
 import attrs
 import numpy as np
@@ -55,6 +55,7 @@ from composeui.core.view import (
     ReferenceLine,
     Scale,
     Series,
+    define_view,
 )
 from composeui.qtcore.qtrenderer import QtWidgetRenderer
 from composeui.qtcore.widgets.qchart import QChart
@@ -2076,6 +2077,37 @@ def test_the_app_sets_what_a_drag_does_and_the_context_menu_tells_it(qtbot: QtBo
     rectangle.trigger()
     assert view.chart.drag_mode is DragMode.ZOOM
     assert toolbar.zoom_button.isChecked()
+
+
+@define_view
+class _ZoomedChart(ChartView):
+    """A chart whose drag always zooms."""
+
+    drag_mode: Optional[DragMode] = attrs.field(
+        default=DragMode.ZOOM, converter=lambda _mode: DragMode.ZOOM
+    )
+
+
+@define_view
+class _ZoomedCells(HeatmapView):
+    drag_mode: Optional[DragMode] = attrs.field(
+        default=DragMode.ZOOM, converter=lambda _mode: DragMode.ZOOM
+    )
+
+
+@pytest.mark.parametrize("view_class", [_ZoomedChart, _ZoomedCells])
+def test_the_toolbar_shows_the_drag_that_the_app_s_converter_keeps(
+    qtbot: QtBot, view_class: type[_ZoomedChart | _ZoomedCells]
+) -> None:
+    view = view_class()
+    view.render(RendererType.QT)
+    widget = _widget(view)
+    qtbot.addWidget(widget)
+    assert isinstance(widget, (QChart, QHeatmap))
+    toolbar = widget.toolbar
+    _click(toolbar.pan_button)
+    assert view.drag_mode is DragMode.ZOOM
+    assert (toolbar.zoom_button.isChecked(), toolbar.pan_button.isChecked()) == (True, False)
 
 
 def test_a_heatmap_s_toolbar_works_its_plot_too(qtbot: QtBot) -> None:

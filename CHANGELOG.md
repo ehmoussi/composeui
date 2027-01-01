@@ -304,6 +304,13 @@ here.
   the signal no longer reports a change that it undoes. Before, the signal gave the user's value,
   and the splitter and the tree could show it. So an app can keep one node of a tree expanded at a
   time. On Qt and Textual, a tree also finds the nodes of the `search` that its `converter` gives.
+- A chart's or a heatmap's `region`, a chart's `hidden_series`, a map's `center` and a mesh's
+  `camera` do the same on Qt and the web, as does the `drag_mode` of a chart or a heatmap on Qt.
+  Before, the screen kept the user's zoom, place or camera, and the signal reported a change that
+  the `converter` had undone. So an app can keep the start of an axis in sight. On Textual, the
+  `scheme` of a `ThemeMenu` does the same.
+- On the web, a mesh shows the `camera` that a `camera_changed` callback sets. Before, the page kept
+  the user's.
 - On Qt, a console opened after `show_line`, such as one in a tab not opened yet, shows the line.
   Before, it could stay out of sight.
 - The `selected_changed` callback of a `CheckListView` or a `MultiComboBoxView` can change the list

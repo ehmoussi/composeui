@@ -350,3 +350,117 @@ async def test_a_color_legend_shows_its_title_and_round_values_once_it_has_a_ran
             view.stress.value_format = "{:.1f}"
             view.stress.scale = attrs.evolve(view.stress.scale, bands=2)
         assert driver.color_legend(view.stress) == [_PLAIN, "-2.0", "0.0", "2.0"]
+
+
+def _from_zero(region: Optional[ChartRegion]) -> Optional[ChartRegion]:
+    if region is None or region.x is None:
+        return region
+    return attrs.evolve(region, x=(0, region.x[1]))
+
+
+def _without_model(keys: list[str]) -> list[str]:
+    keys[:] = [key for key in keys if key != "model"]  # in place: no new list
+    return keys
+
+
+@define_view
+class _FanFromZero(ChartView):
+    """The app always shows the start of the x axis, and never hides the series "model"."""
+
+    region: Optional[ChartRegion] = attrs.field(default=None, converter=_from_zero)
+    hidden_series: list[str] = attrs.field(factory=list, converter=_without_model)
+
+
+@define_view
+class _CellsFromZero(HeatmapView):
+    region: Optional[ChartRegion] = attrs.field(default=None, converter=_from_zero)
+
+
+@define_view
+class _FromZeroMainView(MainView):
+    fan: _FanFromZero = child(
+        _FanFromZero,
+        drag_mode=DragMode.ZOOM,
+        series=[
+            Series.line("Measured", [0, 2, 4], [0, 20, 40]),
+            Series.line("Computed", [0, 2, 4], [0, 10, 40], key="model"),
+        ],
+    )
+    cells: _CellsFromZero = child(
+        _CellsFromZero,
+        drag_mode=DragMode.ZOOM,
+        grid=HeatmapGrid([[1] * 5] * 5, columns=[0, 1, 2, 3, 4], rows=[0, 10, 20, 30, 40]),
+    )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("name", ["fan", "cells"])
+async def test_a_plot_shows_the_region_that_the_app_s_converter_gives(
+    driver: Driver, name: str
+) -> None:
+    main_view = _FromZeroMainView()
+    view = main_view.fan if name == "fan" else main_view.cells
+    regions: list[Optional[ChartRegion]] = []
+    view.region_changed.connect(lambda: regions.append(view.region))
+    async with driver.open(main_view):
+        for end in (3.0, 2.0):  # the second zoom too
+            await driver.zoom_plot(view, (1, end), (10, 30))
+            assert view.region is not None
+            assert view.region.x == pytest.approx((0, end), abs=0.1)
+            assert driver.plot_range(view) == pytest.approx((0, end), abs=0.1)
+        assert len(regions) == 2
+
+
+@define_view
+class _WholeFan(ChartView):
+    """The app always shows all the data."""
+
+    region: Optional[ChartRegion] = attrs.field(default=None, converter=lambda _region: None)
+
+
+@define_view
+class _WholeCells(HeatmapView):
+    region: Optional[ChartRegion] = attrs.field(default=None, converter=lambda _region: None)
+
+
+@define_view
+class _WholeMainView(MainView):
+    fan: _WholeFan = child(
+        _WholeFan,
+        drag_mode=DragMode.ZOOM,
+        series=[Series.line("Measured", [0, 2, 4], [0, 20, 40])],
+    )
+    cells: _WholeCells = child(
+        _WholeCells,
+        drag_mode=DragMode.ZOOM,
+        grid=HeatmapGrid([[1] * 5] * 5, columns=[0, 1, 2, 3, 4], rows=[0, 10, 20, 30, 40]),
+    )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("name", ["fan", "cells"])
+async def test_a_zoom_that_the_app_s_converter_undoes_is_not_reported(
+    driver: Driver, name: str
+) -> None:
+    main_view = _WholeMainView()
+    view = main_view.fan if name == "fan" else main_view.cells
+    regions: list[Optional[ChartRegion]] = []
+    view.region_changed.connect(lambda: regions.append(view.region))
+    async with driver.open(main_view):
+        await driver.zoom_plot(view, (1, 3), (10, 30))
+        assert (view.region, regions) == (None, [])
+
+
+@pytest.mark.asyncio
+async def test_a_chart_shows_the_series_that_the_app_s_converter_keeps(driver: Driver) -> None:
+    main_view = _FromZeroMainView()
+    view = main_view.fan
+    toggles: list[tuple[str, bool]] = []
+    view.series_toggled.connect(lambda key, is_hidden: toggles.append((key, is_hidden)))
+    async with driver.open(main_view):
+        for _ in range(2):  # the second one too
+            await driver.click_series(view, "Computed")
+            assert driver.series_shown(view) == ["Measured", "Computed"]
+        await driver.click_series(view, "Measured")
+        assert driver.series_shown(view) == ["Computed"]
+        assert toggles == [("Measured", True)]

@@ -83,6 +83,10 @@ class TextualCharts(TextualBase):
         del view, x, y
         _skip_click()
 
+    def plot_range(self, view: View) -> tuple[float, float]:
+        del view
+        _skip_click()
+
 
 def _skip_click() -> NoReturn:
     pytest.skip("a terminal's charts take no click")  # ty: ignore[too-many-positional-arguments]

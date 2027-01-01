@@ -61,3 +61,7 @@ class ChartsDriver(Protocol):
         It ends about there: a mouse moves by whole pixels.
         """
         ...
+
+    def plot_range(self, view: View) -> tuple[float, float]:
+        """Read the values of the x axis between which `view`, a chart or a heatmap, draws."""
+        ...

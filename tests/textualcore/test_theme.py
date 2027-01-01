@@ -29,6 +29,7 @@ from composeui.core.view import (
     LogType,
     MainView,
     TableView,
+    ThemeMenu,
     Tone,
     VerticalView,
     define_view,
@@ -303,3 +304,29 @@ def test_an_app_given_a_theme_starts_in_its_dark_theme(tmp_path: Path) -> None:
     name, background = (tmp_path / "shown.txt").read_text().split()
     assert name == DARK_THEME
     assert _near(Color.parse(background), "#111827")
+
+
+@define_view
+class _DarkThemeMenu(ThemeMenu):
+    """The app stays dark."""
+
+    scheme: ColorScheme = attrs.field(
+        default=ColorScheme.DARK, converter=lambda _scheme: ColorScheme.DARK
+    )
+
+
+@define_view
+class _DarkMainView(MainView):
+    theme_menu: _DarkThemeMenu = attrs.Factory(_DarkThemeMenu)
+
+
+@pytest.mark.asyncio
+async def test_the_terminal_shows_the_scheme_that_the_app_s_converter_keeps() -> None:
+    view = _DarkMainView()
+    app = _app_of(view)
+
+    async with app.run_test() as pilot:
+        # as the user picks it in the command palette
+        app.theme = LIGHT_THEME
+        await _wait_until(pilot, lambda: app.theme == DARK_THEME)
+        assert view.theme_menu.scheme is ColorScheme.DARK

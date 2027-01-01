@@ -22,6 +22,7 @@ from typing import (
 from markupsafe import Markup
 from typing_extensions import Protocol, assert_never, override
 
+from composeui.core._userchanges import take_viewport
 from composeui.core._views.graphics import (
     MAP_POINT_RADIUS,
     area_marks,
@@ -54,7 +55,7 @@ from composeui.core._views.meshes import (
     mesh_table,
     position_inputs,
 )
-from composeui.core.backend import series_color
+from composeui.core.backend import series_color, take_fields
 from composeui.core.renderer import ViewLike
 from composeui.core.view import (
     OPEN_STREET_MAP,
@@ -531,10 +532,8 @@ class WebMapRenderer(WebRenderer[MapViewLike]):
             else:
                 self._view.click_at(point.latitude, point.longitude, clicked)
         elif form.get("number") == str(self._viewport_number):
-            with self.stop_refresh():
-                self._view.center = point
-                self._view.zoom = zoom
-            self._view.viewport_changed.emit()
+            latitude, longitude = point.latitude, point.longitude
+            take_viewport(self, self._view, latitude=latitude, longitude=longitude, zoom=zoom)
 
 
 class MeshViewLike(ViewLike, Protocol):
@@ -832,6 +831,10 @@ def _make_deformation(results: _MeshResults, source: _Source, displacement: NDAr
     return body
 
 
+#: the digits of a camera's move: a number of a million of them would take seconds to read
+_MAX_MOVE_DIGITS = 15
+
+
 def _vector_field(form: Mapping[str, str], name: str) -> list[float]:
     return [float(component) for component in form.get(name, "").split(",")]
 
@@ -1035,6 +1038,8 @@ class WebMeshRenderer(WebRenderer[MeshViewLike]):
             )
         )
         self._results = _MeshResults()
+        #: the page's last move of the camera that `camera` holds, by the page's number
+        self._move = 0
 
     @override
     def kept_state(self) -> object | None:
@@ -1237,6 +1242,7 @@ class WebMeshRenderer(WebRenderer[MeshViewLike]):
                 "edge_width": view.edge_width,
                 "line_width": MESH_LINE_WIDTH,
                 **self._camera_spec(),
+                "move": self._move,
                 "view_angle": MESH_VIEW_ANGLE,
                 "light": {"ambient": MESH_AMBIENT, "position": MESH_LIGHT_POSITION},
                 "enabled": self.is_enabled,
@@ -1401,9 +1407,12 @@ class WebMeshRenderer(WebRenderer[MeshViewLike]):
             )
         except ValueError:
             raise UnsupportedEventError(self, event) from None
-        with self.stop_refresh():
-            self._view.camera = camera
-        self._view.camera_changed.emit()
+        move = form.get("move", "")
+        if not (move.isascii() and move.isdecimal() and len(move) <= _MAX_MOVE_DIGITS):
+            raise UnsupportedEventError(self, event)
+        self._move = int(move)
+        if take_fields(self, self._view, camera=camera):
+            self._view.camera_changed.emit()
 
 
 class DrawingViewLike(ViewLike, Protocol):

@@ -17,6 +17,7 @@ from typing_extensions import Protocol, override
 
 from composeui.core import chartimage
 from composeui.core._json import read_json
+from composeui.core.backend import take_fields
 from composeui.core.chartcolors import OVERLAID_OPACITY, SERIES_COLORS
 from composeui.core.renderer import ViewLike
 from composeui.core.view import (
@@ -332,9 +333,9 @@ class _WebRegionRenderer(WebRenderer[_RegionViewT]):
             raise UnsupportedEventError(self, "region") from None
         if form.get("number") != str(self._region_number):
             return
-        with self.stop_refresh():
-            self._view.region = region
-        self._view.region_changed.emit()
+        # as the view holds all the data: else it would look changed
+        if take_fields(self, self._view, region=None if region == ChartRegion() else region):
+            self._view.region_changed.emit()
 
 
 class WebChartRenderer(_WebRegionRenderer[ChartViewLike]):
@@ -651,8 +652,10 @@ class WebChartRenderer(_WebRegionRenderer[ChartViewLike]):
                 *(key for key in hidden if key not in changes),
                 *(key for key, is_hidden in changes.items() if is_hidden),
             ]
+        kept = self._view.hidden_series
         for key, is_hidden in changes.items():
-            self._view.series_toggled.emit(key, is_hidden)
+            if (key in kept) == is_hidden:  # else the field's converter undid it
+                self._view.series_toggled.emit(key, is_hidden)
 
     def image(self, image_format: str, query: Mapping[str, str]) -> tuple[str, bytes]:
         """Draw the chart's image, e.g. at the zoom in `query` (`x_min`, `x_max`...).

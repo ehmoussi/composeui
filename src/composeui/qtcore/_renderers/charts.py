@@ -9,6 +9,7 @@ from qtpy.QtWidgets import QFileDialog
 from typing_extensions import Protocol, override
 
 from composeui.core import chartimage
+from composeui.core.backend import take_fields
 from composeui.core.renderer import ViewLike
 from composeui.core.view import ChartView, HeatmapView, PieChartView
 from composeui.qtcore.qtrenderer import _QWIDGETSIZE_MAX, QtWidgetRenderer, TView, TWidget
@@ -185,8 +186,7 @@ class QtChartRenderer(_QtFigureRenderer[ChartViewLike, QChart]):
 
     def _update_drag_mode(self, mode: DragMode) -> None:
         """Keep what the user made a drag do."""
-        with self.stop_refresh():
-            self._view.drag_mode = mode
+        take_fields(self, self._view, drag_mode=mode)
 
     @staticmethod
     def _refresh_zoom_text(_view: ChartViewLike, rendered_object: QChart, value: str) -> None:
@@ -202,9 +202,9 @@ class QtChartRenderer(_QtFigureRenderer[ChartViewLike, QChart]):
 
     def _toggle_series(self, key: str, is_hidden: bool) -> None:
         assert self._rendered_object is not None
-        with self.stop_refresh():
-            self._view.hidden_series = list(self._rendered_object.hidden_series)
-        self._view.series_toggled.emit(key, is_hidden)
+        take_fields(self, self._view, hidden_series=list(self._rendered_object.hidden_series))
+        if (key in self._view.hidden_series) == is_hidden:  # else the field's converter undid it
+            self._view.series_toggled.emit(key, is_hidden)
 
     @staticmethod
     def _refresh_region(
@@ -214,9 +214,8 @@ class QtChartRenderer(_QtFigureRenderer[ChartViewLike, QChart]):
 
     def _update_region(self, region: ChartRegion | None) -> None:
         """Keep the part that the user zoomed into or moved to."""
-        with self.stop_refresh():
-            self._view.region = region
-        self._view.region_changed.emit()
+        if take_fields(self, self._view, region=region):
+            self._view.region_changed.emit()
 
     def _save_image(self) -> None:
         """Ask where to save the chart's image, and save it as it shows, zoomed in too."""
@@ -496,8 +495,7 @@ class QtHeatmapRenderer(_QtFigureRenderer[HeatmapViewLike, QHeatmap]):
 
     def _update_drag_mode(self, mode: DragMode) -> None:
         """Keep what the user made a drag do."""
-        with self.stop_refresh():
-            self._view.drag_mode = mode
+        take_fields(self, self._view, drag_mode=mode)
 
     @staticmethod
     def _refresh_zoom_text(_view: HeatmapViewLike, rendered_object: QHeatmap, value: str) -> None:
@@ -519,9 +517,8 @@ class QtHeatmapRenderer(_QtFigureRenderer[HeatmapViewLike, QHeatmap]):
 
     def _update_region(self, region: ChartRegion | None) -> None:
         """Keep the part that the user zoomed into or moved to."""
-        with self.stop_refresh():
-            self._view.region = region
-        self._view.region_changed.emit()
+        if take_fields(self, self._view, region=region):
+            self._view.region_changed.emit()
 
     def _save_image(self) -> None:
         """Ask where to save the heatmap's image, and save it as it shows, zoomed in too."""

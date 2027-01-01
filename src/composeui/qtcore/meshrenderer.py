@@ -11,6 +11,7 @@ from qtpy.QtWidgets import QFileDialog
 from typing_extensions import Protocol, override
 
 from composeui.core._views.meshes import MeshDisplacements, MeshHoverText, mesh_fit, mesh_pick
+from composeui.core.backend import take_fields
 from composeui.core.chartimage import image_name
 from composeui.core.view import (
     CameraPreset,
@@ -294,6 +295,5 @@ class QtMeshRenderer(QtWidgetRenderer[MeshViewLike, QMesh]):
     def _camera_moved(self) -> None:
         widget = self._rendered_object
         assert widget is not None
-        with self.stop_refresh():
-            self._view.camera = widget.camera()
-        self._view.camera_changed.emit()
+        if take_fields(self, self._view, camera=widget.camera()):
+            self._view.camera_changed.emit()

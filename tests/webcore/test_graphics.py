@@ -9,7 +9,7 @@ import struct
 import sys
 import threading
 import weakref
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, Any, Optional, Union, cast
 
 import attrs
 import pytest
@@ -225,6 +225,43 @@ def test_the_app_s_viewport_of_a_map_wins_over_the_user_s_late_move() -> None:
         assert (view.map.center, view.map.zoom, told) == (None, None, [])
         move(third)
         assert (view.map.center, view.map.zoom) == (MapPoint(latitude=10, longitude=20), 5)
+        assert told == [True]
+
+
+@define_view
+class _EquatorMap(MapView):
+    """The app keeps the equator in the middle."""
+
+    center: Optional[MapPoint] = attrs.field(
+        default=None,
+        converter=lambda center: None if center is None else attrs.evolve(center, latitude=0),
+    )
+
+
+@define_view
+class _EquatorMainView(MainView):
+    map: _EquatorMap = child(_EquatorMap, background=None)
+
+
+def test_a_map_s_page_shows_the_center_that_the_app_s_converter_gives() -> None:
+    view = _EquatorMainView()
+    told: list[bool] = []
+    view.map.viewport_changed.connect(lambda: told.append(True))
+    app = WebApplication(build_main_view=lambda: view)
+    with _Browser(app.create_starlette_app()) as client:
+        number = _map_spec(client.get("/").text, _widget_id(view.map.renderer))["number"]
+        widget = _widget_id(view.map.renderer)
+        # the app takes back the second move, whose longitude changes by the page's rounding
+        for longitude in ("20", "20.000000000000004"):
+            data = {"event": "viewport", "latitude": "10", "longitude": longitude, "zoom": "5"}
+            answer = client.post(
+                f"/_composeui/widget/{widget}", data={**data, "number": str(number)}
+            ).text
+            spec = _map_spec(answer, widget)
+            # another number: the page moves its map to it
+            assert spec["number"] != number
+            assert (spec["latitude"], spec["longitude"], spec["zoom"]) == (0, 20, 5)
+            number = spec["number"]
         assert told == [True]
 
 
@@ -1051,7 +1088,7 @@ def test_the_geometry_route_answers_only_its_session_s_mesh_at_its_version(
     _check_outdated(beam_client.get(address, params={"version": version}))
 
 
-_MOVED = {"position": "30,-20,25.5", "focal_point": "10,2,2", "view_up": "0,0,1"}
+_MOVED = {"move": "3", "position": "30,-20,25.5", "focal_point": "10,2,2", "view_up": "0,0,1"}
 
 
 def test_a_user_s_camera_sets_the_view_s_and_is_not_sent_back(
@@ -1076,6 +1113,10 @@ def test_a_user_s_camera_sets_the_view_s_and_is_not_sent_back(
         {"view_up": ""},
         {"position": "10,2,2"},
         {"view_up": "-20,22,-23.5"},  # along the line it looks on
+        {"move": ""},
+        {"move": "-1"},
+        {"move": "\u00b2"},
+        {"move": "1" * 16},
     ],
 )
 def test_a_camera_post_that_isn_t_a_camera_is_refused(
@@ -1327,6 +1368,49 @@ def test_a_disabled_mesh_view_refuses_a_click(beam: BeamMainView, beam_client: T
     beam.beam.is_enabled = False
     assert _click(beam_client, beam.beam).status_code == 400
     assert picks == []
+
+
+_FROM_ABOVE = MeshCamera(position=(0, 0, 9), focal_point=(0, 0, 0), view_up=(0, 1, 0))
+
+
+@define_view
+class _FixedCamera(MeshView):
+    """The app always looks from the same place."""
+
+    camera: Union[MeshCamera, CameraPreset, CameraSide, None] = attrs.field(
+        default=None,
+        converter=lambda camera: None if camera is None else _FROM_ABOVE,
+    )
+
+
+@define_view
+class _FixedCameraMainView(MainView):
+    mesh: _FixedCamera = child(
+        _FixedCamera, mesh=Mesh([[0, 0, 0], [1, 0, 0]], {CellType.LINE: [[0, 1]]})
+    )
+
+
+def test_a_mesh_s_page_shows_the_camera_that_the_app_s_converter_gives() -> None:
+    view = _FixedCameraMainView()
+    told: list[bool] = []
+    view.mesh.camera_changed.connect(lambda: told.append(True))
+    app = WebApplication(build_main_view=lambda: view)
+    with _Browser(app.create_starlette_app()) as client:
+        client.get("/")
+        widget = _widget_id(view.mesh.renderer)
+        for _ in range(2):  # the second move too, which the app takes back
+            answer = client.post(
+                f"/_composeui/widget/{widget}", data={"event": "camera", **_MOVED}
+            ).text
+            attributes = next(
+                attrs
+                for _tag, attrs in _element(answer, widget).descendants
+                if "data-mesh" in attrs
+            )
+            spec = json.loads(str(attributes["data-mesh"]))
+            # with the move that it answers, else the page takes it for an older one
+            assert (spec["camera"]["position"], spec["move"]) == ([0, 0, 9], 3)
+        assert told == [True]
 
 
 def test_a_camera_set_by_code_is_sent_to_the_page_and_reported_as_no_move(

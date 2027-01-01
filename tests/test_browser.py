@@ -65,6 +65,7 @@ from composeui.core.view import (
     BarMode,
     ButtonView,
     CameraPreset,
+    CameraSide,
     CellStyle,
     CellType,
     ChartRegion,
@@ -2263,6 +2264,68 @@ def test_a_camera_that_the_app_sets_is_shown_and_not_posted_back(browser: Browse
             page.get_by_label("Cell edges").uncheck()
         expect(fitted).to_be_visible()
         assert sum("event=camera" in post for post in posts) == 1
+
+
+_FROM_THE_SIDE = MeshCamera(position=(2, -9, 3), focal_point=(2, 0.5, 0.5), view_up=(0, 0, 1))
+
+
+@define_view
+class _FixedCameraMesh(MeshView):
+    camera: Union[MeshCamera, CameraPreset, CameraSide, None] = attrs.field(
+        default=_FROM_THE_SIDE, converter=lambda _camera: _FROM_THE_SIDE
+    )
+
+
+@define_view
+class _FixedCameraMainView(MainView):
+    mesh: MeshView = child(_FixedCameraMesh, title="Fixed beam", description="A beam")
+
+
+@define_view
+class _CameraPutBackMainView(MainView):
+    mesh: MeshView = child(
+        MeshView, title="Fixed beam", description="A beam", camera=_FROM_THE_SIDE
+    )
+
+    @override
+    def __attrs_post_init__(self) -> None:
+        super().__attrs_post_init__()
+        self.mesh.camera_changed.connect(self._put_back)
+
+    def _put_back(self) -> None:
+        self.mesh.camera = _FROM_THE_SIDE
+
+
+@pytest.mark.parametrize("view_class", [_FixedCameraMainView, _CameraPutBackMainView])
+def test_a_mesh_shows_the_camera_that_the_app_gives_as_the_user_moves_it(
+    browser: Browser, view_class: type[_FixedCameraMainView | _CameraPutBackMainView]
+) -> None:
+    pytest.importorskip("numpy")  # the mesh extra's
+    from tests.beam import beam  # noqa: PLC0415 (NumPy's)
+
+    def build() -> _FixedCameraMainView | _CameraPutBackMainView:
+        main_view = view_class()
+        main_view.mesh.mesh = beam(4)
+        return main_view
+
+    app = WebApplication(build_main_view=build).create_starlette_app()
+    with _serve(app) as url, browser.new_context(base_url=url) as context:
+        page = context.new_page()
+        page.goto("/")
+        region = page.get_by_role("region", name="Fixed beam")
+        expect(region).to_have_attribute("aria-busy", "false")
+        region.focus()
+        canvas = region.locator("canvas")
+        fixed = canvas.screenshot()
+        cameras: list[list[str]] = []
+        for _move in range(2):
+            with page.expect_response(_answers_a_widget_post) as answer:
+                region.press("+")
+            # drawn at the user's camera before it was posted
+            _wait_for(page, lambda: canvas.screenshot() == fixed)
+            posted = parse_qs(answer.value.request.post_data or "")
+            cameras.append(posted["position"])
+        assert cameras[0] == cameras[1]  # the second starts from the app's camera again
 
 
 def test_a_mesh_shows_its_description_without_webgl(browser: Browser) -> None:
