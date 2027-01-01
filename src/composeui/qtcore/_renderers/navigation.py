@@ -39,6 +39,7 @@ from composeui.core.backend import (
     outer_router,
     outermost_router,
     path_inside,
+    take_expanded,
 )
 from composeui.core.registry import RendererType
 from composeui.core.renderer import MainRenderer
@@ -123,12 +124,7 @@ class QtSidebarRenderer(QtWidgetRenderer[SidebarView, QSidebar]):
             for view in self._view.children_views:
                 _add_content_widget(self._rendered_object.content_layout, view)
             self._rendered_object.finish_content()
-            # first, so the view's callbacks see the new state
-            self._connect(
-                self._rendered_object.expanded_changed,
-                self._update_expanded,
-                self._view.toggled.call_callbacks,
-            )
+            self._connect(self._rendered_object.expanded_changed, self._update_expanded)
             self.refresh()
 
     @staticmethod
@@ -145,8 +141,7 @@ class QtSidebarRenderer(QtWidgetRenderer[SidebarView, QSidebar]):
         rendered_object.set_expanded(value)
 
     def _update_expanded(self, is_expanded: bool) -> None:
-        with self.stop_refresh():
-            self._view.is_expanded = is_expanded
+        take_expanded(self, self._view, is_expanded=is_expanded)
 
 
 def _page_action(page: PageView) -> QAction:

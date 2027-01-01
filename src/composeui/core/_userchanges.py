@@ -19,7 +19,7 @@ from composeui.core.renderer import Renderer, ViewLike
 
 if TYPE_CHECKING:
     import datetime
-    from collections.abc import Callable, Mapping
+    from collections.abc import Callable, Mapping, Sequence
 
     from composeui.core._views.actions import Menu
     from composeui.core._views.base import View
@@ -43,6 +43,30 @@ class _CheckedLike(Protocol):
 class _TreeLike(Protocol):
     selected: TreePath | None
     selection_changed: Signal[TreePath]
+
+
+class _ExpandableLike(Protocol):
+    is_expanded: bool
+    toggled: Signal[bool]
+
+
+class _NodesLike(Protocol):
+    expanded: list[TreePath]
+    toggled: Signal[TreePath, bool]
+
+    def expanded_with(self, path: TreePath, *, is_expanded: bool) -> list[TreePath]: ...
+
+
+class _TabsLike(Protocol):
+    current_index: int
+    current_changed: Signal[int]
+
+
+class _PanesLike(Protocol):
+    sizes: list[int]
+    resized: Signal[list[int]]
+
+    def shares_of(self, lengths: Sequence[float]) -> list[int]: ...
 
 
 class _RangeLike(_ValueLike, Protocol):
@@ -85,6 +109,61 @@ def take_node(
         view.selected = cast("TreePath | None", path)  # its converter may give none
     if view.selected is not None and view.selected != before:
         view.selection_changed.emit(view.selected)
+
+
+def take_expanded(
+    renderer: Renderer[Any, Any], view: _ExpandableLike, *, is_expanded: bool
+) -> None:
+    """Expand `view` or not as the user did, and report it unless its converter took it back."""
+    with renderer.stop_refresh():
+        view.is_expanded = is_expanded
+    if view.is_expanded == is_expanded:
+        view.toggled.emit(is_expanded)
+
+
+def take_expanded_node(
+    renderer: Renderer[Any, Any],
+    view: _NodesLike,
+    path: TreePath,
+    *,
+    is_expanded: bool,
+    is_shown: bool = True,
+) -> None:
+    """Expand the node at `path` or not as the user did, and report it unless it's taken back.
+
+    The field's converter can also expand or collapse others. `is_shown` tells whether the widget
+    shows the user's change already, as a toolkit's does.
+    """
+    nodes = view.expanded_with(path, is_expanded=is_expanded)
+    with renderer.stop_refresh() if is_shown else renderer.giving_back():
+        view.expanded = list(nodes)  # a converter can change its list in place
+    if is_shown and view.expanded != nodes:
+        renderer._show_again(("expanded",))  # noqa: SLF001 (the renderers' own rule)
+    if (path in view.expanded) == is_expanded:
+        view.toggled.emit(path, is_expanded)
+
+
+def take_tab(renderer: Renderer[Any, Any], view: _TabsLike, index: int) -> None:
+    """Show the tab at `index` as the user did, and report the view's one if it's another."""
+    before = view.current_index
+    with renderer.stop_refresh():
+        view.current_index = index
+    if view.current_index != before:
+        view.current_changed.emit(view.current_index)
+
+
+def take_lengths(renderer: Renderer[Any, Any], view: _PanesLike, lengths: Sequence[float]) -> None:
+    """Share `view` as its panes' `lengths` after the user's drag, and report the view's sizes."""
+    before = view.sizes
+    sizes = view.shares_of(lengths)
+    if sizes == before:  # a click, or a move against a pane's minimum
+        return
+    with renderer.stop_refresh():
+        view.sizes = list(sizes)  # a converter can change its list in place
+    if view.sizes != sizes:  # as the field's converter changed them
+        renderer._show_again(("sizes",))  # noqa: SLF001 (the renderers' own rule)
+    if view.sizes != before:
+        view.resized.emit(list(view.sizes))  # the app's own
 
 
 def take_handles(
@@ -283,7 +362,7 @@ class TableChanges(Renderer[TableViewLike, TObject]):
         rows = sorted(shown[position] for position in positions)
         before = self._view.selected_rows
         with self.stop_refresh():
-            self._view.selected_rows = rows
+            self._view.selected_rows = list(rows)  # a converter can change its list in place
         if self._view.selected_rows != rows:  # as the field's converter changed it
             self._show_again(("selected_rows",))
         if self._view.selected_rows != before:

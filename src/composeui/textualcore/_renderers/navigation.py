@@ -23,6 +23,7 @@ from composeui.core.backend import (
     outer_router,
     outermost_router,
     path_inside,
+    take_expanded,
 )
 from composeui.core.renderer import MainRenderer
 from composeui.core.view import (
@@ -183,9 +184,7 @@ class TextualSidebarRenderer(TextualWidgetRenderer[SidebarView, ComposeSidebar])
         rendered_object.set_expanded(value)
 
     def _update_expanded(self, is_expanded: bool) -> None:
-        with self.stop_refresh():
-            self._view.is_expanded = is_expanded
-        self._view.toggled.emit(is_expanded)
+        take_expanded(self, self._view, is_expanded=is_expanded)
 
 
 class _TextualPageStep:

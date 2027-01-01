@@ -11,9 +11,13 @@ from __future__ import annotations
 from composeui.core._userchanges import (
     take_checked,
     take_end,
+    take_expanded,
+    take_expanded_node,
     take_handles,
+    take_lengths,
     take_node,
     take_number,
+    take_tab,
     take_value,
 )
 from composeui.core._views.base import (
@@ -107,9 +111,13 @@ __all__ = [
     "split_pattern",
     "take_checked",
     "take_end",
+    "take_expanded",
+    "take_expanded_node",
     "take_handles",
+    "take_lengths",
     "take_node",
     "take_number",
+    "take_tab",
     "take_typed",
     "take_value",
     "text_color",

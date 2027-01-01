@@ -12,7 +12,13 @@ from typing_extensions import Protocol, override
 
 from composeui.core._userchanges import ChoicesChanges, ChoicesViewLike
 from composeui.core._views.choices import walk_tree
-from composeui.core.backend import emit_if_made, is_vertical, take_node, take_value
+from composeui.core.backend import (
+    emit_if_made,
+    is_vertical,
+    take_expanded_node,
+    take_node,
+    take_value,
+)
 from composeui.core.renderer import ViewLike
 from composeui.core.view import NodeMark, Orientation, TreeView
 from composeui.qtcore._renderers.containers import _cap_part
@@ -492,15 +498,13 @@ class QtTreeRenderer(QtWidgetRenderer[TreeView, QSearchTree]):
             # the search shows what it finds: expanded again
             self.refresh_attribute("expanded", self._view.expanded)
             return
-        with self.stop_refresh():
-            self._view.expanded = self._view.expanded_with(path, is_expanded=is_expanded)
-        self._view.toggled.emit(path, is_expanded)
+        take_expanded_node(self, self._view, path, is_expanded=is_expanded)
 
     def _update_search(self, text: str) -> None:
         with self.stop_refresh():
             self._view.search = text
-        # the nodes it finds, the field holding it already
-        self.refresh_attribute("search", text)
+        # the nodes it finds, the field holding it already unless its converter changed it
+        self.refresh_attribute("search", self._view.search)
 
 
 def _tree_path(item: QTreeWidgetItem) -> TreePath:

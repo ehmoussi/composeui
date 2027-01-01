@@ -26,7 +26,15 @@ from typing_extensions import assert_never, override
 
 from composeui.core._views.base import may_fill
 from composeui.core._views.dialogs import dialogs_in
-from composeui.core.backend import FilledView, filled_view, filled_views, outer_router
+from composeui.core.backend import (
+    FilledView,
+    filled_view,
+    filled_views,
+    outer_router,
+    take_expanded,
+    take_lengths,
+    take_tab,
+)
 from composeui.core.registry import RendererType
 from composeui.core.renderer import RendererContainer
 from composeui.core.view import (
@@ -401,12 +409,7 @@ class QtSplitterRenderer(QtWidgetRenderer[SplitterView, QComposeSplitter]):
 
     def _update_sizes(self) -> None:
         assert self._rendered_object is not None
-        sizes = self._view.shares_of(self._rendered_object.sizes())
-        if sizes == self._view.sizes:  # a click, or a move against a pane's minimum
-            return
-        with self.stop_refresh():
-            self._view.sizes = sizes
-        self._view.resized.emit(sizes)
+        take_lengths(self, self._view, self._rendered_object.sizes())
 
 
 class QtExpanderRenderer(QtWidgetRenderer[ExpanderView, QExpander]):
@@ -433,12 +436,7 @@ class QtExpanderRenderer(QtWidgetRenderer[ExpanderView, QExpander]):
                         else Qt.AlignmentFlag(0)
                     )
                     self._rendered_object.content_layout.addWidget(widget, 0, alignment)
-            # first, so the view's callbacks see the new state
-            self._connect(
-                self._rendered_object.expanded_changed,
-                self._update_expanded,
-                self._view.toggled.call_callbacks,
-            )
+            self._connect(self._rendered_object.expanded_changed, self._update_expanded)
             self.refresh()
 
     @staticmethod
@@ -450,8 +448,7 @@ class QtExpanderRenderer(QtWidgetRenderer[ExpanderView, QExpander]):
         rendered_object.set_expanded(value)
 
     def _update_expanded(self, is_expanded: bool) -> None:
-        with self.stop_refresh():
-            self._view.is_expanded = is_expanded
+        take_expanded(self, self._view, is_expanded=is_expanded)
 
 
 class QtListRenderer(QtWidgetRenderer["ListView[Any]", QScrollArea]):
@@ -668,11 +665,7 @@ class QtTabsRenderer(QtWidgetRenderer[TabView, QTabWidget]):
                 self._rendered_object.addTab(tab.renderer.qt_object, plain_title(tab.title))
                 tab.renderer.refresh()  # its tab's state, now that it has one
             # once the tabs are in: adding the first one makes it current
-            self._connect(
-                self._rendered_object.currentChanged,
-                self._update_current_index,
-                self._view.current_changed.call_callbacks,
-            )
+            self._connect(self._rendered_object.currentChanged, self._update_current_index)
             self.refresh()
 
     def _refresh_current_index(
@@ -683,8 +676,7 @@ class QtTabsRenderer(QtWidgetRenderer[TabView, QTabWidget]):
 
     def _update_current_index(self, index: int) -> None:
         self._build_tab(index)
-        with self.stop_refresh():
-            self._view.current_index = index
+        take_tab(self, self._view, index)
 
     def _build_tab(self, index: int) -> None:
         tabs = self._view.tabs

@@ -22,6 +22,7 @@ from qtpy.QtWidgets import (
     QStyle,
     QStyleFactory,
     QStyleOptionSlider,
+    QTabWidget,
 )
 
 from composeui.core._views.controls import MAX_SLIDER_STEPS
@@ -31,13 +32,18 @@ from composeui.core.view import (
     ButtonVariant,
     CheckBoxView,
     ComboBoxView,
+    ExpanderView,
+    LabelView,
     MainView,
     RadioGroupView,
     SliderView,
+    TabPage,
+    TabView,
     child,
     define_view,
 )
 from composeui.qtcore.qtrenderer import QtWidgetRenderer
+from composeui.qtcore.widgets.qexpander import QExpander
 from composeui.qtcore.widgets.qrangeslider import QRangeSlider
 from composeui.qtcore.widgets.qvalueslider import QValueSlider
 from tests.pages import (
@@ -536,14 +542,32 @@ def test_a_button_s_icon_alone_leaves_its_text_to_the_tooltip_and_the_screen_rea
 
 
 @define_view
+class _NoteView(ExpanderView):
+    text: LabelView = child(LabelView, text="Round edges cost more")
+
+
+@define_view
+class _StepView(TabPage):
+    text: LabelView = child(LabelView, text="A step")
+
+
+@define_view
+class _StepsView(TabView):
+    first: _StepView = child(_StepView, title="First")
+    second: _StepView = child(_StepView, title="Second")
+
+
+@define_view
 class _ChoicesMainView(MainView):
     box: CheckBoxView = child(CheckBoxView, text="Insulated")
     level: SliderView = child(SliderView)
     edge: RadioGroupView[int] = child(RadioGroupView[int], values={"Sharp": 0, "Round": 1})
     size: ComboBoxView[int] = child(ComboBoxView[int], values={"Small": 0, "Large": 1})
+    note: _NoteView = child(_NoteView, title="Edges")
+    steps: _StepsView = child(_StepsView)
 
 
-@pytest.mark.parametrize("name", ["box", "level", "edge", "size"])
+@pytest.mark.parametrize("name", ["box", "level", "edge", "size", "note", "steps"])
 def test_a_callback_that_raises_keeps_the_next_ones_from_hearing_of_the_change(
     qtbot: QtBot, name: str
 ) -> None:
@@ -552,7 +576,12 @@ def test_a_callback_that_raises_keeps_the_next_ones_from_hearing_of_the_change(
         raise RuntimeError(msg)
 
     view = _ChoicesMainView()
-    signal = view.box.toggled if name == "box" else getattr(view, name).value_changed
+    signals = {
+        "box": view.box.toggled,
+        "note": view.note.toggled,
+        "steps": view.steps.current_changed,
+    }
+    signal = signals.get(name) or getattr(view, name).value_changed
     heard: list[object] = []
     signal.connect(fail)
     signal.connect(heard.append)
@@ -566,6 +595,10 @@ def test_a_callback_that_raises_keeps_the_next_ones_from_hearing_of_the_change(
             widget.setValue(widget.maximum())
         elif isinstance(widget, QComboBox):
             widget.setCurrentIndex(1)
+        elif isinstance(widget, QExpander):
+            widget.header.click()
+        elif isinstance(widget, QTabWidget):
+            widget.tabBar().setCurrentIndex(1)
         else:
             widget.findChildren(QRadioButton)[1].click()
 

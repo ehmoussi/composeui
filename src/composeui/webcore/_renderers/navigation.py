@@ -20,6 +20,7 @@ from composeui.core.backend import (
     outer_router,
     outermost_router,
     path_inside,
+    take_expanded,
 )
 from composeui.core.renderer import MainRenderer
 from composeui.core.view import (
@@ -178,9 +179,7 @@ class WebSidebarRenderer(WebRenderer[SidebarView]):
         is_expanded = form.get("expanded") == "true"
         if is_expanded == self._view.is_expanded:
             return
-        with self.stop_refresh():
-            self._view.is_expanded = is_expanded
-        self._view.toggled.emit(is_expanded)
+        take_expanded(self, self._view, is_expanded=is_expanded)
 
     def drawer_html(self, content: str) -> Markup:
         """Lay out `content`, the pages' column, beside the sidebar, in a drawer on a phone."""

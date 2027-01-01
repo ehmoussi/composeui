@@ -92,7 +92,8 @@ that you change:
   as a Qt slot. PySide searches its whole table of other connections, such as to a lambda, each time
   a sender is deleted: keep those for a widget that a page has few of, such as a table.
 - **Pass all the methods of one signal to one `_connect`,** in order, as each `QtSlot` takes time to
-  make: `self._connect(widget.toggled, self._update_checked, self._view.toggled.call_callbacks)`.
+  make:
+  `self._connect(field.editingFinished, self._finish, self._view.editing_finished.call_callbacks)`.
   A widget's own slots, methods of a `QObject`, need no `QtSlot`.
 
 ## Web
