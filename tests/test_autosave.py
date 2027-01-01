@@ -1644,6 +1644,9 @@ def test_a_study_replaced_during_its_check_isn_t_told_and_the_window_goes_on(
     new_study(app.main_view, app.model)
     go_on.set()
     _autosave_of(app.main_view).wait()
+    # the new study's first refusal, fixed before the next tick: the other one doesn't count
+    app.main_view.sizes = cast("list[float]", [[4.0]])
+    _tick(app.main_view)
     app.main_view.sizes = [2.0]
     _tick(app.main_view)
     assert app.main_view.notification.message == ""
