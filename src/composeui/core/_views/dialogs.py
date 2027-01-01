@@ -328,7 +328,11 @@ class HoldingDialogView(DialogView):
 
     #: how the web shows the dialog, e.g. wider for a table or a chart; the app's setup, not
     #: study data
-    web: WebDialog = attrs.field(default=WebDialog(), metadata={OMIT: True})
+    web: WebDialog = attrs.field(
+        default=WebDialog(),
+        validator=attrs.validators.instance_of(WebDialog),
+        metadata={OMIT: True},
+    )
     #: a check of the dialog's own failed when last run (`validate`)
     has_failing_check: bool = attrs.field(default=False, init=False)
     #: the message of the dialog's own checks, above its buttons

@@ -151,7 +151,8 @@ here.
   goes into the study just opened: a notification says that it was not done.
 - **Breaking:** `max_upload_size`, `max_study_size` and `min_free_disk` are settings of the web
   server, no longer of the main view. Give them to the app:
-  `run(..., web_settings=WebSettings(max_upload_size=200 * 1024 * 1024))`.
+  `run(..., web_settings=WebSettings(max_upload_size=200 * 1024 * 1024))`. A main view that still
+  sets one raises a `TypeError`.
 - **Breaking:** `RendererContainer.render` is gone. Its `render_view` builds the widgets and shows
   the view.
 - **Breaking:** A field's `converter` also runs when code or the user sets the field, before its
@@ -204,12 +205,13 @@ here.
 - **Breaking:** `MainView.qt`, a `QtWindow`, holds the sizes of the window on Qt. It replaces the
   `minimum_width` and `minimum_height` fields of the main view: write
   `qt = QtWindow(minimum_size=(900, 600))` in the class. Code can no longer change the least size
-  while the app runs.
+  while the app runs. A main view that still sets one in its class raises a `TypeError`.
 - **Breaking:** `web`, a `WebPage`, holds how the web shows a page or a main view. It replaces their
   `width` and `has_card`: write `web = WebPage(width=PageWidth.WIDE, has_card=False)` in the class.
   A subclass that sets `web` replaces the whole `web` of its base class: a subclass of
   `DashboardView` that sets only `has_card=False` is no longer wide. A view of the app can no longer
-  be named `qt` in a main view, nor `web` in a main view, a page or a dialog.
+  be named `qt` in a main view, nor `web` in a main view, a page or a dialog. A class that still
+  sets `width` or `has_card` raises a `TypeError` when the app builds it.
 - **Breaking:** A view class that gives its fields a default without `@define_view` raises a
   `TypeError` when the app builds the view. Before, its fields were ignored. Add
   `@cui.define_view` above the class.

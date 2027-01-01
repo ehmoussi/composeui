@@ -54,6 +54,7 @@ from composeui.core.view import (
     FilePathInputView,
     FileUploadView,
     FloatInputView,
+    FormDialogView,
     FormFilePathInputView,
     FormInputView,
     FormParsedInputView,
@@ -70,6 +71,8 @@ from composeui.core.view import (
     MapView,
     MarkdownView,
     NodeMark,
+    PageView,
+    PageWidth,
     ParsedInputMixin,
     ParsedInputView,
     PolygonShape,
@@ -1829,3 +1832,78 @@ def test_a_converter_runs_on_a_value_that_code_sets_before_the_validator() -> No
 def test_a_window_refuses_to_open_below_its_least_size(size: tuple[int, int]) -> None:
     with pytest.raises(ValueError, match=r"is below minimum_size=\(720, 480\)"):
         QtWindow(size=size)
+
+
+@pytest.mark.parametrize(
+    ("base", "name", "value", "replacement"),
+    [
+        (MainView, "width", PageWidth.WIDE, "web = WebPage(width="),
+        (PageView, "width", PageWidth.WIDE, "web = WebPage(width="),
+        (MainView, "has_card", False, "web = WebPage(has_card="),
+        (PageView, "has_card", False, "web = WebPage(has_card="),
+        (MainView, "minimum_width", 900, "qt = QtWindow(minimum_size="),
+        (MainView, "minimum_height", 600, "qt = QtWindow(minimum_size="),
+        (MainView, "max_upload_size", 1024, "web_settings=WebSettings(max_upload_size="),
+        (MainView, "max_study_size", 1024, "web_settings=WebSettings(max_study_size="),
+        (MainView, "min_free_disk", 0, "web_settings=WebSettings(min_free_disk="),
+    ],
+)
+def test_a_class_that_sets_a_setting_that_moved_is_refused_with_what_replaces_it(
+    base: type[View], name: str, value: object, replacement: str
+) -> None:
+    # without `define_view`, as a mixin's too: no field is new
+    with pytest.raises(TypeError, match=re.escape(replacement)):
+        type("OldView", (base,), {name: value})()
+
+
+@define_view
+class _OldWindowMainView(MainView):
+    minimum_width: int = 900  # with its type, as a field's new default needs
+
+
+def test_a_field_that_sets_a_setting_that_moved_is_refused_too() -> None:
+    with pytest.raises(TypeError, match="sets minimum_width, which changes nothing"):
+        _OldWindowMainView()
+
+
+@define_view
+class _WidthPage(PageView):
+    width: LabelView = child(LabelView)
+    minimum_width: int = 5  # the app's own: a page never had this setting
+
+
+def test_a_page_can_name_its_own_fields_as_a_setting_that_it_did_not_have() -> None:
+    page = _WidthPage()
+
+    assert isinstance(page.width, LabelView)
+    assert page.minimum_width == 5
+
+
+@define_view
+class _WebPageOfLinks(PageView):
+    web: LabelView = child(LabelView)  # type: ignore[assignment,misc]  # ty: ignore[invalid-attribute-override]
+
+
+@define_view
+class _QtMainView(MainView):
+    qt: LabelView = child(LabelView)  # type: ignore[assignment,misc]  # ty: ignore[invalid-attribute-override]
+
+
+@define_view
+class _WebDialogOfLinks(FormDialogView):
+    web: LabelView = child(LabelView)  # type: ignore[assignment]  # ty: ignore[invalid-attribute-override]
+
+
+@pytest.mark.parametrize(
+    ("view_type", "message"),
+    [
+        (_WebPageOfLinks, "_WebPageOfLinks.web must be a WebPage"),
+        (_QtMainView, "_QtMainView.qt must be a QtWindow"),
+        (_WebDialogOfLinks, "'web' must be .*WebDialog"),
+    ],
+)
+def test_a_view_named_as_a_backend_s_setting_is_refused_as_the_app_builds_it(
+    view_type: type[View], message: str
+) -> None:
+    with pytest.raises(TypeError, match=message):
+        view_type()

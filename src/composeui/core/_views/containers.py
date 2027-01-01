@@ -21,7 +21,7 @@ import attrs
 from typing_extensions import assert_never, override
 
 from composeui.core._views.actions import ActionView
-from composeui.core._views.backendlooks import WebPage
+from composeui.core._views.backendlooks import WebPage, check_looks
 from composeui.core._views.base import (
     _P,
     GRID_POSITION,
@@ -525,6 +525,7 @@ class PageView(View):
     @override
     def __attrs_post_init__(self) -> None:
         super().__attrs_post_init__()
+        check_looks(self, web=WebPage)
         self.title = self.page_title
         self.section = self.page_section
 
