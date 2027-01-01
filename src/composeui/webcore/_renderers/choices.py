@@ -602,7 +602,7 @@ class _WebChoicesRenderer(WebRenderer[MultiValuesViewLike]):
     def _after_user_change(self, parts: tuple[str, ...], *, is_changed: bool) -> None:
         self._mark_parts(*parts)
         if is_changed:
-            self._view.selected_changed.emit(self._view.selected)
+            self._view.selected_changed.emit(list(self._view.selected))  # the app's own
 
 
 class WebCheckListRenderer(_WebChoicesRenderer):

@@ -172,7 +172,7 @@ class ChoicesChanges(Renderer[ChoicesViewLike, TObject]):
         # only the widget's own signals call it
         self._show(cast("TObject", self._rendered_object), self._view.shown)
         if is_changed:
-            self._view.selected_changed.emit(self._view.selected)
+            self._view.selected_changed.emit(list(self._view.selected))  # the app's own
 
     def _toggle(self, key: str, is_checked: bool) -> None:
         with self.stop_refresh():
