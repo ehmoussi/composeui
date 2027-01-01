@@ -127,7 +127,7 @@ class Progress(cui.HorizontalView):
 class SolverMonitor(cui.MainView):
     app_title = "Heat sink solver"
     has_file_menu = False  # the case's folder keeps the inputs and the results
-    width = cui.PageWidth.WIDE
+    web = cui.WebPage(width=cui.PageWidth.WIDE)
 
     case: CaseRow = cui.child(CaseRow)
     buttons: Buttons = cui.child(Buttons)

@@ -416,7 +416,7 @@ class Buttons(cui.HorizontalView):
 class HeatSinkStudy(cui.MainView):
     app_title = "Heat sink study"
     extension = ".heatsink"
-    width = cui.PageWidth.WIDE
+    web = cui.WebPage(width=cui.PageWidth.WIDE)
 
     buttons: Buttons = cui.child(Buttons)
     progress: cui.ProgressBarView = cui.child(cui.ProgressBarView, is_visible=False)

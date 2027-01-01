@@ -8,8 +8,8 @@ A subclass of `MainView` is the app. Its class variables configure it:
   [The File menu and picking a file](#the-file-menu-and-picking-a-file)).
 - **`app_icon`** is the icon of the app (see [The app's icon](#the-apps-icon)).
 - **`qt`** is the size of the window on Qt (see [The window's size](#the-windows-size)).
-- **`width`** sets the default width of the web content, also in an app without pages
-  (see [Page width](../widgets/organizing-the-window.md#page-width)). Qt and Textual ignore it.
+- **`web`** is the width of the content on the web, and its card, also in an app without pages
+  (see [Page width](../widgets/organizing-the-window.md#page-width)).
 - **`translations_dir`** is the folder of its catalogs (see
   [Translating the app](translation.md)).
 

@@ -264,7 +264,7 @@ class WebBlankDialogRenderer(WebDialogRenderer):
         self._holding_view = view
         self._refresh_dispatcher.update(
             {
-                "width": self._mark_dirty,
+                "web": self._mark_dirty,
                 # each button follows it (`is_blocked`), and swaps by itself
                 "has_failing_check": self._noop,
             }
@@ -328,7 +328,7 @@ class WebBlankDialogRenderer(WebDialogRenderer):
             "{actions}</div></dialog>"
         ).format(
             root_attributes=self._root_attributes(oob=oob),
-            box_width=_box_width(view.width),
+            box_width=_box_width(view.web.width),
             # its box takes the focus, not a button: the user may be typing
             box_attributes=(
                 Markup(' tabindex="-1" autofocus')

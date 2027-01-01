@@ -36,6 +36,7 @@ from composeui.core.view import (
     SourceTableView,
     StreamContent,
     View,
+    WebPage,
     child,
     define_view,
 )
@@ -117,7 +118,7 @@ class DashboardView(MainView):
     A subclass that saves studies sets ``has_file_menu = True`` and its `extension`.
     """
 
-    width = PageWidth.WIDE
+    web = WebPage(width=PageWidth.WIDE)
     has_file_menu = False
 
 

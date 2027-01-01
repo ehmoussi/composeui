@@ -6,6 +6,8 @@ from typing import Optional
 
 import attrs
 
+from composeui.core._views.base import PageWidth
+
 
 @attrs.frozen(kw_only=True)
 class QtWindow:
@@ -31,3 +33,25 @@ class QtWindow:
                 " open at it. Give a smaller minimum_size too"
             )
             raise ValueError(msg)
+
+
+@attrs.frozen(kw_only=True)
+class WebPage:
+    """How the web shows a page, or the content of a main view: its width, and its card.
+
+    A page or a main view sets it as its ``web``, e.g. ``web = WebPage(width=PageWidth.WIDE)``.
+    """
+
+    #: how wide the content may grow
+    width: PageWidth = PageWidth.NARROW
+    #: whether the content is in a card. Without it, the content shows on the window's
+    #: background, e.g. sections drawn as cards of their own (``Frame(card=True)``)
+    has_card: bool = True
+
+
+@attrs.frozen(kw_only=True)
+class WebDialog:
+    """How the web shows a dialog: its width, e.g. ``web=WebDialog(width=PageWidth.WIDE)``."""
+
+    #: how wide the dialog may grow, e.g. for a table or a chart
+    width: PageWidth = PageWidth.NARROW

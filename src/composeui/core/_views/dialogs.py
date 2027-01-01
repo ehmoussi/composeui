@@ -19,11 +19,11 @@ import attrs
 from typing_extensions import override
 
 from composeui.core import reactivity
+from composeui.core._views.backendlooks import WebDialog
 from composeui.core._views.base import (
     OMIT,
     UI_TEXT,
     LogType,
-    PageWidth,
     View,
     catching_context,
     child,
@@ -326,8 +326,9 @@ class HoldingDialogView(DialogView):
     #: button has the focus then, which Enter or a space would press
     _opens_by_itself: ClassVar[bool] = False
 
-    #: how wide the dialog may grow on the web, e.g. for a table or a chart
-    width: PageWidth = attrs.field(default=PageWidth.NARROW)
+    #: how the web shows the dialog, e.g. wider for a table or a chart; the app's setup, not
+    #: study data
+    web: WebDialog = attrs.field(default=WebDialog(), metadata={OMIT: True})
     #: a check of the dialog's own failed when last run (`validate`)
     has_failing_check: bool = attrs.field(default=False, init=False)
     #: the message of the dialog's own checks, above its buttons

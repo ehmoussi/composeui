@@ -303,8 +303,8 @@ filters and its table in its address.
 
 ### Page width
 
-On the web, the page shown sets how wide the content grows. A subclass sets its `width`, a
-`PageWidth`:
+On the web, the page shown sets how wide the content grows. A subclass sets the `width` of its
+`web`, a `WebPage`:
 
 - **`NARROW`,** the default, keeps a column of fields easy to read (at most 48rem).
 - **`WIDE`** gives room for views side by side, such as tables (at most 72rem).
@@ -321,10 +321,10 @@ import composeui as cui
 @cui.define_view
 class ResultsPage(cui.PageView):
     route = "results"
-    width = cui.PageWidth.WIDE
+    web = cui.WebPage(width=cui.PageWidth.WIDE)
 ```
 
-An app without pages sets `width` on its `MainView` subclass:
+An app without pages sets `web` on its `MainView` subclass:
 
 ```python
 import composeui as cui
@@ -332,21 +332,27 @@ import composeui as cui
 
 @cui.define_view
 class WideMainView(cui.MainView):
-    width = cui.PageWidth.WIDE
+    web = cui.WebPage(width=cui.PageWidth.WIDE)
 ```
 
-The `width` of the main view is the default of its pages, `NARROW` unless it sets one. A
+The width of the main view is the default of its pages, `NARROW` unless it sets one. A
 page shown with `WIDE` or `FULL` replaces this default, and a `NARROW` page keeps it. The
 [Uber pickups example](../../src/examples/uberpickups.py) has a wide main view without pages.
 
-On Qt and Textual, the window sets the width, and `width` changes nothing.
+A subclass that sets `web` replaces the whole `web` of its base class. A `DashboardView`
+is wide: a subclass that removes its card writes the width again, as
+`web = cui.WebPage(width=cui.PageWidth.WIDE, has_card=False)`.
+
+`web` changes nothing on Qt and Textual, where the content fills the window. To set the size of the
+window on Qt, see [The window's size](../user-guide/main-view.md#the-windows-size).
 
 ### Sections without a page card
 
 On the web, the content of each page is in a card: on the page's surface, a margin around the
-content. A page whose sections are cards of their own, such as a home page, sets `has_card = False`.
-Its content then goes to the edges of the page's column, and each section with `Frame(card=True)` is
-a card (see [Frame a layout](../user-guide/laying-out-views.md#frame-a-layout)):
+content. A page whose sections are cards of their own, such as a home page, sets
+`web = cui.WebPage(has_card=False)`. Its content then goes to the edges of the page's column, and
+each section with `Frame(card=True)` is a card (see
+[Frame a layout](../user-guide/laying-out-views.md#frame-a-layout)):
 
 ```python
 import composeui as cui
@@ -365,17 +371,17 @@ class StudiesView(cui.VerticalView):
 @cui.define_view
 class HomePage(cui.PageView):
     route = "home"
-    has_card = False
+    web = cui.WebPage(has_card=False)
 
     new_study: NewStudyView = cui.child(NewStudyView, frame=cui.Frame(title="New study", card=True))
     studies: StudiesView = cui.child(StudiesView, frame=cui.Frame(title="My studies", card=True))
 ```
 
 The card comes back when the user goes to a page that has one. An app without pages sets
-`has_card = False` on its `MainView` subclass. Then no page shows a card, whatever its own
-`has_card` is.
+`web = cui.WebPage(has_card=False)` on its `MainView` subclass. When the main view has no card, no
+page shows one, whatever its own `web` is.
 
-On Qt and Textual, a page has no card, and `has_card` changes nothing.
+On Qt and Textual, a page has no card, and `web` changes nothing.
 
 ### A badge on a page's entry
 

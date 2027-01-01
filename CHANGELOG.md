@@ -86,9 +86,10 @@ here.
   Open and the autosave don't freeze the window. Its `data_writer` copies the data, and returns what
   writes the copy. Its `data_reader` reads the file, and returns what replaces the data. See
   [Write and read your own data without freezing the window](https://ehmoussi.github.io/composeui/user-guide/saving-and-loading-state.html#write-and-read-your-own-data-without-freezing-the-window).
-- On the web, `width=PageWidth.WIDE` or `FULL` on a form, content or blank dialog gives its content
-  more room, such as for a table of many columns or a chart. Before, every dialog was at most 32rem
-  wide. See [Dialog width](https://ehmoussi.github.io/composeui/widgets/dialogs.html#dialog-width).
+- On the web, `web=WebDialog(width=PageWidth.WIDE)`, or `FULL`, on a form, content or blank dialog
+  gives its content more room, such as for a table of many columns or a chart. Before, every dialog
+  was at most 32rem wide. See
+  [Dialog width](https://ehmoussi.github.io/composeui/widgets/dialogs.html#dialog-width).
 - `MapView.point_opacity` sets the opacity of a map's points, on Qt and the web. With 1, each point
   has the color that the legend gives to its value. By default, the points stay translucent, at
   0.55, as before.
@@ -146,6 +147,11 @@ here.
   `minimum_width` and `minimum_height` fields of the main view: write
   `qt = QtWindow(minimum_size=(900, 600))` in the class. Code can no longer change the least size
   while the app runs.
+- **Breaking:** `web`, a `WebPage`, holds how the web shows a page or a main view. It replaces their
+  `width` and `has_card`: write `web = WebPage(width=PageWidth.WIDE, has_card=False)` in the class.
+  A subclass that sets `web` replaces the whole `web` of its base class, such as `DashboardView`. A
+  view of the app can no longer be named `qt` in a main view, nor `web` in a main view, a page or a
+  dialog.
 - On Qt and Textual, File's Save and Open no longer freeze the window while they write or read a
   large study. After 0.3 s, a dialog with Cancel shows. A canceled Save leaves the file as it was,
   and a canceled Open keeps the study shown.

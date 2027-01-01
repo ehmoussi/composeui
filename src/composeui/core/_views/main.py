@@ -45,7 +45,7 @@ from composeui.core._json import (
 from composeui.core._views import base
 from composeui.core._views.actions import FileMenu, LanguageMenu, ThemeMenu
 from composeui.core._views.address import ViewsAddress
-from composeui.core._views.backendlooks import QtWindow
+from composeui.core._views.backendlooks import QtWindow, WebPage
 from composeui.core._views.base import (
     _BAD_STATE_ERRORS,
     _OMITTED_TYPES,
@@ -54,7 +54,6 @@ from composeui.core._views.base import (
     SESSION,
     UI_TEXT,
     LogType,
-    PageWidth,
     View,
     _attach_jobs,
     _left_out,
@@ -742,11 +741,9 @@ class MainView(View):
 
     _renderer_key = "main"
 
-    #: the web content's default width; a subclass sets it: ``width = PageWidth.WIDE``
-    width: ClassVar[PageWidth] = PageWidth.NARROW
-    #: whether the web shows the content in a card; a subclass sets it: ``has_card = False``.
-    #: Without it, no page shows one either.
-    has_card: ClassVar[bool] = True
+    #: how the web shows the content, and its pages by default; a subclass sets it:
+    #: ``web = WebPage(width=PageWidth.WIDE)``. Without a card here, no page shows one either
+    web: ClassVar[WebPage] = WebPage()
 
     #: the window on Qt, its size at the start and its least size; a subclass sets it:
     #: ``qt = QtWindow(size=(1200, 800))``. The browser or the terminal sizes the others' window

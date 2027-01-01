@@ -152,6 +152,8 @@ from composeui.core.view import (
     UndeformedSurface,
     VerticalView,
     View,
+    WebDialog,
+    WebPage,
     child,
     define_view,
     grid_cell,
@@ -2927,8 +2929,9 @@ class _WidthsMainView(MainView):
         self.dialog.content.clicked.connect(self._widen)
 
     def _widen(self) -> None:
-        is_narrow = self.dialog.width is PageWidth.NARROW
-        self.dialog.width = PageWidth.WIDE if is_narrow else PageWidth.FULL
+        is_narrow = self.dialog.web.width is PageWidth.NARROW
+        width = PageWidth.WIDE if is_narrow else PageWidth.FULL
+        self.dialog.web = WebDialog(width=width)
 
 
 def test_a_dialog_takes_the_width_that_the_app_gives_it_within_the_window(
@@ -8962,7 +8965,7 @@ class _FieldAndButtonRow(HorizontalView):
 
 @define_view
 class _FieldLayoutsMainView(MainView):
-    width = PageWidth.FULL
+    web = WebPage(width=PageWidth.FULL)
 
     grid: _FieldGrid = child(_FieldGrid)
     limits: _LimitsGrid = child(_LimitsGrid)

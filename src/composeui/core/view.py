@@ -23,7 +23,7 @@ from composeui.core._views.actions import (
     ThemeMenu,
     ToolBar,
 )
-from composeui.core._views.backendlooks import QtWindow
+from composeui.core._views.backendlooks import QtWindow, WebDialog, WebPage
 from composeui.core._views.base import (
     CONVERTER,
     FILL,
@@ -539,6 +539,8 @@ __all__ = [
     "ValuesGroupMixin",
     "VerticalView",
     "View",
+    "WebDialog",
+    "WebPage",
     "as_pattern",
     "child",
     "define_view",
