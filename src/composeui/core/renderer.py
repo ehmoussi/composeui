@@ -46,7 +46,7 @@ class ViewLike(Protocol):
 LOGGER = logging.getLogger("COMPOSEUI")
 
 #: what a renderer's own code raises for a text that it can't read, such as `int("x")`
-_UNREAD_ERRORS = (ValueError, TypeError, ArithmeticError)
+UNREAD_ERRORS = (ValueError, TypeError, ArithmeticError)
 
 
 class GivenBackError(Exception):
@@ -283,7 +283,7 @@ class Renderer(Generic[TView, TObject], metaclass=_RendererMeta):
         *,
         stops_refresh: bool = True,
         is_typed: bool = False,
-        unread: tuple[type[Exception], ...] = _UNREAD_ERRORS,
+        unread: tuple[type[Exception], ...] = UNREAD_ERRORS,
     ) -> Generator[None]:
         """Give the view the user's change in this block, and undo it on screen if it's refused.
 

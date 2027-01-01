@@ -68,3 +68,7 @@ class ContainersDriver(Protocol):
         The border before the pane `border` + 1. By 0, the user presses and releases it.
         """
         ...
+
+    async def press_border(self, view: SplitterView, border: int, step: int) -> None:
+        """Press the arrow key that moves a border of `view` by one step, back if `step` is -1."""
+        ...

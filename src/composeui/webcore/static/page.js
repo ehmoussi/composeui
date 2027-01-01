@@ -2610,7 +2610,8 @@
      shares the length of the shown panes beside it between them at once: their widths,
      or their heights across a horizontal border (a vertical splitter's). Each pane's
      share becomes its length in pixels, so they keep it as the window resizes. The
-     panes' lengths are posted once the drag ends, or on each key. */
+     panes' lengths are posted once the drag ends, or on each key, then with those of the border
+     as far as it goes that way: the server looks there for sizes that the app takes. */
   var PANE_MIN_LENGTH = 48;
   var BORDER_KEY_STEP = 16;
   /** @param {Element} border */
@@ -2680,8 +2681,23 @@
     });
     border.setAttribute("aria-valuenow", String(Math.round((100 * lengthBefore) / (shown || 1))));
   }
-  /** @param {Element} border */
-  function postPaneLengths(border) {
+  /** Get the panes' lengths with the border as far as it goes the way of `step`.
+      @param {Element} border @param {number} step @returns {number[]} */
+  function furthestLengths(border, step) {
+    var before = paneBeside(border, -1);
+    var after = paneBeside(border, 1);
+    var panes = splitterPanes(border);
+    var lengths = panes.map(function (pane) { return paneLength(border, pane); });
+    if (before === null || after === null) return lengths;
+    var total = paneLength(border, before) + paneLength(border, after);
+    var shortened = step < 0 ? before : after;
+    var minimum = paneMinimum(border, shortened, total);
+    lengths[panes.indexOf(before)] = step < 0 ? minimum : total - minimum;
+    lengths[panes.indexOf(after)] = step < 0 ? total - minimum : minimum;
+    return lengths;
+  }
+  /** @param {Element} border @param {number} [step] the key's, for a key */
+  function postPaneLengths(border, step) {
     var splitter = /** @type {HTMLElement} */ (border.closest("[data-splitter]"));
     htmx.ajax("post", "/_composeui/widget/" + splitter.id, {
       source: splitter,
@@ -2691,6 +2707,7 @@
         lengths: splitterPanes(border)
           .map(function (pane) { return paneLength(border, pane); })
           .join(","),
+        ...(step !== undefined && { furthest: furthestLengths(border, step).join(",") }),
       },
     });
   }
@@ -2766,7 +2783,7 @@
     event.preventDefault();
     moveBorder(border, borderStart(border), step);
     var moved = border;
-    onceReleased(function () { postPaneLengths(moved); });
+    onceReleased(function () { postPaneLengths(moved, step); });
   });
   /* tabs (see `WebTabsRenderer`): a click on a tab shows its panel at once, then htmx
      posts the pick; the arrow keys, Home and End move to a tab that can be picked, and

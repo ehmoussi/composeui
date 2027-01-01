@@ -9999,6 +9999,43 @@ def test_a_splitter_border_dragged_or_moved_by_keys_shares_the_width_beside_it(
     context.close()
 
 
+@define_view
+class _TenthsSplitter(SplitterView):
+    """Its app rounds the sizes to tenths of the width, more than a key moves."""
+
+    sizes: list[int] = attrs.field(
+        factory=lambda: [1, 1],
+        converter=lambda sizes: [round(10 * size / sum(sizes)) for size in sizes],
+    )
+    left: LabelView = child(LabelView, text="Left")
+    right: LabelView = child(LabelView, text="Right")
+
+
+@define_view
+class _TenthsMainView(MainView):
+    splitter: _TenthsSplitter = child(_TenthsSplitter)
+
+
+def test_a_key_moves_a_splitter_border_to_the_app_s_next_sizes_up_to_a_pane_s_minimum(
+    browser: Browser,
+) -> None:
+    app = WebApplication(build_main_view=_TenthsMainView).create_starlette_app()
+    with _serve(app) as url:
+        context = browser.new_context(base_url=url)
+        page = context.new_page()
+        page.set_viewport_size({"width": 1200, "height": 700})
+        page.goto("/")
+        border = page.get_by_role("separator", name="Resize the panes")
+        border.focus()
+        # the right pane keeps its 12rem, 29 % here: no key takes it to 20 %
+        for key, share in (("Right", 60), ("Right", 70), ("Right", 70), ("Left", 60), ("Left", 50)):
+            with _posted(page):
+                page.keyboard.press(f"Arrow{key}")
+            expect(border).to_have_attribute("aria-valuenow", str(share))
+            expect(border).to_be_focused()
+        context.close()
+
+
 def test_a_vertical_splitter_border_dragged_or_moved_by_keys_shares_the_height(
     browser: Browser, vertical_splitter_base_url: str
 ) -> None:

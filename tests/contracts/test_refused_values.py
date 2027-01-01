@@ -30,6 +30,7 @@ from composeui.core.view import (
     LabelView,
     MainView,
     MultiComboBoxView,
+    Orientation,
     ParsedInputView,
     PasswordInputView,
     RadioGroupView,
@@ -1052,6 +1053,37 @@ class _EvenPanes(SplitterView):
 
 
 @define_view
+class _EvenRows(_EvenPanes):
+    """The same, one pane above the other."""
+
+    orientation = Orientation.VERTICAL
+
+
+@define_view
+class _EvenRowsMainView(MainView):
+    panes: _EvenRows = child(_EvenRows)
+
+
+def _first_in_tens(sizes: list[int]) -> list[int]:
+    return sizes if sizes[0] % 10 == 0 else [30, 40, 30]
+
+
+@define_view
+class _FirstInTens(SplitterView):
+    """The app takes the sizes whose first pane has 10, 20, 30 % and so on, else its own."""
+
+    sizes: list[int] = attrs.field(factory=lambda: [30, 40, 30], converter=_first_in_tens)
+    left: _Note = child(_Note)
+    middle: _Note = child(_Note)
+    right: _Note = child(_Note)
+
+
+@define_view
+class _FirstInTensMainView(MainView):
+    panes: _FirstInTens = child(_FirstInTens)
+
+
+@define_view
 class _Step(TabPage):
     text: LabelView = child(LabelView, text="A step")
 
@@ -1114,6 +1146,41 @@ async def test_a_splitter_shows_and_reports_the_sizes_that_the_app_s_converter_g
         assert driver.pane_shares(view.panes) == pytest.approx([75, 25], abs=2)
         assert (view.panes.sizes, heard) == ([3, 1], [[3, 1]])
         assert heard[0] is not view.panes.sizes  # the callback's own list
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("main_view", [_LaidOutMainView, _EvenRowsMainView])
+async def test_a_key_moves_a_splitter_s_border_to_the_next_sizes_of_the_app_s_converter(
+    driver: Driver, main_view: type[_LaidOutMainView | _EvenRowsMainView]
+) -> None:
+    view = main_view()
+    heard: list[list[int]] = []
+    view.panes.resized.connect(heard.append)
+
+    async with driver.open(view):
+        # a key moves it by a few percent, which the app's quarters round back
+        await driver.press_border(view.panes, 0, 1)
+        assert driver.pane_shares(view.panes) == pytest.approx([75, 25], abs=5)
+        await driver.press_border(view.panes, 0, 1)  # the next quarter leaves the right pane none
+        assert driver.pane_shares(view.panes) == pytest.approx([75, 25], abs=5)
+        assert (view.panes.sizes, heard) == ([3, 1], [[3, 1]])
+
+        for shares in ([50, 50], [25, 75]):
+            await driver.press_border(view.panes, 0, -1)
+            assert driver.pane_shares(view.panes) == pytest.approx(shares, abs=5)
+        assert (view.panes.sizes, heard[1:]) == ([1, 3], [[2, 2], [1, 3]])
+
+
+@pytest.mark.asyncio
+async def test_a_key_past_the_app_s_rounding_moves_only_the_panes_beside_the_border(
+    driver: Driver,
+) -> None:
+    view = _FirstInTensMainView()
+
+    async with driver.open(view):
+        await driver.press_border(view.panes, 0, 1)
+        assert view.panes.sizes == pytest.approx([40, 30, 30], abs=1)
+        assert driver.pane_shares(view.panes) == pytest.approx([40, 30, 30], abs=2)
 
 
 @pytest.mark.asyncio

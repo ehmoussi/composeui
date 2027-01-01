@@ -38,7 +38,28 @@ class QSplitterBorder(QSplitterHandle):
             super().keyPressEvent(event)
             return
         self.moveSplitter(position + step)
-        self._splitter().moved_by_user.emit()
+        self._splitter().moved_by_key.emit(self, step)
+
+    def furthest_sizes(self, step: int) -> list[int]:
+        """Get the panes' sizes with this handle as far as it goes the way of `step`.
+
+        Up to the minimum of the pane beside it: Qt would push the panes past that one too.
+        """
+        splitter = self._splitter()
+        sizes = splitter.sizes()
+        after = splitter.indexOf(self)
+        before = max(index for index in range(after) if sizes[index] > 0)  # 0: hidden
+        is_across = self.orientation() == Qt.Orientation.Vertical
+        # from right to left, the pane before a handle is on its right
+        is_mirrored = not is_across and splitter.isRightToLeft()
+        longer, shorter = (before, after) if (step > 0) != is_mirrored else (after, before)
+        pane = splitter.widget(shorter)
+        assert pane is not None
+        minimum = pane.minimumSizeHint().expandedTo(pane.minimumSize())
+        pixels = max(sizes[shorter] - (minimum.height() if is_across else minimum.width()), 0)
+        sizes[longer] += pixels
+        sizes[shorter] -= pixels
+        return sizes
 
     @override
     def mouseReleaseEvent(self, event: QMouseEvent) -> None:
@@ -62,12 +83,14 @@ class QSplitterBorder(QSplitterHandle):
 class QComposeSplitter(QSplitter):
     """A splitter whose handles the keyboard moves too, telling once the user moved one.
 
-    `moved_by_user` reports the end of a drag, or a key's move, rather than each step
-    of a drag as `splitterMoved` does; never a change of `setSizes`.
+    `moved_by_user` reports the end of a drag, rather than each step of it as
+    `splitterMoved` does, and `moved_by_key` a key's move; never a change of `setSizes`.
     """
 
-    #: the user dropped a handle they dragged, or moved one with a key
+    #: the user dropped a handle they dragged
     moved_by_user = QtSignal()
+    #: the user moved this handle with a key, by these pixels
+    moved_by_key = QtSignal(QSplitterHandle, int)
 
     def __init__(self, orientation: Qt.Orientation) -> None:
         super().__init__(orientation)

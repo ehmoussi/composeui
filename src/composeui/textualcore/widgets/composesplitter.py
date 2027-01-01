@@ -99,7 +99,7 @@ class SplitterHandle(Widget, can_focus=True):
 
     def action_move(self, cells: int, _is_vertical: object) -> None:
         splitter = self.splitter
-        splitter.resized.emit(splitter.move_border(self, None, cells))
+        splitter.moved_by_key.emit(self, splitter.move_border(self, None, cells), cells)
 
 
 class ComposeSplitter(Container):
@@ -107,9 +107,9 @@ class ComposeSplitter(Container):
 
     Only the panes shown have a handle before them, past the first, so a hidden pane
     leaves no border behind. `resized` reports the panes' widths (heights, vertical), in
-    cells (0 for a hidden one), once the user moved a border, not when `set_sizes`
-    shares them in code. Vertical, it is 24 rows tall, each pane scrolling within its
-    share.
+    cells (0 for a hidden one), once the user dragged a border, and `moved_by_key` the
+    border, these widths and the key's cells, not when `set_sizes` shares them in code.
+    Vertical, it is 24 rows tall, each pane scrolling within its share.
     """
 
     DEFAULT_CSS = """
@@ -142,6 +142,7 @@ class ComposeSplitter(Container):
             children.append(pane)
         super().__init__(*children, classes="-vertical" if is_vertical else "")
         self.resized: Signal[list[int]] = Signal()
+        self.moved_by_key: Signal[SplitterHandle, list[int], int] = Signal()
 
     def set_sizes(self, sizes: list[int]) -> None:
         """Share the splitter between the panes in proportion to `sizes`."""

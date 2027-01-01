@@ -580,8 +580,9 @@ class WebSplitterRenderer(WebRenderer[SplitterView]):
 
     A border is an ARIA window splitter (a focusable separator) the user drags, or moves
     with the arrow keys. The browser shares the width between the panes beside it at
-    once (see `page.js`), then posts every pane's width (`resize`). Like every control,
-    the splitter is never swapped back after one. A splitter narrower than 42rem stacks
+    once (see `page.js`), then posts every pane's width (`resize`). A key also posts those
+    with the border as far as it goes (`furthest`), for a converter that rounds. Like every
+    control, the splitter is never swapped back after one. A splitter narrower than 42rem stacks
     its panes, as a row does, without borders; side by side, a pane is at least 12rem
     wide, for its text to be read. A border shows only between panes shown (see
     `app.css`), as a pane hides and swaps on its own. Vertical, the panes share its
@@ -673,17 +674,28 @@ class WebSplitterRenderer(WebRenderer[SplitterView]):
     def dispatch(self, event: str, form: Mapping[str, str]) -> None:
         if event != "resize":
             super().dispatch(event, form)
-        try:
-            lengths = [float(length) for length in form.get("lengths", "").split(",")]
-        except ValueError:
+        lengths = self._read_lengths(form.get("lengths", ""))
+        if lengths is None:
             return
+        if "furthest" not in form:  # a drag
+            take_lengths(self, self._view, lengths)
+            return
+        furthest = self._read_lengths(form["furthest"])
+        if furthest is not None:
+            take_lengths(self, self._view, lengths, lambda: furthest)
+
+    def _read_lengths(self, text: str) -> list[float] | None:
+        """Read the length of each pane that the page posts; None for a crafted text."""
+        try:
+            lengths = [float(length) for length in text.split(",")]
+        except ValueError:
+            return None
         if len(lengths) != len(self._view.panes) or not all(
             math.isfinite(length) and length >= 0 for length in lengths
         ):
-            return
-        if not math.isfinite(100 * sum(lengths)):  # crafted: the shares would be no numbers
-            return
-        take_lengths(self, self._view, lengths)
+            return None
+        # the shares would be no numbers
+        return lengths if math.isfinite(100 * sum(lengths)) else None
 
 
 class WebExpanderRenderer(WebRenderer[ExpanderView]):

@@ -323,6 +323,8 @@ here.
   the user's.
 - On Qt, a console opened after `show_line`, such as one in a tab not opened yet, shows the line.
   Before, it could stay out of sight.
+- An arrow key moves the border of a splitter whose `sizes` has a `converter` that rounds, such as
+  to quarters of the width, to the next sizes that the converter gives.
 - The `selected_changed` callback of a `CheckListView` or a `MultiComboBoxView` can change the list
   that it gets, such as sort it, as that of a table's `selection_changed`. Before, it raised
   `TypeError`.

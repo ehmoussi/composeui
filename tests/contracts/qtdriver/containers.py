@@ -86,6 +86,18 @@ class QtContainers(QtBase):
             _move_pressed(handle, end)
         _release(handle, start)  # the border followed the mouse
 
+    async def press_border(self, view: SplitterView, border: int, step: int) -> None:
+        splitter = _splitter(view)
+        QCoreApplication.processEvents()  # the splitter places its borders
+        back, on = (
+            (Qt.Key.Key_Up, Qt.Key.Key_Down)
+            if splitter.orientation() == Qt.Orientation.Vertical
+            else (Qt.Key.Key_Left, Qt.Key.Key_Right)
+        )
+        handle = splitter.handle(border + 1)
+        handle.setFocus()
+        self._qtbot.keyClick(handle, on if step > 0 else back)
+
 
 def _tab_widget(view: View) -> QTabWidget:
     tab_widget = _widget(view)
