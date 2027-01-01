@@ -445,7 +445,6 @@ class _AppSetupMainView(MainView):
     @override
     def __attrs_post_init__(self) -> None:
         super().__attrs_post_init__()
-        self.minimum_width = 800
         self.status_bar.timeout = 9.0
 
 
@@ -464,12 +463,10 @@ _OLD_SETUP: dict[str, dict[str, Any]] = {
 
 def _setup(view: _AppSetupMainView) -> dict[str, Any]:
     """Get the app's setup of `view`'s views, by view, as `_OLD_SETUP` names it."""
-    setup: dict[str, Any] = {
+    return {
         name: {field: CONVERTER.unstructure(getattr(getattr(view, name), field)) for field in old}
         for name, old in _OLD_SETUP.items()
     }
-    setup["minimum"] = (view.minimum_width, view.minimum_height)
-    return setup
 
 
 def _set_setup(view: _AppSetupMainView, setup: dict[str, dict[str, Any]]) -> None:
@@ -486,21 +483,19 @@ def test_a_study_neither_saves_nor_loads_the_app_s_setup() -> None:
     assert {name: sorted(set(old) & set(data[name])) for name, old in _OLD_SETUP.items()} == {
         name: [] for name in _OLD_SETUP
     }
-    assert {"minimum_width", "minimum_height"}.isdisjoint(data)
     assert data["run"]["is_checked"] is False  # the user's: the study's
 
     # a study of a version that saved them: the app's setup stays
     setup = _setup(view)
     for name, old in _OLD_SETUP.items():
         data[name].update(old)
-    data.update(minimum_width=1, minimum_height=1)
+    data.update(minimum_width=1, minimum_height=1)  # fields of an older main view
     data["run"]["is_checked"] = True
     view.load_state_data(data)
     assert _setup(view) == setup
     assert view.run.is_checked
 
     _set_setup(view, _OLD_SETUP)  # by the app's code: New keeps it
-    view.minimum_width, view.minimum_height = 900, 600
     changed = _setup(view)
     view.reset_state()
     assert _setup(view) == changed
@@ -510,7 +505,6 @@ def test_a_reload_gives_the_app_s_setup_as_its_code_sets_it(tmp_path: Path) -> N
     previous = _AppSetupMainView()
     built = _setup(previous)
     _set_setup(previous, _OLD_SETUP)  # by the previous run's code: the next run's code wins
-    previous.minimum_width, previous.minimum_height = 900, 600
     save_reloaded_state(previous, None, tmp_path)
 
     reloaded = _AppSetupMainView()  # also as a web session idle on disk wakes

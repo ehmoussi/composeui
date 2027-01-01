@@ -153,8 +153,7 @@ otherwise:
   whether the [sidebar](../widgets/organizing-the-window.md#sidebar) is retracted, and whether an
   [expander](../widgets/basic-widgets.md#expander) is open.
 - **The app's setup:** class variables, and what the app's code gives the views:
-  - the minimum size of the window (`minimum_width`, `minimum_height`), and the `timeout` of
-    the status bar's messages;
+  - the `timeout` of the status bar's messages;
   - the `icon`, `shortcut`, `is_checkable` and `data` of an
     [action](../widgets/menus-and-toolbars.md#toolbars). A study saves whether it is checked;
   - the `variant` of a [button](../widgets/basic-widgets.md#buttons), and whether a

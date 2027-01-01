@@ -9,7 +9,7 @@ from collections import deque
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from qtpy.QtCore import Qt, QThread, QTimer
+from qtpy.QtCore import QSize, Qt, QThread, QTimer
 from qtpy.QtGui import QIcon, QKeySequence, QShortcut
 from qtpy.QtWidgets import (
     QDockWidget,
@@ -20,6 +20,7 @@ from qtpy.QtWidgets import (
     QMenuBar,
     QStackedWidget,
     QStatusBar,
+    QStyle,
     QToolBar,
     QVBoxLayout,
     QWidget,
@@ -460,6 +461,14 @@ def _may_close(check: weakref.WeakMethod[Callable[[], bool]]) -> bool:
     return method is None or method()
 
 
+def _size_on_screen(window: QMainWindow, size: tuple[int, int]) -> QSize:
+    """Get `size`, or the room of the window's screen below the title bar, if smaller."""
+    style = window.style()
+    room = window.screen().availableGeometry().size()
+    title_bar = style.pixelMetric(QStyle.PixelMetric.PM_TitleBarHeight, None, window)
+    return QSize(*size).boundedTo(QSize(room.width(), room.height() - title_bar))
+
+
 def _follow_others(jobs_reference: weakref.ref[Jobs]) -> None:
     """Emit what other sessions changed, on a tick of the main renderer's timer.
 
@@ -492,8 +501,6 @@ class QtMainRenderer(
             {
                 "title": self._refresh_title,
                 "state_filepath": self._refresh_state_filepath,
-                "minimum_width": self._refresh_minimum_width,
-                "minimum_height": self._refresh_minimum_height,
                 # a tooltip over the whole window would hide the views' own
                 "tooltip": self._noop,
             }
@@ -512,9 +519,11 @@ class QtMainRenderer(
             self._rendered_object.may_close = functools.partial(
                 _may_close, weakref.WeakMethod(self._may_close)
             )
-            self._rendered_object.setMinimumSize(
-                self._view.minimum_width, self._view.minimum_height
-            )
+            self._rendered_object.setMinimumSize(*self._view.qt.minimum_size)
+            if self._window is None and self._view.qt.size is not None:
+                self._rendered_object.resize(
+                    _size_on_screen(self._rendered_object, self._view.qt.size)
+                )
             if self._view.app_icon is not None:
                 self._rendered_object.setWindowIcon(QIcon(str(self._view.app_icon)))
             self._add_child_widgets(self._view, self._rendered_object)
@@ -708,11 +717,3 @@ class QtMainRenderer(
     def _refresh_state_filepath(
         _view: MainView, rendered_object: QMainWindow, value: Path
     ) -> None: ...
-
-    @staticmethod
-    def _refresh_minimum_width(_view: MainView, rendered_object: QMainWindow, value: int) -> None:
-        rendered_object.setMinimumWidth(value)
-
-    @staticmethod
-    def _refresh_minimum_height(_view: MainView, rendered_object: QMainWindow, value: int) -> None:
-        rendered_object.setMinimumHeight(value)

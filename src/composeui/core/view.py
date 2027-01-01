@@ -23,6 +23,7 @@ from composeui.core._views.actions import (
     ThemeMenu,
     ToolBar,
 )
+from composeui.core._views.backendlooks import QtWindow
 from composeui.core._views.base import (
     CONVERTER,
     FILL,
@@ -478,6 +479,7 @@ __all__ = [
     "PolylineShape",
     "ProgressBarView",
     "ProgressDialogView",
+    "QtWindow",
     "RadioGroupMixin",
     "RadioGroupView",
     "RangeSliderMixin",

@@ -13,6 +13,10 @@ here.
 
 ### Added
 
+- On Qt, an app sets the size that its window opens at:
+  `qt = QtWindow(size=(1200, 800))` in its `MainView` subclass. The user can still make the window
+  smaller. Before, only a larger least size opened it larger. See
+  [The window's size](https://ehmoussi.github.io/composeui/user-guide/main-view.html#the-window-s-size).
 - With `SelectionMode.MULTIPLE`, Shift+click selects the rows of a table from the row clicked last,
   on Qt, Textual and the web. Shift+Space does the same by key. Before, only a `SourceTableView` on
   Qt and Textual did.
@@ -138,6 +142,10 @@ here.
 
 ### Changed
 
+- **Breaking:** `MainView.qt`, a `QtWindow`, holds the sizes of the window on Qt. It replaces the
+  `minimum_width` and `minimum_height` fields of the main view: write
+  `qt = QtWindow(minimum_size=(900, 600))` in the class. Code can no longer change the least size
+  while the app runs.
 - On Qt and Textual, File's Save and Open no longer freeze the window while they write or read a
   large study. After 0.3 s, a dialog with Cancel shows. A canceled Save leaves the file as it was,
   and a canceled Open keeps the study shown.

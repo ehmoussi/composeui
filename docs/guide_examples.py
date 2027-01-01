@@ -101,7 +101,7 @@ def status_zones() -> views.MainView:
     (zones,) = (view for view in app.children_views if isinstance(view, views.StatusZones))
     app.status_bar.timeout = 0
     app.status_bar.show_message(app.status_bar.message)  # again, without its timer
-    return Preview(sample=zones, status_bar=app.status_bar, minimum_width=0, minimum_height=0)
+    return Preview(sample=zones, status_bar=app.status_bar)
 
 
 def notification() -> views.MainView:
