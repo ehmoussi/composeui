@@ -6,7 +6,7 @@ import re
 from contextlib import asynccontextmanager
 from typing import TYPE_CHECKING, Literal, Optional, TypeVar
 
-from qtpy.QtCore import QCoreApplication, QEvent
+from qtpy.QtCore import QCoreApplication, QEvent, Qt
 from qtpy.QtWidgets import (
     QApplication,
     QLabel,
@@ -81,6 +81,20 @@ class QtBase:
         widget = label.qt_object
         assert isinstance(widget, QFormLabel)
         return str(widget.text_label.text()) if widget.isVisible() else None
+
+    async def tab_through(self, views: list[View]) -> list[View]:
+        shown = {_widget(view): view for view in views}
+        first = self._focus(_widget(views[0]))
+        reached = [views[0]]
+        for _ in range(1000):  # a widget can keep Tab, such as a text area
+            self._qtbot.keyClick(QApplication.focusWidget(), Qt.Key.Key_Tab)
+            focused = QApplication.focusWidget()
+            if focused is None or focused is first:  # back at the start of the window
+                return reached
+            if focused in shown:
+                reached.append(shown[focused])
+        msg = "Tab never comes back to the first field"
+        raise AssertionError(msg)
 
     def _focus(self, widget: TWidget) -> TWidget:
         self._activate(widget.window())

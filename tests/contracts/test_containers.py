@@ -17,6 +17,7 @@ from composeui.core.view import (
     Frame,
     GridView,
     HorizontalView,
+    InputView,
     LabelView,
     ListView,
     MainView,
@@ -24,6 +25,7 @@ from composeui.core.view import (
     TabPage,
     TabView,
     VerticalView,
+    View,
     child,
     define_view,
     grid_cell,
@@ -548,6 +550,108 @@ async def test_a_list_shows_a_view_per_record_in_order_as_the_records_change(
         async with driver.by_code():
             tasks.items = ["Paint"]
         assert driver.shown_lines(tasks) == [["Paint"]]
+
+
+@define_view
+class _StepRow(HorizontalView):
+    name: InputView = child(InputView)
+    done: CheckBoxView = child(CheckBoxView, text="Done")
+
+
+@define_view
+class _StepList(ListView[str]):
+    """Steps to edit, and headings, such as "# Shop", that take no focus."""
+
+    @override
+    def build_item(self, item: str) -> View:
+        if item.startswith("#"):
+            return LabelView(text=item)
+        row = _StepRow()
+        row.name.text = item
+        return row
+
+
+@define_view
+class _StepsMainView(MainView):
+    project: InputView = child(InputView)
+    steps: _StepList = child(_StepList)
+    comment: InputView = child(InputView)
+
+
+@pytest.mark.asyncio
+async def test_tab_goes_through_the_records_of_a_list_in_the_order_shown(driver: Driver) -> None:
+    view = _StepsMainView()
+    steps = view.steps
+
+    async def reached() -> list[str]:
+        """Get the steps whose name, then whose box, Tab reaches between the other fields."""
+        rows = [row for row in steps.item_views if isinstance(row, _StepRow)]
+        parts = [part for row in rows for part in (row.name, row.done)]
+        first, *between, last = await driver.tab_through([view.project, *parts, view.comment])
+        assert (first, last) == (view.project, view.comment)
+        names, boxes = between[::2], between[1::2]
+        assert boxes == [row.done for name in names for row in rows if row.name is name]
+        return [name.text for name in names if isinstance(name, InputView)]
+
+    async with driver.open(view):
+        for items in (
+            ["Cut", "Weld"],  # the list was empty as the window showed
+            ["Drill", "Cut", "# Shop", "Sand", "Weld", "Paint"],
+            ["Paint", "Drill", "Cut", "# Shop", "Sand", "Weld"],
+            ["Drill", "# Shop", "Cut", "Paint", "Pack"],
+        ):
+            async with driver.by_code():
+                steps.items = items
+            assert await reached() == [item for item in items if not item.startswith("#")]
+
+
+@define_view
+class _PartPage(TabPage):
+    note: InputView = child(InputView)
+
+
+@define_view
+class _PartTabs(TabView):
+    size: _PartPage = child(_PartPage, title="Size")
+    cost: _PartPage = child(_PartPage, title="Cost")
+
+
+@define_view
+class _PartList(ListView[str]):
+    @override
+    def build_item(self, item: str) -> _PartTabs:
+        return _PartTabs()
+
+
+@define_view
+class _PartsMainView(MainView):
+    project: InputView = child(InputView)
+    parts: _PartList = child(_PartList)
+    comment: InputView = child(InputView)
+
+    def fields_shown(self) -> list[View]:
+        """Get the fields from top to bottom, those of the tabs shown only."""
+        tabs = [part for part in self.parts.item_views if isinstance(part, _PartTabs)]
+        notes = [[part.size, part.cost][part.current_index].note for part in tabs]
+        return [self.project, *notes, self.comment]
+
+
+@pytest.mark.asyncio
+async def test_tab_reaches_a_record_added_after_one_whose_other_tab_the_user_opened(
+    driver: Driver,
+) -> None:
+    view = _PartsMainView()
+    parts = view.parts
+    parts.items = ["Flange", "Valve"]
+
+    async with driver.open(view):
+        flange = parts.item_views[0]
+        assert isinstance(flange, _PartTabs)
+        await driver.click_tab(flange, "Cost")  # its field is built now
+        async with driver.by_code():
+            parts.items = ["Flange", "Bolt", "Valve"]
+        fields = view.fields_shown()
+        assert await driver.tab_through(fields) == fields
 
 
 @pytest.mark.asyncio

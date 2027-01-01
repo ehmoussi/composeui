@@ -35,6 +35,13 @@ class BaseDriver(Protocol):
         """
         ...
 
+    async def tab_through(self, views: list[View]) -> list[View]:
+        """Get those of `views` that Tab reaches from the first one to the window's end, in turn.
+
+        The web reads the order of the page, which a browser follows.
+        """
+        ...
+
     def tooltip(self, view: View, *, part: Literal["field", "label", "log"] = "field") -> str:
         """Read the tooltip that `view` shows under the pointer; "" for none.
 

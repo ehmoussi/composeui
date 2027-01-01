@@ -106,6 +106,22 @@ class TextualBase:
         # its first line: the help, if any, is a hint under it
         return str(widget.render()).split("\n")[0] if widget.display else None
 
+    async def tab_through(self, views: list[View]) -> list[View]:
+        assert self._pilot is not None
+        shown = {_widget(view): view for view in views}
+        first = _widget(views[0])
+        await self._focus(first)
+        reached = [views[0]]
+        for _ in range(1000):  # a widget can keep Tab, such as a text area
+            await self._press("tab")
+            focused = self._pilot.app.screen.focused
+            if focused is None or focused is first:  # back at the start of the screen
+                return reached
+            if focused in shown:
+                reached.append(shown[focused])
+        msg = "Tab never comes back to the first field"
+        raise AssertionError(msg)
+
     async def _focus(self, widget: Widget) -> None:
         assert self._pilot is not None
         # `focus()` only asks the app to focus it later: a key could come first, and an input's

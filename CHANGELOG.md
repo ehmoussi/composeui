@@ -399,6 +399,9 @@ here.
   left out the tags, and a whole paragraph that started with one: `Vec<int>` showed `Vec`.
 - On Qt, the app can change the view of a record that a `ListView` no longer shows, such as from a
   job that ends later. Before, it raised `RuntimeError`.
+- On Qt, Tab goes through the records of a `ListView` in the order shown. Before, Tab reached a
+  record added after the window showed only after all the other fields, and a moved record at its
+  old place.
 - On Qt, a `MeshView` shows the whole mesh when its deformation grows after the user turned it.
   Before, the part that came nearer to the viewer was cut.
 - On the web, a map shows its points and its streets on both sides of the date line. Of two points
