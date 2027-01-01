@@ -147,7 +147,7 @@ class StudySaving:
         self._version = main_view._data_version()  # noqa: SLF001 (the main view's study, which only the core and backends keep)
         self._digested = main_view._digested_state()  # noqa: SLF001 (the main view's study, which only the core and backends keep)
         self._digest = ""
-        self._views = main_view.file_data()
+        self._views, self._check_opens = main_view._data_to_save()  # noqa: SLF001 (the main view's study, which only the core and backends keep)
         if model is not None and model.data_name is not None:
             pinned = model._pin_data() if pins else None  # noqa: SLF001 (the model's data, which only the core reads)
             self._data = (model.data_name, _CopiedData(model) if pinned is None else pinned)
@@ -155,12 +155,15 @@ class StudySaving:
     def write(self, check: Callable[[], None] = go_on) -> None:
         """Write the file. `check` is called between two steps: what it raises stops them.
 
-        Written beside the file, then renamed over it: a save that fails leaves the old one.
+        Written beside the file, then renamed over it: a save that fails leaves the old one. Raises
+        `UnsavableStateError` for a value that Open would refuse.
         """
         if self._is_app_s:
             return
         path = self._path.resolve()
         try:
+            check()
+            self._check_opens(check)
             check()
             self._digest = digest_json(self._digested, check=check)
             check()

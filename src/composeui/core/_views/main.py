@@ -21,6 +21,7 @@ from typing import (
     Any,
     ClassVar,
     Literal,
+    NamedTuple,
     Optional,
     Union,
     cast,
@@ -35,7 +36,7 @@ from cattrs.gen import make_dict_unstructure_fn
 from cattrs.gen import override as attribute_override
 from typing_extensions import override
 
-from composeui.core._files import partial_path
+from composeui.core._files import go_on, partial_path
 from composeui.core._filework import FileWork
 from composeui.core._json import (
     UnsavableStateError,
@@ -434,20 +435,43 @@ def _loads_by_type(view: View, field: attrs.Attribute[Any], names: frozenset[str
     )
 
 
-def _check_opens(view: View, data: Any) -> None:
-    """Raise `UnsavableStateError` for a value of `data`, the state of `view`, that Open refuses.
+class _SavedValue(NamedTuple):
+    """A value of a study, with the type by which Open reads it; it holds no view."""
+
+    path: str
+    value: Any
+    type: Any
+
+
+def _check_opens(values: Iterable[_SavedValue], check: Callable[[], None] = go_on) -> None:
+    """Raise `UnsavableStateError` for the first of `values` that Open refuses.
 
     Each value is read by its field's type, as Open does. It builds no new study, unlike
     `MainView.check_state_data`: that takes 0.8 s for the gallery, at each autosave. So it
-    refuses only what Open refuses too, but Open may refuse more.
+    refuses only what Open refuses too, but Open may refuse more. It reads no view. `check` is
+    called before each value: what it raises stops the work.
     """
+    for path, value, tp in values:
+        check()
+        if not _reads_back(value, tp):
+            _check_reads(path, value, functools.partial(CONVERTER.structure, cl=tp))
+
+
+def _saved_values(view: View, data: Any) -> list[_SavedValue]:
+    """Get the values of `data`, the state of `view`, that Open reads by their field's type."""
+    saved: list[_SavedValue] = []
     states: deque[tuple[str, View, Any]] = deque([("", view, data)])
     while len(states) > 0:
         prefix, current, values = states.popleft()
         if not isinstance(values, dict):  # the app's own `state_data`
             continue
         if isinstance(current, RecordTableView) and "records" in values:
-            _check_reads(f"{prefix}records", values["records"], current.structure_records)
+            path, records = f"{prefix}records", values["records"]
+            if type(current).structure_records is RecordTableView.structure_records:
+                records_type = cast("Any", list)[current.record_type]
+                saved.append(_SavedValue(path, records, records_type))
+            else:  # the app's own, which may read its view: at once
+                _check_reads(path, records, current.structure_records)
         cls = cast("type[AttrsInstance]", type(current))
         names = _state_names(cls)
         for f in attrs.fields(cls):
@@ -457,10 +481,8 @@ def _check_opens(view: View, data: Any) -> None:
             if isinstance(held, View):
                 states.append((f"{path}.", held, value))
             else:
-                field_type = cast("type[Any]", f.type)
-                if _reads_back(value, field_type):
-                    continue
-                _check_reads(path, value, functools.partial(CONVERTER.structure, cl=field_type))
+                saved.append(_SavedValue(path, value, f.type))
+    return saved
 
 
 def _reads_back(value: Any, tp: Any) -> bool:
@@ -511,6 +533,12 @@ _RECORD_TABLE_SETUP = (
 #: set while the study is read for its digest (`MainView._views_digest`), not to be saved
 _IS_DIGESTING: contextvars.ContextVar[bool] = contextvars.ContextVar(
     "composeui_is_digesting", default=False
+)
+
+
+#: where `file_data` puts the values to check, rather than check them (`_data_to_save`)
+_CHECKED_LATER: contextvars.ContextVar[Optional[list[_SavedValue]]] = contextvars.ContextVar(
+    "composeui_checked_later", default=None
 )
 
 
@@ -1158,12 +1186,29 @@ class MainView(View):
         """
         views = self._savable_state()
         if not _ANOTHER_CODE_OPENS.get() and not self._opens_its_own_way():
-            _check_opens(self, views)
+            values = _saved_values(self, views)
+            later = _CHECKED_LATER.get()
+            if later is None:
+                _check_opens(values)
+            else:
+                later.extend(values)
         return {
             "composeui": {"format": STATE_FORMAT},
             "app": {"version": self.state_version},
             "views": views,
         }
+
+    def _data_to_save(self) -> tuple[dict[str, Any], Callable[[Callable[[], None]], None]]:
+        """Get `file_data`, and the check of its values by Open, to run before it is written.
+
+        The check takes long for a large table. It can run in a thread, and holds no view.
+        """
+        values: list[_SavedValue] = []
+        token = _CHECKED_LATER.set(values)
+        try:
+            return self.file_data(), functools.partial(_check_opens, values)
+        finally:
+            _CHECKED_LATER.reset(token)
 
     def _opens_its_own_way(self) -> bool:
         """Tell whether the app changes what a file holds before the fields take it."""

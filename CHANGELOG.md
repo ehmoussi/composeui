@@ -279,7 +279,8 @@ here.
 - Save and the autosave no longer write a study with a value that its field's type refuses at Open,
   such as a grid of numbers in a field typed `list[float]`. The file stays as it was, and the log
   names the field. Before, the user learned it at the next Open, with the work lost. The
-  notification now says "Can't save the study: an internal error occurred."
+  notification now says "Can't save the study: an internal error occurred." This check runs in a
+  thread, behind the dialog of a long save: a large table doesn't freeze the window.
 - When Open refuses a study because a field can't take its value, the log names the field, such as
   `form.diameters`. Before, nothing did.
 - A study saves NumPy's numbers, such as the `int64` that `argmax` gives, NumPy's arrays of numbers

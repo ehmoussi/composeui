@@ -72,6 +72,10 @@ While a field holds one of these values, `save_state` raises a `TypeError` that 
 the file stays as it was. From Save, the user gets a short notification that the study can't be
 saved, and the app's log names the field: `form.diameters can't be saved: …`.
 
+Save and the autosave read the values again in a thread, so that a large table doesn't freeze the
+window. A converter of your own for a field's type (`cui.CONVERTER.register_structure_hook`) then
+runs in this thread too: it must not read or change a view.
+
 When Open refuses a study, for example after the type of a field changed, the user reads that it
 doesn't match the application. The app's log names the field: `form.diameters can't be opened: …`.
 
