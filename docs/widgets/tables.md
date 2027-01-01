@@ -37,9 +37,8 @@ columns of text and numbers, with the server and the browser on the same compute
 With a check box and a menu in each row, a click on the web takes 1.0 s for 2,000 rows. A
 `SourceTableView` takes about 0.05 s at each of these sizes.
 
-Textual also takes 5 s to show 10,000 rows in a `RecordTableView` at first, and less than 1 s in a
-`SourceTableView`. Qt sorts these 10,000 rows in 0.03 s in a `RecordTableView`, which suits them in
-an app for Qt only.
+An app on Textual that starts with 10,000 rows in a `RecordTableView` shows them after 1.6 s. Qt
+sorts these 10,000 rows in 0.03 s in a `RecordTableView`, which suits them in an app for Qt only.
 
 ## A table of records
 
