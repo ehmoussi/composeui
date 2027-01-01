@@ -4,12 +4,14 @@ from __future__ import annotations
 
 import ast
 import builtins
+import difflib
 import importlib
 import importlib.util
 import inspect
 import io
 import posixpath
 import re
+import shutil
 import subprocess
 import sys
 import textwrap
@@ -884,3 +886,38 @@ def test_the_docstrings_are_restructured_text() -> None:
                         f"{path.relative_to(ROOT).as_posix()}:{getattr(node, 'lineno', 1)}"
                     )
     assert found == []
+
+
+def _released_lines(changelog: str) -> list[str]:
+    """Get the lines of each version's section, without the links at the end, which change."""
+    _, _, released = changelog.partition("## [Unreleased]")
+    lines = released.splitlines()
+    first = next(index for index, line in enumerate(lines) if line.startswith("## ["))
+    return [line for line in lines[first:] if line != "" and not line.startswith("[")]
+
+
+def test_a_change_leaves_the_released_sections_of_the_changelog_as_they_were() -> None:
+    git = shutil.which("git")
+    if git is None:
+        pytest.skip("the released changelog is in git")  # ty: ignore[too-many-positional-arguments]
+    command = [git, "-C", str(ROOT)]
+
+    def run(*arguments: str) -> subprocess.CompletedProcess[str]:
+        return subprocess.run(  # noqa: S603 (a command the code builds, no user input)
+            [*command, *arguments], capture_output=True, encoding="utf-8", check=False
+        )
+
+    # the last release that this branch has, not one tagged since
+    tag = run("describe", "--tags", "--abbrev=0", "--match", "v[0-9]*")
+    if tag.returncode != 0:
+        pytest.skip("no tag here, as in an archive or a shallow clone")  # ty: ignore[too-many-positional-arguments]
+    release = tag.stdout.strip()
+    published = _released_lines(run("show", f"{release}:CHANGELOG.md").stdout)
+    now = _released_lines((ROOT / "CHANGELOG.md").read_text(encoding="utf-8"))
+
+    # a new version's section, not tagged yet, can come before them
+    start = now.index(published[0]) if published[0] in now else 0
+    changed = [
+        line for line in difflib.ndiff(published, now[start:]) if line.startswith(("+ ", "- "))
+    ]
+    assert changed == [], f"{release} is released: write these lines under Unreleased"
