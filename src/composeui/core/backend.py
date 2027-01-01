@@ -12,6 +12,7 @@ from composeui.core._userchanges import (
     take_checked,
     take_end,
     take_handles,
+    take_node,
     take_number,
     take_value,
 )
@@ -107,6 +108,7 @@ __all__ = [
     "take_checked",
     "take_end",
     "take_handles",
+    "take_node",
     "take_number",
     "take_typed",
     "take_value",

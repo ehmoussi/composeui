@@ -23,7 +23,7 @@ if TYPE_CHECKING:
 
     from composeui.core._views.actions import Menu
     from composeui.core._views.base import View
-    from composeui.core._views.choices import ChoicesShown, NodeMark
+    from composeui.core._views.choices import ChoicesShown, NodeMark, TreePath
     from composeui.core._views.tables import CellStyle, CellWidget, HeaderGroup, SelectionMode
     from composeui.core.signal import Signal
 
@@ -38,6 +38,11 @@ class _ValueLike(Protocol):
 class _CheckedLike(Protocol):
     is_checked: bool
     toggled: Signal[bool]
+
+
+class _TreeLike(Protocol):
+    selected: TreePath | None
+    selection_changed: Signal[TreePath]
 
 
 class _RangeLike(_ValueLike, Protocol):
@@ -66,6 +71,20 @@ def take_checked(renderer: Renderer[Any, Any], view: _CheckedLike, *, is_checked
         view.is_checked = is_checked
     if view.is_checked == is_checked:
         view.toggled.emit(is_checked)
+
+
+def take_node(
+    renderer: Renderer[Any, Any], view: _TreeLike, path: TreePath, *, is_shown: bool = True
+) -> None:
+    """Select the node at `path` as the user did, and report the view's one if it's another.
+
+    `is_shown` tells whether the widget shows it already, as a toolkit's does on a click.
+    """
+    before = view.selected
+    with renderer.stop_refresh() if is_shown else renderer.giving_back():
+        view.selected = cast("TreePath | None", path)  # its converter may give none
+    if view.selected is not None and view.selected != before:
+        view.selection_changed.emit(view.selected)
 
 
 def take_handles(

@@ -8,7 +8,7 @@ from textual.content import Content
 from typing_extensions import Protocol, override
 
 from composeui.core._userchanges import ChoicesChanges, ChoicesViewLike
-from composeui.core.backend import emit_if_made, is_vertical, take_value
+from composeui.core.backend import emit_if_made, is_vertical, take_node, take_value
 from composeui.core.renderer import ViewLike
 from composeui.core.view import Orientation, TreeView
 from composeui.textualcore.textualrenderer import PIXELS_PER_ROW, TextualWidgetRenderer
@@ -377,9 +377,7 @@ class TextualTreeRenderer(TextualWidgetRenderer[TreeView, ComposeSearchTree]):
         widget.no_match.update(value)
 
     def _update_selected(self, path: TreePath) -> None:
-        with self.stop_refresh():
-            self._view.selected = path
-        self._view.selection_changed.emit(path)
+        take_node(self, self._view, path)
 
     def _update_expanded(self, path: TreePath, is_expanded: bool) -> None:
         with self.stop_refresh():
