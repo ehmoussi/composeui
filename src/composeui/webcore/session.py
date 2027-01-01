@@ -934,7 +934,7 @@ class WebSession(RenderTarget):
     ) -> tuple[str, bytes, str] | None:
         """Fire Save's own `triggered`, then return `save_state`'s study; None if it is refused.
 
-        Once the study is ready, the main view emits `saved`. A study that Open would refuse
+        Once the study is ready, the main view emits `saved`. A study too large for Open
         downloads too, as the user may have no other copy, but isn't saved: a warning says so.
 
         Under one hold of the lock: Exit in another tab can't close the model between them.

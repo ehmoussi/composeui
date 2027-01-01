@@ -7,6 +7,7 @@ import contextvars
 import datetime
 import functools
 import inspect
+import itertools
 import mimetypes
 import re
 import subprocess
@@ -28,6 +29,7 @@ from typing import (
 )
 
 import attrs
+import cattrs
 from cattrs.fns import identity
 from cattrs.gen import make_dict_unstructure_fn
 from cattrs.gen import override as attribute_override
@@ -37,7 +39,9 @@ from composeui.core._files import partial_path
 from composeui.core._filework import FileWork
 from composeui.core._json import (
     UnsavableStateError,
+    as_read,
     digest_json,
+    is_number_array,
     is_numpy_number_type,
     read_json,
     write_json,
@@ -49,6 +53,7 @@ from composeui.core._views.backendlooks import QtWindow, WebPage, check_looks
 from composeui.core._views.base import (
     _BAD_STATE_ERRORS,
     _OMITTED_TYPES,
+    _PLAIN_TYPES,
     CONVERTER,
     OMIT,
     SESSION,
@@ -375,12 +380,122 @@ def _unsavable_field(view: View) -> Optional[str]:
             inner = _unsavable_field(value)
             if inner is not None:
                 return f"{field.name}.{inner}"
-        else:
-            try:
-                CONVERTER.unstructure(value, unstructure_as=field.type)
-            except Exception:  # noqa: BLE001 (the study's own failure is the one told)
-                return str(field.name)
+        try:
+            # a view whole too: the field's type can say more than its class, such as the type of
+            # a table's records
+            CONVERTER.unstructure(value, unstructure_as=field.type)
+        except Exception:  # noqa: BLE001 (the study's own failure is the one told)
+            return str(field.name)
     return None
+
+
+def _reason(error: Exception, path: str) -> str:
+    """Tell the app's developer, in a line, why the field at `path` refuses what a study holds."""
+    texts = (
+        cattrs.transform_error(error, path=path)
+        if isinstance(error, cattrs.BaseValidationError)
+        else [str(error)]
+    )
+    # a message can repeat the whole value, which anyone may have written in the file
+    line = " ".join(texts[0].split())
+    return line if len(line) <= _REASON_LENGTH else f"{line[:_REASON_LENGTH]}…"
+
+
+_REASON_LENGTH = 300
+
+
+class _RefusedFieldError(ValueError):
+    """The error of a field that can't take what a study holds: its message names the field."""
+
+    def __init__(self, path: str, error: Exception) -> None:
+        super().__init__(f"{path} can't be opened: {_reason(error, path)}")
+
+
+@contextlib.contextmanager
+def _naming_field(path: str) -> Generator[None]:
+    """Name the field at `path` in the error of a value that it can't take."""
+    try:
+        yield
+    except _BAD_STATE_ERRORS as error:
+        raise _RefusedFieldError(path, error) from error
+
+
+def _loads_by_type(view: View, field: attrs.Attribute[Any], names: frozenset[str]) -> bool:
+    """Tell whether Open sets `field` of `view` from the study, by its type.
+
+    `names` are the view's study fields. A choice and a table's records load in their own way
+    (`_apply_first`).
+    """
+    return (
+        field.name in names
+        and field.on_setattr is not attrs.setters.frozen
+        and not (isinstance(view, ChoicesMixin) and field.name in ("values", view.choice_field))
+        and not (field.name in _RECORD_TABLE_SETUP and isinstance(view, RecordTableView))
+    )
+
+
+def _check_opens(view: View, data: Any) -> None:
+    """Raise `UnsavableStateError` for a value of `data`, the state of `view`, that Open refuses.
+
+    Each value is read by its field's type, as Open does. It builds no new study, unlike
+    `MainView.check_state_data`: that takes 0.8 s for the gallery, at each autosave. So it
+    refuses only what Open refuses too, but Open may refuse more.
+    """
+    states: deque[tuple[str, View, Any]] = deque([("", view, data)])
+    while len(states) > 0:
+        prefix, current, values = states.popleft()
+        if not isinstance(values, dict):  # the app's own `state_data`
+            continue
+        if isinstance(current, RecordTableView) and "records" in values:
+            _check_reads(f"{prefix}records", values["records"], current.structure_records)
+        cls = cast("type[AttrsInstance]", type(current))
+        names = _state_names(cls)
+        for f in attrs.fields(cls):
+            if f.name not in values or not _loads_by_type(current, f, names):
+                continue
+            path, value, held = f"{prefix}{f.name}", values[f.name], getattr(current, f.name)
+            if isinstance(held, View):
+                states.append((f"{path}.", held, value))
+            else:
+                field_type = cast("type[Any]", f.type)
+                if _reads_back(value, field_type):
+                    continue
+                _check_reads(path, value, functools.partial(CONVERTER.structure, cl=field_type))
+
+
+def _reads_back(value: Any, tp: Any) -> bool:
+    """Tell at once whether `value`, large, is of the type `tp` already, as it is once read.
+
+    To make a million numbers or rows again, only to drop them, froze the window for 0.7 to 3 s.
+    False when it isn't known.
+    """
+    if is_number_array(value):
+        try:
+            return bool(CONVERTER.structure(value[:0], tp).dtype == value.dtype)
+        except (AttributeError, *_BAD_STATE_ERRORS):  # not a field of arrays
+            return False
+    if type(value) is not list or get_origin(tp) is not list:
+        return False
+    (item_type,) = get_args(tp)
+    items: Iterable[Any] = value
+    if get_origin(item_type) is list and {list}.issuperset(map(type, value)):  # a table's rows
+        (item_type,) = get_args(item_type)
+        items = itertools.chain.from_iterable(value)
+    return item_type in _PLAIN_TYPES and {item_type}.issuperset(map(type, items))
+
+
+def _check_reads(path: str, value: Any, read: Callable[[Any], Any]) -> None:
+    try:
+        plain = as_read(value)
+    except (TypeError, ValueError, RecursionError):
+        return  # no JSON holds it: `write_json` says so, and names what in it
+    try:
+        read(plain)
+    except _BAD_STATE_ERRORS as error:
+        msg = f"{path} can't be saved: Open would refuse it: {_reason(error, path)}"
+        raise UnsavableStateError(msg) from error
+    except Exception:  # noqa: BLE001 (such as a tree too deep to read: Open's own failure)
+        return
 
 
 #: what a `RecordTableView`'s records and columns set, which loading leaves to them
@@ -396,6 +511,13 @@ _RECORD_TABLE_SETUP = (
 #: set while the study is read for its digest (`MainView._views_digest`), not to be saved
 _IS_DIGESTING: contextvars.ContextVar[bool] = contextvars.ContextVar(
     "composeui_is_digesting", default=False
+)
+
+
+#: set while a study is saved for a code that may have changed (`save_reloaded_state`): a field
+#: may have another type there
+_ANOTHER_CODE_OPENS: contextvars.ContextVar[bool] = contextvars.ContextVar(
+    "composeui_another_code_opens", default=False
 )
 
 
@@ -444,49 +566,56 @@ def _apply_state(view: View, data: dict[str, Any], initial: Optional[View] = Non
     ``RecordTableView.records`` is restored first, by `RecordTableView.record_type`: its
     rows, before the selection checked against them.
     """
-    states: deque[tuple[View, dict[str, Any], Optional[View]]] = deque([(view, data, initial)])
+    states: _States = deque([("", view, data, initial)])
     while len(states) > 0:
-        current_view, new_data, new_view = states.popleft()
+        prefix, current_view, new_data, new_view = states.popleft()
         current_cls = cast("type[AttrsInstance]", type(current_view))
         attrs.resolve_types(current_cls)
-        choice = _choice_field(current_view)
         if new_view is not None:
             current_view._start_again(new_view)  # noqa: SLF001 (View's hook for this)
-        new_data = _apply_first(current_view, new_data, new_view)
+        new_data = _apply_first(prefix, current_view, new_data, new_view)
         names = _state_names(current_cls)
         for f in attrs.fields(current_cls):
-            if (
-                f.name not in names
-                or f.on_setattr is attrs.setters.frozen
-                or (choice is not None and f.name in ("values", choice))
-                or (f.name in _RECORD_TABLE_SETUP and isinstance(current_view, RecordTableView))
-            ):
+            if not _loads_by_type(current_view, f, names):
                 continue
             current_field = getattr(current_view, f.name, None)
             new_value = new_data.get(f.name, _MISSING)
             if new_value is _MISSING:
                 # also a view that isn't an argument, such as the content of a dialog
                 if new_view is not None and (f.init or isinstance(current_field, View)):
-                    _apply_new(states, current_view, f, current_field, new_view)
+                    _apply_new(states, prefix, current_view, f, current_field, new_view)
             elif isinstance(current_field, View) and isinstance(new_value, dict):
                 child_view = None if new_view is None else getattr(new_view, f.name, None)
                 if type(child_view) is not type(current_field):
                     child_view = None
-                states.append((current_field, new_value, child_view))
+                states.append((f"{prefix}{f.name}.", current_field, new_value, child_view))
             else:
-                value = CONVERTER.structure(new_value, f.type)
-                if isinstance(current_view, (TableMixin, SourceTableView, LimitedSlider, MapView)):
-                    # such as a sort on a column the table no longer sorts, or a slider's
-                    # value out of its limits, or the keys that a map no longer selects
-                    value = current_view.loadable(f.name, value)
-                restore_field(current_view, f, value)
+                with _naming_field(f"{prefix}{f.name}"):
+                    _load_field(current_view, f, new_value)
+
+
+def _load_field(view: View, field: attrs.Attribute[Any], saved: Any) -> None:
+    """Set `field` of `view` to what a study holds for it."""
+    value = CONVERTER.structure(saved, cast("type[Any]", field.type))
+    if isinstance(view, (TableMixin, SourceTableView, LimitedSlider, MapView)):
+        # such as a sort on a column the table no longer sorts, or a slider's value out of
+        # its limits, or the keys that a map no longer selects
+        value = view.loadable(field.name, value)
+    restore_field(view, field, value)
+
+
+#: the views whose state is still to load: the path of each one's fields, the view, its saved
+#: state, and the same view in a new study, if any
+_States = deque[tuple[str, View, dict[str, Any], Optional[View]]]
 
 
 #: a field that a study's data lacks
 _MISSING = object()
 
 
-def _apply_first(view: View, data: dict[str, Any], new_view: Optional[View]) -> dict[str, Any]:
+def _apply_first(
+    prefix: str, view: View, data: dict[str, Any], new_view: Optional[View]
+) -> dict[str, Any]:
     """Load what `view` sets in its own way, before its fields: get the data of its fields.
 
     A choice loads by its key, and a table of records loads its records, before the selection
@@ -495,7 +624,8 @@ def _apply_first(view: View, data: dict[str, Any], new_view: Optional[View]) -> 
     """
     if isinstance(view, ChoicesMixin):
         if view.choice_field in data:
-            view.load_choice(data[view.choice_field])
+            with _naming_field(f"{prefix}{view.choice_field}"):
+                view.load_choice(data[view.choice_field])
         elif new_view is not None:
             # a new study's choice, not the file's: what the view no longer offers isn't left
             # out of the file
@@ -506,14 +636,16 @@ def _apply_first(view: View, data: dict[str, Any], new_view: Optional[View]) -> 
                 _left_out.reset(token)
     if isinstance(view, RecordTableView):
         if "records" in data:
-            view.records = view.structure_records(data["records"])
+            with _naming_field(f"{prefix}records"):
+                view.records = view.structure_records(data["records"])
         elif new_view is not None:
             view.records = cast("RecordTableView[Any]", new_view).records
     return ChartView.loadable_state(data) if isinstance(view, ChartView) else data
 
 
-def _apply_new(
-    states: deque[tuple[View, dict[str, Any], Optional[View]]],
+def _apply_new(  # noqa: PLR0913 (a field, and where it goes)
+    states: _States,
+    prefix: str,
     view: View,
     field: attrs.Attribute[Any],
     value: Any,
@@ -527,7 +659,7 @@ def _apply_new(
     new_value = getattr(new_view, field.name)
     if isinstance(value, View) or isinstance(new_value, View):
         if type(value) is type(new_value):
-            states.append((value, {}, new_value))
+            states.append((f"{prefix}{field.name}.", value, {}, new_value))
         return
     restore_field(view, field, new_value)
 
@@ -1019,12 +1151,28 @@ class MainView(View):
         self.state_filepath = filepath
 
     def file_data(self) -> dict[str, Any]:
-        """Get what a study file holds: the views' state (`state_data`) and its versions."""
+        """Get what a study file holds: the views' state (`state_data`) and its versions.
+
+        Raises a `TypeError` that names the field whose value a study can't hold, or that Open
+        would refuse.
+        """
+        views = self._savable_state()
+        if not _ANOTHER_CODE_OPENS.get() and not self._opens_its_own_way():
+            _check_opens(self, views)
         return {
             "composeui": {"format": STATE_FORMAT},
             "app": {"version": self.state_version},
-            "views": self._savable_state(),
+            "views": views,
         }
+
+    def _opens_its_own_way(self) -> bool:
+        """Tell whether the app changes what a file holds before the fields take it."""
+        cls = type(self)
+        return (
+            cls.load_state is not MainView.load_state
+            or cls.load_state_data is not MainView.load_state_data
+            or cls.state_data_from_file is not MainView.state_data_from_file
+        )
 
     def state_data_from_file(self, data: Any) -> Any:
         """Get the views' state from what a study file holds (`file_data`), upgraded.
@@ -1165,6 +1313,8 @@ class MainView(View):
         try:
             _apply_state(initial, data)
         except _BAD_STATE_ERRORS as error:
+            # the user is told that the study doesn't fit, not the field
+            base.LOGGER.warning("The study doesn't match the app: %s", error)
             msg = "it doesn't match this application"
             raise InvalidStateError(msg) from error
         finally:
@@ -1213,8 +1363,8 @@ class MainView(View):
     def save_state(self, filepath: Path) -> None:
         """Save the current state into a json file, with its versions (`file_data`).
 
-        Raises a `TypeError` that names the field whose value a study can't hold: the file stays
-        as it was.
+        Raises a `TypeError` that names the field whose value a study can't hold, or that Open
+        would refuse: the file stays as it was.
         """
         path = filepath.resolve()
         with partial_path(path) as partial:

@@ -64,7 +64,10 @@ def _nesting(text: str) -> int:
 
 
 class UnsavableStateError(TypeError):
-    """The error of a field whose value a study can't hold: its message names the field."""
+    """The error of a field whose value a study can't hold, or that Open would refuse.
+
+    Its message names the field.
+    """
 
 
 def write_json(data: Any, *, outer: int = 0, check: Callable[[], None] = go_on) -> str:
@@ -301,6 +304,32 @@ def list_of_set(items: Iterable[Any]) -> list[Any]:
     A set's own order changes from one run to the next: the study would seem to have changed.
     """
     return sorted(items, key=repr)
+
+
+def as_read(data: Any) -> Any:
+    """Get `data` as `read_json` gives it from what `write_json` writes, without the text.
+
+    Raises a `TypeError` for a value that `write_json` refuses.
+    """
+    if type(data) is list and _SCALARS.issuperset(map(type, data)):  # in C: it can hold a million
+        return data.copy()
+    if data is None or isinstance(data, (str, int, float)):
+        return data
+    if isinstance(data, dict):
+        names: Iterable[str] = data
+        if not {str}.issuperset(map(type, data)):
+            # one by one: 1 and "1" are two keys of the text, whose last one is read
+            held_names = json.loads(json.dumps([{key: 0} for key in _plain(dict.fromkeys(data))]))
+            names = [key for held in held_names for key in held]
+        return dict(zip(names, map(as_read, data.values())))
+    if isinstance(data, (set, frozenset)):
+        return list_of_set(map(as_read, data))
+    if isinstance(data, (list, tuple)):
+        return [as_read(value) for value in data]
+    return data.tolist() if is_number_array(data) else _number_or_refuse(data)
+
+
+_SCALARS = frozenset((str, int, float, bool, type(None)))
 
 
 def _savable(value: Any) -> Any:

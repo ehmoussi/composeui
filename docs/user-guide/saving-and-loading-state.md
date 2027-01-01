@@ -61,9 +61,19 @@ kind that a field holds already. Give the field another type, or
 [leave it out of the study](#what-a-session-keeps) with `metadata={cui.OMIT: True}`, or with
 [`cui.field(MyView, omit=True)`](building-views.md#child-views) for a child view.
 
-While a field holds such a value, `save_state` raises a `TypeError` that names the field, and the
-file stays as it was. From Save, the user gets a short notification that the study can't be
-saved, and the app's log names the field.
+A field can also hold a value that a file can hold, but that Open then refuses: a grid
+`[[10, 20], [30, 40]]` in a field typed `list[float]`, for example. Such a study isn't saved either,
+as the user could never open it again. Python doesn't check the type when your code sets the field,
+but mypy finds most of these mistakes. An app that overrides `load_state`, `load_state_data` or
+`state_data_from_file` can read values that the field's type refuses, so ComposeUI doesn't check
+the studies of such an app.
+
+While a field holds one of these values, `save_state` raises a `TypeError` that names the field, and
+the file stays as it was. From Save, the user gets a short notification that the study can't be
+saved, and the app's log names the field: `form.diameters can't be saved: …`.
+
+When Open refuses a study, for example after the type of a field changed, the user reads that it
+doesn't match the application. The app's log names the field: `form.diameters can't be opened: …`.
 
 ## Write and read your own data without freezing the window
 
@@ -466,8 +476,9 @@ class PipeMainView(cui.MainView):
   `DatabaseModel` only after a committed write, also a write of a job that the study's start
   started, which `data_version` does not count. The data of a model of your own is copied by
   its `save_data`, on the main thread, or by its `data_writer`: at each autosave, unless the model
-  changes its `data_version`. While a field holds a value that a study can't hold, the autosave
-  writes nothing, and a notification says once that the study can't be saved.
+  changes its `data_version`. While a field holds a value that a study can't hold, or that Open
+  would refuse, the autosave writes nothing, and a notification says once that the study can't be
+  saved.
 - **What it is not.** An autosave is not the user's save: the study keeps its unsaved
   changes, and its file name. Save, New, and Open delete the autosave, and a clean close
   deletes the folder. A clean close is Exit, or the window closed, after the user saved or

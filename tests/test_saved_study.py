@@ -6,13 +6,14 @@ the same (`tests/test_shared_database.py`).
 
 from __future__ import annotations
 
+import itertools
 import json
 import logging
 import re
 import threading
 from abc import ABC, abstractmethod
 from datetime import date
-from typing import TYPE_CHECKING, Any, Callable, NamedTuple, Optional, Protocol
+from typing import TYPE_CHECKING, Any, Callable, NamedTuple, Optional, Protocol, cast
 
 import attrs
 import pytest
@@ -25,7 +26,7 @@ from composeui.core._views import main as main_module
 from composeui.core._views.base import CONVERTER
 from composeui.core.application import Application, ModelApplication
 from composeui.core.jobs import starting_study
-from composeui.core.model import Model
+from composeui.core.model import InvalidStateError, Model
 from composeui.core.reactivity import reactive, set_value, start_reactions
 from composeui.core.study import UNSAVABLE_MESSAGE
 from composeui.core.view import (
@@ -39,6 +40,7 @@ from composeui.core.view import (
     RecordTableView,
     SliderView,
     TableView,
+    TreeView,
     VerticalView,
     child,
     define_view,
@@ -348,6 +350,177 @@ def test_save_tells_the_user_simply_and_the_log_which_field_can_t_be_saved(
     assert "tags can't be saved: bytes isn't a type of JSON" in caplog.text
     assert saved == []
     assert not (tmp_path / "study").exists()
+
+
+@attrs.frozen
+class _Pipe:
+    size: float = 0.0
+
+
+@define_view
+class _PipeForm(VerticalView):
+    diameters: list[float] = Factory(list)
+    counts: dict[int, int] = Factory(dict)
+    grid: list[list[float]] = Factory(list)
+    pipes: RecordTableView[_Pipe] = child(RecordTableView[_Pipe])
+
+
+@define_view
+class _PipeMainView(MainView):
+    form: _PipeForm = child(_PipeForm)
+    kind: ComboBoxView[str] = child(ComboBoxView[str], values={"a": "A"})
+    tree: TreeView = child(TreeView)
+
+
+_GRID: Any = [[10.0, 20.0], [30.0, 40.0]]
+
+
+def test_a_study_that_open_would_refuse_isn_t_saved_and_its_field_is_named(tmp_path: Path) -> None:
+    main_view = _PipeMainView()
+    main_view.form.diameters = [10.0]
+    main_view.save_state(tmp_path / "study")
+    before = (tmp_path / "study").read_bytes()
+
+    main_view.form.diameters = _GRID
+    with pytest.raises(
+        TypeError, match=r"^form\.diameters can't be saved: .* form\.diameters\[0\]"
+    ):
+        main_view.save_state(tmp_path / "study")
+    assert (tmp_path / "study").read_bytes() == before
+
+    main_view.form.diameters = [20.0]
+    main_view.form.pipes.records = [_Pipe(), _Pipe(size=cast("Any", [1]))]
+    with pytest.raises(TypeError, match=r"^form\.pipes\.records can't be saved: .*\[1\]\.size"):
+        main_view.save_state(tmp_path / "study")
+
+
+def test_a_grid_with_a_number_of_another_type_isn_t_saved(tmp_path: Path) -> None:
+    main_view = _PipeMainView()
+    main_view.form.grid = [[1.0], [2.0, 3.0]]
+    main_view.save_state(tmp_path / "study")
+    main_view.form.grid = cast("Any", [[1.0], [[2.0]]])
+    with pytest.raises(TypeError, match=r"^form\.grid can't be saved: .* form\.grid\[1\]"):
+        main_view.save_state(tmp_path / "study")
+
+
+def test_a_table_whose_records_aren_t_its_type_s_is_named(tmp_path: Path) -> None:
+    main_view = _PipeMainView()
+    main_view.form.pipes.records = cast("Any", [1.0])
+    with pytest.raises(TypeError, match=r"^form\.pipes can't be saved: 'float' object has no"):
+        main_view.save_state(tmp_path / "study")
+
+
+def test_a_value_of_another_type_that_open_takes_is_saved(tmp_path: Path) -> None:
+    main_view = _PipeMainView()
+    main_view.form.diameters = cast("Any", (10, "20"))
+    main_view.form.counts = {1: 2}  # whose key is a text in the file
+    main_view.save_state(tmp_path / "study")
+    opened = _PipeMainView()
+    opened.load_state(tmp_path / "study")
+    assert (opened.form.diameters, opened.form.counts) == ([10.0, 20.0], {1: 2})
+
+
+@define_view
+class _OwnMainView(_PipeMainView):
+    @override
+    def load_state_data(self, data: Any) -> None:
+        data["form"]["diameters"] = [*itertools.chain(*data["form"]["diameters"])]
+        super().load_state_data(data)
+
+
+def test_an_app_that_reads_its_studies_in_its_own_way_saves_them_all(tmp_path: Path) -> None:
+    main_view = _OwnMainView()
+    main_view.form.diameters = _GRID
+    main_view.save_state(tmp_path / "study")
+    opened = _OwnMainView()
+    opened.load_state(tmp_path / "study")
+    assert opened.form.diameters == [10.0, 20.0, 30.0, 40.0]
+
+
+@define_view
+class _OwnFileMainView(_PipeMainView):
+    """A view that a test gives a method of its own."""
+
+
+@pytest.mark.parametrize("method", ["load_state", "state_data_from_file"])
+def test_an_app_that_reads_its_files_in_its_own_way_saves_them_all(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, method: str
+) -> None:
+    monkeypatch.setattr(_OwnFileMainView, method, lambda _view, data: data, raising=False)
+    main_view = _OwnFileMainView()
+    main_view.form.diameters = _GRID
+    main_view.save_state(tmp_path / "study")
+    views = json.loads((tmp_path / "study").read_text())["views"]
+    assert views["form"]["diameters"] == _GRID
+
+
+@define_view
+class _ListMainView(_PipeMainView):
+    @override
+    def state_data(self) -> Any:
+        return ["form"]  # no value by its field's name
+
+
+def test_a_state_of_the_app_s_own_form_is_saved(tmp_path: Path) -> None:
+    _ListMainView().save_state(tmp_path / "study")
+    assert json.loads((tmp_path / "study").read_text())["views"] == ["form"]
+
+
+class _Unread:
+    """A value that the study writes, and whose reader fails."""
+
+
+def _fail(_value: Any, _type: Any) -> Any:
+    msg = "the license server is away"
+    raise RuntimeError(msg)
+
+
+CONVERTER.register_unstructure_hook(_Unread, lambda _value: "unread")
+CONVERTER.register_structure_hook(_Unread, _fail)
+
+
+@define_view
+class _UnreadMainView(MainView):
+    unread: _Unread = Factory(_Unread)
+
+
+def test_a_field_whose_reader_fails_otherwise_doesn_t_stop_save(tmp_path: Path) -> None:
+    """Only a value that Open tells the user it refuses stops Save."""
+    _UnreadMainView().save_state(tmp_path / "study")
+    assert json.loads((tmp_path / "study").read_text())["views"]["unread"] == "unread"
+
+
+@pytest.mark.parametrize(
+    ("path", "value", "reason"),
+    [
+        ("form.diameters", _GRID, r"expected float @ form\.diameters\[0\]"),
+        (
+            "form.pipes.records",
+            [{"size": [1]}],
+            r"expected float @ form\.pipes\.records\[0\]\.size",
+        ),
+        ("kind.value", ["a"], "unhashable type: 'list'"),
+        ("form.counts", {"x\n" * 400: 1}, r"expected int @ .{1,300}…$"),
+    ],
+)
+def test_open_tells_the_user_simply_and_the_log_which_field_doesn_t_fit(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture, path: str, value: Any, reason: str
+) -> None:
+    study = tmp_path / "pipes"
+    _PipeMainView().save_state(study)
+    data = json.loads(study.read_text())
+    *views, name = path.split(".")
+    held = data["views"]
+    for view in views:
+        held = held[view]
+    held[name] = value
+    study.write_text(json.dumps(data))
+
+    with pytest.raises(InvalidStateError, match=r"^it doesn't match this application$"):
+        _PipeMainView().load_state(study)
+    (record,) = caplog.records
+    assert re.search(rf" {re.escape(path)} can't be opened: .*{reason}", record.getMessage())
+    assert len(record.getMessage()) < 400
 
 
 @attrs.frozen

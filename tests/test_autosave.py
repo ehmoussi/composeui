@@ -18,6 +18,7 @@ import types
 import zipfile
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, ClassVar, Optional, cast
+from unittest import mock
 
 import attrs
 import pytest
@@ -82,6 +83,7 @@ class NotesMainView(MainView):
 
     note: InputView = attrs.Factory(InputView)
     title_input: InputView = attrs.Factory(InputView)
+    sizes: list[float] = attrs.Factory(list)
 
 
 @define_view
@@ -1479,6 +1481,39 @@ def test_a_study_that_can_t_be_saved_is_told_once_and_the_autosave_goes_on(
     app.main_view.note.text = cast("Any", b"b")
     _tick(app.main_view)  # told again: the study was savable since
     assert app.main_view.notification.message == UNSAVABLE_MESSAGE
+
+
+def test_a_study_that_open_would_refuse_is_told_once_and_keeps_the_last_snapshot(
+    apps: Callable[[], _AutosavingApplication], caplog: pytest.LogCaptureFixture
+) -> None:
+    app = apps()
+    told: list[str] = []
+    studies: Any = ([1.0], [[1.0]], [[1.0]], [[2.0]], [2.0], [[3.0]], [2.0], [[3.0]], [], [[3.0]])
+    for sizes in studies:
+        app.main_view.sizes = cast("list[float]", sizes)
+        _tick(app.main_view)
+        told.append(app.main_view.notification.message)
+        app.main_view.notification.message = ""
+    # once, then again each time that the study was savable since: written, as the last snapshot
+    # holds it, or without changes
+    told_at = [index for index, message in enumerate(told) if message == UNSAVABLE_MESSAGE]
+    assert told_at == [1, 5, 7, 9]
+    assert caplog.text.count("sizes can't be saved") == 4
+
+
+def test_a_refused_study_keeps_the_last_snapshot_and_isn_t_checked_at_each_tick(
+    apps: Callable[[], _AutosavingApplication],
+) -> None:
+    app = apps()
+    app.main_view.sizes = [2.0]
+    _tick(app.main_view)
+    app.main_view.sizes = cast("list[float]", [[3.0]])
+    with mock.patch.object(app.main_view, "file_data", wraps=app.main_view.file_data) as checks:
+        _tick(app.main_view)
+        _tick(app.main_view)
+    assert checks.call_count == 1
+    (snapshot,) = _folder_of(app.main_view).glob("views-*")
+    assert json.loads(snapshot.read_text())["views"]["sizes"] == [2.0]
 
 
 def test_a_number_of_numpy_is_autosaved_and_saved_with_the_model_s_data(

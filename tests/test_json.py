@@ -17,6 +17,7 @@ from composeui.core import _json
 from composeui.core._json import (
     MAX_NESTING,
     UnsavableStateError,
+    as_read,
     digest_json,
     read_json,
     write_json,
@@ -224,6 +225,19 @@ def test_a_study_s_numbers_of_numpy_are_written_as_python_s() -> None:
 def test_a_value_that_a_study_can_t_hold_is_named(data: Any, message: str) -> None:
     with pytest.raises(UnsavableStateError, match=message):
         write_json(data)
+
+
+@given(_STUDIES)
+@example({1: "a", "1": "b"})
+@example([{1.5, None}, frozenset((2,)), {None: (1, 2)}])
+def test_what_a_study_reads_again_is_got_without_its_text(study: Any) -> None:
+    assert repr(as_read(study)) == repr(read_json(write_json(study)))  # `1 == True`, not their text
+
+
+def test_what_a_study_reads_again_of_numpy_is_python_s() -> None:
+    np = pytest.importorskip("numpy")
+    study = {np.int64(1): [np.float32(0.5), np.eye(2)], "b": np.bool_(1)}
+    assert repr(as_read(study)) == repr(read_json(write_json(study)))
 
 
 def test_a_study_that_holds_itself_is_refused() -> None:

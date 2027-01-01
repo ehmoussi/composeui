@@ -32,6 +32,7 @@ from composeui.core._files import hold_scratch, scratch_directory
 from composeui.core._json import write_json
 from composeui.core._views.base import made_signal
 from composeui.core._views.main import (
+    _ANOTHER_CODE_OPENS,
     _RELOADED_STATE,
     load_session_data,
     load_shown_session_data,
@@ -334,7 +335,11 @@ def save_reloaded_state(
         session["initial_views"] = session_data(initial)
     # Prepare the session first so a build or serialization error leaves the old save intact.
     session_text = write_json(session)
-    save_study(main_view, model, directory / _STUDY_NAME)
+    token = _ANOTHER_CODE_OPENS.set(code_edits)
+    try:
+        save_study(main_view, model, directory / _STUDY_NAME)
+    finally:
+        _ANOTHER_CODE_OPENS.reset(token)
     # the user's study is still the file they opened, not this scratch one, and its
     # changes are still unsaved
     main_view.state_filepath = state_filepath

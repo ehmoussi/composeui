@@ -50,9 +50,7 @@ _COPIED_AT_ONCE = 1024**2
 _UNREADABLE_FLAGS = 0x1 | 0x20 | 0x40
 
 #: what Save and the autosave show of an `UnsavableStateError`, whose field the app's log names
-UNSAVABLE_MESSAGE = T(
-    "The study can't be saved: the app has a problem that its developer must fix."
-)
+UNSAVABLE_MESSAGE = T("Can't save the study: an internal error occurred.")
 
 
 #: the paths of the studies opened in `noting_opened`, else None
@@ -111,8 +109,8 @@ def _new_data(main_view: MainView, model: Model) -> None:
 def save_study(main_view: MainView, model: Model | None, path: Path) -> None:
     """Save the views' state and the model's data into the file `path`.
 
-    Raises a `TypeError` that names the field whose value a study can't hold: the file stays as it
-    was.
+    Raises a `TypeError` that names the field whose value a study can't hold, or that Open would
+    refuse: the file stays as it was.
     """
     if not has_data(model):
         main_view.save_state(path)

@@ -6,7 +6,7 @@ import json
 import logging
 import subprocess
 import sys
-from typing import TYPE_CHECKING, Any, Optional
+from typing import TYPE_CHECKING, Any, Optional, cast
 
 import attrs
 import pytest
@@ -35,6 +35,8 @@ class _MeasuresMainView(MainView):
     values: npt.NDArray[np.float32] = attrs.field(factory=lambda: np.zeros(0, np.float32))
     grid: Optional[npt.NDArray[np.floating[Any]]] = None
     names: Optional[np.ndarray[Any, Any]] = None
+    whole: Optional[npt.NDArray[np.int64]] = None
+    levels: list[float] = attrs.Factory(list)
     anything: Any = None
 
 
@@ -129,6 +131,33 @@ def test_an_array_that_json_can_t_hold_is_refused(tmp_path: Path, value: Any) ->
     main_view = _MeasuresMainView(anything=value)
     with pytest.raises(TypeError, match=r"^anything can't be saved: "):
         main_view.save_state(tmp_path / "study")
+
+
+@pytest.mark.parametrize(
+    ("name", "value", "reason"),
+    [
+        ("best", np.array([1, 2]), "isn't a number"),
+        ("whole", np.array([np.nan]), "cannot convert float NaN to integer"),
+        ("levels", np.eye(2), r"expected float @ levels\[0\]"),
+    ],
+)
+def test_an_array_that_its_field_couldn_t_open_isn_t_saved(
+    tmp_path: Path, name: str, value: Any, reason: str
+) -> None:
+    main_view = _MeasuresMainView()
+    setattr(main_view, name, value)
+    with pytest.raises(TypeError, match=rf"^{name} can't be saved: .*{reason}"):
+        main_view.save_state(tmp_path / "study")
+
+
+def test_an_array_opens_in_a_field_of_another_type_that_takes_it(tmp_path: Path) -> None:
+    main_view = _MeasuresMainView(
+        whole=cast("Any", np.array([1.0, 2.0])), levels=cast("Any", np.arange(3))
+    )
+    opened = _saved_and_opened(main_view, tmp_path / "study")
+    assert opened.whole is not None
+    assert (opened.whole.tolist(), opened.whole.dtype) == ([1, 2], np.int64)
+    assert opened.levels == [0.0, 1.0, 2.0]
 
 
 @pytest.mark.parametrize(("name", "value"), [("best", "x"), ("best", [1]), ("values", "x")])
