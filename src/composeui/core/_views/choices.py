@@ -30,6 +30,7 @@ from composeui.core._views.base import (
     define_view,
     leave_out,
     notify_renderer,
+    restore_field,
 )
 from composeui.core.reactivity import (
     set_value,
@@ -113,6 +114,11 @@ class ChoicesMixin(Generic[TValue]):
         """Make the choice that `saved_choice` saved, among the current `values`."""
         raise NotImplementedError
 
+    def _restore_choice(self, choice: Any) -> None:
+        """Set the choice to one that a view held, without converting it again."""
+        fields = attrs.fields_dict(cast("type[AttrsInstance]", type(self)))
+        restore_field(cast("View", self), fields[self.choice_field], choice)
+
 
 @define_view
 class ValuesGroupMixin(ChoicesMixin[TValue]):
@@ -148,7 +154,7 @@ class ValuesGroupMixin(ChoicesMixin[TValue]):
                 type(self).__name__,
                 self.value,
             )
-            self.value = None
+            self._restore_choice(None)
         notified: dict[str, TValue] = notify_renderer(cast("View", self), attribute, values)
         return notified
 
@@ -192,7 +198,7 @@ class ValuesGroupMixin(ChoicesMixin[TValue]):
 
     @override
     def load_choice(self, saved: Optional[str]) -> None:
-        self.value = self.deserialize_value(saved)
+        self._restore_choice(self.deserialize_value(saved))
 
 
 @define_view

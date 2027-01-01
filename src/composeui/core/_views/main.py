@@ -865,10 +865,9 @@ def _reset_state(view: View, initial: View) -> None:
                 restore_field(current_view, f, initial_field)
         if isinstance(current_view, ChoicesMixin) and isinstance(initial_view, ChoicesMixin):
             current_view.values = initial_view.values
-            setattr(
-                current_view,
-                current_view.choice_field,
-                getattr(initial_view, current_view.choice_field),
+            name = current_view.choice_field
+            restore_field(
+                current_view, attrs.fields_dict(current_cls)[name], getattr(initial_view, name)
             )
 
 
