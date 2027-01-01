@@ -267,6 +267,9 @@ here.
 - A table whose `selected_rows` has a `converter` selects on the screen the rows that the converter
   gives, and `selection_changed` emits them. Before, it emitted the user's rows, and Qt and Textual
   showed them. A `TreeView` whose `selected` has one does the same with its node.
+- The `selected_changed` callback of a `CheckListView` or a `MultiComboBoxView` can change the list
+  that it gets, such as sort it, as that of a table's `selection_changed`. Before, it raised
+  `TypeError`.
 - On Textual, the search of a `TextEditorView` keeps its place when a change of the text removes
   every match, then another brings them back, as on Qt. Before, it went back to the first match.
 - On Qt, a text field or a text area that the app disables or hides while the user types in it emits

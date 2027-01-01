@@ -264,7 +264,12 @@ async def test_a_choice_of_several_reports_the_user_s_checks_not_the_code_s(
     labels = list(field.values)
     values = list(field.values.values())
     changes: list[list[object]] = []
-    field.selected_changed.connect(changes.append)
+
+    def hear(chosen: list[object]) -> None:
+        changes.append(list(chosen))
+        chosen.clear()  # the list is the callback's own
+
+    field.selected_changed.connect(hear)
 
     async with driver.open(view):
         async with driver.by_code():
