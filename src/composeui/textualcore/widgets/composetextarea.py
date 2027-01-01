@@ -24,11 +24,17 @@ class ComposeTextArea(TextArea):
     DEFAULT_CSS = """
     ComposeTextArea {
         height: 6;
+        border: round $frame;
+        background: transparent;
+        &:focus {
+            border: round $foreground;
+            background-tint: transparent;
+        }
     }
     ComposeTextArea.-row-invalid {
-        border: tall $error 60%;
+        border: round $error 60%;
         &:focus {
-            border: tall $error;
+            border: round $error;
         }
     }
     """

@@ -48,7 +48,6 @@ class ComposeToolbar(Horizontal):
     ComposeToolbar {
         height: auto;
         padding: 0 1;
-        background: $panel;
     }
     ComposeToolbar > ComposeToolbarButton {
         margin-right: 1;
@@ -65,8 +64,7 @@ class ComposeInnerToolbar(ComposeToolbar):
 
     DEFAULT_CSS = """
     ComposeInnerToolbar {
-        background: $surface;
-        & > ComposeToolbarButton.-style-default {
+        & > ComposeToolbarButton.-style-default.-textual-compact {
             min-width: 0;
             &, &:hover, &.-active, &.-primary, &.-primary:hover, &.-primary.-active {
                 background: transparent;
@@ -86,9 +84,6 @@ class ComposeInnerToolbar(ComposeToolbar):
             &:focus, &.-primary:focus {
                 color: $text;
                 text-style: $button-focus-text-style;
-            }
-            &:disabled {
-                color: $text-disabled;
             }
         }
         & > ComposeTrailSeparator {

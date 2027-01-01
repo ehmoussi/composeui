@@ -311,7 +311,7 @@ class Charts(Family):
     def chart_view(self) -> cui.ChartView:
         hours = [9, 10, 11, 12, 13]
         series: list[cui.AnySeries] = [
-            cui.Series.line("Studio", hours, [19, 20, 22, 21, 21], fill=True, fill_color="#dde6f5"),
+            cui.Series.line("Studio", hours, [19, 20, 22, 21, 21], fill=True, fill_color="#7f9cc4"),
             cui.Series.line("Hall", hours, [17, 18, math.nan, 20, 19], style=cui.LineStyle.DASHED),
             cui.Series.line("Heating", hours, [18, 18, 20, 20, 18], step=True),
             cui.Series.scatter("Readings", [9.5, 11.5, 12.5], [19.4, 21.8, 21.2], color="#cc6677"),

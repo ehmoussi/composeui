@@ -138,6 +138,7 @@ class ComposeSplitter(Container):
                 children.append(SplitterHandle())
             if is_vertical:
                 pane.styles.overflow_y = "auto"
+                pane.styles.scrollbar_size_vertical = 1  # as the other scroll bars
             children.append(pane)
         super().__init__(*children, classes="-vertical" if is_vertical else "")
         self.resized: Signal[list[int]] = Signal()

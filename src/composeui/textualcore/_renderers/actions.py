@@ -15,6 +15,7 @@ from typing_extensions import assert_never, override
 from composeui.core._views.actions import OpenFileAction, SaveAction, SaveAsAction
 from composeui.core.backend import FOLLOW_SECONDS, GivenBackError
 from composeui.core.renderer import Renderer, ViewLike
+from composeui.core.theme import Theme
 from composeui.core.view import (
     ActionView,
     ButtonVariant,
@@ -41,7 +42,7 @@ from composeui.textualcore.textualrenderer import (
     _call_on_app_thread,
     _refresh_tree,
 )
-from composeui.textualcore.theme import DARK_THEME, LIGHT_THEME
+from composeui.textualcore.theme import DARK_THEME, LIGHT_THEME, apply_theme
 from composeui.textualcore.widgets.composebutton import ComposeButton
 from composeui.textualcore.widgets.composeenlarge import takes_escape
 from composeui.textualcore.widgets.composefooter import ComposeFooter
@@ -299,7 +300,7 @@ class TextualThemeMenuRenderer(TextualMenuRenderer):
     """No widget: the app's theme follows `scheme`, and `scheme` the theme the user picks.
 
     The user picks a theme in the command palette (Ctrl+P). A terminal tells no scheme of its
-    own: System shows the dark theme, which Textual starts in.
+    own: System shows the dark theme, which the app starts in.
     """
 
     def __init__(self, view: ThemeMenu) -> None:
@@ -331,19 +332,13 @@ class TextualThemeMenuRenderer(TextualMenuRenderer):
         with self.stop_refresh():
             self._menu.scheme = ColorScheme.DARK if app.current_theme.dark else ColorScheme.LIGHT
 
-    def _theme_of(self, scheme: ColorScheme) -> str:
-        """Get the name of the theme of `scheme`: the app's own, if it has a `Theme`."""
-        app = self.app
-        assert app is not None
-        light, dark = (
-            (LIGHT_THEME, DARK_THEME)
-            if DARK_THEME in app.available_themes
-            else ("textual-light", "textual-dark")
-        )
+    @staticmethod
+    def _theme_of(scheme: ColorScheme) -> str:
+        """Get the name of the theme of `scheme`."""
         if scheme is ColorScheme.LIGHT:
-            return light
+            return LIGHT_THEME
         if scheme is ColorScheme.DARK or scheme is ColorScheme.SYSTEM:
-            return dark
+            return DARK_THEME
         assert_never(scheme)
 
 
@@ -494,13 +489,90 @@ def _register_actions(app: _ComposeUIApp, root: View) -> None:
 
 class _ComposeUIApp(OrderedKeysApp, SharedKeysApp):
     # A frame of a tone takes its class (see `_TextualLayoutRenderer`): rules of the app, not
-    # of a widget, as a row, a column and a grid are other widgets. Textual has no info color.
+    # of a widget, as a row, a column and a grid are other widgets.
     CSS = """
     .-tone-neutral { border: round $foreground 40%; background: $panel; }
-    .-tone-info { border: round $primary; background: $primary-muted; }
+    .-tone-info { border: round $info; background: $info-muted; }
     .-tone-success { border: round $success; background: $success-muted; }
     .-tone-warning { border: round $warning; background: $warning-muted; }
     .-tone-error { border: round $error; background: $error-muted; }
+    /* the file pickers, as the other dialogs: here, to win over textual-fspicker's rules */
+    FileSystemPickerScreen Dialog {
+        background: $surface;
+        border: round $frame;
+        border-title-background: $surface;
+        border-subtitle-color: $text-error;
+        border-subtitle-background: $surface;
+        & CurrentDirectory { border: round $frame; }
+        & OptionList, & OptionList:focus {
+            background: transparent;
+            background-tint: transparent;
+            border: round $frame;
+        }
+        & OptionList:focus { border: round $foreground; }
+        & Input, & SelectCurrent, & SelectOverlay { background: $surface; border: round $frame; }
+        & Input { padding: 0 1; }
+        & Input:focus, & Select:focus > SelectCurrent {
+            background-tint: transparent;
+            border: round $foreground;
+        }
+    }
+    """
+    # The buttons, Textual's own inside a widget included, as frames. Default rules, so that the
+    # rules of a widget still win; under `Screen`, to win over Textual's. Textual draws the label of
+    # the focused one in reverse: its frame would look as a main button's. The scroll bars are as
+    # thin as the frames let them be.
+    DEFAULT_CSS = """
+    Screen, Screen ScrollableContainer, Screen ScrollView, Screen ComposeHeatmapCells,
+    Screen ComposeFlow { scrollbar-size-vertical: 1; }
+    /* without a frame, in a bar of one line */
+    Screen Input.-textual-compact, Screen Select.-textual-compact > SelectCurrent {
+        background: $foreground 10%;
+    }
+    Screen Button {
+        min-width: 5;
+        &.-style-default {
+            &, &:hover, &.-active {
+                background: transparent;
+                border: round $frame;
+                color: $foreground;
+                text-style: none;
+            }
+            &:hover { border: round $foreground 60%; }
+            &.-primary, &.-primary:hover, &.-primary.-active {
+                background: transparent;
+                border: round $primary;
+                color: $foreground;
+                text-style: bold;
+            }
+            &.-success, &.-success:hover, &.-success.-active {
+                background: transparent;
+                border: round $success;
+                color: $text-success;
+            }
+            &.-warning, &.-warning:hover, &.-warning.-active {
+                background: transparent;
+                border: round $warning;
+                color: $text-warning;
+            }
+            &.-error, &.-error:hover, &.-error.-active {
+                background: transparent;
+                border: round $error;
+                color: $text-error;
+            }
+            &:focus, &.-primary:focus {
+                background-tint: transparent;
+                text-style: $button-focus-text-style;
+            }
+            &:disabled {
+                /* Textual fades the whole button, and its label once more */
+                border: round $foreground 40%;
+            }
+            /* without a frame, in a bar or a list: the current page, or an action turned on */
+            &.-textual-compact.-primary { background: $foreground 15%; }
+            &.-textual-compact:hover { background: $foreground 10%; }
+        }
+    }
     """
 
     def __init__(self, view: MainView, root: Widget) -> None:
@@ -517,11 +589,23 @@ class _ComposeUIApp(OrderedKeysApp, SharedKeysApp):
         #: the actions that have a shared key, as the footer shows them
         self._shared_keys_holders: frozenset[str] = frozenset()
         super().__init__()
+        apply_theme(self, Theme())  # ComposeUI's colors, until the app gives its own
         # Textual shares the lists of its own keys, such as Ctrl+Q, between a process's apps:
         # an action bound to one would stay bound in the next app, which doesn't know it
         self._bindings.key_to_bindings = {
             key: list(bindings) for key, bindings in self._bindings.key_to_bindings.items()
         }
+
+    @override
+    def get_css_variables(self) -> dict[str, str]:
+        """Get the theme's colors, with the frames' and those that Textual's own themes lack."""
+        variables = super().get_css_variables()
+        # let through: it shows on the background of a tone or of a dialog too. Textual's ANSI
+        # themes have no such colors: a frame there is as bright as a focused one
+        variables["frame"] = f"{variables['foreground']} 25%"
+        variables.setdefault("info", variables["primary"])
+        variables.setdefault("info-muted", variables["primary-muted"])
+        return variables
 
     @override
     async def run_action(

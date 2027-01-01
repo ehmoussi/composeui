@@ -13,6 +13,7 @@ from typing_extensions import override
 from composeui.core.signal import Signal
 from composeui.textualcore.widgets.composecollapsible import ComposeCollapsible
 from composeui.textualcore.widgets.composeflow import ComposeFlow
+from composeui.textualcore.widgets.composeinput import FramedInput
 
 if TYPE_CHECKING:
     from textual.app import ComposeResult
@@ -24,6 +25,13 @@ class ComposeCheckAll(Checkbox):
     """A check box that also shows partly checked, its mark a dash: a check-all box's."""
 
     DEFAULT_CSS = """
+    ComposeCheckAll {
+        &, &:focus {
+            border: blank;
+            background: transparent;
+            background-tint: transparent;
+        }
+    }
     ComposeCheckAll.-partly > .toggle--button {
         color: $success;
     }
@@ -72,13 +80,19 @@ class ComposeCheckList(Vertical):
     ComposeCheckList > SelectionList {
         height: auto;
         max-height: 12;
+        border: round $frame;
+        background: transparent;
+        &:focus {
+            border: round $foreground;
+            background-tint: transparent;
+        }
     }
     ComposeCheckList > ComposeFlow {
         display: none;
         max-height: 12;
         overflow-y: auto;
         /* framed as the list and a radio set: an invalid row only changes its color */
-        border: tall $border-blurred;
+        border: round $frame;
         padding: 0 1;
     }
     ComposeCheckList.-horizontal > SelectionList {
@@ -97,16 +111,16 @@ class ComposeCheckList(Vertical):
         }
     }
     ComposeCheckList.-row-invalid > SelectionList, ComposeCheckList.-row-invalid > ComposeFlow {
-        border: tall $error 60%;
+        border: round $error 60%;
         &:focus {
-            border: tall $error;
+            border: round $error;
         }
     }
     """
 
     def __init__(self) -> None:
         super().__init__()
-        self.search_input = Input()
+        self.search_input = FramedInput()
         self.check_all = ComposeCheckAll()
         self.choices: SelectionList[str] = SelectionList()
         #: the choices side by side, while the list is horizontal
@@ -220,7 +234,7 @@ class ComposeMultiComboBox(ComposeCollapsible):
         height: auto;
     }
     ComposeMultiComboBox.-row-invalid {
-        border: tall $error 60%;
+        border: round $error 60%;
     }
     """
 

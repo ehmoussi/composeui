@@ -337,7 +337,10 @@ class AngleField(Horizontal):
 
     DEFAULT_CSS = """
     AngleField { height: auto; }
-    AngleField Input { width: 1fr; }
+    AngleField Input {
+        width: 1fr; padding: 0 1; border: round $frame; background: transparent;
+    }
+    AngleField Input:focus { border: round $foreground; }
     AngleField Static { width: auto; }
     """
 
@@ -370,6 +373,9 @@ class AngleField(Horizontal):
   first text: write `with self.prevent(Input.Changed): self.mount(Input(text))`.
 - **On Textual, a `Static` reads `[...]` in a text as markup.** A text such as "[/x]" stops the app.
   Give it `markup=False`, as above.
+- **On Textual, frame a field of your own.** The fields of ComposeUI have a thin frame of `$frame`,
+  a color that ComposeUI adds to every theme. A plain `Input` keeps Textual's gray block: give it
+  the border and the background above. The buttons take their frame without it.
 
 ### Take the user's change
 

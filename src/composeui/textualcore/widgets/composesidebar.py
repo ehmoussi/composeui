@@ -47,7 +47,7 @@ class ComposeSidebar(VerticalScroll):
         height: 1fr;
         padding: 0 1;
         margin-right: 1;
-        border-right: vkey $foreground 20%;
+        border-right: vkey $frame;
         & > .sidebar--header {
             height: auto;
             margin-bottom: 1;
@@ -61,7 +61,7 @@ class ComposeSidebar(VerticalScroll):
             content-align: center middle;
             &:focus {
                 background: $accent;
-                color: $text-accent;
+                color: $text;
             }
             &:hover {
                 background: $boost;

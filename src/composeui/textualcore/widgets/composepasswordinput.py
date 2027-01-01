@@ -45,9 +45,9 @@ class ComposePasswordInput(Horizontal):
             width: auto;
         }
         &.-row-invalid > ComposeInput {
-            border: tall $error 60%;
+            border: round $error 60%;
             &:focus {
-                border: tall $error;
+                border: round $error;
             }
         }
     }

@@ -789,14 +789,14 @@ async def test_a_narrow_number_field_gives_up_its_margins_then_its_unit_for_its_
                 lambda: (frequency.outer_size.width, _text_row(frequency)) == (width, row),
             )
 
-        await shows(16, "  868.0  MHz  ")
+        await shows(16, " 868.0    MHz ")
         await shows(12, "868.0  MHz")
-        await shows(11, "868.0    ")  # the cursor after the number would scroll it: "68.0"
+        await shows(11, " 868.0   ")  # the cursor after the number would scroll it: "68.0"
         await shows(8, "868.0 ")
         view.frequency.unit = "kg/m²·s"
-        await shows(12, "  868.0   ")  # too long a unit, but room for the margins
+        await shows(12, " 868.0    ")  # too long a unit, but room for the margins
         view.frequency.unit = "MHz"
-        await shows(16, "  868.0  MHz  ")
+        await shows(16, " 868.0    MHz ")
 
 
 @define_view
@@ -822,9 +822,9 @@ async def test_a_field_as_wide_as_its_number_keeps_its_unit_however_short_the_nu
 
     async with app.run_test(size=(40, 12)) as pilot:
         azimuth = _widget(view.row.azimuth)
-        await _wait_until(pilot, lambda: _text_row(azimuth) == "  90  °  ")
+        await _wait_until(pilot, lambda: _text_row(azimuth) == " 90  ° ")
         view.row.azimuth.value = 5
-        await _wait_until(pilot, lambda: _text_row(azimuth) == "  5  °  ")
+        await _wait_until(pilot, lambda: _text_row(azimuth) == " 5  ° ")
 
 
 #: clears a Textual field of up to 12 characters, the cursor first at its end

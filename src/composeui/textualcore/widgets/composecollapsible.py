@@ -21,6 +21,17 @@ class ComposeCollapsible(Collapsible):
     The messages bubble: one from a collapsible nested in this one isn't this one's.
     """
 
+    DEFAULT_CSS = """
+    ComposeCollapsible {
+        border: round $frame;
+        background: transparent;
+        padding: 0 1;
+        &:focus-within {
+            background-tint: transparent;
+        }
+    }
+    """
+
     def __init__(self, *children: Widget) -> None:
         super().__init__(*children)
         self.toggled: Signal[bool] = Signal()

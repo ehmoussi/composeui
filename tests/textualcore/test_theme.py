@@ -10,16 +10,32 @@ import textwrap
 import threading
 from typing import TYPE_CHECKING
 
+import attrs
 import pytest
 
 pytest.importorskip("textual")
 
 from textual.color import Color
+from textual.geometry import Region
 from textual.widgets import Static
 
-from composeui.core.theme import Palette, Theme
-from composeui.core.view import ColorScheme, LogType
+from composeui.core.theme import DEFAULT_DARK, DEFAULT_LIGHT, Palette, Theme, contrast
+from composeui.core.view import (
+    ButtonVariant,
+    ButtonView,
+    ColorScheme,
+    Frame,
+    InputView,
+    LogType,
+    MainView,
+    TableView,
+    Tone,
+    VerticalView,
+    define_view,
+)
 from composeui.textualcore.theme import DARK_THEME, LIGHT_THEME, apply_theme
+from composeui.textualcore.widgets.composetable import ComposeTable
+from tests.frames import ToneColumn, TonedFramesMainView
 from tests.pipeform import PipeMainView
 from tests.textualcore.support import _app_of, _wait_until, _widget
 from tests.themes import ThemeMenuMainView
@@ -30,8 +46,8 @@ if TYPE_CHECKING:
     from textual.theme import Theme as TextualTheme
 
 _THEME = Theme(
-    light=Palette(base_200="#eef2ff", error="#b91c1c"),
-    dark=Palette(base_200="#111827", error="#fca5a5"),
+    light=Palette(base_100="#eef2ff", error="#b91c1c"),
+    dark=Palette(base_100="#111827", error="#fca5a5"),
 )
 
 
@@ -60,19 +76,132 @@ async def test_a_theme_starts_dark_and_colors_an_error_s_notification_in_each_pa
         assert _near(bar.styles.border_top[1], "#b91c1c")
 
 
+@define_view
+class _FieldAndButtonsMainView(MainView):
+    name: InputView = attrs.Factory(InputView)
+    run: ButtonView = attrs.field(factory=lambda: ButtonView(text="Run"))
+    stop: ButtonView = attrs.field(
+        factory=lambda: ButtonView(text="Stop", variant=ButtonVariant.SECONDARY)
+    )
+
+
 @pytest.mark.asyncio
-@pytest.mark.parametrize(
-    ("theme", "light", "dark"),
-    [(_THEME, LIGHT_THEME, DARK_THEME), (None, "textual-light", "textual-dark")],
-)
-async def test_the_theme_menu_shows_its_scheme_and_follows_the_theme_the_user_picks(
-    theme: Theme | None, light: str, dark: str
-) -> None:
+async def test_an_app_without_a_theme_shows_its_frames_in_composeui_s_colors() -> None:
+    view = _FieldAndButtonsMainView()
+    app = _app_of(view)
+
+    async with app.run_test(size=(40, 16)) as pilot:
+        app.screen.set_focus(None)
+        for theme, colors in ((DARK_THEME, DEFAULT_DARK), (LIGHT_THEME, DEFAULT_LIGHT)):
+            app.theme = theme
+            await pilot.pause()
+            assert _near(app.screen.styles.background, colors["base_100"])
+            faint = Color.parse(colors["base_content"]).with_alpha(0.25)
+            for widget, color in (
+                (_widget(view.name), faint),
+                (_widget(view.stop), faint),
+                (_widget(view.run), Color.parse(colors["primary"])),
+            ):
+                assert widget.styles.border_top == ("round", color)
+
+        # a theme of Textual's own, which has no color for the frames: one still shows
+        app.theme = "nord"
+        await pilot.pause()
+        foreground = Color.parse(app.theme_variables["foreground"])
+        assert _widget(view.name).styles.border_top[1] == foreground.with_alpha(0.25)
+
+
+@pytest.mark.asyncio
+async def test_the_focused_button_doesn_t_look_as_the_main_one() -> None:
+    view = _FieldAndButtonsMainView()
+    app = _app_of(view)
+
+    async with app.run_test(size=(40, 16)) as pilot:
+        run, stop = _widget(view.run), _widget(view.stop)
+        main_frame = run.styles.border_top
+        stop.focus()
+        await pilot.pause()
+
+        assert [button.styles.text_style.reverse for button in (stop, run)] == [True, None]
+        assert stop.styles.border_top != main_frame
+        assert stop.styles.border_top[0] == "round"
+
+        run.focus()  # the main one shows its focus too, in its frame
+        await pilot.pause()
+        assert [button.styles.text_style.reverse for button in (stop, run)] == [None, True]
+        assert run.styles.border_top == main_frame
+
+
+@define_view
+class _FieldColumn(VerticalView):
+    name: InputView = attrs.Factory(InputView)
+
+
+@define_view
+class _FieldInToneMainView(MainView):
+    column: _FieldColumn = attrs.field(
+        factory=lambda: _FieldColumn(frame=Frame(title="Name", tone=Tone.NEUTRAL))
+    )
+
+
+@pytest.mark.asyncio
+async def test_a_field_s_frame_shows_on_a_frame_s_gray_background() -> None:
+    view = _FieldInToneMainView()
+    app = _app_of(view)
+
+    async with app.run_test(size=(40, 12)):
+        name = _widget(view.column.name)
+        app.screen.set_focus(None)
+        behind = _widget(view.column).background_colors[1]
+        frame = behind + name.styles.border_top[1]
+        assert contrast(frame.hex6.lower(), behind.hex6.lower()) > 1.5
+
+
+@define_view
+class _RoomsMainView(MainView):
+    rooms: TableView = attrs.field(
+        factory=lambda: TableView(headers=["Room"], rows=[["Studio"], ["Hall"]])
+    )
+
+
+@pytest.mark.parametrize("theme", [DARK_THEME, LIGHT_THEME])
+@pytest.mark.asyncio
+async def test_a_table_s_rows_take_two_backgrounds_in_turn(theme: str) -> None:
+    view = _RoomsMainView()
+    app = _app_of(view)
+
+    async with app.run_test(size=(40, 12)) as pilot:
+        app.theme = theme
+        await pilot.pause()
+        table = app.screen.query_one(ComposeTable)
+        backgrounds = {
+            next(segment.style.bgcolor for segment in strip if segment.style is not None)
+            for strip in table.render_lines(Region(0, 1, table.size.width, 2))
+        }
+        assert len(backgrounds) == 2
+
+
+@pytest.mark.asyncio
+async def test_an_info_frame_takes_the_palette_s_info_color_else_the_theme_s_primary_one() -> None:
+    view = TonedFramesMainView(toned=ToneColumn(frame=Frame(title="State", tone=Tone.INFO)))
+    app = _app_of(view)
+    apply_theme(app, Theme(dark=Palette(info="#7dd3fc")))
+
+    async with app.run_test(size=(80, 24)) as pilot:
+        frame = _widget(view.toned)
+        assert _near(frame.styles.border_top[1], "#7dd3fc")
+
+        app.theme = "nord"  # Textual's own themes have no info color
+        await pilot.pause()
+        assert frame.styles.border_top[1] == Color.parse(app.current_theme.primary)
+
+
+@pytest.mark.asyncio
+async def test_the_theme_menu_shows_its_scheme_and_follows_the_theme_the_user_picks() -> None:
     view = ThemeMenuMainView()
     menu = view.theme_menu
     app = _app_of(view)
-    if theme is not None:
-        apply_theme(app, theme)
+    light, dark = LIGHT_THEME, DARK_THEME
     published: list[str] = []
 
     def record(shown: TextualTheme) -> None:
@@ -93,7 +222,7 @@ async def test_the_theme_menu_shows_its_scheme_and_follows_the_theme_the_user_pi
         app.theme = light  # as the user picks it in the command palette
         await _wait_until(pilot, lambda: menu.scheme is ColorScheme.LIGHT)
         assert (menu.light.is_checked, menu.system.is_checked) == (True, False)
-        app.theme = "textual-dark" if theme is not None else "nord"  # another dark theme
+        app.theme = "nord"  # another dark theme
         await _wait_until(pilot, lambda: menu.scheme is ColorScheme.DARK)
         assert app.theme != dark  # the user's own, which the menu leaves
 
@@ -155,7 +284,7 @@ _THEMED_APP = textwrap.dedent(
             app.mounted_callbacks.append(report)
 
 
-    theme = Theme(dark=Palette(base_200="#111827"))
+    theme = Theme(dark=Palette(base_100="#111827"))
     ThemedApplication(build_main_view=MainView, theme=theme).run()
     """
 )

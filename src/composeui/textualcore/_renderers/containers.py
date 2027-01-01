@@ -74,6 +74,7 @@ def _scroll_to_least_heights(container: Widget | None, filled: Sequence[FilledVi
     assert container is not None  # it fills once rendered
     if any(minimum_height is not None for _, minimum_height in filled):
         container.styles.overflow_y = "auto"
+        container.styles.scrollbar_size_vertical = 1  # as the other scroll bars
 
 
 class TextualPageRenderer(TextualWidgetRenderer[PageView, Vertical]):

@@ -30,6 +30,7 @@ from composeui.textualcore.widgets.composefilepathinput import (
     folder_picker,
     save_picker,
 )
+from composeui.textualcore.widgets.composeinput import FramedInput
 from composeui.textualcore.widgets.composetree import MARKS
 
 if TYPE_CHECKING:
@@ -76,7 +77,7 @@ class ComposeOptionPicker(ModalScreen[Optional[str]]):
         max-width: 90%;
         height: auto;
         max-height: 80%;
-        border: thick $primary 80%;
+        border: round $frame;
     }
     """
 
@@ -117,7 +118,7 @@ class ComposeRowEditor(ModalScreen[Optional[dict[int, str]]]):
         max-width: 90%;
         height: auto;
         padding: 1 2;
-        border: thick $primary 80%;
+        border: round $frame;
         background: $surface;
     }
     """
@@ -127,7 +128,7 @@ class ComposeRowEditor(ModalScreen[Optional[dict[int, str]]]):
     def __init__(self, cells: dict[int, tuple[str, str]], focused: int) -> None:
         """`cells` maps each editable column to its header and text."""
         super().__init__()
-        self.inputs = {column: Input(text) for column, (_header, text) in cells.items()}
+        self.inputs = {column: FramedInput(text) for column, (_header, text) in cells.items()}
         self._headers = {column: header for column, (header, _text) in cells.items()}
         self._focused = focused
 
@@ -203,6 +204,10 @@ class ComposeTable(DataTable[Text]):
     # a link cell as `ComposeLink` shows a link: the theme's own color, underlined
     COMPONENT_CLASSES: ClassVar[set[str]] = {*DataTable.COMPONENT_CLASSES, "compose-table--link"}
     DEFAULT_CSS: ClassVar[str] = """
+    /* Textual darkens the surface for its stripes: a black one shows none */
+    ComposeTable > .datatable--even-row, ComposeTable:dark > .datatable--even-row {
+        background: $foreground 6%;
+    }
     ComposeTable > .compose-table--link {
         color: $text-primary;
         text-style: underline;

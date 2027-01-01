@@ -61,15 +61,19 @@ Each backend shows what it can of the theme:
   checkboxes are smaller than on the web, and their corners are smaller in proportion. The
   menus and the windows keep square corners. The theme then gives Qt a stylesheet for the whole
   app, and Qt takes about twice as long to make each widget.
-- **Textual** takes the colors of each palette as two themes of its own, `app-dark` and
-  `app-light`. The app starts in `app-dark`, and the user picks the other one in the command
-  palette (Ctrl+P). Textual picks each text's color itself, so it reads no `*_content` color,
-  and no `neutral` or `info`. A terminal has no font or corners to change.
+- **Textual** takes the colors of each palette as two themes of its own, `app-dark` and `app-light`.
+  The app starts in `app-dark`, and the user picks `app-light`, or one of Textual's own themes, in
+  the command palette (Ctrl+P). The page and its boxes are on `base_100`, and thin frames in a faint
+  `base_content` set the fields, the buttons and the dialogs apart. `base_300` is behind the headers
+  of the tables and the `NEUTRAL` frames. The main button has a frame of `primary`, and a danger
+  button one of `error`. Textual picks the color of a text on a colored background itself: it reads
+  no `*_content` color but `base_content`. It has one surface and no neutral color, so it reads no
+  `base_200` or `neutral`. A terminal has no font or corners to change.
 - **The web** takes all of the theme, the corners and borders too. See
   [Change the look of the web app](#change-the-look-of-the-web-app).
 
-Without a theme, Qt keeps its native style and colors, and Textual its own themes. The API
-reference of [`Theme`](../api/theme.md) describes each field.
+Without a theme, Qt keeps its native style and colors, and Textual and the web take ComposeUI's
+colors. The API reference of [`Theme`](../api/theme.md) describes each field.
 
 ## Let the user pick light or dark
 
@@ -102,9 +106,8 @@ Each backend shows the choice in its own way:
   on every platform. Without one, Qt's own widgets take it where the platform lets the app
   choose, as on Windows and macOS, but not on every Linux desktop.
 - **Textual** has no menu bar: the user picks a theme in the command palette (Ctrl+P), and
-  `scheme` follows it. A `scheme` set by the app shows `app-light` or `app-dark`, or Textual's
-  `textual-light` or `textual-dark` without a `Theme`. A terminal tells no scheme of its own:
-  System shows the dark theme, which Textual starts in.
+  `scheme` follows it. A `scheme` set by the app shows `app-light` or `app-dark`. A terminal tells
+  no scheme of its own: System shows the dark theme, which the app starts in.
 - **The web** shows nothing for it: the header always has a Theme menu, and the browser keeps
   the user's choice. A `scheme` set by the app changes nothing there.
 

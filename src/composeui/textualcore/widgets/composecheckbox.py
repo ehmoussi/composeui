@@ -15,10 +15,18 @@ class ComposeCheckBox(Checkbox):
 
     # a form row's field while the row is invalid (see `ROW_INVALID_CLASS`)
     DEFAULT_CSS = """
+    /* as tall as a field's frame, which shows only around an invalid one */
+    ComposeCheckBox {
+        &, &:focus {
+            border: blank;
+            background: transparent;
+            background-tint: transparent;
+        }
+    }
     ComposeCheckBox.-row-invalid {
-        border: tall $error 60%;
+        border: round $error 60%;
         &:focus {
-            border: tall $error;
+            border: round $error;
         }
     }
     """

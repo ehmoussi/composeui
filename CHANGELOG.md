@@ -166,6 +166,13 @@ here.
   the widgets inside it. The view's callbacks run for the user's changes only, as on Qt. A widget
   that changed a part of itself as it heard its own message must do so in the renderer's handler, or
   in a `watch_` method.
+- On Textual, an app shows ComposeUI's colors, black and white as on the web, in place of Textual's
+  blue and orange. Thin frames replace the gray blocks of the fields, the buttons and the expanders,
+  and a collapsed expander of a list takes three lines, not two. Without a `Theme` too, the app
+  starts in `app-dark`, and the command palette adds `app-light` to Textual's own themes. With a
+  `Theme`, the page is now `base_100`, as on the web, not `base_200`, which Textual no longer reads.
+  A frame of the `INFO` tone takes the theme's `info` color, not `primary`. See
+  [Give the app its own colors](https://ehmoussi.github.io/composeui/user-guide/apps-look.html#give-the-app-its-own-colors).
 - A view takes a long list of numbers or texts about 10 times faster, also as a study opens.
 - A study with a large table opens about a third faster, and one with a long list of numbers three
   times faster.
@@ -263,6 +270,8 @@ here.
 
 - File's Open tells the user of a file that it can't read, such as one without the permission,
   instead of raising an error.
+- On Textual in a dark theme, the label of a chart's reference line no longer shows on a
+  white block, where a line without a color had a white label.
 - A study saves a view that a class makes itself, in a field with `init=False`. Before, Save left it
   out, and Open kept the values of the study before.
 - A study saves NumPy's numbers, such as the `int64` that `argmax` gives, NumPy's arrays of numbers
