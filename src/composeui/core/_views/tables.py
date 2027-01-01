@@ -1062,15 +1062,23 @@ def _filter_chip(texts: Mapping[str, str], header: str, typed: str, *, takes_pat
     return chip.format(header=header, filter=text)
 
 
+#: the fields that say how a table sorts, which its headers' arrow shows
+_ORDER_FIELDS = ("sort_column", "sort_descending")
+
+
 def _store(view: View, attribute: attrs.Attribute[Any], value: Any) -> None:
-    """Set `view`'s attribute, then notify its renderer: it shows the view as it now is."""
+    """Set `view`'s attribute, then notify its renderer: it shows the view as it now is.
+
+    While the renderer takes the user's change, its widget already shows that field. The order
+    is the exception: a callback can sort the table as it answers a search.
+    """
     old = getattr(view, attribute.name)
     set_value(view, attribute.name, value)
     renderer = view.renderer
     if (
         old != value
         and isinstance(renderer, (Renderer, RendererContainer))
-        and not renderer.is_updating_state()
+        and (attribute.name in _ORDER_FIELDS or not renderer.is_updating_state())
     ):
         renderer.refresh_attribute(attribute.name, value)
 

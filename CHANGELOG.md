@@ -514,8 +514,8 @@ here.
   then "5" typed during a slow callback wrote the "5" in the field that the user left. A
   paste and a click now wait for the key before them too. A key typed after one that opens a dialog
   goes to the dialog, except for the file pickers, such as Open's.
-- On Textual, a `TableView` that a `selection_changed` callback sorts, as a search hides the row
-  selected, shows the order's arrow in its header.
+- A table that a `selection_changed` callback sorts, as a search hides the row selected, shows the
+  order's arrow in its header. Before, the rows were sorted without it.
 
 ## [0.7.0] - 2026-12-27
 

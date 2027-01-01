@@ -851,6 +851,25 @@ async def test_clicks_on_a_header_sort_the_rows_by_it_then_back(driver: Driver, 
 
 
 @pytest.mark.asyncio
+@_KINDS
+async def test_a_sort_that_answers_a_search_shows_its_order(driver: Driver, kind: str) -> None:
+    rooms = _Rooms(kind)
+    table, small, large = rooms.table, rooms.main_view.small, rooms.main_view.large
+
+    def sort() -> None:
+        if kind == "small":
+            small.sort_by(2)
+        else:
+            large.sort_by(large.column_names[2])
+
+    rooms.select(small.records[0].name)
+    table.selection_changed.connect(sort)
+    async with driver.open(rooms.main_view):
+        await driver.search_rows(table, "no such room")
+        assert driver.shown_order(table) == (2, False)
+
+
+@pytest.mark.asyncio
 async def test_a_click_on_the_header_of_a_column_that_cannot_sort_sorts_nothing(
     driver: Driver,
 ) -> None:
