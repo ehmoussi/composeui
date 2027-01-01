@@ -16,6 +16,7 @@ from composeui.core.view import (
     DateRangeInputView,
     FilePathInputView,
     FloatInputView,
+    FloatRangeSliderView,
     FormDateInputView,
     FormDateRangeInputView,
     FormFloatInputView,
@@ -28,6 +29,7 @@ from composeui.core.view import (
     ParsedInputView,
     PasswordInputView,
     RadioGroupView,
+    RangeSliderView,
     SliderView,
     TableView,
     TextAreaView,
@@ -140,6 +142,13 @@ class _Month(DateInputView):
     value: Optional[datetime.date] = attrs.field(default=_JUNE, converter=_first_of_month)
 
 
+@define_view
+class _Months(DateRangeInputView):
+    value: tuple[Optional[datetime.date], Optional[datetime.date]] = attrs.field(
+        default=(_JUNE, None), converter=lambda days: (_first_of_month(days[0]), days[1])
+    )
+
+
 def _not_the_first(
     _view: object,
     _attribute: object,
@@ -181,6 +190,7 @@ class _CheckedMainView(MainView):
     fins: _Fins = child(_Fins)
     day: _Day = child(_Day, date_format="yyyy-MM-dd")
     month: _Month = child(_Month, date_format="yyyy-MM-dd")
+    months: _Months = child(_Months, date_format="yyyy-MM-dd")
     pairs: _Pairs = child(_Pairs)
     trip: _Trip = child(_Trip, date_format="yyyy-MM-dd")
 
@@ -587,6 +597,20 @@ class _CutLevel(SliderView):
 
 
 @define_view
+class _CutHours(RangeSliderView):
+    value: tuple[int, int] = attrs.field(
+        default=(8, 18), converter=lambda hours: (hours[0], min(hours[1], 20))
+    )
+
+
+@define_view
+class _CutShares(FloatRangeSliderView):
+    value: tuple[float, float] = attrs.field(
+        default=(0.2, 0.4), converter=lambda shares: (shares[0], min(shares[1], 0.5))
+    )
+
+
+@define_view
 class _SafeBox(CheckBoxView):
     is_checked: bool = attrs.field(default=False, converter=lambda _value: False)
 
@@ -635,6 +659,8 @@ class _PickedMainView(MainView):
     box: _Box = child(_Box, text="Closed")
     level: _Level = child(_Level, minimum=0, maximum=100)
     cut: _CutLevel = child(_CutLevel, minimum=0, maximum=100)
+    hours: _CutHours = child(_CutHours, maximum=23)
+    shares: _CutShares = child(_CutShares, maximum=1.0)
     nodes: _Nodes = child(
         _Nodes,
         nodes=[TreeNode("A"), TreeNode("B", (TreeNode("C"),))],
@@ -704,6 +730,7 @@ async def test_a_value_that_the_app_s_converter_changes_shows_and_is_reported_as
     typed.code.text_changed.connect(texts.append)
     typed.code.text_edited.connect(texts.append)
     typed.month.value_changed.connect(days.append)
+    typed.months.value_changed.connect(days.append)
 
     async with driver.open(view):
         for _ in range(2):  # past the limit again: the same value
@@ -732,6 +759,9 @@ async def test_a_value_that_the_app_s_converter_changes_shows_and_is_reported_as
         await driver.type(typed.month, "2026-06-02")
         await driver.leave(typed.month)
         assert (driver.shown_text(typed.month), days) == ("2026-06-01", [])
+        await driver.type(typed.months, "2026-06-02")
+        await driver.leave(typed.months)
+        assert (driver.shown_text(typed.months), days) == ("2026-06-01", [])
 
         for number, converted in ((7, 14), (8, 16)):  # once: not 28
             await driver.type(typed.pairs, str(number))
@@ -740,3 +770,21 @@ async def test_a_value_that_the_app_s_converter_changes_shows_and_is_reported_as
             await driver.leave(typed.pairs)
             assert typed.pairs.value == converted
             assert driver.shown_text(typed.pairs) == str(converted)
+
+
+@pytest.mark.asyncio
+async def test_a_range_slider_shows_and_reports_the_range_that_the_app_s_converter_gives(
+    driver: Driver,
+) -> None:
+    view = _PickedMainView()
+    ends: list[tuple[float, float]] = []
+    view.hours.value_changed.connect(ends.append)
+    view.shares.value_changed.connect(ends.append)
+
+    async with driver.open(view):
+        for _ in range(2):  # past the limit again: the same range
+            await driver.slide(view.hours, "end")
+            await driver.slide(view.shares, "end")
+            assert driver.slider_text(view.hours) == "8 \u2013 20"
+            assert driver.slider_text(view.shares) == "0.2 \u2013 0.5"
+            assert ends == [view.hours.value, view.shares.value] == [(8, 20), (0.2, 0.5)]
