@@ -1389,6 +1389,19 @@ def test_a_sortable_header_posts_its_sort_swapping_only_the_headers_and_the_body
     assert _element(page, f"{table_id}-bar").attributes["role"] == "search"
 
 
+def test_a_sort_that_answers_a_search_swaps_the_headers_too(sorted_rooms: _SortedRooms) -> None:
+    table = sorted_rooms.view.rooms
+    table.selected_rows = [0]
+    table.selection_changed.connect(lambda: table.sort_by(2))
+    sorted_rooms.client.get("/")  # the page shows the selection
+
+    body = sorted_rooms.post("search", search="ROOM")  # hides the row selected
+
+    head = _swapped(body, f"{sorted_rooms.table_id}-head")
+    states = [attributes.get("aria-sort") for tag, attributes in head.descendants if tag == "th"]
+    assert states == ["none", "none", "ascending", "none"]
+
+
 def test_the_search_swaps_the_body_and_the_count_never_its_field(
     sorted_rooms: _SortedRooms,
 ) -> None:
