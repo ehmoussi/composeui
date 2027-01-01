@@ -133,6 +133,13 @@ The `make` targets set what each kind of test needs.
   runs its tests in a window and measures them, on a display: on Linux, X or Wayland, or Xvfb,
   with Mesa's software OpenGL. CI's `mesh` job runs it on Linux, Windows and macOS, for a
   change of the mesh view, its tests or its dependencies, and for each push to `main`.
+  To keep its windows off your screen on Linux, run it in Xvfb. `QT_QPA_PLATFORM=xcb`
+  makes Qt use Xvfb. Without it, Qt opens them on a Wayland desktop, WSL's included:
+
+  ```bash
+  QT_QPA_PLATFORM=xcb xvfb-run -a make mesh-test
+  ```
+
 - `make slow-test` runs the tests as a slow runner does, three times: with the test's own
   steps late, with every thread late, and with every Textual timer late (`--slow-runner`,
   `tests/slow_runner.py`). A test that waits by chance fails there each time, on any machine.

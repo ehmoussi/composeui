@@ -26,6 +26,7 @@ from qtpy.QtGui import (
     QWheelEvent,
 )
 from qtpy.QtOpenGLWidgets import QOpenGLWidget
+from qtpy.QtTest import QTest
 from qtpy.QtWidgets import QApplication, QFileDialog, QToolButton, QVBoxLayout, QWidget
 from typing_extensions import override
 
@@ -966,18 +967,34 @@ def test_no_text_comes_on_a_mesh_that_its_click_disabled_or_hid(qtbot: QtBot, fi
         assert label.isHidden()
 
 
+#: what the desktop's own pointer sends to a window
+_POINTER_EVENTS = {
+    QEvent.Type.Enter,
+    QEvent.Type.Leave,
+    QEvent.Type.MouseMove,
+    QEvent.Type.MouseButtonPress,
+    QEvent.Type.MouseButtonRelease,
+    QEvent.Type.MouseButtonDblClick,
+    QEvent.Type.Wheel,
+}
+
+
 class _NoDesktopPointer(QObject):
-    """Keep from a widget that the desktop's own pointer isn't on it, which Qt can say anytime."""
+    """Keep the desktop's own pointer from a window: someone can move it during a test.
+
+    The pointer of a test reaches its widget without the window, but for `qtbot.mouseMove` with
+    no button held, which moves the desktop's: use `_hover`.
+    """
 
     @override
     def eventFilter(self, watched: QObject | None, event: QEvent | None) -> bool:
-        return event is not None and event.type() == QEvent.Type.Leave
+        return event is not None and event.type() in _POINTER_EVENTS
 
 
 def _hovered_mesh(qtbot: QtBot, mesh: MeshView) -> tuple[_MeshMainView, Any]:
     """Show `mesh` for a test that moves the pointer on it, alone to do so."""
     view, widget = _shown_mesh(qtbot, mesh)
-    widget.canvas.installEventFilter(_NoDesktopPointer(widget))
+    widget.windowHandle().installEventFilter(_NoDesktopPointer(widget))
     return view, widget
 
 
@@ -996,6 +1013,18 @@ def test_a_text_names_the_cell_the_point_and_the_exact_value_where_the_mouse_res
     case = TEXT_CASES[name]
     _view, widget = _hovered_mesh(qtbot, case.pick().view())
     _hover(widget.canvas, _place_of(case.pick(), widget))
+    assert _rest_text(qtbot, widget) == case.text
+
+
+@pytest.mark.usefixtures("vtk_shown")
+def test_a_move_of_the_pointer_of_the_desktop_takes_no_text_from_a_test(qtbot: QtBot) -> None:
+    case = TEXT_CASES["points"]
+    _view, widget = _hovered_mesh(qtbot, case.pick().view())
+    canvas = widget.canvas
+    _hover(canvas, _place_of(case.pick(), widget))
+    # beside the mesh, through the window, as the desktop does
+    beside = canvas.mapTo(widget, QPoint(3, canvas.height() - 3))
+    QTest.mouseMove(widget.windowHandle(), beside)
     assert _rest_text(qtbot, widget) == case.text
 
 
