@@ -204,7 +204,7 @@ class TextualTables(TextualBase):
         return str(bar.value.tooltip) if bar.is_editing() else ""
 
     def filter_chips(self, view: View) -> list[str]:
-        return [_chip_text(chip) for chip in _bar(view).chips.query(ComposeFilterChip)]
+        return [_chip_text(chip) for chip in _chips(_bar(view))]
 
     async def open_filter(self, view: View, chip: str) -> tuple[str, bool]:
         bar = _bar(view)
@@ -306,8 +306,13 @@ def _bar(view: View) -> ComposeFilterBar:
     return bar
 
 
+def _chips(bar: ComposeFilterBar) -> list[ComposeFilterChip]:
+    """Get the chips that show: one removed no longer does, but it can take time to go."""
+    return [chip for chip in bar.chips.query(ComposeFilterChip) if chip.display]
+
+
 def _chip(bar: ComposeFilterBar, text: str) -> ComposeFilterChip:
-    (chip,) = [chip for chip in bar.chips.query(ComposeFilterChip) if _chip_text(chip) == text]
+    (chip,) = [chip for chip in _chips(bar) if _chip_text(chip) == text]
     return chip
 
 
