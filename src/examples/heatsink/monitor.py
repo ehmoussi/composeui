@@ -1,6 +1,10 @@
 # /// script
 # requires-python = ">=3.9"
-# dependencies = ["attrs", "composeui[tui]>=0.7", "numpy>=1.22", "typing-extensions>=4.12"]
+# dependencies = ["composeui[tui]>=0.7", "numpy>=1.22", "typing-extensions>=4.12"]
+#
+# [tool.uv.sources.composeui]
+# git = "https://github.com/ehmoussi/composeui.git"
+# branch = "main"
 # ///
 """Run a solver, an existing program, and follow how it converges.
 
@@ -21,7 +25,6 @@ import time
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-import attrs
 from typing_extensions import override
 
 import composeui as cui
@@ -117,9 +120,7 @@ class Progress(cui.HorizontalView):
         x=cui.Axis("Iteration"),
         y=cui.Axis("Residual", scale=cui.Scale.LOG),
     )
-    output: cui.ConsoleView = attrs.field(
-        default=cui.child(cui.ConsoleView), metadata={cui.FILL: True}
-    )
+    output: cui.ConsoleView = cui.field(cui.ConsoleView, fill=True)
 
 
 @cui.define_view
@@ -131,7 +132,7 @@ class SolverMonitor(cui.MainView):
     case: CaseRow = cui.child(CaseRow)
     buttons: Buttons = cui.child(Buttons)
     status: cui.LabelView = cui.child(cui.LabelView)
-    progress: Progress = attrs.field(default=cui.child(Progress), metadata={cui.FILL: True})
+    progress: Progress = cui.field(Progress, fill=True)
 
     @override
     def __attrs_post_init__(self) -> None:

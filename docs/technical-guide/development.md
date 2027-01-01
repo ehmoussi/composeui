@@ -481,9 +481,9 @@ files, and delete `js/vendor/`.
   When every backend needs it, add it to `core/backend.py`. Else write it in the backend. When the
   core must hold it, add it to the list, and say why in the review.
 - The docs and new example apps declare a child view with `child(PipeForm)`, or
-  `attrs.field(default=child(PipeForm), metadata=...)`, never with `Factory` or `factory=`, so
-  that a reader learns one way. Keep `Factory` for a field that is not a view, such as a signal or
-  a list. `tests/test_docs.py` checks the docs.
+  `field(PipeForm, stretch=3)` to give it `fill`, `stretch` or `omit`, never with `Factory` or
+  `factory=`, so that a reader learns one way. Keep `Factory` for a field that is not a view, such
+  as a signal or a list. `tests/test_docs.py` checks the docs.
 - Match the comment density of the code around: brief docstrings, and comments that explain
   why.
 

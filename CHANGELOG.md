@@ -29,6 +29,11 @@ here.
   `BREADCRUMB` and `NONE` on the router inside the page choose another display.
   `Router.current_path` gives the whole route shown. See
   [Pages inside a page](https://ehmoussi.github.io/composeui/widgets/organizing-the-window.html#pages-inside-a-page).
+- `field` declares a child view with its place in its parent and in a study:
+  `log: cui.ConsoleView = cui.field(cui.ConsoleView, fill=True)`. Its options `fill`, `stretch` and
+  `omit` work together, and replace `attrs.field` with the metadata `FILL`, `STRETCH` and `OMIT`,
+  which still works. After `from composeui import *`, it hides the `field` of `attrs`. See
+  [Child views](https://ehmoussi.github.io/composeui/user-guide/building-views.html#child-views).
 - `address_views` of a `MainView` or a `PageView` names the views whose state the page's address
   holds on the web, such as filters, tabs, and a table's sort: a copy of the address opens the same
   view. On every backend, a `LinkView` whose `query` has their keys sets them. See

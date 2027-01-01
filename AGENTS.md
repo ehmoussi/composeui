@@ -172,8 +172,8 @@ check that holds each.
   names can change in any release. `composeui/__init__.py` gives the names of the modules that apps
   use, for `import composeui as cui`: a new such module goes there too (`tests/test_package.py`).
 - The docs and new example apps declare a child view with `child(PipeForm)`, or
-  `attrs.field(default=child(PipeForm), metadata=...)`, never with `Factory` or `factory=`. Keep
-  `Factory` for a field that is not a view, such as a signal or a list.
+  `field(PipeForm, stretch=3)` to give it `fill`, `stretch` or `omit`, never with `Factory` or
+  `factory=`. Keep `Factory` for a field that is not a view, such as a signal or a list.
 - Match the existing comment density: brief docstrings, comments explain *why*.
 
 ## Plan before you change the code

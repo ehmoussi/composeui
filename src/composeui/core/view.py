@@ -41,6 +41,7 @@ from composeui.core._views.base import (
     View,
     child,
     define_view,
+    field,
     notify_renderer,
 )
 from composeui.core._views.charts import (
@@ -539,6 +540,7 @@ __all__ = [
     "as_pattern",
     "child",
     "define_view",
+    "field",
     "find_in_lines",
     "format_date",
     "grid_cell",

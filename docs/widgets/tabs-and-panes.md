@@ -66,12 +66,10 @@ Results tab, and the points that they plot, as a table, on the Points tab.
 
 A `SplitterView` lays out its view fields side by side, as panes. The user drags the border
 between two panes to resize them, for example a study tree beside its result. Each pane
-starts with its share of the width. The `STRETCH` metadata of its field sets the share, as in
+starts with its share of the width. The `stretch` of its field sets the share, as in
 a `HorizontalView`:
 
 ```python
-import attrs
-
 import composeui as cui
 
 
@@ -82,9 +80,8 @@ class StudySplitter(cui.SplitterView):
         nodes=[cui.TreeNode("Study 1", [cui.TreeNode("Monte Carlo"), cui.TreeNode("Sobol")])],
         expanded=[("Study 1",)],
     )
-    result: cui.TableView = attrs.field(
-        default=cui.child(cui.TableView, headers=["Input", "Index"], rows=[["Radius", "0.82"]]),
-        metadata={cui.STRETCH: 3},
+    result: cui.TableView = cui.field(
+        cui.child(cui.TableView, headers=["Input", "Index"], rows=[["Radius", "0.82"]]), stretch=3
     )
 
 
@@ -123,8 +120,6 @@ A subclass that sets `orientation` to `Orientation.VERTICAL` lays out its panes 
 the other instead. The panes then share its height, for example a chart above its table:
 
 ```python
-import attrs
-
 import composeui as cui
 
 
@@ -132,8 +127,8 @@ import composeui as cui
 class ResultSplitter(cui.SplitterView):
     orientation = cui.Orientation.VERTICAL
 
-    chart: cui.ChartView = attrs.field(
-        default=cui.child(
+    chart: cui.ChartView = cui.field(
+        cui.child(
             cui.ChartView,
             title="Pressure Drop",
             x=cui.Axis("Flow rate", unit="L/s"),
@@ -144,7 +139,7 @@ class ResultSplitter(cui.SplitterView):
                 cui.Series.scatter("Measured", [1, 2, 3, 4], [4.2, 8.9, 14.8, 23.6]),
             ],
         ),
-        metadata={cui.STRETCH: 2},
+        stretch=2,
     )
     measurements: cui.TableView = cui.child(
         cui.TableView,

@@ -1,6 +1,10 @@
 # /// script
 # requires-python = ">=3.9"
 # dependencies = ["attrs", "composeui[web]>=0.7", "typing-extensions>=4.12"]
+#
+# [tool.uv.sources.composeui]
+# git = "https://github.com/ehmoussi/composeui.git"
+# branch = "main"
 # ///
 """Keep a catalogue of pipes in a SQLite database: add, filter, edit, and remove them.
 
@@ -429,8 +433,8 @@ class PipeBrowser(cui.SplitterView):
     The user drags the border between them to widen the tree.
     """
 
-    tree: PipeTree = attrs.field(default=cui.child(PipeTree), metadata={cui.STRETCH: 1})
-    pipes: PipeList = attrs.field(default=cui.child(PipeList), metadata={cui.STRETCH: 3})
+    tree: PipeTree = cui.field(PipeTree, stretch=1)
+    pipes: PipeList = cui.field(PipeList, stretch=3)
 
     @override
     def __attrs_post_init__(self) -> None:

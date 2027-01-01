@@ -235,9 +235,9 @@ def _time_text(time: datetime) -> str:
 
 @cui.define_view
 class SequenceBrowser(cui.SplitterView):
-    regions: cui.TreeView = attrs.field(default=cui.child(cui.TreeView), metadata={cui.STRETCH: 1})
-    table: SequenceTable = attrs.field(
-        default=cui.child(
+    regions: cui.TreeView = cui.field(cui.TreeView, stretch=1)
+    table: SequenceTable = cui.field(
+        cui.child(
             SequenceTable,
             columns=[
                 cui.Column("time", cui.T("Time (UTC)"), sortable=True, text=_time_text),
@@ -247,7 +247,7 @@ class SequenceBrowser(cui.SplitterView):
                 cui.Column("status", cui.T("Status"), filterable=True),
             ],
         ),
-        metadata={cui.STRETCH: 3},
+        stretch=3,
     )
 
 
@@ -335,14 +335,10 @@ class EarthquakesApplication(cui.DashboardView):
 
     language_menu: cui.LanguageMenu = cui.child(cui.LanguageMenu)
     filters: dashboard.Filters = cui.child(dashboard.Filters, title=cui.T("Filters"))
-    status: cui.LabelView = attrs.field(default=cui.child(cui.LabelView), metadata={cui.OMIT: True})
-    pages: Pages = attrs.field(default=cui.child(Pages), metadata={cui.OMIT: True})
-    annotation: AnnotationDialog = attrs.field(
-        default=cui.child(AnnotationDialog), metadata={cui.OMIT: True}
-    )
-    confirmation: DeleteDialog = attrs.field(
-        default=cui.child(DeleteDialog), metadata={cui.OMIT: True}
-    )
+    status: cui.LabelView = cui.field(cui.LabelView, omit=True)
+    pages: Pages = cui.field(Pages, omit=True)
+    annotation: AnnotationDialog = cui.field(AnnotationDialog, omit=True)
+    confirmation: DeleteDialog = cui.field(DeleteDialog, omit=True)
     # the app's data, which no widget shows by itself: setting it runs the methods that read it
     annotations: dict[str, Annotation] = attrs.field(
         factory=dict, init=False, metadata={cui.OMIT: True}
