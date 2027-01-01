@@ -285,6 +285,31 @@ def test_a_text_editor_colors_its_syntax_on_every_line_that_an_edit_reaches(
     assert colors(0) == [(0, len(longer), HIGHLIGHT_COLORS["number"][1])]  # the dark theme's
 
 
+@pytest.mark.parametrize("signal", ["text_edited", "text_changed"])
+def test_a_callback_can_replace_the_text_of_an_editor_that_colors_a_new_line(
+    qtbot: QtBot, signal: str
+) -> None:
+    view = DeckMainView()
+    view.deck.text, view.deck.language = "x = 1", "python"
+    texts: list[str] = []
+
+    def replace(text: str) -> None:
+        texts.append(text)
+        view.deck.text = text.upper()
+
+    getattr(view.deck, signal).connect(replace)
+    editor = _shown_editor(qtbot, view).text
+    editor.moveCursor(editor.textCursor().MoveOperation.End)
+
+    qtbot.keyClick(editor, Qt.Key.Key_Return)
+    assert (editor.toPlainText(), view.deck.text, texts) == ("X = 1\n", "X = 1\n", ["x = 1\n"])
+
+    editor.insertPlainText("# a\n# b\n")  # as a paste
+    assert editor.toPlainText() == view.deck.text
+    assert sorted(view.deck.text.split()) == ["#", "#", "1", "=", "A", "B", "X"]
+    assert len(texts) == 2
+
+
 def test_a_text_editor_s_search_follows_the_user_s_edits_and_the_app_s_text(
     qtbot: QtBot,
 ) -> None:
