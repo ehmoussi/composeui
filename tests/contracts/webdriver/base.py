@@ -13,40 +13,34 @@ import attrs
 from typing_extensions import override
 
 from composeui.core._views.navigation import address_of
-from composeui.core.registry import RendererType
 from composeui.core.renderer import RendererContainer
-from composeui.core.view import Router
-from composeui.webcore.webapplication import WebApplication
+from composeui.core.view import MainView, Router, View
+from composeui.testing.web import WebTools
 from tests.contracts.driver import check_worked, skip_unless_shown
-from tests.webcore.support import _Browser, _element, _widget_id
+from tests.webcore.support import _element, _widget_id
 
 if TYPE_CHECKING:
     from collections.abc import AsyncGenerator, Callable, Mapping
+    from contextlib import AbstractAsyncContextManager
 
-    from starlette.testclient import TestClient
-
-    from composeui.core.view import MainView, View
+    import pytest
 
 
-class WebBase:
-    backend = RendererType.WEB
-
-    def __init__(self) -> None:
-        self._client: Optional[TestClient] = None
-        self._main_view: Optional[MainView] = None
+class WebBase(WebTools):
+    def __init__(self, request: pytest.FixtureRequest) -> None:
+        super().__init__(request)
         #: what it posted, until the page is read again, which shows the values instead
         self._typed: Optional[dict[str, str]] = None
 
-    @asynccontextmanager
-    async def open(self, main_view: MainView) -> AsyncGenerator[None, None]:
-        skip_unless_shown(main_view, self.backend)
-        app = WebApplication(build_main_view=lambda: main_view)
-        with _Browser(app.create_starlette_app()) as client:
-            client.get("/")  # starts the session, which renders the view
-            self._client = client
-            self._main_view = main_view
-            yield
+    @override
+    def open(
+        self, view: View, *, build: Callable[[], View] | None = None
+    ) -> AbstractAsyncContextManager[None]:
+        assert isinstance(view, MainView)
+        skip_unless_shown(view, self.backend)
+        return super().open(view, build=build)
 
+    @override
     @asynccontextmanager
     async def by_code(self) -> AsyncGenerator[None, None]:
         yield  # a post is handled before its response: nothing waits

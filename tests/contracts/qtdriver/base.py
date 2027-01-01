@@ -3,63 +3,33 @@
 from __future__ import annotations
 
 import re
-from contextlib import asynccontextmanager
-from typing import TYPE_CHECKING, Literal, Optional, TypeVar
+from typing import TYPE_CHECKING, Literal, Optional
 
-from qtpy.QtCore import QCoreApplication, QEvent, Qt
-from qtpy.QtWidgets import (
-    QApplication,
-    QLabel,
-    QWidget,
-)
+from qtpy.QtCore import Qt
+from qtpy.QtWidgets import QApplication, QLabel, QWidget
+from typing_extensions import override
 
-from composeui.core.application import _add_reference_to_signals
-from composeui.core.registry import RendererType
 from composeui.core.renderer import RendererContainer
+from composeui.core.view import MainView, View
 from composeui.qtcore.qtrenderer import QtWidgetRenderer
 from composeui.qtcore.widgets.qformlabel import QFormLabel
+from composeui.testing.qt import QtTools
 from tests.contracts.driver import check_worked, skip_unless_shown
 from tests.qtcore.support import _widget as _any_widget
 
 if TYPE_CHECKING:
-    from collections.abc import AsyncGenerator, Callable
-
-    from pytestqt.qtbot import QtBot
-
-    from composeui.core.view import MainView, View
+    from collections.abc import Callable
+    from contextlib import AbstractAsyncContextManager
 
 
-TWidget = TypeVar("TWidget", bound=QWidget)
-
-
-class QtBase:
-    backend = RendererType.QT
-
-    def __init__(self, qtbot: QtBot) -> None:
-        self._qtbot = qtbot
-        self._window: Optional[QWidget] = None
-        self._main_view: Optional[MainView] = None
-
-    @asynccontextmanager
-    async def open(self, main_view: MainView) -> AsyncGenerator[None, None]:
-        skip_unless_shown(main_view, self.backend)
-        _add_reference_to_signals(main_view, None)  # as an app does
-        main_view.render(RendererType.QT)
-        self._main_view = main_view
-        self._window = window = _any_widget(main_view)
-        self._qtbot.addWidget(window)
-        window.show()
-        # active, for a field to take the focus and lose it
-        with self._qtbot.waitActive(window):
-            window.activateWindow()
-        yield
-
-    @asynccontextmanager
-    async def by_code(self) -> AsyncGenerator[None, None]:
-        yield
-        QCoreApplication.processEvents()
-        # what `deleteLater` deletes: the app's own event loop does it too, `processEvents` doesn't
-        QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
+class QtBase(QtTools):
+    @override
+    def open(
+        self, view: View, *, build: Callable[[], View] | None = None
+    ) -> AbstractAsyncContextManager[None]:
+        assert isinstance(view, MainView)
+        skip_unless_shown(view, self.backend)
+        return super().open(view, build=build)
 
     async def wait_until(self, condition: Callable[[], bool]) -> None:
         self._qtbot.waitUntil(condition, timeout=10_000)
@@ -95,22 +65,6 @@ class QtBase:
                 reached.append(shown[focused])
         msg = "Tab never comes back to the first field"
         raise AssertionError(msg)
-
-    def _focus(self, widget: TWidget) -> TWidget:
-        self._activate(widget.window())
-        widget.setFocus()
-        self._qtbot.waitUntil(widget.hasFocus)
-        return widget
-
-    def _activate(self, window: QWidget) -> None:
-        """Make `window` the active one, which gets the keys."""
-        # offscreen, a pop-up's activation can come once it's closed, and leaves it active: take
-        # it now. `waitActive` takes a window whose pop-up is active as active
-        QCoreApplication.processEvents()
-        # a pop-up open gets the keys without being the active window
-        if window not in (QApplication.activeWindow(), QApplication.activePopupWidget()):
-            window.activateWindow()
-            self._qtbot.waitUntil(lambda: QApplication.activeWindow() is window)
 
 
 def _label(view: View) -> QLabel:

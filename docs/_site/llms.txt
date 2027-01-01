@@ -76,7 +76,7 @@
 
 ## Reference
 
-- [API reference](https://ehmoussi.github.io/composeui/api/index.html): built from the docstrings of `composeui.core` (view, signal, application, client, theme, webstyle, webwidget, qtstyle, model, sqlitemodel, dataframesource, dashboard, study, jobs, shared, services, reactivity, reload, autosave, translation, translationcheck, renderer, registry, chartimage, histogram, colorscale, geojson, hexagons) and the backends
+- [API reference](https://ehmoussi.github.io/composeui/api/index.html): built from the docstrings of `composeui.core` (view, signal, application, client, theme, webstyle, webwidget, qtstyle, model, sqlitemodel, dataframesource, dashboard, study, jobs, shared, services, reactivity, reload, autosave, translation, translationcheck, renderer, registry, chartimage, histogram, colorscale, geojson, hexagons), `composeui.testing`, and the backends
 
 ## Contributing
 
@@ -90,6 +90,7 @@
 - [File transfers on the web](https://ehmoussi.github.io/composeui/technical-guide/web-file-transfers.html): uploads, opening and saving studies, download tickets, and streaming
 - [Reloading on a change](https://ehmoussi.github.io/composeui/technical-guide/reloading.html): how `--reload` works on Qt, Textual, and the web
 - [Extend ComposeUI](https://ehmoussi.github.io/composeui/technical-guide/extending.html): how to add a widget or a backend, give a view your own Qt and Textual widgets, put views in a web widget of your own, and add a widget from another package, with its scripts for a web renderer
+- [Test your widget](https://ehmoussi.github.io/composeui/technical-guide/testing-a-widget.html): ready-made tests that run a widget of your own on each backend, and tools to write others
 - [Development](https://ehmoussi.github.io/composeui/technical-guide/development.html): setup, commands, tests, translations, the styles of the web backend, and code style
 - [Documentation site, CI, and releases](https://ehmoussi.github.io/composeui/technical-guide/docs-site-ci-and-releases.html): how the documentation site is built, what the continuous integration checks, and how a release is published
 

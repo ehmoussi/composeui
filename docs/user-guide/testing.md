@@ -294,6 +294,9 @@ The tests of the example apps, such as
 [`tests/test_heatsink_study.py`](../../tests/test_heatsink_study.py), test the views as this page
 does.
 
+For a widget that you wrote yourself, `composeui.testing` has ready-made tests: see
+[Test your widget](../technical-guide/testing-a-widget.md).
+
 ## More about testing
 
 These sections of the page have a page of their own:

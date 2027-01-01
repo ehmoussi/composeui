@@ -84,6 +84,11 @@ This guide explains how ComposeUI works and how to contribute to it. To build an
     - [Add scripts to a web renderer](technical-guide/extending.md#add-scripts-to-a-web-renderer)
   - <a id="add-a-backend" name="add-a-backend"></a>
     [Add a backend](technical-guide/extending.md#add-a-backend)
+- [Test your widget](technical-guide/testing-a-widget.md)
+  - [Install the test tools](technical-guide/testing-a-widget.md#install-the-test-tools)
+  - [Describe your widget](technical-guide/testing-a-widget.md#describe-your-widget)
+  - [What the tests check](technical-guide/testing-a-widget.md#what-the-tests-check)
+  - [Write your own tests](technical-guide/testing-a-widget.md#write-your-own-tests)
 - <a id="development" name="development"></a>
   [Development](technical-guide/development.md)
   - [Setup](technical-guide/development.md#setup)
@@ -116,6 +121,7 @@ technical-guide/web-pages-and-header
 technical-guide/web-file-transfers
 technical-guide/reloading
 technical-guide/extending
+technical-guide/testing-a-widget
 technical-guide/development
 technical-guide/docs-site-ci-and-releases
 ```

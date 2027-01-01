@@ -12,7 +12,7 @@ the example apps, and `docs/technical-guide.md` for the architecture and develop
 - Install everything needed for development:
 
   ```bash
-  uv sync --group dev --all-extras   # extras: pyside6, tui (Textual), web (Starlette), report, mesh, vtk, terminal-images, reload
+  uv sync --group dev --all-extras   # extras: pyside6, tui (Textual), web (Starlette), report, mesh, vtk, terminal-images, reload, testing
   ```
 
   Add `--group textual-dev` for Textual's console (`textual console`). It is not in `dev`:
@@ -75,6 +75,7 @@ src/composeui/
     _renderers/  # its renderers, a module per family (renderers.py maps their keys)
   webcore/       # Web backend (Starlette + htmx + daisyUI); static/app.css is built
     _renderers/  # its renderers, a module per family (renderers.py maps their keys)
+  testing/       # ready-made tests for the widgets of a package (the `testing` extra)
 css/             # source of webcore/static/app.css (`make css`; tools land in css/vendor/)
 js/              # the scripts' type check (`make js-check`; TypeScript lands in js/vendor/)
 specs/           # TLA+ specs, checked by everystate (`make specs`; it lands in specs/vendor/)
@@ -169,8 +170,9 @@ check that holds each.
   stop the whole process.
 - The public API is the `__all__` of each `composeui.core` module except `backend`: the docs and
   examples import nothing else (`tests/test_docs.py`). Add a name that apps use to it. The other
-  names can change in any release. `composeui/__init__.py` gives the names of the modules that apps
-  use, for `import composeui as cui`: a new such module goes there too (`tests/test_package.py`).
+  names, but those of `composeui.testing`, can change in any release. `composeui/__init__.py` gives
+  the names of the modules that apps use, for `import composeui as cui`: a new such module goes
+  there too (`tests/test_package.py`).
 - The docs and new example apps declare a child view with `child(PipeForm)`, or
   `field(PipeForm, stretch=3)` to give it `fill`, `stretch` or `omit`, never with `Factory` or
   `factory=`. Keep `Factory` for a field that is not a view, such as a signal or a list.

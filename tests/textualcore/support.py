@@ -14,9 +14,7 @@ from textual.widget import Widget
 
 from composeui.core.registry import RendererType
 from composeui.core.renderer import Renderer, RendererContainer
-from composeui.core.view import (
-    View,
-)
+from composeui.testing.textual import click_laid_out, widget_of
 from composeui.textualcore._renderers.navigation import TextualMainRenderer
 from composeui.textualcore.textualrenderer import TextualWidgetRenderer
 from composeui.textualcore.widgets import composesearchinput
@@ -31,7 +29,6 @@ if TYPE_CHECKING:
 
     from composeui.core.view import (
         MainView,
-        View,
     )
 
 
@@ -50,29 +47,8 @@ def _names(directory: Path) -> list[str]:
     return sorted(path.name for path in directory.iterdir())
 
 
-def _widget(view: View) -> Widget:
-    assert isinstance(view.renderer, TextualWidgetRenderer)
-    assert isinstance(view.renderer.widget, Widget)
-    return view.renderer.widget
-
-
-async def _click_laid_out(pilot: Pilot[Any], widget: Widget) -> None:
-    """Click `widget` once its screen has laid it out, e.g. on a screen just pushed.
-
-    The pilot aims at the widget's region, empty until then: the click would land on the
-    screen's corner instead, on a slow machine. A button pressed less than 0.2 s ago keeps
-    its `-active` class and ignores the click: a timer removes it, late on a slow machine.
-    """
-    for _ in range(100):
-        if widget.region.area > 0:
-            break
-        await pilot.pause()
-    for _ in range(200):
-        if not widget.has_class("-active"):
-            break
-        await pilot.pause(0.05)
-    assert not widget.has_class("-active")
-    assert await pilot.click(widget)
+_widget = widget_of
+_click_laid_out = click_laid_out
 
 
 async def _wait_until(pilot: Pilot[Any], condition: Callable[[], bool]) -> None:

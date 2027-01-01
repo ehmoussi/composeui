@@ -1005,9 +1005,10 @@ def define_view(
     Use it as ``@define_view``, or as ``@define_view(...)`` with keyword arguments for
     `attrs.define`. The fields are keyword-only. A field's ``converter`` runs each time that the
     field is set, then its validators. A value that a study, New or a reload gives back is not
-    converted again. Hooks of the class (``on_setattr``) run after them, before
-    the renderer hears the change. A field with an ``on_setattr`` of its own runs only that. A field
-    whose default makes a `Signal` makes it on its first read, and its `repr` leaves it out.
+    converted again. Hooks of the class (``on_setattr``) run after them, before the renderer hears
+    the change; a subclass gives them again to keep them. A field with an ``on_setattr`` of its own
+    runs only that. A field whose default makes a `Signal` makes it on its first read, and its
+    `repr` leaves it out.
 
     A field that a subclass declares again keeps the validator, converter, hooks and metadata
     of its base's field. Those that it gives replace them, except a validator, which runs

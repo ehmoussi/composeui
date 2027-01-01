@@ -324,7 +324,8 @@ def test_each_complete_example_runs(
     tests = [
         node
         for node in ast.parse(code).body
-        if isinstance(node, ast.FunctionDef) and node.name.startswith("test_")
+        if (isinstance(node, ast.FunctionDef) and node.name.startswith("test_"))
+        or (isinstance(node, ast.ClassDef) and node.name.startswith("Test"))
     ]
     if tests:
         # a test shows its results in its asserts, which pytest checks

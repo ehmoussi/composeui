@@ -219,7 +219,9 @@ def test_a_view_of_composeui_that_adds_fields_sets_its_renderer_key_again() -> N
     views = {
         cls
         for cls in subclasses(View)
-        if cls.__module__.startswith("composeui.") and cls._renderer_key is not None
+        if cls.__module__.startswith("composeui.")
+        and not cls.__module__.startswith("composeui.testing")  # the windows of its tests
+        and cls._renderer_key is not None
     }
 
     assert LabelView in views
