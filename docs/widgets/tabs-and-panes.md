@@ -34,9 +34,9 @@ class PipeMainView(cui.MainView):
     tabs: PipeTabs = cui.child(PipeTabs)
 ```
 
-| Qt | Textual | Web |
+| Web | Qt | Textual |
 | --- | --- | --- |
-| ![The Details tab shows Length: 12 m beside the History tab](../images/guide/tabs-qt.png) | ![The terminal Details tab shows Length: 12 m](../images/guide/tabs-textual.png) | ![The browser Details tab shows Length: 12 m](../images/guide/tabs-web.png) |
+| ![The browser Details tab shows Length: 12 m](../images/guide/tabs-web.png) | ![The Details tab shows Length: 12 m beside the History tab](../images/guide/tabs-qt.png) | ![The terminal Details tab shows Length: 12 m](../images/guide/tabs-textual.png) |
 
 The view starts on the first tab. Code shows another tab with `current_index`, counted from
 0. `current_tab` is the tab shown. `current_changed` reports the user's picks.
@@ -90,9 +90,9 @@ class StudyMainView(cui.MainView):
     panes: StudySplitter = cui.child(StudySplitter)
 ```
 
-| Qt | Desktop web | Narrow web |
+| Desktop web | Narrow web | Qt |
 | --- | --- | --- |
-| ![Room and detail panes sit beside each other](../images/widgets/SplitterView-qt.png) | ![A divider separates the panes at desktop width](../images/widgets/SplitterView-web.png) | ![A narrow page stacks the same panes](../images/guide/narrow-splitter-web.png) |
+| ![A divider separates the panes at desktop width](../images/widgets/SplitterView-web.png) | ![A narrow page stacks the same panes](../images/guide/narrow-splitter-web.png) | ![Room and detail panes sit beside each other](../images/widgets/SplitterView-qt.png) |
 
 `sizes` holds the shares of the panes (here `[1, 3]`). To share the width differently, code
 sets `sizes`.

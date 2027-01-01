@@ -40,9 +40,9 @@ draws it, and the same code runs in three places:
 The [heat sink study](examples-guide.md#heat-sink-study) example is one set of views. Its
 `--backend` option picks where it shows:
 
-| A desktop window (Qt) | A terminal (Textual) | A web page |
+| A web page | A desktop window (Qt) | A terminal (Textual) |
 | --- | --- | --- |
-| ![The heat sink study example in a Qt window](images/heatsink_study-qt.png) | ![The heat sink study example in a terminal](images/heatsink_study-textual.png) | ![The heat sink study example on a web page](images/heatsink_study-web.png) |
+| ![The heat sink study example on a web page](images/heatsink_study-web.png) | ![The heat sink study example in a Qt window](images/heatsink_study-qt.png) | ![The heat sink study example in a terminal](images/heatsink_study-textual.png) |
 
 ## Start here
 

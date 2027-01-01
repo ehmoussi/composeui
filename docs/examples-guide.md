@@ -577,9 +577,9 @@ uv run --with "composeui[pyside6]" monitor.py --backend qt
 uv run --with "composeui[web]" monitor.py --backend web
 ```
 
-| Textual | Qt | Web |
+| Web | Qt | Textual |
 | --- | --- | --- |
-| ![The heat sink solver on Textual](images/heatsink_monitor-textual.png) | ![The heat sink solver on Qt](images/heatsink_monitor-qt.png) | ![The heat sink solver on the web](images/heatsink_monitor-web.png) |
+| ![The heat sink solver on the web](images/heatsink_monitor-web.png) | ![The heat sink solver on Qt](images/heatsink_monitor-qt.png) | ![The heat sink solver on Textual](images/heatsink_monitor-textual.png) |
 
 1. **Describe the heat sink** in the form. A higher mesh refinement takes more iterations.
 2. **Choose the files** in the table, if the names there don't suit you. Their paths are relative to
@@ -642,9 +642,9 @@ the script downloads the results that are not beside it:
 uv run results.py   # qt; or --backend web
 ```
 
-| Qt | Web |
+| Web | Qt |
 | --- | --- |
-| ![The temperatures of the heat sinks of 12 and 24 fins side by side, on one scale, on Qt](images/heatsink_results-qt.png) | ![Fin 6 of both heat sinks, and the temperature along the height of the first one's, on the web](images/heatsink_results-web.png) |
+| ![Fin 6 of both heat sinks, and the temperature along the height of the first one's, on the web](images/heatsink_results-web.png) | ![The temperatures of the heat sinks of 12 and 24 fins side by side, on one scale, on Qt](images/heatsink_results-qt.png) |
 
 "Result" opens the heat sink of 12 fins or of 24 fins. "Open a VTU file" opens one of yours:
 VTU is VTK's format for unstructured meshes, which ParaView reads and writes. Then:
@@ -785,17 +785,9 @@ uv run --with "composeui[tui]" pipecatalogue.py --backend textual
 The catalogue starts empty: add the first pipe from the form in the sidebar. The screenshots show
 four pipes added this way.
 
-On Qt:
-
-![The pipe catalogue on Qt](images/pipecatalogue-qt.png)
-
-On Textual:
-
-![The pipe catalogue on Textual](images/pipecatalogue-textual.png)
-
-On the web:
-
-![The pipe catalogue on the web](images/pipecatalogue-web.png)
+| Web | Qt | Textual |
+| --- | --- | --- |
+| ![The pipe catalogue on the web](images/pipecatalogue-web.png) | ![The pipe catalogue on Qt](images/pipecatalogue-qt.png) | ![The pipe catalogue on Textual](images/pipecatalogue-textual.png) |
 
 It shows:
 
@@ -849,17 +841,9 @@ sessions of the same process read them from SQLite. A new process downloads them
 These screenshots use made-up rows. The street map needs a network connection for its
 tiles. Textual shows no map.
 
-On Qt:
-
-![Uber pickups on Qt](images/uberpickups-qt.png)
-
-On Textual:
-
-![Uber pickups on Textual](images/uberpickups-textual.png)
-
-On the web:
-
-![Uber pickups on the web](images/uberpickups-web.png)
+| Web | Qt | Textual |
+| --- | --- | --- |
+| ![Uber pickups on the web](images/uberpickups-web.png) | ![Uber pickups on Qt](images/uberpickups-qt.png) | ![Uber pickups on Textual](images/uberpickups-textual.png) |
 
 It shows:
 

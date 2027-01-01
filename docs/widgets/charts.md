@@ -321,9 +321,9 @@ which a browser takes about half a second to show. The points of a line whose x 
 much room in the page. To send fewer points, give fewer, for example one in three:
 `Series.scatter("Runs", x[::3], y[::3])`.
 
-| Qt | Textual | Web |
+| Web | Qt | Textual |
 | --- | --- | --- |
-| ![The chart draws a line through the measured temperatures](../images/widgets/ChartView-qt.png) | ![The same temperatures are plotted in a terminal](../images/widgets/ChartView-textual.png) | ![The same temperatures are plotted on a browser grid](../images/widgets/ChartView-web.png) |
+| ![The same temperatures are plotted on a browser grid](../images/widgets/ChartView-web.png) | ![The chart draws a line through the measured temperatures](../images/widgets/ChartView-qt.png) | ![The same temperatures are plotted in a terminal](../images/widgets/ChartView-textual.png) |
 
 A new `series` list keeps the user's zoom, and the series that the user hid (see
 [Hide series](chart-interactions.md#hide-series)). On the web, when only the points change, for

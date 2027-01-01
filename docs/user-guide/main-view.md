@@ -29,9 +29,9 @@ a short message to the user, for example "Saved":
 main_view.status_bar.show_message("Saved")
 ```
 
-| Qt | Textual | Web |
+| Web | Qt | Textual |
 | --- | --- | --- |
-| ![Saved appears at the bottom of the window](../images/guide/status-qt.png) | ![The terminal status bar shows Saved](../images/guide/status-textual.png) | ![The web status bar shows Saved](../images/guide/status-web.png) |
+| ![The web status bar shows Saved](../images/guide/status-web.png) | ![Saved appears at the bottom of the window](../images/guide/status-qt.png) | ![The terminal status bar shows Saved](../images/guide/status-textual.png) |
 
 - **The message goes after `timeout` seconds,** 3 by default. With a `timeout` of 0, it
   stays until the next message, or until `clear_message()`.
@@ -78,9 +78,9 @@ main_view.zones.progress.value = 40
 main_view.status_bar.show_message("Saved")  # the zones stay shown
 ```
 
-| Qt | Textual | Web |
+| Web | Qt | Textual |
 | --- | --- | --- |
-| ![The status bar shows Saved on the left, and a state, a date and a progress bar on the right](../images/guide/status-zones-qt.png) | ![The terminal status bar shows Saved, then a state, a date and a progress bar](../images/guide/status-zones-textual.png) | ![The web status bar shows Saved on the left, and a state, a date and a progress bar on the right](../images/guide/status-zones-web.png) |
+| ![The web status bar shows Saved on the left, and a state, a date and a progress bar on the right](../images/guide/status-zones-web.png) | ![The status bar shows Saved on the left, and a state, a date and a progress bar on the right](../images/guide/status-zones-qt.png) | ![The terminal status bar shows Saved, then a state, a date and a progress bar](../images/guide/status-zones-textual.png) |
 
 - **The views to use.** The bar is one line: use a `LabelView` or a `ProgressBarView`. The
   `role` of a label gives its color. Set `is_visible` to `False` to hide a zone, such as the
@@ -288,9 +288,9 @@ The standard File menu (`FileMenu`) provides study commands:
 - **The web:** New, Open, and Save in the page header. Open uploads a study. Save downloads
   it instead of writing into the original file. There is no Save As or Exit.
 
-| Qt | Textual | Web |
+| Web | Qt | Textual |
 | --- | --- | --- |
-| ![The File menu lists New, Open, Save, Save As, and Exit](../images/widgets/FileMenu-qt.png) | ![The footer lists the File menu keyboard shortcuts](../images/widgets/FileMenu-textual.png) | ![The page header holds New, Open, and Save buttons](../images/widgets/FileMenu-web.png) |
+| ![The page header holds New, Open, and Save buttons](../images/widgets/FileMenu-web.png) | ![The File menu lists New, Open, Save, Save As, and Exit](../images/widgets/FileMenu-qt.png) | ![The footer lists the File menu keyboard shortcuts](../images/widgets/FileMenu-textual.png) |
 
 See [Saving and loading state](saving-and-loading-state.md) and
 [Unsaved changes](saving-and-loading-state.md#unsaved-changes). To leave out the File menu, set

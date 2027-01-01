@@ -14,9 +14,9 @@ A `Router` shows one page at a time. It adds a toolbar with an entry per page, o
 - a `route`: a name, unique in its router, made of letters, digits, `_`, and `-`;
 - a `page_title`: its entry in the toolbar.
 
-| Qt | Textual | Web |
+| Web | Qt | Textual |
 | --- | --- | --- |
-| ![The Results page shows two pipes and their radii on Qt](../images/guide/pages-qt.png) | ![The terminal shows the same results table](../images/guide/pages-textual.png) | ![The Results link is selected above the browser table](../images/guide/pages-web.png) |
+| ![The Results link is selected above the browser table](../images/guide/pages-web.png) | ![The Results page shows two pipes and their radii on Qt](../images/guide/pages-qt.png) | ![The terminal shows the same results table](../images/guide/pages-textual.png) |
 
 The view fields of a page are its content, laid out in a column:
 
@@ -442,9 +442,9 @@ class AppMainView(cui.MainView):
     pages: Pages = cui.child(Pages)
 ```
 
-| Qt | Textual | Desktop web |
+| Desktop web | Qt | Textual |
 | --- | --- | --- |
-| ![The New record sidebar is docked to the window](../images/guide/sidebar-qt.png) | ![New record and Create appear in the terminal sidebar](../images/guide/sidebar-textual.png) | ![New record and Create appear beside the page](../images/guide/sidebar-web.png) |
+| ![New record and Create appear beside the page](../images/guide/sidebar-web.png) | ![The New record sidebar is docked to the window](../images/guide/sidebar-qt.png) | ![New record and Create appear in the terminal sidebar](../images/guide/sidebar-textual.png) |
 
 Qt docks the sidebar on the left of the window, where the user cannot close or move it.
 Textual shows it on the left of the content, and the web as a column on the left of the
@@ -516,9 +516,9 @@ class AppMainView(cui.MainView):
     pages: Pages = cui.child(Pages)
 ```
 
-| Qt | Textual | Desktop web |
+| Desktop web | Qt | Textual |
 | --- | --- | --- |
-| ![Inputs under Study, then Results and Charts under Analysis, in the docked sidebar](../images/guide/side-list-qt.png) | ![The same sections and pages in the terminal sidebar](../images/guide/side-list-textual.png) | ![The pages listed under their sections beside the Results page](../images/guide/side-list-web.png) |
+| ![The pages listed under their sections beside the Results page](../images/guide/side-list-web.png) | ![Inputs under Study, then Results and Charts under Analysis, in the docked sidebar](../images/guide/side-list-qt.png) | ![The same sections and pages in the terminal sidebar](../images/guide/side-list-textual.png) |
 
 - **Sections.** The pages that follow one another with the same section go under one heading.
   A page without a section has no heading. Code changes a page's section with `section`, and
@@ -605,9 +605,9 @@ class AppMainView(cui.MainView):
 The entries of the inner pages show in a second row, below the entries of the main pages, while
 Results is shown:
 
-| Qt | Textual | Web |
+| Web | Qt | Textual |
 | --- | --- | --- |
-| ![Tables and Charts in a second toolbar, below Home and Results](../images/guide/inner-pages-qt.png) | ![The same two entries in a second row of the terminal](../images/guide/inner-pages-textual.png) | ![Tables and Charts as underlined tabs below the page header](../images/guide/inner-pages-web.png) |
+| ![Tables and Charts as underlined tabs below the page header](../images/guide/inner-pages-web.png) | ![Tables and Charts in a second toolbar, below Home and Results](../images/guide/inner-pages-qt.png) | ![The same two entries in a second row of the terminal](../images/guide/inner-pages-textual.png) |
 
 - **A route with several parts.** `results/charts` is the route of an inner page, for `navigate` on
   the main router, a `LinkView`, a `Crumb` and a cell's link. On the web, its address is
@@ -628,9 +628,9 @@ breadcrumb. It shows on every page of Results, also on those without a third lay
 title of an inner page lists the pages beside it. A click on the first title, the main page's, shows
 its first inner page:
 
-| Qt | Textual | Web |
+| Web | Qt | Textual |
 | --- | --- | --- |
-| ![Results, Charts, Flow in a row below Home and Results, in place of the second toolbar](../images/guide/page-trail-qt.png) | ![The same breadcrumb in the terminal](../images/guide/page-trail-textual.png) | ![The breadcrumb below the page header, with the list of Pressure and Flow open](../images/guide/page-trail-web.png) |
+| ![The breadcrumb below the page header, with the list of Pressure and Flow open](../images/guide/page-trail-web.png) | ![Results, Charts, Flow in a row below Home and Results, in place of the second toolbar](../images/guide/page-trail-qt.png) | ![The same breadcrumb in the terminal](../images/guide/page-trail-textual.png) |
 
 Qt docks each row as a toolbar below the window's toolbars, and opens the list of a title as a menu.
 Textual shows a row of texts below its toolbar. The web shows the rows below the page header. On a

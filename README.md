@@ -14,10 +14,10 @@ scientists and simulation engineers who know Python, and want to put a form, a c
 You describe the screen in plain Python classes: the inputs, the tables, the charts. ComposeUI
 draws it, and the same code runs in three places:
 
-| A desktop window ([Qt](https://pypi.org/project/QtPy/)) | A terminal ([Textual](https://textual.textualize.io/)) | A web page ([Starlette](https://www.starlette.io/), [htmx](https://htmx.org/)) |
+| A web page ([Starlette](https://www.starlette.io/), [htmx](https://htmx.org/)) | A desktop window ([Qt](https://pypi.org/project/QtPy/)) | A terminal ([Textual](https://textual.textualize.io/)) |
 | --- | --- | --- |
-| <img alt="The heat sink study example in a Qt window" src="https://raw.githubusercontent.com/ehmoussi/composeui/main/docs/images/heatsink_study-qt.png"> | <img alt="The heat sink study example in a terminal" src="https://raw.githubusercontent.com/ehmoussi/composeui/main/docs/images/heatsink_study-textual.png"> | <img alt="The heat sink study example on a web page" src="https://raw.githubusercontent.com/ehmoussi/composeui/main/docs/images/heatsink_study-web.png"> |
-| For an app on your own computer | For a remote computer or a cluster, over SSH | For your team, in their browsers |
+| <img alt="The heat sink study example on a web page" src="https://raw.githubusercontent.com/ehmoussi/composeui/main/docs/images/heatsink_study-web.png"> | <img alt="The heat sink study example in a Qt window" src="https://raw.githubusercontent.com/ehmoussi/composeui/main/docs/images/heatsink_study-qt.png"> | <img alt="The heat sink study example in a terminal" src="https://raw.githubusercontent.com/ehmoussi/composeui/main/docs/images/heatsink_study-textual.png"> |
+| For your team, in their browsers | For an app on your own computer | For a remote computer or a cluster, over SSH |
 
 > **Status:** early-stage / pre-alpha. The API can still change in any release.
 

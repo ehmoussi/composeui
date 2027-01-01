@@ -202,7 +202,8 @@ A change that users see gets a line under "Unreleased" in `CHANGELOG.md`. Read t
 - Split long lists and sentences instead of removing technical information.
 - Use one term consistently for each concept. Avoid stylistic synonyms.
   Use the repo's terms: view, main view, renderer, backend, model, signal, job, page.
-  Use the backend names Qt, Textual, and the web.
+  Use the backend names Qt, Textual, and the web. The columns of a table go in another order: the
+  web, Qt, Textual.
 - Replace complex everyday words with simpler words when the meaning stays the same.
 - Avoid ambiguous pronouns, noun chains, and unexplained slash combinations.
 - Keep necessary software and domain terms. Explain them when the audience needs it.

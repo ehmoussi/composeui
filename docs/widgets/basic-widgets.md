@@ -42,9 +42,9 @@ the app's code sets them.
 A `ButtonView` is a button that the user clicks (`clicked`), for example under a form to
 submit it. `text` names it.
 
-| Qt | Textual | Web |
+| Web | Qt | Textual |
 | --- | --- | --- |
-| ![Apply filters is a desktop push button](../images/widgets/ButtonView-qt.png) | ![Apply filters appears as a focused terminal button](../images/widgets/ButtonView-textual.png) | ![Apply filters appears as a primary button](../images/widgets/ButtonView-web.png) |
+| ![Apply filters appears as a primary button](../images/widgets/ButtonView-web.png) | ![Apply filters is a desktop push button](../images/widgets/ButtonView-qt.png) | ![Apply filters appears as a focused terminal button](../images/widgets/ButtonView-textual.png) |
 
 Its `variant` (`ButtonVariant`) tells the actions apart:
 
@@ -91,9 +91,9 @@ class RowsView(cui.MainView):
 A `ProgressBarView` shows how far a long task has gone: `value` steps out of `maximum`.
 While `maximum` is `None`, the bar shows only that the task runs.
 
-| Qt | Textual | Web |
+| Web | Qt | Textual |
 | --- | --- | --- |
-| ![A filled bar shows the work at 65 percent](../images/widgets/ProgressBarView-qt.png) | ![The terminal bar shows completed and remaining work](../images/widgets/ProgressBarView-textual.png) | ![The browser draws a blue progress bar](../images/widgets/ProgressBarView-web.png) |
+| ![The browser draws a blue progress bar](../images/widgets/ProgressBarView-web.png) | ![A filled bar shows the work at 65 percent](../images/widgets/ProgressBarView-qt.png) | ![The terminal bar shows completed and remaining work](../images/widgets/ProgressBarView-textual.png) |
 
 The bar shows the task that runs now, not the study. A study doesn't save its `value` and
 `maximum`: Open keeps them, and New sets them back to the values of the app's code. A reload and
@@ -125,9 +125,9 @@ element.
 A `TreeView` shows `nodes` in a tree, for example the buildings, floors, and rooms of a site.
 Each node is a `TreeNode` with its `label` and `children`.
 
-| Qt | Textual | Web |
+| Web | Qt | Textual |
 | --- | --- | --- |
-| ![Study 1 expands to show Monte Carlo completed and Sobol failed](../images/guide/tree-qt.png) | ![Terminal marks show Monte Carlo completed and Sobol failed](../images/guide/tree-textual.png) | ![The expanded study shows the two marked analyses](../images/guide/tree-web.png) |
+| ![The expanded study shows the two marked analyses](../images/guide/tree-web.png) | ![Study 1 expands to show Monte Carlo completed and Sobol failed](../images/guide/tree-qt.png) | ![Terminal marks show Monte Carlo completed and Sobol failed](../images/guide/tree-textual.png) |
 
 A path identifies a node: the `key`s from its top-level node down to it, for example
 `("Building A", "Floor 1")`. The key of a node is its label, unless you give one.
