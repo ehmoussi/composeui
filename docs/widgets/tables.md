@@ -89,17 +89,15 @@ class RunsMainView(cui.MainView):
   the row clicked last, Shift+click acts as a click. On Textual, a range needs a terminal that
   passes these gestures on: some keep Shift+click for their own selection of text, and some send
   Shift+Space as Space.
-- **Height on Textual.** In a page, a tab, or a column, the table is as tall as its rows, but
-  not taller than the terminal, or than `max_height` when it is set. It scrolls its other rows,
-  and the page scrolls to the views under the table. Where the window sets its height, such as
-  alone in the window or in a pane of a vertical `SplitterView`, the table is not taller than
-  that height.
+- **Height on Textual.** The table is as tall as its rows, but it and its filter bar are not
+  taller than the height that the user sees at once: the page, the dialog, or the pane of a
+  vertical `SplitterView`. It then scrolls its other rows under its headers, and the page
+  scrolls to the views under the table. `max_height`, when it is set, replaces this limit.
 - **Most height.** By default, the table is as tall as its rows. Set `max_height`, in pixels,
   to keep a long table short, for example `max_height=400`. The table then scrolls its other
   rows, and its headers stay at the top. The height counts the headers and the rows, not the
   filter bar. On Textual, a line is about 16 pixels: 400 gives 25 lines, the headers included,
-  and the table keeps at least 2 lines. There, `max_height` replaces the terminal's height as
-  the limit of a table in a column. On the web, the table keeps its scroll when the user
+  and the table keeps at least 2 lines. On the web, the table keeps its scroll when the user
   clicks a row. Enlarged with `can_enlarge`, the table takes the whole window. A
   [study](../user-guide/core-concepts.md#studies) does not save `max_height`.
 - **Activation.** Connect to `row_activated` to open a row: a double click, or Enter, emits the

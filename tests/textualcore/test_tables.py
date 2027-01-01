@@ -34,6 +34,8 @@ from composeui.core.view import (
     ButtonView,
     CellStyle,
     CellWidget,
+    Column,
+    ContentDialogView,
     ListSource,
     MainView,
     NodeMark,
@@ -88,6 +90,7 @@ from tests.tables import (
     GatedSource,
     MillionRowsMainView,
     MillionSource,
+    Order,
     OrderMenusMainView,
     OrdersMainView,
     PartsTableView,
@@ -907,9 +910,6 @@ async def test_a_header_s_click_builds_the_table_once_with_its_order(
 
 
 @pytest.mark.asyncio
-async def test_a_table_s_columns_are_as_wide_as_their_widest_cell_in_any_row() -> None:
-    view = StyledTablesMainView()
-@pytest.mark.asyncio
 async def test_a_table_builds_its_rows_once_as_it_first_shows(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -938,6 +938,9 @@ async def test_a_table_builds_its_rows_once_as_it_first_shows(
         assert [str(row.label) for row in numbers.rows.values()] == ["Number of calls", "Time (s)"]
 
 
+@pytest.mark.asyncio
+async def test_a_table_s_columns_are_as_wide_as_their_widest_cell_in_any_row() -> None:
+    view = StyledTablesMainView()
     table_view = view.runs
     table_view.cell_styles = {}
     table_view.headers = ["Run", "State", "Note"]
@@ -1971,6 +1974,78 @@ async def test_a_long_table_alone_in_the_window_takes_the_window_s_height(
         await _wait_until(pilot, lambda: table.region.height == scroll.region.height)
 
 
+def _long_filtered_table() -> TableView:
+    table = _long_table()
+    table.filterable_columns = [0]
+    return table
+
+
+def _long_filtered_source_table() -> SourceTableView:
+    table = _long_source_table()
+    table.filterable_columns = ["name"]
+    return table
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("make_table", "in_page"),
+    [
+        (_long_filtered_table, False),
+        (_long_filtered_table, True),
+        (_long_filtered_source_table, True),
+    ],
+)
+async def test_a_long_table_and_its_filter_bar_fit_the_window_at_each_size(
+    make_table: Callable[[], View], *, in_page: bool
+) -> None:
+    table = make_table()
+    view: MainView = (
+        _RunsMainView(router=_RunsRouter(runs=_RunsPage(runs=_TableColumn(table=table))))
+        if in_page
+        else _TableAloneMainView(table=table)
+    )
+    app = _app_of(view)
+    widget = _widget(table)
+    assert isinstance(widget, (ComposeFilterTable, ComposeDataFilterTable))
+    async with app.run_test(size=(80, 30)) as pilot:
+        scroll = app.screen.query_one(VerticalScroll)
+
+        def fits() -> bool:
+            bar = widget.bar.outer_size.height + 1  # the empty line under it
+            return (
+                scroll.size.height > 0
+                and widget.region.height == scroll.size.height
+                and widget.table.region.height == scroll.size.height - bar
+            )
+
+        await _wait_until(pilot, fits)
+        for height in (40, 20):
+            await pilot.resize_terminal(80, height)
+            await _wait_until(pilot, lambda: app.size.height == height and fits())  # noqa: B023 (called in its turn)
+
+
+@pytest.mark.asyncio
+async def test_the_page_scrolls_to_the_detail_under_a_long_table_alone_in_the_window() -> None:
+    view = OrdersMainView()
+    view.orders.columns = [Column("number", "Order")]  # no filter bar
+    view.orders.records = [Order(number, "Martin", ORDERS[0].parts) for number in range(60)]
+    app = _app_of(view)
+    box = _widget(view.orders)
+    assert isinstance(box, ComposeFilterTable)
+    async with app.run_test(size=(80, 20)) as pilot:
+        scroll = app.screen.query_one(VerticalScroll)
+        view.orders.expanded_rows = [0]
+        await _wait_until(pilot, lambda: box.details.region.height > 0)
+        scroll.scroll_end(animate=False)
+        await _wait_until(
+            pilot,
+            lambda: (
+                box.region.contains_region(box.details.region)
+                and scroll.region.contains_region(box.details.region)
+            ),
+        )
+
+
 @pytest.mark.asyncio
 @_LONG_TABLES
 async def test_an_enlarged_long_table_of_a_column_shows_its_rows_above_the_footer(
@@ -1993,6 +2068,41 @@ async def test_an_enlarged_long_table_of_a_column_shows_its_rows_above_the_foote
                 and widget.region.contains_region(widget.table.region)
             ),
         )
+        # fitted once: a layout that asks for the next one would keep the processor busy
+        layouts: list[object] = []
+        app.screen.screen_layout_refresh_signal.subscribe(widget, layouts.append)
+        for _ in range(10):
+            await pilot.pause()
+        assert len(layouts) < 5
+
+
+@define_view
+class _TableDialog(ContentDialogView[View]):
+    content: View = Factory(TableView)
+
+
+@define_view
+class _DialogMainView(MainView):
+    dialog: _TableDialog = Factory(_TableDialog)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("make_table", [_long_filtered_table, _long_filtered_source_table])
+async def test_a_long_table_and_its_filter_bar_fit_their_dialog(
+    make_table: Callable[[], View],
+) -> None:
+    table = make_table()
+    view = _DialogMainView(dialog=_TableDialog(content=table))
+    app = _app_of(view)
+    widget = _widget(table)
+    assert isinstance(widget, (ComposeFilterTable, ComposeDataFilterTable))
+    async with app.run_test(size=(80, 30)) as pilot:
+        view.dialog.open()
+        await _wait_until(pilot, lambda: widget.region.height > 0)
+        box = app.screen.query_one(VerticalScroll)
+        await _wait_until(
+            pilot, lambda: widget.region.height == box.scrollable_content_region.height
+        )
 
 
 @pytest.mark.asyncio
@@ -2011,6 +2121,46 @@ async def test_a_long_table_in_a_splitter_s_pane_shows_its_rows_in_the_pane(
             lambda: (
                 0 < widget.region.height < app.screen.size.height
                 and widget.table.region.height == widget.region.height
+            ),
+        )
+
+
+@define_view
+class _SplitPage(PageView):
+    route = "split"
+    page_title = "Split"
+
+    splitter: _TableOverButton = Factory(_TableOverButton)
+
+
+@define_view
+class _SplitRouter(Router):
+    split: _SplitPage = Factory(_SplitPage)
+
+
+@define_view
+class _SplitMainView(MainView):
+    router: _SplitRouter = Factory(_SplitRouter)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("make_table", [_long_filtered_table, _long_filtered_source_table])
+async def test_a_long_table_and_its_filter_bar_fit_a_splitter_s_pane_in_a_page(
+    make_table: Callable[[], View],
+) -> None:
+    table = make_table()
+    page = _SplitPage(splitter=_TableOverButton(table=table))
+    app = _app_of(_SplitMainView(router=_SplitRouter(split=page)))
+    widget = _widget(table)
+    assert isinstance(widget, (ComposeFilterTable, ComposeDataFilterTable))
+    async with app.run_test(size=(80, 30)) as pilot:
+        # the pane is shorter than the page: the table's last row shows in it
+        await _wait_until(
+            pilot,
+            lambda: (
+                widget.bar.region.height > 0
+                and 0 < widget.region.height < app.screen.size.height // 2
+                and widget.table.region.bottom == widget.region.bottom
             ),
         )
 

@@ -5,6 +5,8 @@ from typing import TYPE_CHECKING, Callable
 from textual.binding import Binding
 from textual.containers import Horizontal, HorizontalScroll, Vertical
 from textual.content import Content
+from textual.screen import Screen
+from textual.widget import Widget
 from textual.widgets import Button, Input, Select, Static
 from typing_extensions import override
 
@@ -17,7 +19,8 @@ from composeui.textualcore.widgets.composetable import ComposeTable
 
 if TYPE_CHECKING:
     from textual.app import ComposeResult
-    from textual.widget import AwaitMount, Widget
+    from textual.dom import DOMNode
+    from textual.widget import AwaitMount
 
 
 #: a chip's remove button: a multiplication sign, as a close button often is
@@ -26,20 +29,6 @@ REMOVE = "\u00d7"
 EDIT = "\u270e"
 #: the class of a table whose parent is as tall as its content, such as a page or a column
 IN_COLUMN = "-in-column"
-
-
-def mark_in_column(table: Widget) -> None:
-    """Mark the mounted `table` with `IN_COLUMN` when its parent is as tall as its content.
-
-    The table then takes at most the screen's height, not its parent's. Textual measures
-    such a parent with its widgets in no height, then lays them out in the height measured:
-    a share of it differs between the two, more at each such parent around. The views under
-    the table would end where the page's scrolling can't reach.
-    """
-    parent = table.parent
-    assert parent is not None  # mounted
-    height = parent.styles.height
-    table.set_class(height is not None and height.is_auto, IN_COLUMN)
 
 
 class _ValueInput(Input):
@@ -337,17 +326,97 @@ class ComposeFilterBar(Horizontal):
         self.value.placeholder = self.placeholder(column, takes_pattern and self.is_pattern())
 
 
-class ComposeFilterTable(Enlargeable, Vertical):
+class FittedTable(Enlargeable, Vertical):
+    """A table under its filter bar, no taller than the room that the user sees at once.
+
+    The user then sees the table's headers and its last rows by scrolling the table alone. CSS
+    can't say that height: a page measures what it holds before it knows its own height, and a
+    share of a parent as tall as its content differs between the two. So each layout of the
+    screen, such as after a resize, fits the table again.
+    """
+
+    table: Widget
+
+    def __init__(self, table: Widget) -> None:
+        super().__init__()
+        self.bar = ComposeFilterBar()
+        self.bar.display = False
+        self.table = table
+        #: the most lines of the table, its headers included, when the app sets them
+        self._most_lines: int | None = None
+        #: the most lines that the table now has, None: its CSS's
+        self._fitted_lines: int | None = None
+
+    # Textual runs a message's handler of each class of the MRO: `Enlargeable`'s runs too
+    @override
+    def on_mount(self) -> None:
+        self.set_class(_is_auto(self.parent), IN_COLUMN)
+        self.screen.screen_layout_refresh_signal.subscribe(self, lambda _screen: self.fit())
+
+    def set_most_lines(self, lines: int | None) -> None:
+        """Show at most `lines` of the table, its headers included; None: those that fit."""
+        self._most_lines = lines
+        self.fit()
+
+    def fit(self) -> None:
+        """Give the table the most height that it can take in its place."""
+        lines = self._most_lines
+        if lines is None and self.is_attached and not self.is_maximized:
+            lines = self._room()
+        if lines != self._fitted_lines:  # else, each layout would ask for another
+            self._fitted_lines = lines
+            self.table.styles.max_height = lines
+
+    def _room(self) -> int:
+        """Get the lines left to the table where the user sees it whole."""
+        place: DOMNode | None = self
+        node: DOMNode | None = self
+        limits: list[int] = []
+        # the nearest with a height of its own, past each one as tall as its content: in a
+        # splitter, which gives it its height, this widget itself
+        while node is not None and not isinstance(node, Screen):
+            height = node.styles.height
+            if height is not None and height.is_cells:
+                break
+            if _is_auto(node):
+                place = node.parent
+                limits.extend(_most_lines(node))
+            node = node.parent
+        assert isinstance(place, Widget)  # mounted in a screen
+        lines = min([place.scrollable_content_region.height, *limits])
+        if self.bar.display:
+            lines -= self.bar.outer_size.height + self.bar.styles.margin.height
+        return max(lines, 2)  # the headers and a row
+
+
+def _is_auto(node: DOMNode | None) -> bool:
+    """Tell whether `node` is as tall as its content, such as a page or a column."""
+    height = None if node is None else node.styles.height
+    return height is not None and height.is_auto
+
+
+def _most_lines(node: DOMNode) -> list[int]:
+    """Get the most lines that `node` shows of its content, such as a dialog; [] without limit."""
+    most = node.styles.max_height
+    if most is None or not isinstance(node, Widget) or not isinstance(node.parent, Widget):
+        return []
+    return [int(most.resolve(node.parent.size, node.screen.size)) - node.gutter.height]
+
+
+class ComposeFilterTable(FittedTable):
     """A table of text under its filter bar, which shows only while a column filters.
 
     When the filters hide every row, `empty` says so under the headers. Under the table,
     `details` holds the details of the rows expanded (see `show_details`).
     """
 
+    table: ComposeTable
+
     DEFAULT_CSS = """
     ComposeFilterTable {
         height: auto;
-        &.-in-column > ComposeTable {
+        /* until `fit`, after the first layout */
+        & > ComposeTable {
             max-height: 100vh;
         }
         &.-maximized > ComposeTable {
@@ -372,10 +441,7 @@ class ComposeFilterTable(Enlargeable, Vertical):
     """
 
     def __init__(self) -> None:
-        super().__init__()
-        self.bar = ComposeFilterBar()
-        self.bar.display = False
-        self.table = ComposeTable()
+        super().__init__(ComposeTable())
         self.empty = Static("", classes="empty", markup=False)
         self.empty.display = False
         self.details = Vertical(classes="details")
@@ -390,11 +456,6 @@ class ComposeFilterTable(Enlargeable, Vertical):
         yield self.table
         yield self.empty
         yield self.details
-
-    # Textual runs a message's handler of each class of the MRO: `Enlargeable`'s runs too
-    @override
-    def on_mount(self) -> None:
-        mark_in_column(self)
 
     def show_details(
         self, details: list[tuple[str, Widget]], built: list[Widget]

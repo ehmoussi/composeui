@@ -69,7 +69,7 @@ When the app sets a new source, the view drops the sort and the filters on the c
 the new source does not have.
 
 By default, the web shows a large table in a frame of 36rem at most, Qt gives it the spare
-height of its column, and Textual makes it as tall as its rows, but not taller than the terminal
+height of its column, and Textual makes it as tall as its rows, but not taller than its page
 (see below). Set `max_height`, in pixels, for another limit, for example `max_height=300`: its
 box is then as tall as its rows, up to that height, and the table scrolls its other rows. As on
 a [table of records](tables.md#a-table-of-records), the height counts the headers and the rows, a
@@ -187,9 +187,10 @@ What each backend shows:
   - "Export CSV…", above the rows and in their context menu, asks where to save the file.
   - While a job orders the rows, the cursor over them is busy.
 - **Textual** draws the headers on the first line, then only the lines on screen.
-  - In a page, a tab, or a column, the table is as tall as its rows, but not taller than the
-    terminal, or than `max_height` when it is set, as a table of records. Elsewhere, it takes
-    all the free lines.
+  - In a page, a tab, or a column, the table is as tall as its rows, but it and its filter bar
+    are not taller than the page or the dialog that holds them. `max_height`, when it is set,
+    replaces this limit, as for a table of records. Elsewhere, the table takes all the free
+    lines.
   - A cursor marks a row. The arrow keys, Page Up, Page Down, Home, and End move it.
   - Space selects the row of the cursor. Enter or a double click activates the row. A range needs a
     terminal that passes Shift+click or Shift+Space on (see

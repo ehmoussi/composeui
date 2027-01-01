@@ -7,7 +7,6 @@ from typing import TYPE_CHECKING, Any, ClassVar, Protocol
 from rich.segment import Segment
 from rich.style import Style
 from textual.binding import Binding, BindingType
-from textual.containers import Vertical
 from textual.geometry import Size
 from textual.scroll_view import ScrollView
 from textual.strip import Strip
@@ -18,8 +17,7 @@ from typing_extensions import override
 
 from composeui.core.backend import SignalNoArgs, text_color
 from composeui.core.signal import Signal
-from composeui.textualcore.widgets.composeenlarge import Enlargeable
-from composeui.textualcore.widgets.composefiltertable import ComposeFilterBar, mark_in_column
+from composeui.textualcore.widgets.composefiltertable import FittedTable
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -323,16 +321,18 @@ class ComposeSourceTable(ScrollView, can_focus=True):
         ]
 
 
-class ComposeDataFilterTable(Enlargeable, Vertical):
+class ComposeDataFilterTable(FittedTable):
     """A large table under its filter bar, which shows only while a column filters.
 
     When the search or the filters hide every row, `empty` says so under the headers.
     """
 
+    table: ComposeSourceTable
+
     DEFAULT_CSS = """
     ComposeDataFilterTable {
         height: 1fr;
-        /* as tall as its rows, at most the screen: see `mark_in_column` */
+        /* as tall as its rows, at most its room: see `FittedTable` */
         &.-in-column {
             height: auto;
             & > ComposeSourceTable {
@@ -356,10 +356,7 @@ class ComposeDataFilterTable(Enlargeable, Vertical):
     """
 
     def __init__(self, table: SourceTableLike) -> None:
-        super().__init__()
-        self.bar = ComposeFilterBar()
-        self.bar.display = False
-        self.table = ComposeSourceTable(table)
+        super().__init__(ComposeSourceTable(table))
         self.empty = Static("", classes="empty", markup=False)
         self.empty.display = False
 
@@ -368,8 +365,3 @@ class ComposeDataFilterTable(Enlargeable, Vertical):
         yield self.bar
         yield self.table
         yield self.empty
-
-    # Textual runs a message's handler of each class of the MRO: `Enlargeable`'s runs too
-    @override
-    def on_mount(self) -> None:
-        mark_in_column(self)
