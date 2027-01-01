@@ -260,22 +260,24 @@ Not on Textual.
 - **A warning when the tab closes** (Next). The browser's "Leave site?" prompt while the study
   has unsaved changes, but not on Save or the app's own reloads, nor when one of two tabs that
   share a session closes. First measure what the flag costs per request.
-- **Push from the server** (When needed). Server-Sent Events or websockets, if polling
-  `/_composeui/jobs` is not enough: changes shown sooner than a `DisplayDelay` allows (0.02 s at
-  least), or than the 2 s of a page that follows other sessions, or too many polls for the server.
-- **htmx 4** (Next). The page moves to htmx 4, which swaps the fragments of one answer together:
-  1,000 out-of-band fragments take 80 ms, against 270 ms with htmx 2 patched (see
-  [Requests and updates](docs/technical-guide/web-backend.md#requests-and-updates)). htmx 4 cleans
-  up only the elements that htmx acts on: a table of 2,700 elements, of which 90 post, is swapped
-  in 5 ms, against 25 ms with htmx 2. The post numbers and the order of the answers move from XHR
-  to `fetch`: `page.js` holds an answer back in the request's `onload`, and reads its `progress`
-  events. So do the page's reports of the lost answers and of the failed posts, and the dialog that
-  `htmx:oobErrorNoTarget` adds. The events and the settings change names, error answers swap, and a
-  swap settles after 1 ms by default: it must still settle at once, else a click on a new fragment
-  can be lost. Remove the four patches of htmx 2 then. The one of a new element's look stays
-  useless only while a swap settles at once. The one that sends each click at once needs its
-  equivalent: htmx 4 must not hold a click behind the one before it. Check that a swap keeps a text
-  all selected in the focused field, as the fourth does.
+- **Push from the server with `hx-sse`** (To research). During a job, the page asks
+  `/_composeui/jobs` again and again. With htmx 4's `hx-sse` extension, the server would send each
+  change as it happens, sooner than a `DisplayDelay` allows (0.02 s at least), or than the 2 s of a
+  page that follows other sessions. First try it on a job's progress, and measure the requests
+  saved, the delay, and the cost of a connection open per tab. The order of the answers, the lost
+  answers and `session_ttl` must work as today, also behind a proxy.
+- **Requests with `fetch`** (Later). The page sends its htmx requests with `XMLHttpRequest`, which
+  tells how much of a file has left (see
+  [Requests and updates](docs/technical-guide/web-backend.md#requests-and-updates)). Move them to
+  `fetch`, which htmx 4 uses, once it tells the same in every browser, or once the server tells
+  it. The order of the answers, the lost answers and the failed posts must work as today.
+- **Swaps that change only what differs** (To research). htmx 4's `innerMorph` and `outerMorph`
+  keep the elements that stay the same. The focus, the text being typed, the scroll and an open
+  list would then stay without the scripts that put them back, and a progress bar would move
+  smoothly. First measure the cost on a long table, and check each script that it would replace.
+- **Lighter polls** (To research). With `hx-ptag`, htmx 4 names the version that it shows, and the
+  server can answer 304 when nothing changed. First count the polls that change nothing, and what
+  each costs: the answer's number, the lost answers and `session_ttl` must work as today.
 
 ## Deployment and users
 

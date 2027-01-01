@@ -48,13 +48,13 @@ $icon_link
 _PAGE = Template(
     _PAGE_START
     + """<!-- no copies of past pages: going back or forward reloads the page from the server,
-     whose state they would contradict, at the address of a page of the app. Nothing
-     htmx would run or style inline, which the page's policy refuses (`headers.py`). A swap
-     settles in its own task: htmx binds what it swapped in only then, and a click before is
-     lost. -->
-<meta name="htmx-config" content='{"historyCacheSize": 0, "refreshOnHistoryMiss": true,
-  "allowEval": false, "allowScriptTags": false, "includeIndicatorStyles": false,
-  "defaultSettleDelay": 0}' />
+     whose state they would contradict, at the address of a page of the app. No style of
+     htmx's own. A swap settles at once: by default, htmx binds what it swapped in 1 ms later,
+     and a click before is lost. No time limit: a large file, or a callback, can take more than
+     htmx's 60 s. No other prefix than `hx-`: htmx would look for each `data-hx-` attribute too.
+     The page's script is the one extension. -->
+<meta name="htmx-config" content='{"history": "reload", "includeIndicatorCSS": false,
+  "defaultSettleDelay": 0, "defaultTimeout": 0, "prefix": "", "extensions": "composeui"}' />
 <script src="$htmx_url"></script>
 <!-- built from css/app.css by `make css`: no CDN, so the page works offline -->
 <link href="$css_url" rel="stylesheet" type="text/css" />
@@ -89,7 +89,7 @@ $notices
 
 #: read once: the files only change with a new version of the package
 _STATIC_URLS = {
-    # htmx 2.0.10 (https://github.com/bigskysoftware/htmx); `make web-deps` updates these files
+    # htmx 4.0.2 (https://github.com/bigskysoftware/htmx); `make web-deps` updates these files
     "htmx_url": _static_url("htmx.min.js"),
     # Tailwind and daisyUI 5.7.47 classes, daisyUI's license in daisyui.LICENSE
     "css_url": _static_url("app.css"),

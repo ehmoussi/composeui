@@ -259,7 +259,7 @@ specs: $(EVERYSTATE)
 # imports: committed, so the package needs no download. Change a version and its SHA-256,
 # run `make web-deps css`, and commit the files.
 STATIC := src/composeui/webcore/static
-HTMX_VERSION := 2.0.10
+HTMX_VERSION := 4.0.2
 UPLOT_VERSION := 1.6.32
 CALLY_VERSION := 0.9.2
 DECKGL_VERSION := 9.2.6
@@ -270,11 +270,9 @@ VTKJS_VERSION := 38.0.9
 VTKJS_SHA256 := 090c125d6f6a1a340b42139f32634049ad52fc446fc461e4b58a55480b68c5aa
 VTKJS_STRIPPED_SHA256 := e264a02c45fbca3111214212fa1a0694d59b55bf0e937a5f7a2512f2e070a6ae
 VTKJS_LICENSE_SHA256 := 975132688e5330fc9bef98cf3260af11d74f7ef2ffe8309b5d10bd73e212a5fc
-HTMX_TYPES_SHA256 := bdd6a73baa16cc0e10e892e3d7a7ebe9119d1d6761c6c6b8b42a4f98b53a338a
+HTMX_TYPES_SHA256 := e7329086bb7fb273e6e631fb0272285a56bb1a7d6432eef38b5a4a6d06a19916
 UPLOT_TYPES_SHA256 := af44374f6e808be4f7f3fa5888b9c7574dca9f8a15a66d54b6763535802c8080
-HTMX_SHA256 := 71ea67185bfa8c98c39d31717c6fce5d852370fcdfd129db4543774d3145c0de
-# htmx's file once patched (see web-deps)
-HTMX_PATCHED_SHA256 := 19ada94524fd4a063464dc36943db49a2d3c54c03adea0b633dd48f68782f866
+HTMX_SHA256 := fd25ba3fe5e44768756f23862a6daa4f928192199a121e825e882e719bc8aabd
 UPLOT_SHA256 := 19c8d4c6ad88929a79f4ae49d6f7161566dfd0ba3d15cc495e974f787eb78f1f
 UPLOT_CSS_SHA256 := df630c6a8d6f8eeaff264b50f73ce5b114f646ffd9a0bb74f049b0a00135fa04
 CALLY_SHA256 := 4dcba6a3b8ec63b66ff2fbfc6cf47b7dee1eb4896eac89fe7487d82e28e15870
@@ -288,27 +286,10 @@ DAISYUI_LICENSE_SHA256 := 8709e3ac65c84637c422dc8082b893d9997fce093751c77b2f1983
 # that adds a <style> element, the CSS of vtk.js's own widgets, which the page doesn't use and
 # whose policy refuses it (`style-src 'self'`, headers.py): removed, and the result checked
 # too, so a change of that block upstream fails here. The declarations of htmx and uPlot go to
-# js/, for `make js-check`, not in the package. htmx 2 fires `htmx:oobAfterSwap`, after each
-# out-of-band swap, on every element that the answer swapped so far: K²/2 events for K
-# fragments, 4.7 s for 1,000 labels. The patch fires it on the elements that the swap adds
-# (`i.elts` from `k` on; one fewer when an outerHTML swap took its target out of the list),
-# and the result is checked too (see "Requests and updates" in the technical guide). To animate
-# a swap, htmx also looks, under the parent of the element swapped, for the one that each id of
-# a fragment replaces, and gives the new one its look until the swap settles. The page settles a
-# swap at once (`defaultSettleDelay`): nothing shows, and the search took 4 s for a table of
-# 10,000 rows. The second patch removes it. htmx sends one request at a time per element: a
-# click waited for the answer to the one before it, overtaken by a click elsewhere, and only the
-# last one that waited was sent. The third patch sends a post at once, unless its element, or
-# one around it, has an `hx-sync`: the server handles the page's posts in the order they
-# leave (`order.py`). htmx gives the focused field its selection back after a swap, but not one
-# that starts at the first character: a text all selected was no longer. The fourth patch does.
-HTMX_OOB_PATCH := s|if(r\.shouldSwap){Re(t);je(s,e,e,t,i);Te()}ie(i\.elts,|const l=i.elts,k=l.length;if(r.shouldSwap){Re(t);je(s,e,e,t,i);Te()}ie(i.elts.slice(i.elts===l?k:k-(l.indexOf(e)>=0?1:0)),|
-HTMX_LOOK_PATCH := s|function u(e,t,n,r){qe(e,n,r);|function u(e,t,n,r){|
-HTMX_POST_PATCH := s|if(c\.xhr){if(c\.abortable)|if(c.xhr\&\&!(!d\&\&t==="post")){if(c.abortable)|
-HTMX_SELECT_PATCH := s|if(t\.start&&f\.setSelectionRange)|if(t.start!=null\&\&f.setSelectionRange)|
+# js/, for `make js-check`, not in the package.
 .PHONY: web-deps
 web-deps:
-	$(call fetch,https://unpkg.com/htmx.org@$(HTMX_VERSION)/dist/htmx.esm.d.ts,js/htmx.d.ts,$(HTMX_TYPES_SHA256))
+	$(call fetch,https://unpkg.com/htmx.org@$(HTMX_VERSION)/dist/htmx.d.ts,js/htmx.d.ts,$(HTMX_TYPES_SHA256))
 	$(call fetch,https://unpkg.com/uplot@$(UPLOT_VERSION)/dist/uPlot.d.ts,js/uPlot.d.ts,$(UPLOT_TYPES_SHA256))
 	$(call fetch,https://unpkg.com/deck.gl@$(DECKGL_VERSION)/dist.min.js,$(STATIC)/deckgl.min.js,$(DECKGL_SHA256))
 	$(call fetch,https://unpkg.com/deck.gl@$(DECKGL_VERSION)/LICENSE,$(STATIC)/deckgl.LICENSE,$(DECKGL_LICENSE_SHA256))
@@ -318,13 +299,7 @@ web-deps:
 		&& { echo "$(VTKJS_STRIPPED_SHA256)  $(STATIC)/vtk.min.js.tmp" | $(SHA256SUM) -c \
 			|| { rm -f $(STATIC)/vtk.min.js.tmp; exit 1; }; } \
 		&& mv $(STATIC)/vtk.min.js.tmp $(STATIC)/vtk.min.js
-	$(call fetch,https://unpkg.com/htmx.org@$(HTMX_VERSION)/dist/htmx.min.js,$(STATIC)/htmx.dist.js,$(HTMX_SHA256))
-	sed -e '$(HTMX_OOB_PATCH)' -e '$(HTMX_LOOK_PATCH)' -e '$(HTMX_POST_PATCH)' \
-		-e '$(HTMX_SELECT_PATCH)' $(STATIC)/htmx.dist.js > $(STATIC)/htmx.min.js.tmp \
-		&& rm -f $(STATIC)/htmx.dist.js \
-		&& { echo "$(HTMX_PATCHED_SHA256)  $(STATIC)/htmx.min.js.tmp" | $(SHA256SUM) -c \
-			|| { rm -f $(STATIC)/htmx.min.js.tmp; exit 1; }; } \
-		&& mv $(STATIC)/htmx.min.js.tmp $(STATIC)/htmx.min.js
+	$(call fetch,https://unpkg.com/htmx.org@$(HTMX_VERSION)/dist/htmx.min.js,$(STATIC)/htmx.min.js,$(HTMX_SHA256))
 	$(call fetch,https://unpkg.com/uplot@$(UPLOT_VERSION)/dist/uPlot.iife.min.js,$(STATIC)/uPlot.iife.min.js,$(UPLOT_SHA256))
 	$(call fetch,https://unpkg.com/uplot@$(UPLOT_VERSION)/LICENSE,$(STATIC)/uPlot.LICENSE,$(UPLOT_LICENSE_SHA256))
 	$(call fetch,https://unpkg.com/uplot@$(UPLOT_VERSION)/dist/uPlot.min.css,css/uPlot.min.css,$(UPLOT_CSS_SHA256))

@@ -308,10 +308,7 @@ The page's scripts are committed in `webcore/static/`: htmx, uPlot, Cally, deck.
 vtk.js. uPlot's stylesheet, `css/uPlot.min.css`, is committed too. The package then needs no
 download, and the page works offline. `make web-deps` downloads these files from npm at the
 versions in the `Makefile`, and checks their SHA-256. It adds Cally's license to `cally.js`
-as a comment. It patches htmx four times, with `HTMX_OOB_PATCH`, `HTMX_LOOK_PATCH`,
-`HTMX_POST_PATCH` and `HTMX_SELECT_PATCH`
-(see [Requests and updates](web-backend.md#requests-and-updates)), and checks the SHA-256 of the
-patched file. It removes the block at the start of vtk.js's file that adds a `<style>` element,
+as a comment. It removes the block at the start of vtk.js's file that adds a `<style>` element,
 which the page's policy refuses (see [The mesh view](web-mesh-view.md)), and checks
 the SHA-256 of the result too.
 It keeps the licenses of deck.gl, vtk.js and uPlot beside their scripts, in `deckgl.LICENSE`,
@@ -347,13 +344,8 @@ files, and delete `js/vendor/`.
 `make web-deps` also downloads the declarations of htmx and uPlot into `js/`, for
 `make js-check`. They don't go in the package. To update one of them:
 
-1. Change its version and its SHA-256 in the `Makefile` and in `make.ps1`. For htmx and vtk.js,
-   also change the SHA-256 of the patched or stripped file (`HTMX_PATCHED_SHA256` and
-   `VTKJS_STRIPPED_SHA256`, `$HtmxPatchedSha256` and `$VtkjsStrippedSha256`). For htmx, check
-   that each patch (`HTMX_OOB_PATCH`, `$HtmxOobSwapped` and `$HtmxOobPatched`; `HTMX_LOOK_PATCH`,
-   `$HtmxLookGiven` and `$HtmxLookPatched`; `HTMX_POST_PATCH`, `$HtmxPostGiven` and
-   `$HtmxPostPatched`) still matches the new file. A patch that matches
-   nothing leaves the file as it is, and only its SHA-256 then fails.
+1. Change its version and its SHA-256 in the `Makefile` and in `make.ps1`. For vtk.js, also
+   change the SHA-256 of the stripped file (`VTKJS_STRIPPED_SHA256`, `$VtkjsStrippedSha256`).
 2. Change its version in the comments of `webcore/page.py`.
 3. Run `make web-deps css`, then the tests, and commit the files.
 

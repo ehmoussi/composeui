@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import contextlib
+import itertools
 import logging
 import math
 import weakref
@@ -844,23 +845,24 @@ class WebListRenderer(WebRenderer["ListView[Any]"]):
         shown: set[int],
         was_sent: set[int],
     ) -> Markup:
-        """Delete the items gone and put each new one after its neighbour, in order."""
+        """Delete the items gone and put the new ones after their neighbour, in order.
+
+        Those side by side go together, after an item that the page has: htmx looks for the
+        places of an answer's fragments before it adds any of them.
+        """
         fragments = [
             Html('<div id="{}" hx-swap-oob="delete"></div>').format(self._item_id(number))
             for view, number in sent
             if id(view) not in shown
         ]
-        for index, (view, number) in enumerate(items):
-            if id(view) in was_sent:
-                continue
-            place = (
-                f"afterend:#{self._item_id(items[index - 1][1])}"
-                if index > 0
-                else f"afterbegin:#{self.widget_id}"
-            )
-            fragments.append(
-                Html('<div hx-swap-oob="{}">{}</div>').format(place, self._item_html(view, number))
-            )
+        place = f"afterbegin:#{self.widget_id}"
+        for is_new, run in itertools.groupby(items, key=lambda item: id(item[0]) not in was_sent):
+            together = list(run)
+            if is_new:
+                added = Markup("").join(self._item_html(view, number) for view, number in together)
+                fragments.append(Html('<div hx-swap-oob="{}">{}</div>').format(place, added))
+            else:
+                place = f"afterend:#{self._item_id(together[-1][1])}"
         return Markup("").join(fragments)
 
     def _refresh_item_views(

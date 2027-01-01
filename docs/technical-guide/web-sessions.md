@@ -9,8 +9,8 @@ address names.
 
 - **Order.** The server handles a page's posts in the order that the page sends them (`order.py`).
   Without it, a field's value, posted as a click on a button blurs the field, can reach the server
-  after the click. In `htmx:beforeSend`, `page.js` sets the page's id on each request, and a number
-  on each post. The routes await its turn on the event loop, no thread held, for at most
+  after the click. In `htmx:before:request`, `page.js` sets the page's id on each request, and a
+  number on each post. The routes await its turn on the event loop, no thread held, for at most
   `ORDER_TIMEOUT` (2 s) for a post that never comes. The posts that came after the missing one wait
   for it together: when their waits end, they still start in their order, so a text goes before the
   click that followed it. While a callback is slow, the posts that wait behind it start one by one,
@@ -64,7 +64,7 @@ address names.
   fields back in the new field ("A text field swapped in" in [The page's scripts](web-scripts.md)).
 - **The dialogs.** A dialog is at the end of the page, apart from the widget that holds it. If its
   record is gone since the lost answer, the next answer deletes it: nothing else would. If the page
-  never got it, `page.js` adds it (`htmx:oobErrorNoTarget`).
+  never got it, `page.js` adds it in `htmx:before:swap`.
 - **When the page asks.** Once it goes on without an answer, the page polls the jobs' route at once.
   After a request that got no answer, or an error of the server or of a proxy (5xx), it can't tell
   whether the server handled the request: only the number of a later answer tells, or the poll that
@@ -128,13 +128,13 @@ address names.
   page is out of date", and its work is kept. Pressing Save takes the focus from a changed field,
   whose post can answer `HX-Refresh` before the form leaves. So while Save is pressed, or its form
   is sent, `page.js` ignores a reload that says the page is out of date (`STALE_HEADER`, in
-  `htmx:beforeOnLoad`): Save then gets the server's answer. Such a reload comes back with the page's
-  next request. A Save that downloads its file leaves the page in place, and no event of the browser
-  says that its answer came. So the answer sets a cookie, `cui-saved-` and the page's id, that holds
-  Save's post number (`SAVED_COOKIE`). `page.js` looks for it at each answer, and every 200 ms until
-  it came. Then it reloads at the next reload marked out of date, such as a `--reload` server's
-  after a restart, and asks for what Save's action changed. Another press or a key ends the wait for
-  the reload too.
+  `htmx:before:response`): Save then gets the server's answer. Such a reload comes back with the
+  page's next request. A Save that downloads its file leaves the page in place, and no event of the
+  browser says that its answer came. So the answer sets a cookie, `cui-saved-` and the page's id,
+  that holds Save's post number (`SAVED_COOKIE`). `page.js` looks for it at each answer, and every
+  200 ms until it came. Then it reloads at the next reload marked out of date, such as a `--reload`
+  server's after a restart, and asks for what Save's action changed. Another press or a key ends the
+  wait for the reload too.
 - **A session that ends while a request waits.** A request finds its session, then waits for the
   session's lock. Meanwhile, Exit in another tab can close the session. So each of these requests
   checks that the session goes on once it holds the lock, before it runs the app's code or reads the

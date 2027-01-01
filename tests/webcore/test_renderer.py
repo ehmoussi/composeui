@@ -395,6 +395,35 @@ def test_no_markup_runs_code(main_view_type: type[MainView]) -> None:
     assert finder.found == []
 
 
+class _UnsaidSwapFinder(HTMLParser):
+    """Collects the elements that send a request and don't say where its answer goes."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.found: list[str] = []
+
+    @override
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        names = dict(attrs)
+        if ("hx-post" in names or "hx-get" in names) and "hx-swap" not in names:
+            self.found.append(f"<{tag} {names}>")
+
+
+@pytest.mark.parametrize("main_view_type", _MAIN_VIEW_TYPES)
+def test_each_element_that_sends_a_request_says_where_its_answer_goes(
+    main_view_type: type[MainView],
+) -> None:
+    """An empty answer empties an element that has no `hx-swap`: a button loses its text."""
+    main_view = main_view_type()
+    main_view.render(RendererType.WEB)
+    renderer = main_view.renderer
+    assert isinstance(renderer, WebMainRenderer)
+    finder = _UnsaidSwapFinder()
+    for _state in _states(main_view):
+        finder.feed(renderer.page_html())
+    assert finder.found == []
+
+
 def test_widget_id_requires_a_render() -> None:
     renderer = WebStatusBarRenderer(StatusBar())
     with pytest.raises(NoRenderedObjectError):

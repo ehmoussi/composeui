@@ -112,12 +112,13 @@ To review a change, or to say whether the web backend is secure, read both files
 7. **Don't weaken the cookie.** Keep `same_site="lax"` (or stricter), signed, and with no
    `Domain` shared with subdomains (`test_security.py` checks it).
 8. **No code in the markup.** No `<script>` without `src`, no `on*=` handler, no `hx-on`, no
-   `js:` value, no `hx-trigger` filter: the policy refuses them, and htmx runs without
-   `allowEval`. Put the behavior in the page's scripts in `static/` (`page.js`, or `tables.js`,
-   `charts.js`, `maps.js`, `meshes.js`, `widgets.js` for their domain), keyed on a `data-*`
-   attribute. A script that makes an element for `htmx.process`, as `postTypedCopy` does,
-   copies a fixed list of the server's attributes, and never takes one from a text that the
-   user typed. A range slider's copy also has its two ends' positions, as `JSON.stringify`
+   `js:` value, no `hx-trigger` filter: the policy refuses them, and `page.js` gives
+   htmx functions that run nothing (`NoCode`), also in an app that agrees to `eval`. Put the
+   behavior in the page's scripts in `static/` (`page.js`, or `tables.js`, `charts.js`,
+   `maps.js`, `meshes.js`, `widgets.js` for their domain), keyed on a `data-*` attribute. A
+   script that makes an element for `htmx.process`, as `postTypedCopy` does, copies a fixed list
+   of the server's attributes, and never takes one from a text that the user typed. A range
+   slider's copy also has its two ends' positions, as `JSON.stringify`
    writes them. `test_no_markup_runs_code` checks the markup of the main views it lists.
 9. **Don't frame the app**, not even from itself. If a feature needs a frame, ask the user
    first: it means `frame-ancestors 'self'` and `SAMEORIGIN` instead.

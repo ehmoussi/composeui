@@ -220,7 +220,7 @@ class WebDialogRenderer(WebRenderer[DialogView]):
         return Html(
             '<button type="button" class="{classes}" hx-post="/_composeui/widget/{widget_id}"'
             """ hx-vals='{{"event": "{event}"}}'"""
-            " data-close-dialog{autofocus}{disabled}>"
+            ' hx-swap="none" data-close-dialog{autofocus}{disabled}>'
             "{text}</button>"
         ).format(
             classes=classes,
@@ -422,7 +422,7 @@ class WebFormDialogRenderer(WebBlankDialogRenderer):
         return Html(
             '<button id="{accept_id}" type="button" class="btn btn-primary"{swap}'
             ' hx-post="/_composeui/widget/{widget_id}"'
-            """ hx-vals='{{"event": "accept"}}'{disabled}>"""
+            """ hx-vals='{{"event": "accept"}}' hx-swap="none"{disabled}>"""
             "{accept_text}</button>"
         ).format(
             accept_id=self.accept_id,

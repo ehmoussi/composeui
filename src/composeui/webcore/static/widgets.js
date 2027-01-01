@@ -394,7 +394,7 @@
     var state = /** @type {HTMLElement} */ (widget.parts.get(""));
     if (state.dataset.takesEvents !== "true") return;  // the server would refuse it
     htmx.ajax("post", "/_composeui/widget/" + widget.root.id,
-      {source: widget.root, values: values, swap: "none"}).catch(function () {});  // htmx says it
+      {source: widget.root, values: values, swap: "none"});
   }
   /** @param {HTMLElement} element @returns {Widget} */
   function start(element) {
@@ -604,7 +604,7 @@
   /* what has the focus in a cell loses it as the drawing goes to its new cell */
   /** @type {HTMLElement | null} */
   var focused = null;
-  document.addEventListener("htmx:oobBeforeSwap", function (event) {
+  document.addEventListener(window.ComposeUI.BEFORE_PART, function (event) {
     var active = document.activeElement;
     if (event.defaultPrevented || !(active instanceof HTMLElement)) return;
     if (active.closest("[data-web-cell]") !== null && event.detail.target.contains(active)) {
@@ -691,16 +691,16 @@
     widgets.forEach(hidePlaces);  // once each widget, also one in another, has read its state
   }
   /* why the server refused a value: only its script's author can act on it */
-  document.addEventListener("htmx:responseError", function (event) {
-    var detail = /** @type {CustomEvent<{elt: Element, xhr: XMLHttpRequest}>} */ (event).detail;
+  document.addEventListener("htmx:response:error", function (event) {
+    var ctx = event.detail.ctx;
     /* the widget that emitted, the field, or the copy of it that posted (`postTypedCopy` of
        `page.js`) */
-    var id = /** @type {HTMLElement} */ (detail.elt).dataset.typedCopy || detail.elt.id;
+    var id = ctx.element.dataset.typedCopy || ctx.element.id;
     var field = document.getElementById(id);
     if (field === null) return;
     var isEmitted = field.querySelector(":scope > [data-web-widget]") !== null;
     if (isEmitted || field.matches("[data-web-widget] ~ [data-field], [data-own-events] > *")) {
-      console.error(detail.xhr.responseText);
+      console.error(ctx.text);
     }
   });
   window.ComposeUI.widgets = {sync: sync, followTheme: followTheme, keepViews: keepViews};

@@ -24,6 +24,7 @@ import struct
 import sys
 import threading
 import time
+import urllib.parse
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -126,6 +127,7 @@ from composeui.core.view import (
     OtherCells,
     PageView,
     PageWidth,
+    PasswordInputView,
     ProgressDialogView,
     RadioGroupView,
     RangeSliderView,
@@ -163,6 +165,7 @@ from composeui.core.view import (
 from composeui.core.webstyle import Palette, Theme, WebStyle
 from composeui.core.webwidget import JS_TWO_WAY, PageNeeds, WebCell, WebWidget
 from composeui.webcore import headers, order
+from composeui.webcore.markup import Html
 from composeui.webcore.order import ORDER_TIMEOUT
 from composeui.webcore.page import ANSWER_HEADER, PAGE_VERSION
 from composeui.webcore.webapplication import WebApplication, WebModelApplication
@@ -296,6 +299,7 @@ if TYPE_CHECKING:
     from collections.abc import Callable, Generator, Iterable, Iterator, Sequence, Sized
     from typing import BinaryIO
 
+    from markupsafe import Markup
     from PIL.Image import Image
     from playwright.sync_api import (
         APIResponse,
@@ -6046,7 +6050,8 @@ def test_save_right_after_typing_saves_the_value_typed(page: Page) -> None:
     page.add_init_script(
         "const send = XMLHttpRequest.prototype.send;"
         "XMLHttpRequest.prototype.send = function (body) {"
-        "  if (typeof body === 'string' && body.includes('Alice')) {"
+        "  if (String(body).includes('Alice')) {"
+        "    window.isDelayed = true;"
         "    setTimeout(() => send.call(this, body), 500);"
         "  } else {"
         "    send.call(this, body);"
@@ -6059,6 +6064,7 @@ def test_save_right_after_typing_saves_the_value_typed(page: Page) -> None:
     with page.expect_download() as download_info:
         page.get_by_role("button", name="Save").click()
 
+    assert page.evaluate("window.isDelayed")
     # saved after the field's post, which left first
     assert "Alice" in Path(download_info.value.path()).read_text()
 
@@ -6240,10 +6246,10 @@ def test_save_pressed_as_its_page_must_reload_says_that_the_study_wasn_t_saved(
         box = page.get_by_role("button", name="Save").bounding_box()
         assert box is not None
         page.mouse.move(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
-        # resolved once the page's script had the answer of the field's next post
+        # set once the page's script had the answer of the field's next post
         page.evaluate(
-            "() => { window.cuiAnswered = new Promise(answered =>"
-            " document.addEventListener('htmx:beforeOnLoad', answered, {once: true})); }"
+            "() => { document.addEventListener('htmx:before:response',"
+            " () => { window.cuiAnswered = true; }, {once: true}); }"
         )
         # pressing Save takes the focus from the field, whose post answers with a reload
         with page.expect_response(
@@ -6252,7 +6258,7 @@ def test_save_pressed_as_its_page_must_reload_says_that_the_study_wasn_t_saved(
             )
         ) as blur:
             page.mouse.down()
-        page.evaluate("window.cuiAnswered.then(() => null)")  # the page wasn't reloaded
+        page.wait_for_function("() => window.cuiAnswered")  # the page wasn't reloaded
         with page.expect_navigation():
             page.mouse.up()  # the click, which posts Save
 
@@ -7576,6 +7582,20 @@ def test_a_copied_address_opens_the_filters_and_back_leaves_them_in_one_step(
         expect(page.get_by_placeholder("Place")).to_have_value("Lima")
 
 
+#: the browser refuses the first address with a place
+_REFUSES_AN_ADDRESS = """(() => {
+  const replace = history.replaceState;
+  let refused = 0;
+  history.replaceState = function (state, title, address) {
+    if (String(address).includes("place=") && refused++ === 0) {
+      console.info("address refused");
+      throw new DOMException("Too many calls", "SecurityError");
+    }
+    return replace.apply(this, arguments);
+  };
+})()"""
+
+
 @pytest.mark.parametrize("leaves", [False, True])
 def test_an_address_that_the_browser_refuses_goes_in_later_on_its_page_only(
     browser: Browser, *, leaves: bool
@@ -7586,19 +7606,7 @@ def test_an_address_that_the_browser_refuses_goes_in_later_on_its_page_only(
         browser.new_context(base_url=url) as context,
     ):
         page = context.new_page()
-        page.add_init_script(
-            """(() => {
-              const replace = history.replaceState;
-              let refused = 0;
-              history.replaceState = function (state, title, address) {
-                if (String(address).includes("place=") && refused++ === 0) {
-                  console.info("address refused");
-                  throw new DOMException("Too many calls", "SecurityError");
-                }
-                return replace.apply(this, arguments);
-              };
-            })()"""
-        )
+        page.add_init_script(_REFUSES_AN_ADDRESS)
         page.clock.install()
         page.goto("/events")
         page.get_by_placeholder("Place").fill("Etna")
@@ -7609,6 +7617,32 @@ def test_an_address_that_the_browser_refuses_goes_in_later_on_its_page_only(
             expect(page).to_have_url(f"{url}/help")
         page.clock.run_for(2000)  # past the second that the script waits
         expect(page).to_have_url(f"{url}/help" if leaves else f"{url}/events?place=Etna")
+
+
+def test_an_answer_too_late_to_show_leaves_the_address_that_waits(browser: Browser) -> None:
+    """The browser refused the address of a filter, which goes in a second later."""
+    with (
+        _serve(_EventsApp().create_starlette_app()) as url,
+        browser.new_context(base_url=url) as context,
+    ):
+        page = context.new_page()
+        page.add_init_script(_REFUSES_AN_ADDRESS)
+        page.clock.install()
+        _open_counted(page)
+        held = _hold_the_first(page)
+        page.get_by_role("link", name="Help").click()
+        _wait_for_held(page, held, 1)
+        _pause_clock(page)
+        with _received(page):
+            page.get_by_role("link", name="Events").click()
+        page.clock.run_for(5000)  # the page goes on without the first answer
+        place = page.get_by_placeholder("Place")
+        place.fill("Etna")
+        with page.expect_console_message(lambda message: message.text == "address refused"):
+            place.press("Tab")
+        _give_held(page, held)
+        page.clock.run_for(2000)
+        expect(page).to_have_url(f"{url}/events?place=Etna")
 
 
 class _SaveShowsResultsApp(WebApplication[PagesMainView]):
@@ -7644,13 +7678,13 @@ def test_save_s_ask_for_what_its_action_changed_may_fail_without_an_error(page: 
     page.goto("/")
     # once htmx says that the request failed, and its promise was settled
     page.evaluate(
-        "() => { window.cuiFailed = new Promise(done => document.addEventListener("
-        "'htmx:sendError', () => setTimeout(done))); }"
+        "() => { document.addEventListener('htmx:error',"
+        " () => setTimeout(() => { window.cuiFailed = true; })); }"
     )
 
     with page.expect_download():
         page.get_by_role("button", name="Save").click()
-    page.evaluate("window.cuiFailed")
+    page.wait_for_function("() => window.cuiFailed")
     # `_no_browser_error` checks that no promise was left rejected
 
 
@@ -7913,11 +7947,13 @@ def test_the_button_of_a_file_takes_clicks_again_after_a_file_refused_or_lost(
         with page.expect_file_chooser():
             button.press("Enter")
 
-        picker.set_input_files(refused)
-        _wait_for_held(page, held, 3 if place == "upload" else 2)
-        expect(button).to_have_attribute("aria-disabled", "true")
-        held[-1].abort()
-        expect(button).not_to_have_attribute("aria-disabled", "true")
+        for status in (0, 999):  # no answer, then one that only a proxy can send
+            sent = len(held)
+            picker.set_input_files(refused)
+            _wait_for_held(page, held, sent + 1)
+            expect(button).to_have_attribute("aria-disabled", "true")
+            _fail(held[-1], status)
+            expect(button).not_to_have_attribute("aria-disabled", "true")
 
 
 def test_a_file_upload_says_that_its_file_goes_until_its_answer_shows(
@@ -9345,9 +9381,8 @@ def test_an_answer_swaps_its_labels_in_a_time_that_grows_as_their_count(
 ) -> None:
     """The page swaps the labels of an answer, each out of band, in a time in proportion.
 
-    htmx 2 fires `htmx:oobAfterSwap`, after each out-of-band swap, on every element that the
-    answer swapped so far: 4 times the labels took 11 times as long, 3 times once patched
-    (see `make web-deps`).
+    htmx 2 fired an event, after each out-of-band swap, on every element that the answer swapped
+    so far: 4 times the labels took 11 times as long.
     """
     context = browser.new_context(base_url=readings_base_url)
     page = context.new_page()
@@ -9740,9 +9775,8 @@ def test_a_table_s_rows_are_swapped_in_as_they_stay_without_a_search_for_each(
 ) -> None:
     """A swap gives no row the look of the one it replaces, nor looks for that one.
 
-    htmx 2 does both, to animate the change, which a swap that settles at once doesn't show:
-    a click on a row of a table of 10,000 rows took 6 s, 2.3 s once patched (see
-    `make web-deps`).
+    htmx does both to animate the change, unless a swap settles at once. With htmx 2, which did
+    them always, a click on a row of a table of 10,000 rows took 6 s, not 2.3 s.
     """
     app = WebApplication(build_main_view=_TwoSizesMainView).create_starlette_app()
     with _serve(app) as url, browser.new_context(base_url=url) as context:
@@ -12559,11 +12593,11 @@ def test_an_action_sees_the_text_whose_own_post_failed(browser: Browser) -> None
         )
         # Playwright can report the failure before the page hears of it: ask the page
         page.evaluate(
-            "() => { window.failed = new Promise((done) => document.addEventListener("
-            "'htmx:sendError', () => setTimeout(done))); }"
+            "() => { document.addEventListener('htmx:error',"
+            " () => setTimeout(() => { window.failed = true; })); }"
         )
         page.get_by_placeholder("Name").press_sequentially("a")
-        page.evaluate("window.failed")
+        page.wait_for_function("() => window.failed")
         with page.expect_response(
             lambda response: "event=triggered" in (response.request.post_data or "")
         ):
@@ -12809,7 +12843,8 @@ def test_a_number_field_hidden_as_the_user_types_posts_nothing_once_they_are_bac
         other = windows("about:blank")
         page.take_focus()
         page.read(
-            "window.posts = 0; document.addEventListener('htmx:beforeSend', () => { posts += 1; })"
+            "window.posts = 0;"
+            "document.addEventListener('htmx:before:request', () => { posts += 1; })"
         )
         page.read(f"{ratio}.focus()")
         page.type("7")
@@ -13348,8 +13383,8 @@ def _open_counted(page: Page) -> None:
         """
         window.answers = 0;
         window.answerNumbers = [];
-        document.addEventListener("htmx:beforeSend", event => {
-          const request = event.detail.xhr;
+        document.addEventListener("htmx:before:request", event => {
+          const request = event.detail.ctx.xhr;
           request.addEventListener("loadend", () => {
             window.answers += 1;
             window.answerNumbers.push(request.getResponseHeader("X-ComposeUI-Answer"));
@@ -13583,8 +13618,8 @@ def test_an_answer_that_came_while_the_page_was_busy_is_not_late(browser: Browse
         page.evaluate(
             """() => {
               window.handled = 0;
-              document.addEventListener("htmx:afterRequest", () => { window.handled += 1; });
-              document.addEventListener("htmx:oobBeforeSwap", () => {
+              document.addEventListener("htmx:finally:request", () => { window.handled += 1; });
+              document.addEventListener("composeui:before-part", () => {
                 const end = performance.now() + 5500;
                 while (performance.now() < end) { /* busy */ }
               }, {once: true});
@@ -13595,6 +13630,26 @@ def test_an_answer_that_came_while_the_page_was_busy_is_not_late(browser: Browse
         page.wait_for_function("() => window.handled === 3", timeout=15_000)
         assert page.evaluate("window.isSamePage")
         assert page.get_by_text("second", exact=True).is_visible()
+
+
+def test_an_answer_shows_however_long_its_callback_takes(browser: Browser) -> None:
+    """Htmx stops a request after a minute by default, though the server goes on with it."""
+    app = WebApplication(build_main_view=_TwoAnswersMainView).create_starlette_app()
+    with _serve(app) as url, browser.new_context(base_url=url) as context:
+        page = _clocked_page(context)
+        stopped: list[PageRequest] = []
+
+        def failed(request: PageRequest) -> None:  # Playwright takes no `stopped.append`
+            stopped.append(request)
+
+        page.on("requestfailed", failed)
+        held = _hold_the_first(page)
+        page.get_by_role("button", name="First").click()
+        _wait_for_held(page, held, 1)
+        page.clock.fast_forward("05:00")
+        assert stopped == []
+        _let_go(page, held)
+        expect(page.get_by_text("first", exact=True)).to_be_visible()
 
 
 def test_a_field_whose_answer_comes_too_late_still_posts_its_text(browser: Browser) -> None:
@@ -13730,8 +13785,8 @@ def _start_slow_answer(page: Page, parts: threading.Semaphore, name: str) -> Non
     page.evaluate(
         """() => {
           window.heard = 0;
-          document.addEventListener("htmx:beforeSend", event => {
-            event.detail.xhr.addEventListener("progress", () => { window.heard += 1; });
+          document.addEventListener("htmx:before:request", event => {
+            event.detail.ctx.xhr.addEventListener("progress", () => { window.heard += 1; });
           }, {once: true});
         }"""
     )
@@ -14781,10 +14836,12 @@ def test_a_page_that_got_each_answer_asks_nothing_more(browser: Browser) -> None
 
 @define_view
 class _AskedView(VerticalView):
-    """A record with a dialog of its own."""
+    """A record with a dialog and a table of its own."""
 
     confirm: DialogView = child(DialogView, title="Sure?", text="The beam goes.")
     state: LabelView = child(LabelView)
+    loads: TableView = child(TableView, headers=["Load"], rows=[["12"]])
+    checks: TableView = child(TableView, headers=["Check"], rows=[["Bending"]])
 
 
 @define_view
@@ -14811,12 +14868,20 @@ class _AskedBeamsMainView(MainView):
         assert isinstance(beam, _AskedView)
         beam.confirm.open()
         beam.state.text = "asked"
+        beam.loads.rows = [["34"]]
+        # the answer holds its rows alone
+        beam.checks.cell_styles = {(0, 0): CellStyle(background="#ff0000")}
 
 
 def test_a_dialog_that_a_lost_answer_added_opens(browser: Browser) -> None:
     app = WebApplication(build_main_view=_AskedBeamsMainView).create_starlette_app()
     with _serve(app) as url, browser.new_context(base_url=url) as context:
         page = _clocked_page(context)
+        # a script reads the place of each part: none comes for the rows of the table it lacks
+        page.evaluate(
+            "() => { window.places = []; document.addEventListener('composeui:before-part',"
+            " event => window.places.push(event.detail.target !== null)); }"
+        )
         _pause_clock(page)
         _lose_the_next_answer(page)
         with page.expect_event("requestfailed"):
@@ -14827,6 +14892,8 @@ def test_a_dialog_that_a_lost_answer_added_opens(browser: Browser) -> None:
         expect(page.locator("dialog").filter(has_text="Sure?")).to_have_count(1)
         # in the list, which came again, and nowhere else
         expect(page.get_by_text("asked", exact=True)).to_have_count(1)
+        expect(page.get_by_role("cell", name="34")).to_have_count(1)
+        assert set(page.evaluate("window.places")) == {True}
 
 
 @define_view
@@ -14992,7 +15059,8 @@ def test_a_click_sees_the_value_typed_before_it_though_it_reaches_the_server_fir
     chart_page.add_init_script(
         "const send = XMLHttpRequest.prototype.send;"
         "XMLHttpRequest.prototype.send = function (body) {"
-        "  if (typeof body === 'string' && body.includes('80')) {"
+        "  if (String(body).includes('80')) {"
+        "    window.isDelayed = true;"
         "    setTimeout(() => send.call(this, body), 500);"
         "  } else {"
         "    send.call(this, body);"
@@ -15006,6 +15074,7 @@ def test_a_click_sees_the_value_typed_before_it_though_it_reaches_the_server_fir
 
     # handled after the field's post, which left first: the curve of the new diameter
     expect(chart_page.locator(".u-legend")).to_contain_text("D = 80 mm")
+    assert chart_page.evaluate("window.isDelayed")
 
 
 def test_a_chart_of_other_series_is_drawn_again_at_the_zoom(chart_page: Page) -> None:
@@ -19282,6 +19351,17 @@ def test_a_large_table_s_hidden_row_numbers_take_no_place_and_stay_the_rows_head
         assert page.evaluate("getSelection().toString()").split() == ["4", "1.0", "6", "1.5"]
 
 
+#: counts the requests whose answers don't show yet
+_COUNTS_REQUESTS = """
+  window.underWay = 0;
+  document.addEventListener("htmx:before:request", event => {
+    window.underWay += 1;
+    event.detail.ctx.xhr.addEventListener(
+      window.ComposeUI.ANSWER_SHOWN, () => { window.underWay -= 1; });
+  });
+"""
+
+
 @pytest.mark.parametrize("activates_on_click", [False, True])
 def test_a_double_click_whose_first_click_gave_new_rows_opens_the_row_it_selected(
     browser: Browser, *, activates_on_click: bool
@@ -19289,6 +19369,7 @@ def test_a_double_click_whose_first_click_gave_new_rows_opens_the_row_it_selecte
     app = _PlacesApp(activates_on_click=activates_on_click, reverses=True)
     with _serve(app.create_starlette_app()) as url, browser.new_context(base_url=url) as context:
         page = context.new_page()
+        page.add_init_script(_COUNTS_REQUESTS)
         page.goto("/")
         lake = page.get_by_role("row").filter(has_text="Lake")
         box = lake.get_by_text("Lake").bounding_box()
@@ -19305,7 +19386,7 @@ def test_a_double_click_whose_first_click_gave_new_rows_opens_the_row_it_selecte
         expect(page.locator("footer")).to_have_text("Opened Lake (1)")
         # the second click posted no select: none waits for its answer, which would show
         # the bay selected
-        expect(page.locator(".htmx-request")).to_have_count(0)
+        page.wait_for_function("() => window.underWay === 0")
         expect(lake).to_have_attribute("aria-current", "true")
 
 
@@ -19313,6 +19394,7 @@ def test_a_double_click_whose_first_click_gave_new_rows_edits_no_cell(browser: B
     app = _PlacesApp(reverses=True)
     with _serve(app.create_starlette_app()) as url, browser.new_context(base_url=url) as context:
         page = context.new_page()
+        page.add_init_script(_COUNTS_REQUESTS)
         page.goto("/")
         lake = page.get_by_role("row").filter(has_text="Lake")
         lake.get_by_text("Calm").hover()
@@ -19325,7 +19407,7 @@ def test_a_double_click_whose_first_click_gave_new_rows_edits_no_cell(browser: B
         with _posted(page):
             page.mouse.down(click_count=2)
             page.mouse.up(click_count=2)
-        expect(page.locator(".htmx-request")).to_have_count(0)
+        page.wait_for_function("() => window.underWay === 0")
         expect(page.get_by_label("Note")).to_have_count(0)
         expect(lake).to_have_attribute("aria-current", "true")
 
@@ -19803,15 +19885,11 @@ def test_a_large_table_scrolled_away_and_back_before_an_answer_shows_its_rows(
         page.mouse.wheel(0, 100_000)
         page.wait_for_function("() => window.asks === 1")
         page.mouse.wheel(0, -100_000)
-        page.evaluate(
-            """() => new Promise(done => {
-              const frame = document.querySelector("[data-virtual-scroll]");
-              // the timer of the frame's scroll, set before this one, ends before it
-              const look = () => frame.scrollTop === 100000
-                ? setTimeout(done, 200) : requestAnimationFrame(look);
-              look();
-            })"""
+        page.wait_for_function(
+            "() => document.querySelector('[data-virtual-scroll]').scrollTop === 100000"
         )
+        # the timer of the frame's scroll, set before this one, ends before it
+        page.evaluate("() => new Promise(done => setTimeout(done, 200))")
         assert page.evaluate("window.asks") == 1  # the rows asked first are still on their way
         ((route, answer),) = held
         route.fulfill(response=answer)
@@ -22314,6 +22392,94 @@ def test_a_message_takes_the_place_of_a_package_s_widget_that_the_app_refuses(
     assert page.evaluate("window.turnRuns") is None
 
 
+def _code_html(renderer: TurnRenderer, *, oob: bool = False) -> Markup:
+    """Draw a package's widget with code in its HTML, of each kind that htmx can run."""
+    run = "window.ran = true"
+    return Html(
+        '<div {}><button hx-on:click="{}">Handler</button>'
+        """<button hx-post="/_composeui/widget/{}" hx-vals="js:{{'step': {}}}">Value</button>"""
+        '<button hx-post="/_composeui/widget/{}" hx-trigger="click[{}]">Filter</button>'
+        '<button hx-post="https://example.com/taken">Elsewhere</button>'
+        '<script src="/_composeui/static/ran.js"></script>'
+        # htmx puts what it holds in the page, once it comes in an answer
+        '<template hx-swap-oob="beforeend:body">'
+        '<script src="/_composeui/static/ran.js?template"></script></template></div>'
+    ).format(
+        renderer._root_attributes(oob=oob),  # noqa: SLF001 (what a package's renderer calls)
+        run,
+        renderer.widget_id,
+        run,
+        renderer.widget_id,
+        run,
+    )
+
+
+def test_htmx_runs_no_code_of_the_page_s_markup_even_where_the_app_allows_eval(
+    browser: Browser, tmp_path: Path, packages: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    del packages  # its own `sys.path`
+    install_turn_package(tmp_path)
+    monkeypatch.setattr(TurnRenderer, "to_html", _code_html)
+    needs = PageNeeds(eval=True)
+    monkeypatch.setattr(TurnRenderer, "page_files", attrs.evolve(TURN_FILES, needs=needs))
+    app = WebApplication(
+        build_main_view=_TurnMainView, settings=WebSettings(page_needs=needs)
+    ).create_starlette_app()
+    with _serve(app) as url, browser.new_context(base_url=url) as context:
+        page = context.new_page()
+        refused: list[str] = []
+        page.on("console", lambda message: refused.append(message.text))
+        asked: list[str] = []
+        page.on("request", lambda request: asked.append(request.url))
+        page.goto("/")
+        assert page.evaluate("new Function('return 1')()") == 1  # the policy allows it
+        for name in ("Handler", "Value", "Filter"):
+            page.get_by_role("button", name=name).first.click()
+            assert _comes_true(page, lambda: any("runs no code" in text for text in refused))
+            refused.clear()
+        page.get_by_role("button", name="Elsewhere").first.click()
+        assert _comes_true(page, lambda: any("its own server only" in text for text in refused))
+        asked.clear()
+        page.get_by_role("button", name="Show another").click()  # one more, in an answer
+        expect(page.get_by_role("button", name="Filter")).to_have_count(3)
+        assert page.evaluate("window.ran") is None
+        assert not any("ran.js" in address for address in asked)
+
+
+def _replacing_html(renderer: TurnRenderer, *, oob: bool = False) -> Markup:
+    """Draw a package's widget whose next post replaces the one under way."""
+    return Html(
+        '<div {}><p>{} is at {}</p><input type="hidden" name="unused">'
+        '<button hx-post="/_composeui/widget/{}" hx-sync="this:replace" hx-swap="none"'
+        """ hx-vals='{{"event": "turned", "value": "7"}}'>Turn</button></div>"""
+    ).format(
+        renderer._root_attributes(oob=oob),  # noqa: SLF001 (what a package's renderer calls)
+        renderer._view.name,  # noqa: SLF001 (its own view)
+        renderer._view.value,  # noqa: SLF001 (its own view)
+        renderer.widget_id,
+    )
+
+
+def test_an_answer_that_waits_its_turn_shows_though_the_next_post_replaces_its_request(
+    turn_context: BrowserContext, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The server did what it says, and the next answer doesn't say it again."""
+    monkeypatch.setattr(TurnRenderer, "to_html", _replacing_html)
+    page = _clocked_page(turn_context)
+    held = _hold_the_first(page)
+    page.get_by_role("button", name="Show another").click()
+    _wait_for_held(page, held, 1)
+    _pause_clock(page)
+    turn = page.get_by_role("button", name="Turn").first
+    with _received(page):
+        turn.click()
+    expect(page.get_by_text("left is at 7")).to_have_count(0)  # it waits for the one held
+    with _received(page):
+        turn.click()
+    _let_go(page, held, is_paused=True)
+    expect(page.get_by_text("left is at 7")).to_be_visible()
+
+
 def test_a_script_draws_the_field_of_a_form_row(browser: Browser) -> None:
     """Its label names it, and its script knows when the row's check refuses the value."""
     app = WebApplication(build_main_view=KnobFormMainView).create_starlette_app()
@@ -23990,6 +24156,34 @@ def test_a_password_is_never_in_the_page_s_markup_its_address_nor_the_browser_s_
         expect(page.locator("[data-typed-copy]")).to_have_count(0)
         assert token.text == "hf_1"
         check()
+
+
+@define_view
+class _LoginPane(VerticalView):
+    token: PasswordInputView = child(PasswordInputView, placeholder="Token")
+
+
+@define_view
+class _LoginPanes(SplitterView):
+    login: _LoginPane = child(_LoginPane)
+    help: _RightPane = child(_RightPane)
+
+
+@define_view
+class _LoginPanesMainView(MainView):
+    panes: _LoginPanes = child(_LoginPanes)
+
+
+def test_a_post_from_around_a_field_does_not_send_its_text(browser: Browser) -> None:
+    """By itself, htmx adds every field inside the element that posts."""
+    with _page_of(browser, _LoginPanesMainView()) as page:
+        page.get_by_placeholder("Token").press_sequentially("hf_1")
+        border = page.get_by_role("separator", name="Resize the panes")
+        with page.expect_request(lambda sent: "event=resize" in (sent.post_data or "")) as resized:
+            border.press("ArrowRight")
+        posted = urllib.parse.parse_qs(resized.value.post_data or "", keep_blank_values=True)
+        assert "lengths" in posted
+        assert "value" not in posted  # the field's name
 
 
 @define_view

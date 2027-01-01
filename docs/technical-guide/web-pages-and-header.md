@@ -134,11 +134,11 @@ pages that a session frees and builds again, and the header, icons, and images o
   `fixed` element would stay under a later sibling with a `z-index`, such as the sticky header. The
   view never leaves its parent, so a swap of the view, or of a view around it, still finds it. An
   empty box of the view's size takes its place, so the page keeps its layout and its scroll
-  position. At each swap (`htmx:afterSwap`, `htmx:oobAfterSwap`), and once it settled, `page.js`
-  finds the enlarged view again by its id. It enlarges the element swapped in its place, or puts the
-  view back when it is gone, in a hidden view, or no longer `data-enlargeable`. Escape puts the view
-  back, unless the event comes from a text field, a list, a dialog, or another popover, such as a
-  table's search that empties its text.
+  position. Once an answer's parts are swapped (`PARTS_SWAPPED`), `page.js` finds the enlarged view
+  again by its id. It enlarges the element swapped in its place, or puts the view back when it is
+  gone, in a hidden view, or no longer `data-enlargeable`. Escape puts the view back, unless the
+  event comes from a text field, a list, a dialog, or another popover, such as a table's search that
+  empties its text.
 
 ### Pages freed and built again
 

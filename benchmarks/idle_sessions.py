@@ -18,6 +18,17 @@ if TYPE_CHECKING:
     from playwright.sync_api import Browser, BrowserContext, Page
 
 
+#: counts the page's requests whose answers don't show yet
+_COUNTS_REQUESTS = """() => {
+  window.underWay = 0;
+  document.addEventListener("htmx:before:request", event => {
+    window.underWay += 1;
+    event.detail.ctx.xhr.addEventListener(
+      window.ComposeUI.ANSWER_SHOWN, () => { window.underWay -= 1; });
+  });
+}"""
+
+
 def serve(port: int) -> None:
     import uvicorn  # noqa: PLC0415
     from twins.composeui_app import BenchMainView  # noqa: PLC0415
@@ -130,11 +141,12 @@ def _open_batch(
         if explored:
             for number in range(1, frameworks.PAGES):
                 frameworks._switch(page, server, number)  # noqa: SLF001
+        page.evaluate(_COUNTS_REQUESTS)
         page.get_by_role("textbox").first.fill(f"session-{index}")
         # Blur sends the input's change before the measurement barrier.
         with page.expect_response(lambda response: response.request.method == "POST"):
             page.get_by_role("textbox").first.press("Tab")
-        page.wait_for_function("!document.querySelector('.htmx-request')")
+        page.wait_for_function("() => window.underWay === 0")
     return opened
 
 

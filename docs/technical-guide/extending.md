@@ -508,14 +508,39 @@ The backends then find the view's renderer:
   forgotten handler raises no error.
 - **Scripts and stylesheets for a web renderer.** The class names them in `page_files`. See
   [Add scripts to a web renderer](#add-scripts-to-a-web-renderer).
-- **No `hx-sync` on a control that acts, nor on an element around it.** htmx reads it from the
-  closest one that has it. The page sends each `hx-post` at once, and the server handles them in the
-  order of the user's clicks. With `hx-sync="this:queue all"`, a button holds a click until the
-  answer to the one before it. A click elsewhere, such as on a table's row, overtakes it, and the
-  button acts on another row than the one that the user chose. Keep `hx-sync="this:queue last"` for
-  a value of which only the last one counts, such as a search.
+- **No `hx-sync` on a control that acts.** The page sends each `hx-post` at once, and the server
+  handles them in the order of the user's clicks. With `hx-sync="this:queue all"`, a button holds a
+  click until the answer to the one before it. A click elsewhere, such as on a table's row,
+  overtakes it, and the button acts on another row than the one that the user chose. Keep
+  `hx-sync="this:queue last"` for a value of which only the last one counts, such as a search.
 - **The same rules for the values,** and the same public names, as for a widget of an app: see
   [Rules for a widget of your own](#rules-for-a-widget-of-your-own).
+
+### Move a web renderer to htmx 4
+
+The page used htmx 2 before. Besides
+[what htmx 4 changes](https://four.htmx.org/docs/#migrating-from-htmx-2x-to-4x), ComposeUI's page
+has its own rules:
+
+- **Write `hx-post`, not `data-hx-post`.** The page reads no `data-hx-` attribute.
+- **Give each element that sends a request its own `hx-swap`,** such as `hx-swap="none"`. It no
+  longer takes the one of an element around it, and an empty answer would empty it.
+- **Put a part of a table in an `<hx-partial>`.** A `<tr>`, `<tbody>` or `<td>` that replaces
+  another goes in `<hx-partial hx-target="#its-id" hx-swap="outerHTML">`, not in a `<template>`.
+- **Name only elements that the page has.** An `hx-swap-oob` fragment can't name an element that
+  the same answer adds: htmx drops it without a word.
+- **Listen to `ComposeUI.BEFORE_PART`** in place of `htmx:oobBeforeSwap`. The document gets this
+  event for each fragment, and `preventDefault` refuses it.
+- **Read the request in `event.detail.ctx.xhr`,** not in `event.detail.xhr`.
+- **Listen on the document for what comes after `htmx:config:request`.** For a post, the events of
+  the request, such as `htmx:before:request` and `htmx:finally:request`, go to the document, not to
+  your element, which is in `event.detail.ctx.element`. The attributes `hx-indicator`,
+  `hx-disable` and `hx-status:` do nothing on it, and the event `htmx:abort` stops nothing. An
+  element with an `hx-sync` of its own works as in htmx.
+- **A container posts its own values only.** To post a field, put the `hx-post` on the field, or on
+  an element without fields whose `hx-include` names it. A container with an `hx-include` posts all
+  its fields, a password included.
+- **A filter in `hx-trigger` sends nothing.** Before, htmx sent the request at each event.
 
 ### Add scripts to a web renderer
 
@@ -640,8 +665,8 @@ acme-knob .btn { border-radius: 50%; width: 4rem; height: 4rem; }
   `folder`.** Keep nothing else in it, and include it in the wheel.
 
 The page runs no code written in the HTML. The security policy refuses inline scripts, handlers and
-`<style>` elements. htmx refuses the code that it would evaluate, also when the app agrees to
-`eval`. The browser's console shows an error. Put the code in the script instead:
+`<style>` elements. The page lets htmx evaluate no code, also when the app agrees to `eval`. The
+browser's console shows an error. Put the code in the script instead:
 
 | In the HTML | Instead |
 | --- | --- |
@@ -651,7 +676,7 @@ The page runs no code written in the HTML. The security policy refuses inline sc
 | A filter in `hx-trigger`, such as `click[ctrlKey]` | Test it in the script, then dispatch an event of your own. |
 | `<style>` | Put the rules in `knob.css`. A `style="..."` attribute works. |
 
-With `js:` or a filter, htmx still sends the request: without the values, or at each event.
+With `js:`, htmx still sends the request, without the values. With a filter, it sends nothing.
 
 When the script needs more, such as images of another site, give `needs` to `WebFiles`, as for a
 [`WebWidget`](../user-guide/javascript-widgets.md#ask-for-what-the-page-refuses):

@@ -86,27 +86,29 @@
   }
   /* a row's click, or a cell's edit, posts its index, or its position in a large table, with the
      version of the rows shown: once these changed, the server knows that it can name another row */
-  document.addEventListener("htmx:configRequest", function (event) {
-    if (event.detail.parameters.event === "start_edit") {
+  document.addEventListener("htmx:config:request", function (event) {
+    var ctx = event.detail.ctx;
+    var values = /** @type {FormData} */ (ctx.request.body);
+    if (values.get("event") === "start_edit") {
       /* with its row's cells, by which the server knows a row that new ones left as it was. A
          double click's as its first click saw them, as in `activateRow`; F2 sends no mouse
          event */
-      var edited = /** @type {HTMLElement} */ (event.detail.elt.closest("tr"));
+      var edited = /** @type {HTMLElement} */ (ctx.element.closest("tr"));
       var body = /** @type {HTMLElement} */ (edited.parentElement);
-      var version = event.detail.triggeringEvent instanceof MouseEvent
+      var version = ctx.sourceEvent instanceof MouseEvent
         ? firstVersion(body) : body.dataset.version;
-      event.detail.parameters.version = version;
-      event.detail.parameters.cells = version === body.dataset.version
-        ? edited.dataset.cells : firstClick?.cells;
+      values.set("version", String(version));
+      values.set("cells", String(version === body.dataset.version
+        ? edited.dataset.cells : firstClick?.cells));
       return;
     }
-    if (event.detail.parameters.event !== "select") return;
-    var row = event.detail.elt;
+    if (values.get("event") !== "select") return;
+    var row = ctx.element;
     if (row.tagName !== "TR") return;
-    event.detail.parameters.version =
-      /** @type {HTMLElement} */ (row.parentElement).dataset.version;
-    var by = /** @type {CustomEvent | undefined} */ (event.detail.triggeringEvent);
-    if (by?.detail?.extended) event.detail.parameters.extended = "true";
+    values.set("version",
+      String(/** @type {HTMLElement} */ (row.parentElement).dataset.version));
+    var by = /** @type {CustomEvent | null} */ (ctx.sourceEvent);
+    if (by?.detail?.extended) values.set("extended", "true");
   });
   /* in a table that selects several rows (`aria-selected`), Shift+click and Shift+Space select
      the rows from the one clicked last. The browser would select the text between the two
@@ -154,7 +156,7 @@
      button was clicked, not when the focus is on its button by chance. */
   /** @type {string | null} the id of the button whose list is open, or asked for */
   var openRowMenu = null;
-  document.addEventListener("htmx:load", function (event) {
+  document.addEventListener("htmx:after:process", function (event) {
     var swapped = /** @type {HTMLElement} */ (event.target);
     swapped.querySelectorAll("[data-row-menu] > [popover]").forEach(function (list) {
       var button = /** @type {Element} */ (list.previousElementSibling);
@@ -234,13 +236,14 @@
     delete target.dataset.typed;
     target.blur();
   }, true);
-  document.addEventListener("htmx:load", function (event) {
+  document.addEventListener("htmx:after:process", function (event) {
     var field = /** @type {HTMLInputElement | null} */ (
-      event.detail.elt.querySelector("[data-cell]")
+      /** @type {Element} */ (event.target).querySelector("[data-cell]")
     );
-    if (field !== null && field === document.activeElement && !("typed" in field.dataset)) {
-      field.select();
-    }
+    if (field === null || "typed" in field.dataset) return;
+    /* htmx gives an `autofocus` field the focus only after this event */
+    if (field.autofocus) field.focus();
+    if (field === document.activeElement) field.select();
   });
   /* the field keeps the text the user is typing through a swap of its table (e.g. the
      answer to the double click's first click, selecting the row, arriving after a key):
@@ -249,7 +252,7 @@
     var target = /** @type {HTMLElement} */ (event.target);
     if ("cell" in target.dataset) target.dataset.typed = "";
   });
-  document.addEventListener("htmx:oobBeforeSwap", function (event) {
+  document.addEventListener(window.ComposeUI.BEFORE_PART, function (event) {
     var field = /** @type {HTMLInputElement | null} */ (document.activeElement);
     if (field === null || !("typed" in field.dataset)) return;
     var swapped = /** @type {HTMLElement | null} */ (
@@ -261,8 +264,9 @@
   });
   /* a table's check-all box while some of its rows are checked: only a script shows a
      box partly checked */
-  document.addEventListener("htmx:load", function (event) {
-    event.detail.elt.querySelectorAll("[data-indeterminate]").forEach(function (box) {
+  document.addEventListener("htmx:after:process", function (event) {
+    var swapped = /** @type {Element} */ (event.target);
+    swapped.querySelectorAll("[data-indeterminate]").forEach(function (box) {
       /** @type {HTMLInputElement} */ (box).indeterminate = true;
     });
   });
@@ -297,7 +301,7 @@
   /* an answer that draws the whole table again, such as at new rows, keeps the editor that the
      user fills in, whose text the server doesn't have yet: the same element, with what was typed.
      Not one that the server opened since, or draws with other texts or columns. */
-  document.addEventListener("htmx:oobBeforeSwap", function (event) {
+  document.addEventListener(window.ComposeUI.BEFORE_PART, function (event) {
     if (event.defaultPrevented) return;  /* refused (`page.js`): the editor stays as it is */
     event.detail.fragment.querySelectorAll("[data-filter-editor]").forEach(function (element) {
       var next = /** @type {HTMLElement} */ (element);
@@ -380,9 +384,8 @@
     copy.removeAttribute("data-scroll-start");
     copy.dataset.scrollCopy = frame.id;
     copy.dataset.scrollPlace = place;
-    copy.addEventListener("htmx:beforeSend", function (event) {
-      var request = /** @type {CustomEvent<{xhr: XMLHttpRequest}>} */ (event).detail.xhr;
-      request.addEventListener(window.ComposeUI.ANSWER_SHOWN, function () {
+    copy.addEventListener("htmx:config:request", function (event) {
+      event.detail.ctx.xhr.addEventListener(window.ComposeUI.ANSWER_SHOWN, function () {
         copy.remove();
       });
     });
@@ -434,8 +437,8 @@
       fetchWindow(frame);  // the server may draw others, such as those of another tab
     });
   }
-  document.addEventListener("htmx:load", function (event) {
-    var elt = event.detail.elt;
+  document.addEventListener("htmx:after:process", function (event) {
+    var elt = /** @type {Element} */ (event.target);
     if (!isLoaded) loadScrolled();  // the page's own first load
     placeFrames(elt);
     /* the rows alone, new ones or those around where another tab of the session scrolled. This
@@ -472,10 +475,10 @@
   var copyAnswers = [];
   /* a post refused, such as from a table disabled since, or lost brings no text: its place in the
      list would take the next copy's */
-  document.addEventListener("htmx:beforeSend", function (event) {
-    if (!event.detail.elt.matches("[data-copied]")) return;
+  document.addEventListener("htmx:before:request", function (event) {
+    if (!event.detail.ctx.element.matches("[data-copied]")) return;
     var answer = copyAnswers[copyAnswers.length - 1];  /* sent as the user copies */
-    event.detail.xhr.addEventListener(window.ComposeUI.ANSWER_SHOWN, function () {
+    event.detail.ctx.xhr.addEventListener(window.ComposeUI.ANSWER_SHOWN, function () {
       if (answer === undefined || !copyAnswers.includes(answer)) return;
       copyAnswers.splice(copyAnswers.indexOf(answer), 1);
       answer.reject(new Error("no answer"));
@@ -510,9 +513,9 @@
     var copied = /** @type {Element} */ (parent.querySelector("[data-copied]"));
     window.ComposeUI.dispatch(copied, "copy-rows");
   });
-  document.addEventListener("htmx:load", function (event) {
+  document.addEventListener("htmx:after:process", function (event) {
     /* the answer comes on its own, or in the whole table swapped in */
-    var elt = event.detail.elt;
+    var elt = /** @type {Element} */ (event.target);
     var copied = elt.matches("[data-copy-answer]") ? elt : elt.querySelector("[data-copy-answer]");
     if (copied === null) return;
     var answer = copyAnswers.shift();

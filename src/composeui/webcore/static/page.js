@@ -22,11 +22,35 @@
   }
   /* the event that a request gets once its answer shows, or once it failed (`showAnswers`) */
   var ANSWER_SHOWN = "composeui:answer-shown";
-  /* what the page's other scripts share: `dispatch`, `fetch`, `saveFile`, `ANSWER_SHOWN` and
-     `onceReleased` from here, then `charts`, `maps`, `meshes` and `widgets`, which their scripts
-     add once loaded */
+  /* the document's event for each part that an answer swaps out of band, before the swap of any
+     of them: `preventDefault` refuses the part. And its event once they are all swapped, in
+     the same task */
+  /** @type {"composeui:before-part"} */
+  var BEFORE_PART = "composeui:before-part";
+  var PARTS_SWAPPED = "composeui:parts-swapped";
+  /* htmx evaluates no code of the markup (`hx-on`, `js:` values, trigger filters), also in a
+     page whose policy allows `eval` for an app's own script (`PageNeeds.eval`): a text shown as
+     HTML by mistake would run it */
+  /** @param {string[]} parts a function's parameters, then its code */
+  function NoCode(...parts) {
+    console.error("The page runs no code of its markup: " + parts[parts.length - 1]);
+    return function () {};
+  }
+  /** As `NoCode`, for the code whose result htmx waits for, such as a `js:` value.
+      @param {string[]} parts */
+  function NoCodeLater(...parts) {
+    NoCode(...parts);
+    return function () { return Promise.resolve(); };
+  }
+  htmx.registerExtension("composeui", {
+    /** @param {{initSecurity: Function}} api */
+    init: function (api) { api.initSecurity(null, NoCode, NoCodeLater); },
+  });
+  /* what the page's other scripts share: `dispatch`, `fetch`, `saveFile`, `ANSWER_SHOWN`,
+     `BEFORE_PART` and `onceReleased` from here, then `charts`, `maps`, `meshes` and `widgets`,
+     which their scripts add once loaded */
   window.ComposeUI = {dispatch: dispatch, fetch: fetchOwn, saveFile: saveFile,
-    ANSWER_SHOWN: ANSWER_SHOWN, onceReleased: onceReleased};
+    ANSWER_SHOWN: ANSWER_SHOWN, BEFORE_PART: BEFORE_PART, onceReleased: onceReleased};
   /* the most bytes of files that the page sends together: no limit without the attribute,
      on a server of one user (`upload_limit`) */
   function maxUpload() {
@@ -452,26 +476,72 @@
     startDownloads(); // the link opens its tab, then leaves
   });
 
+  /* Each request goes through an `XMLHttpRequest`, which htmx takes for its `fetch`
+     (`ctx.fetch`, see `showAnswers`): `fetch` doesn't tell how much of a file has left. A post
+     leaves at once: htmx sends one request at a time per element, and would drop the third of
+     three quick clicks, while the server handles the page's posts in the order they leave
+     (`order.py`). htmx keeps the requests that wait on the element that sends, so each post goes
+     from an element of its own, unless its element has an `hx-sync`. First, so that the other
+     listeners find `ctx.element` and `ctx.xhr`, also those on the element. */
+  document.addEventListener("htmx:config:request", function (event) {
+    var ctx = event.detail.ctx;
+    /* htmx can put another one in `sourceElement`, once a swap took it away */
+    ctx.element = /** @type {HTMLElement} */ (ctx.sourceElement);
+    ctx.xhr = new XMLHttpRequest();
+    /* htmx leaves this to `fetch`'s `same-origin` mode, which an `XMLHttpRequest` lacks */
+    if (new URL(ctx.request.action, document.baseURI).origin !== location.origin) {
+      console.error("The page sends its requests to its own server only: " + ctx.request.action);
+      event.preventDefault();
+      return;
+    }
+    if (ctx.request.method === "POST" && !ctx.element.hasAttribute("hx-sync")) {
+      ctx.sourceElement = document.createElement("span");
+    }
+  }, true);
+  /* A post from an element around fields, such as a dialog's or a chart's, sends its own values
+     alone. htmx adds all the named fields in it: the texts typed in a dialog that the user
+     closes, a password included, and each box of a long table. */
+  document.addEventListener("htmx:config:request", function (event) {
+    var ctx = event.detail.ctx;
+    if (ctx.request.method !== "POST" || ctx.request.form) return;
+    if (ctx.element.matches("input, select, textarea, button, [hx-include]")) return;
+    var body = /** @type {FormData} */ (ctx.request.body);
+    /* a new one: each `delete` reads all the fields, which is slow with thousands of them */
+    var own = new FormData();
+    Object.keys(Object.assign({}, ctx.vals, ctx.values)).forEach(function (name) {
+      body.getAll(name).forEach(function (value) { own.append(name, value); });
+    });
+    ctx.request.body = own;
+  });
+  /* At each swap, htmx puts an element after <body> for a moment, which is then no longer the
+     last child: Chromium computes again the style of each field of the page, for the rules with
+     a `:last-child`. With this one there for good, <body> never is. */
+  document.addEventListener("DOMContentLoaded", function () {
+    var last = document.createElement("div");
+    last.hidden = true;
+    document.body.after(last);
+  });
   /* what the markup can't say itself: the page's policy (`headers.py`) runs no inline
-     handler, and no code htmx would evaluate (`hx-on`, `js:` values, trigger filters). The
-     values a request posts beside its element's own (see `htmx-config` in `page.py`): */
-  document.addEventListener("htmx:configRequest", function (event) {
-    var element = /** @type {HTMLInputElement & HTMLDetailsElement} */ (event.detail.elt);
-    var parameters = event.detail.parameters;
-    var triggering = event.detail.triggeringEvent;
+     handler, and no code htmx would evaluate (`hx-on`, `js:` values, trigger filters: see
+     `NoCode`). The values a request posts beside its element's own: */
+  document.addEventListener("htmx:config:request", function (event) {
+    var ctx = event.detail.ctx;
+    var element = /** @type {HTMLInputElement & HTMLDetailsElement} */ (ctx.element);
+    var values = /** @type {FormData} */ (ctx.request.body);
+    var triggering = /** @type {Event} */ (ctx.sourceEvent);
     if ("postEvent" in element.dataset) {
-      parameters.event = triggering.type === "typed" ? "input" : triggering.type;
+      values.set("event", triggering.type === "typed" ? "input" : triggering.type);
     }
-    if ("lostPost" in element.dataset) parameters.lost = element.dataset.lostPost;
+    if (element.dataset.lostPost !== undefined) values.set("lost", element.dataset.lostPost);
     if ("postPicked" in element.dataset) {
-      parameters.picked = /** @type {HTMLInputElement} */ (triggering.target).value;
+      values.set("picked", /** @type {HTMLInputElement} */ (triggering.target).value);
     }
-    if ("postOpen" in element.dataset) parameters.open = element.open;
+    if ("postOpen" in element.dataset) values.set("open", String(element.open));
     if ("sidebarToggle" in element.dataset) {
       var sidebar = /** @type {HTMLElement} */ (
         document.getElementById(/** @type {string} */ (element.getAttribute("aria-controls")))
       );
-      parameters.expanded = !sidebar.hasAttribute("data-retracted");
+      values.set("expanded", String(!sidebar.hasAttribute("data-retracted")));
     }
     /* files over a limit stay here: the server would refuse their body, which shows the
        user nothing. The first one's name alone goes, with their count, and the status bar
@@ -492,21 +562,21 @@
         : size > maxUpload() ? "too_large" : null;
       var first = files.length > 0 ? /** @type {File} */ (files[0]).name : folder;
       if (first !== undefined && refusal !== null) {
-        delete parameters.file;
-        parameters[refusal] = first;
-        parameters.count = String(Math.max(files.length, 1));
+        values.delete("file");
+        values.set(refusal, first);
+        values.set("count", String(Math.max(files.length, 1)));
       }
     }
     /* and so does a study over Open's limit (see `state_upload`) */
     var study = "maxStudy" in element.dataset && element.files !== null ? element.files[0] : null;
     if (study && study.size > Number(element.dataset.maxStudy)) {
-      delete parameters.file;
-      parameters.too_large = study.name;
+      values.delete("file");
+      values.set("too_large", study.name);
     }
   });
   /* as the file leaves, not once it's answered: another one can be chosen meanwhile */
-  document.addEventListener("htmx:beforeSend", function (event) {
-    var element = /** @type {HTMLInputElement} */ (event.detail.elt);
+  document.addEventListener("htmx:before:request", function (event) {
+    var element = /** @type {HTMLInputElement} */ (event.detail.ctx.element);
     if ("clearAfterPost" in element.dataset) element.value = "";
   });
   /* the button of a file's field, or of a file's cell, takes no click while its file goes: a
@@ -548,16 +618,15 @@
       });
     });
   }
-  document.addEventListener("htmx:beforeRequest", function (event) {
-    var input = event.detail.elt;
+  document.addEventListener("htmx:before:request", function (event) {
+    var input = event.detail.ctx.element;
     if (!input.matches('[data-file-browse] ~ input[type="file"]')) return;
     var upload = {to: fileGoesTo(input), text: null};
     uploads.add(upload);
     markUploads(/** @type {HTMLElement} */ (input.parentElement));
-    /* not `htmx:afterRequest`: it doesn't reach the document from a field drawn again since */
-    event.detail.xhr.addEventListener(ANSWER_SHOWN, function () { endUpload(upload); });
+    event.detail.ctx.xhr.addEventListener(ANSWER_SHOWN, function () { endUpload(upload); });
   });
-  document.addEventListener("htmx:load", function (event) {
+  document.addEventListener("htmx:after:process", function (event) {
     /* from around what came, which can be the text beside the button alone */
     var part = /** @type {Element} */ (event.target);
     markUploads(part.parentElement || part);
@@ -584,14 +653,15 @@
     return ("0" + byte.toString(16)).slice(-2);
   }).join("");
   var postNumber = 0;
-  document.addEventListener("htmx:beforeSend", function (event) {
-    event.detail.xhr.setRequestHeader("X-ComposeUI-Page", PAGE_ID);
-    if (event.detail.requestConfig.verb !== "post") return;
-    keepTypedPost(event.detail.elt, event.detail.xhr);
-    postTypedTexts(event.detail.elt);
+  document.addEventListener("htmx:before:request", function (event) {
+    var ctx = event.detail.ctx;
+    ctx.request.headers["X-ComposeUI-Page"] = PAGE_ID;
+    if (ctx.request.method !== "POST") return;
+    keepTypedPost(ctx.element, ctx.xhr);
+    postTypedTexts(ctx.element);
     postNumber += 1;
-    event.detail.xhr.composeuiPost = postNumber;
-    event.detail.xhr.setRequestHeader("X-ComposeUI-Post", String(postNumber));
+    ctx.xhr.composeuiPost = postNumber;
+    ctx.request.headers["X-ComposeUI-Post"] = String(postNumber);
   });
   /* The text fields that the user types in (`data-typed-text`). A field posts its text on a
      `typed` event, a pause after the last key, or at once (`data-live-text`: a text, number or
@@ -737,10 +807,10 @@
     }, isLive ? 0 : Math.max(text.typedAt + pause - performance.now(), 0));
   }
   /* The fields swapped in with a text to post: htmx takes their `typed` event only once
-     they settled. An answer can swap a thousand elements: look at these fields only. */
+     it processed them. An answer can swap a thousand elements: look at these fields only. */
   /** @type {Set<string>} */
   var fieldsToSettle = new Set();
-  document.addEventListener("htmx:afterSettle", function (event) {
+  document.addEventListener("htmx:after:process", function (event) {
     fieldsToSettle.forEach(function (id) {
       var field = typedField(id);
       if (field !== null && !(/** @type {Element} */ (event.target).contains(field))) return;
@@ -872,8 +942,6 @@
     if (element.getAttribute("hx-trigger") !== "change") text.finishPost = null;
     else if (!("lostPost" in element.dataset)) text.finishPost = post;
     text.posts.push(post);
-    /* the request's own event, after the swap of its answer: htmx's don't reach the document
-       once a swap took the element away */
     post.addEventListener(ANSWER_SHOWN, function () {
       if ("typedCopy" in element.dataset) element.remove();
       kept.posts = kept.posts.filter(function (other) { return other !== post; });
@@ -890,9 +958,60 @@
      posted since, which the server gets next. A field that takes no more typing shows the
      app's text. */
   var isSwapping = false;
-  /** @type {XMLHttpRequest | null} the request whose answer is swapped in */
-  var swapped = null;
-  document.addEventListener("htmx:beforeSwap", function (event) { swapped = event.detail.xhr; });
+  document.addEventListener("htmx:before:swap", function (event) {
+    var ctx = event.detail.ctx;
+    /* an error, whose text is no fragment */
+    if (ctx.response !== undefined && ctx.response.status >= 400) {
+      event.preventDefault();
+      return;
+    }
+    /* before the page's observer, which opens the dialogs and draws the charts swapped in */
+    queueMicrotask(function () {
+      isSwapping = false;
+      document.dispatchEvent(new CustomEvent(PARTS_SWAPPED));
+    });
+    var tasks = /** @type {HtmxSwapTask[]} */ (event.detail.tasks);
+    addLostDialogs(ctx.text || "", tasks);
+    var taken = tasks.filter(function (task) {
+      removeScripts(task.fragment);
+      if (task.type === "main") return true;
+      /* the place of an `<hx-partial>`, which the page lacks */
+      return task.target !== null && document.dispatchEvent(new CustomEvent(BEFORE_PART, {
+        cancelable: true,
+        detail: {fragment: task.fragment, target: task.target, xhr: ctx.xhr || null},
+      }));
+    });
+    tasks.length = 0;  /* htmx swaps those left in it */
+    taken.forEach(function (task) { tasks.push(task); });
+  });
+  /** None is the server's: see `NoCode`. htmx can insert what a `<template>` holds.
+      @param {DocumentFragment} fragment */
+  function removeScripts(fragment) {
+    fragment.querySelectorAll("script").forEach(function (script) { script.remove(); });
+    fragment.querySelectorAll("template").forEach(function (template) {
+      removeScripts(template.content);
+    });
+  }
+  /** An answer that changes a dialog that the page never got, with an answer lost, adds it: htmx
+      drops a part whose target isn't in the page.
+      @param {string} text @param {HtmxSwapTask[]} tasks */
+  function addLostDialogs(text, tasks) {
+    var isLost = Array.from(text.matchAll(/<dialog\b[^>]*?\sid="([^"]+)"/g)).some(function (found) {
+      return document.getElementById(found[1] || "") === null;
+    });
+    if (!isLost) return;  /* most answers: a long one isn't read twice */
+    var answer = document.createElement("template");
+    answer.innerHTML = text;
+    Array.from(answer.content.children).forEach(function (part) {
+      if (!part.matches('dialog[hx-swap-oob="true"]')) return;
+      if (document.getElementById(part.id) !== null) return;
+      part.removeAttribute("hx-swap-oob");
+      var fragment = document.createDocumentFragment();
+      fragment.append(part);
+      tasks.push({type: "main", fragment: fragment, swapSpec: {style: "beforeend"},
+        target: /** @type {Element} */ (document.getElementById("app"))});
+    });
+  }
   /* The cell that the user presses, whose events are its script's (`data-own-events`): a swap would
      end their gesture, such as a drag, as it takes the cell away. The page refuses what holds the
      cell until the release, then asks for it. */
@@ -917,7 +1036,8 @@
     if (heldCell !== null && event.buttons === 0) releaseCell(event); /* released out of the window */
   }, true);
   /* before the other listeners: a part refused changes nothing (`askingPolls`) */
-  document.addEventListener("htmx:oobBeforeSwap", function (event) {
+  document.addEventListener(BEFORE_PART, function (event) {
+    var swapped = event.detail.xhr;
     if (swapped === null || answerNumber(swapped) === 0) return;
     var target = event.detail.target;
     var changed = askingPolls.get(swapped);
@@ -930,12 +1050,10 @@
       lostAnswers.add(answerNumber(swapped));  /* the next poll brings it, as it then is */
     }
   });
-  document.addEventListener("htmx:oobBeforeSwap", function (event) {
+  document.addEventListener(BEFORE_PART, function (event) {
     if (event.defaultPrevented) return;  /* refused, as above: the text typed stays as it is */
     isSwapping = true;
-    /* the swap runs within the same task. No event of htmx ends each swap: it sends none for
-       one that only removes elements. */
-    queueMicrotask(function () { isSwapping = false; });
+    var swapped = event.detail.xhr;
     var known = swapped === null ? 0 : swapped.composeuiPost || 0;
     if (typedTexts.size === 0 && !hasShownPassword) return;
     /** @type {HTMLInputElement[]} */
@@ -996,11 +1114,12 @@
      open on a page of an ended session (e.g. before the server restarted) shares its cookie
      with a newer tab, and the server answers it with a reload rather than a newer session's
      views. */
-  document.addEventListener("htmx:configRequest", function (event) {
+  document.addEventListener("htmx:config:request", function (event) {
+    var headers = event.detail.ctx.request.headers;
     var tag = document.body.dataset.session;
-    if (tag) event.detail.headers["X-ComposeUI-Session"] = tag;
+    if (tag) headers["X-ComposeUI-Session"] = tag;
     var tab = document.body.dataset.sessionTab;
-    if (tab) event.detail.headers["X-ComposeUI-Tab"] = tab;
+    if (tab) headers["X-ComposeUI-Tab"] = tab;
   });
   /* With a session per tab (`TAB_HEADER`), the page's address names its tab's session
      (`?tab=`). Another tab at a copy of the address, such as a duplicated tab, or an
@@ -1053,9 +1172,9 @@
      answers a page of an older version with a reload (`webcore/stale.py`), never a page of
      this one, which can't reload in a loop. htmx reloads at `HX-Refresh` itself; the
      scripts' own requests go through `fetchOwn`. */
-  document.addEventListener("htmx:configRequest", function (event) {
+  document.addEventListener("htmx:config:request", function (event) {
     var version = document.body.dataset.version;
-    if (version) event.detail.headers["X-ComposeUI-Version"] = version;
+    if (version) event.detail.ctx.request.headers["X-ComposeUI-Version"] = version;
   });
   /* A Save that the user starts wins over a reload of an out-of-date page. Pressing Save
      takes the focus from a field, whose post can answer `HX-Refresh` (an ended session, an
@@ -1140,16 +1259,18 @@
     var sentAt = requestsSentAt.get(request) || 0;
     if (leaving !== null && sentAt - leaving.at >= LEAVING_MS) leaving = null;
   }
-  /** @param {Event} event */
-  function takeAnswer(event) {
-    if (event.target !== event.currentTarget) return; /* a view's within it */
-    var detail = /** @type {DocumentEventMap["htmx:beforeOnLoad"]} */ (event).detail;
-    var xhr = detail.xhr;
-    var isPost = detail.requestConfig.verb === "post";
+  document.addEventListener("htmx:before:response", function (event) {
+    var ctx = event.detail.ctx;
+    var xhr = ctx.xhr;
+    var isPost = ctx.request.method === "POST";
     checkSaveAnswered();
+    if (ctx.isDropped) {
+      event.preventDefault();
+      return;
+    }
     if (xhr.getResponseHeader("HX-Redirect") !== null) {
       /* no swap replaces it, and it asks no more: `askLater` shows another one */
-      if (detail.elt.id === "cui-jobs") detail.elt.removeAttribute("hx-get");
+      if (ctx.element.id === "cui-jobs") ctx.element.removeAttribute("hx-get");
       if (!leaves(xhr, isPost)) event.preventDefault();
       return;
     }
@@ -1159,11 +1280,9 @@
       return;
     }
     keepReloadReason(xhr.getResponseHeader("X-ComposeUI-Reloaded"), isPost);
-  }
-  document.addEventListener("htmx:beforeSend", function (event) {
-    requestsSentAt.set(event.detail.xhr, performance.now());
-    /* on the element: htmx's events don't reach the document once a swap took it away */
-    event.detail.elt.addEventListener("htmx:beforeOnLoad", takeAnswer);
+  });
+  document.addEventListener("htmx:before:request", function (event) {
+    requestsSentAt.set(event.detail.ctx.xhr, performance.now());
   });
   /* A reload that says why (`X-ComposeUI-Reloaded`, `webcore/stale.py`) is kept for the
      page that comes back in this tab, which says so: `sessionStorage` is the tab's. The
@@ -1291,7 +1410,7 @@
   var LAST_WAIT_MS = 200;
   var lastWait = {number: 0, end: 0}; /* that time, for the answer that it is the end of */
   var nextAnswer = 1;
-  /** @type {Map<number, {request: XMLHttpRequest, show: () => void, since: number,
+  /** @type {Map<number, {request: XMLHttpRequest, show: () => Promise<void>, since: number,
    *   isShown: boolean}>}
    *   the answers that wait, by number: when each came, and whether it showed early */
   var earlyAnswers = new Map();
@@ -1318,8 +1437,10 @@
     });
     return last + ANSWER_WAIT_MS;
   }
-  /** @param {boolean} [isLast] whether the end of the wait had its time (`LAST_WAIT_MS`) */
-  function showAnswers(isLast) {
+  /** Show the answers whose turn it is, each once the one before shows: in the same task, as
+      htmx waits for nothing else between the two.
+      @param {boolean} [isLast] whether the end of the wait had its time (`LAST_WAIT_MS`) */
+  async function showAnswers(isLast) {
     clearTimeout(answerTimer);
     if (earlyAnswers.size === 0) return;
     var number = Math.min.apply(null, Array.from(earlyAnswers.keys()));
@@ -1345,20 +1466,11 @@
     var brought = namedLost.get(answer.request) || [];
     brought.forEach(function (lost) { lostAnswers.delete(lost); });
     try {
-      answer.show();
+      await answer.show();
     } finally {
       if (isMissingOne) showPoller(asker("load"));
-      showAnswers();
+      await showAnswers();
     }
-  }
-  /** @param {XMLHttpRequest} request @param {string} body its answer, or the part to show
-      @param {string} [selected] the target alone, which a widget that asks for itself gets,
-      such as the status bar: it is no fragment */
-  function swapAnswer(request, body, selected) {
-    swapped = request;
-    htmx.swap(document.body, body, {
-      swapStyle: "none", swapDelay: 0, settleDelay: 0,
-    }, {selectOOB: selected});
   }
   /** Show an answer that waits, if it is small, then the later ones shown already over it.
       @param {number} number */
@@ -1371,7 +1483,8 @@
         var body = earlyBody(answer.request);
         if (body === "") return;
         answer.isShown = true;
-        swapAnswer(answer.request, body);
+        htmx.swap({text: body, swap: "none", target: document.body,
+          sourceElement: document.body, xhr: answer.request});
       }
     );
   }
@@ -1441,24 +1554,49 @@
   var lostAnswers = new Set();
   /** @type {WeakMap<XMLHttpRequest, number[]>} those that each request named */
   var namedLost = new WeakMap();
-  /* an answer that changes a dialog that the page never got, with an answer lost: it adds it */
-  document.addEventListener("htmx:oobErrorNoTarget", function (event) {
-    var dialog = event.detail.content;
-    if (!(dialog instanceof HTMLDialogElement)) return;
-    htmx.swap("#app", dialog.outerHTML, {swapStyle: "beforeend", swapDelay: 0, settleDelay: 0});
+  /* A swap may have replaced the element since its request left (e.g. a row clicked before the
+     answer to a click on another row): htmx would then show nothing of the answer. Its parts
+     find their place from the page; the one that the element asked for itself, such as the
+     status bar, by its id. */
+  document.addEventListener("htmx:before:response", function (event) {
+    var ctx = event.detail.ctx;
+    if (event.defaultPrevented || ctx.target.isConnected || ctx.xhr.status !== 200) return;
+    if (ctx.request.method === "GET") ctx.selectOOB = "#" + ctx.target.id;
+    ctx.swap = "none";
+    ctx.target = document.body;
+    ctx.sourceElement = document.body;
   });
-  document.addEventListener("htmx:beforeSend", function (event) {
-    var request = event.detail.xhr;
-    var element = event.detail.elt;
-    var target = event.detail.target;
+  /* htmx is done with an answer */
+  document.addEventListener("htmx:finally:request", function (event) {
+    event.detail.ctx.onShown?.();
+  });
+  /** What htmx reads of an answer. Its text is there already: htmx shows it in the task that
+      brought it, so that no click or other answer comes between.
+      @param {XMLHttpRequest} request @returns {Response} */
+  function responseOf(request) {
+    var headers = new Headers();
+    request.getAllResponseHeaders().trim().split("\r\n").forEach(function (line) {
+      var at = line.indexOf(":");
+      if (at > 0) headers.append(line.slice(0, at), line.slice(at + 1).trim());
+    });
+    /* a `Response` takes none above 599, which a proxy can send: htmx would wait for it for good */
+    var status = Math.min(request.status, 599);
+    var response = new Response(null, {status: status, headers: headers});
+    response.text = function () { return Promise.resolve(request.responseText); };
+    return response;
+  }
+  document.addEventListener("htmx:before:request", function (event) {
+    var ctx = event.detail.ctx;
+    var request = ctx.xhr;
+    var element = ctx.element;
+    var headers = ctx.request.headers;
     var sentAt = nextAnswer;
     /* one that a choice dropped (`askingPolls`) can be ahead of its turn (`showEarly`): named
        only once its turn is over */
     var lost = Array.from(lostAnswers).filter(function (number) { return number < sentAt; });
     namedLost.set(request, lost);
-    if (nextAnswer > 1) request.setRequestHeader("X-ComposeUI-Shown", String(nextAnswer - 1));
-    if (lost.length > 0) request.setRequestHeader("X-ComposeUI-Lost", lost.join(","));
-    var handle = /** @type {(event: ProgressEvent) => void} */ (request.onload);
+    if (nextAnswer > 1) headers["X-ComposeUI-Shown"] = String(nextAnswer - 1);
+    if (lost.length > 0) headers["X-ComposeUI-Lost"] = lost.join(",");
     function note() { requestsUnderWay.set(request, performance.now()); }
     note();
     request.addEventListener("readystatechange", function () {
@@ -1467,36 +1605,20 @@
     request.addEventListener("progress", note);
     /* what waits for an answer waits until it shows (`ANSWER_SHOWN`), not until it comes */
     function tellShown() { request.dispatchEvent(new Event(ANSWER_SHOWN)); }
-    request.onload = function (loaded) {
+    /** @param {(response: Response) => void} give gives htmx the answer, in its turn */
+    async function take(give) {
       requestsUnderWay.delete(request);
+      /** @returns {Promise<void>} over once htmx is done with the answer */
       function show() {
-        /* a swap may have replaced the element since (e.g. a row clicked before the answer to
-           a click on another row): htmx looks for the fragments from it, and finds none. Read
-           before htmx handles the answer, which may swap it out itself. */
-        var isReplaced = !element.isConnected;
-        try {
-          if (newAddress(request) !== "") clearTimeout(addressTimer);
-          handle.call(request, loaded);
-          showAddress(request.getResponseHeader("X-ComposeUI-Address") || "");
-          if (isReplaced && request.status === 200) {
-            var isGet = event.detail.requestConfig.verb === "get";
-            swapAnswer(request, request.responseText, isGet ? "#" + target.id : undefined);
-          }
-        } finally {
-          tellShown();
-        }
-      }
-      /* htmx frees the element for its next request, and shows nothing */
-      function drop() {
-        /** @param {Event} answered */
-        function ignore(answered) { answered.preventDefault(); }
-        element.addEventListener("htmx:beforeOnLoad", ignore);
-        try {
-          handle.call(request, loaded);
-        } finally {
-          element.removeEventListener("htmx:beforeOnLoad", ignore);
-          tellShown();
-        }
+        if (!ctx.isDropped && newAddress(request) !== "") clearTimeout(addressTimer);
+        return new Promise(function (resolve) {
+          ctx.onShown = function () {
+            if (!ctx.isDropped) showAddress(request.getResponseHeader("X-ComposeUI-Address") || "");
+            tellShown();
+            resolve();
+          };
+          give(responseOf(request));
+        });
       }
       var number = answerNumber(request);
       if (number > 0 && number < sentAt && sentAt <= nextAnswer) {
@@ -1505,22 +1627,42 @@
         nextAnswer = 1;
       }
       if (number === 0) {
-        show();
+        await show();
       } else if (number < nextAnswer) {
-        drop(); /* named as lost: the server sends again what it brought */
+        /* named as lost: the server sends again what it brought. htmx frees the element for its
+           next request, and shows nothing */
+        ctx.isDropped = true;
+        await show();
       } else if (request.getResponseHeader("HX-Redirect") !== null) {
         /* the page leaves at once, whatever is on its way. In its turn, the answer counts as
            shown: named as lost, it would send the page there again */
         earlyAnswers.set(number,
-          {request: request, show: function () {}, since: performance.now(), isShown: true});
-        show();
+          {request: request, show: function () { return Promise.resolve(); },
+            since: performance.now(), isShown: true});
+        await show();
       } else {
         earlyAnswers.set(number,
           {request: request, show: show, since: performance.now(), isShown: false});
       }
-      showAnswers();
+      await showAnswers();
       var waiting = earlyAnswers.get(number);
       if (waiting !== undefined && !waiting.isShown) showEarly(number);
+    }
+    ctx.fetch = function (url, options) {
+      return new Promise(function (resolve, reject) {
+        request.open(options.method, url);
+        Object.entries(options.headers).forEach(function (header) {
+          request.setRequestHeader(header[0], header[1]);
+        });
+        options.signal.addEventListener("abort", function () {
+          /* one that waits its turn to show is no longer there to stop: it would be emptied */
+          if (request.readyState !== XMLHttpRequest.DONE) request.abort();
+        });
+        request.onload = function () { take(resolve); };
+        request.onerror = function () { reject(new TypeError("No answer from " + url)); };
+        request.onabort = function () { reject(new DOMException("Stopped", "AbortError")); };
+        request.send(/** @type {XMLHttpRequestBodyInit | null} */ (options.body));
+      });
     };
     // one that failed no longer holds the others
     request.addEventListener("loadend", function () {
@@ -1576,20 +1718,21 @@
       || shown.querySelector("dialog[open]") !== null)) widget = "";
     unsurePosts.set(/** @type {number} */ (request.composeuiPost), widget);
   }
-  document.addEventListener("htmx:beforeSend", function (event) {
-    var request = event.detail.xhr;
+  document.addEventListener("htmx:before:request", function (event) {
+    var ctx = event.detail.ctx;
+    var request = ctx.xhr;
     if (request.composeuiPost !== undefined) {
-      var widget = widgetOf(event.detail.requestConfig.path);
+      var widget = widgetOf(ctx.request.action);
       postsUnderWay.set(request, widget);
       askingPolls.forEach(function (changed) { changed.add(widget); });
       request.addEventListener("loadend", function () { postsUnderWay.delete(request); });
     }
-    if (event.detail.elt.id !== "cui-jobs" || unsurePosts.size === 0) return;
+    if (ctx.element.id !== "cui-jobs" || unsurePosts.size === 0) return;
     var named = Array.from(unsurePosts).slice(0, MAX_NAMED_POSTS);
     askingPolls.set(request, new Set(postsUnderWay.values()));
-    request.setRequestHeader("X-ComposeUI-Failed", named.map(function (post) {
+    ctx.request.headers["X-ComposeUI-Failed"] = named.map(function (post) {
       return post[0] + (post[1] === "" ? "" : "=" + post[1]);
-    }).join(","));
+    }).join(",");
     request.addEventListener(ANSWER_SHOWN, function () {
       askingPolls.delete(request);
       /* another answer, such as an error of a proxy: the next poll names them again */
@@ -1752,20 +1895,22 @@
      answer to its question opens it. */
   /** @type {{name: string, question: string} | null} */
   var askedStudy = null;
-  document.addEventListener("htmx:beforeSend", function (event) {
-    var request = event.detail.xhr;
-    if (event.detail.requestConfig.verb !== "post") return;
-    var path = event.detail.requestConfig.path;
+  document.addEventListener("htmx:before:request", function (event) {
+    var ctx = event.detail.ctx;
+    var request = ctx.xhr;
+    if (ctx.request.method !== "POST") return;
+    var values = /** @type {FormData | URLSearchParams} */ (ctx.request.body);
+    var path = ctx.request.action;
     var isUpload = path === "/_composeui/state";
     var name = "";
     if (isUpload) {
-      var file = event.detail.requestConfig.parameters.file;
+      var file = values.get("file");
       if (!(file instanceof File)) return; /* its name alone, over the limit */
       name = file.name;
     } else if (askedStudy !== null && widgetOf(path) === askedStudy.question) {
       name = askedStudy.name;
       askedStudy = null; /* answered: New asks its own question in the same dialog */
-      if (event.detail.requestConfig.parameters.event !== "accept") return; /* opens nothing */
+      if (values.get("event") !== "accept") return; /* opens nothing */
     } else {
       return;
     }
@@ -1837,8 +1982,7 @@
   });
   /* a combobox with a search (`WebComboBoxRenderer`): the arrow keys move from its search
      field through its choices (Escape closes it, as any dropdown). Enter in the field posts
-     its text, by which the server picks: the choices shown can be those of an older text, or
-     swapped in but not yet taking a click, as htmx binds them only once the swap settles. */
+     its text, by which the server picks: the choices shown can be those of an older text. */
   document.addEventListener("keydown", function (event) {
     var target = /** @type {HTMLElement} */ (event.target);
     var picker = target.closest("[data-picker]");
@@ -1862,9 +2006,9 @@
   });
   /* that pick closes the list once answered, unless nothing was found. The combobox is looked
      for by its id: the answer may have swapped it whole. */
-  document.addEventListener("htmx:afterRequest", function (event) {
-    var id = event.detail.elt.dataset.pick;
-    if (id === undefined || event.detail.xhr.status !== 200) return;
+  document.addEventListener("htmx:finally:request", function (event) {
+    var id = event.detail.ctx.element.dataset.pick;
+    if (id === undefined || event.detail.ctx.xhr.status !== 200) return;
     var picker = document.getElementById(id);
     var focused = /** @type {HTMLElement} */ (document.activeElement);
     if (picker === null || !picker.contains(focused)) return;
@@ -1890,7 +2034,7 @@
   }
   /* after the swap that may give the focus back, which runs within the same task */
   document.addEventListener("focusout", function () { setTimeout(closePickersLeft, 0); });
-  document.addEventListener("htmx:afterSwap", closePickersLeft);
+  document.addEventListener(PARTS_SWAPPED, closePickersLeft);
   /* a menu button's or a drop-down list's list opens under it, from its left edge
      (daisyUI's dropdowns never flip): where the window is too narrow for it, e.g. a button
      at a row's end on a phone, it opens from the button's right edge instead. A list wider
@@ -1947,8 +2091,11 @@
   }
   /** @param {string} poller */
   function showPoller(poller) {
+    var shown = document.getElementById("cui-jobs");
     if (isPolling) nextPoller = poller;
-    else htmx.swap("#cui-jobs", poller, {swapStyle: "outerHTML", swapDelay: 0, settleDelay: 0});
+    else if (shown !== null) {
+      htmx.swap({text: poller, swap: "outerHTML", target: shown, sourceElement: shown});
+    }
   }
   /* A poller that asks for what a lost answer brought. One that only follows other sessions
      (`follows_only`) stays so: its asks don't keep the session alive. */
@@ -1970,10 +2117,10 @@
     var wait = isPolling ? pollerWait(nextPoller) : shownWait();
     if (wait > POLL_RETRY_MS) showPoller(asker("load delay:" + POLL_RETRY_MS + "ms"));
   }
-  document.addEventListener("htmx:beforeSend", function (event) {
-    var element = event.detail.elt;
+  document.addEventListener("htmx:before:request", function (event) {
+    var element = event.detail.ctx.element;
     if (element.id !== "cui-jobs") return;
-    var request = event.detail.xhr;
+    var request = event.detail.ctx.xhr;
     isPolling = true;
     var isTooSoon = performance.now() < isUnsureUntil;
     request.addEventListener("loadend", function () {
@@ -1994,7 +2141,7 @@
       if (poller !== null && pollerWait(poller) < wait) showPoller(poller);
     });
   });
-  document.addEventListener("htmx:oobBeforeSwap", function (event) {
+  document.addEventListener(BEFORE_PART, function (event) {
     var poller = event.detail.fragment.querySelector("#cui-jobs");
     if (poller === null) return;
     // the answer to the poll under way can be the older or the newer of the two. A poll too soon
@@ -2008,7 +2155,7 @@
      app changed: it's open only while the focus is in it, and htmx gives the focus back to
      the element of the same id, which a closed list hides. So the new list is open
      from the swap until it settles. */
-  document.addEventListener("htmx:oobBeforeSwap", function (event) {
+  document.addEventListener(BEFORE_PART, function (event) {
     var field = document.activeElement;
     if (field === null || field.id === "") return;
     var shown = field.closest(".dropdown");
@@ -2022,7 +2169,7 @@
   });
   /* a map comes without the parts that the page has, such as its points' places
      (`WebMapRenderer`): those of the map shown go in the new one, also before `maps.js` loads */
-  document.addEventListener("htmx:oobBeforeSwap", function (event) {
+  document.addEventListener(BEFORE_PART, function (event) {
     if (event.defaultPrevented) return;
     event.detail.target.querySelectorAll("[data-map-part]").forEach(function (part) {
       var name = "-" + part.getAttribute("data-map-part");
@@ -2034,7 +2181,7 @@
   });
   /* a chart's points come with what changed since those that the page has (`WebChartRenderer`),
      which the new element then leads to: `charts.js` reads them, perhaps after several swaps */
-  document.addEventListener("htmx:oobBeforeSwap", function (event) {
+  document.addEventListener(BEFORE_PART, function (event) {
     if (event.defaultPrevented) return;
     var fragment = event.detail.fragment;
     var target = event.detail.target;
@@ -2049,13 +2196,11 @@
      lists (`data-keep-scroll`): a swap replaces it with an element scrolled to its top, so the
      new one takes the old one's scroll, where the user left it. Unless its key, the
      attribute's value, changed: a tree's key is its search, and the nodes of another search
-     show from their top. Each fragment's swap reads its parts, then sets them: one that adds
-     no element, such as a deletion, leaves nothing for the next one. */
+     show from their top. */
   /** @type {Map<string, {top: number, key: string}>} each such part's scroll and key, by its
       id, while it is swapped */
   var keptScrolls = new Map();
-  document.addEventListener("htmx:oobBeforeSwap", function (event) {
-    keptScrolls.clear();
+  document.addEventListener(BEFORE_PART, function (event) {
     var target = event.detail.target;
     var parts = Array.from(target.querySelectorAll("[data-keep-scroll]"));
     if (target.matches("[data-keep-scroll]")) parts.push(target);
@@ -2064,7 +2209,7 @@
       if (part.id !== "") keptScrolls.set(part.id, { top: part.scrollTop, key: key });
     });
   });
-  document.addEventListener("htmx:oobAfterSwap", function () {
+  document.addEventListener(PARTS_SWAPPED, function () {
     keptScrolls.forEach(function (kept, id) {
       var part = document.getElementById(id);
       if (part !== null && part.dataset.keepScroll === kept.key) part.scrollTop = kept.top;
@@ -2074,7 +2219,7 @@
   /* once the swap settled, with the focus back in the list kept open above: its focus alone keeps
      it open again. It is the swapped element or in it, such as in an expander whose title
      changed: htmx sends the event to the swapped element, not to those in it. */
-  document.addEventListener("htmx:afterSettle", function (event) {
+  document.addEventListener("htmx:after:settle", function (event) {
     var swapped = event.target;
     if (!(swapped instanceof Element)) return;
     var lists = Array.from(swapped.querySelectorAll("[data-kept-open]"));
@@ -2601,11 +2746,7 @@
     event.preventDefault();
     (event.shiftKey ? last : first).focus();
   });
-  /* at the swap, whose `hidden` attribute is final, which htmx doesn't settle. Once settled
-     too, as a last check. */
-  document.addEventListener("htmx:afterSwap", syncEnlarged);
-  document.addEventListener("htmx:oobAfterSwap", syncEnlarged);
-  document.addEventListener("htmx:afterSettle", syncEnlarged);
+  document.addEventListener(PARTS_SWAPPED, syncEnlarged);
   /* splitters (see `WebSplitterRenderer`): dragging a border, or the arrow keys on it,
      shares the length of the shown panes beside it between them at once: their widths,
      or their heights across a horizontal border (a vertical splitter's). Each pane's
