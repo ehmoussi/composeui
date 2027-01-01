@@ -955,6 +955,8 @@ class QTextTableView(QTableView):
 
     def _opens(self, index: QModelIndex) -> bool:
         """Tell whether a click (with the option) or a double click on a cell opens its row."""
+        if not index.isValid():  # under the rows, or in a table that shows none
+            return False
         row, column = index.row(), index.column()
         edits = Qt.ItemFlag.ItemIsEditable | Qt.ItemFlag.ItemIsUserCheckable
         kind = self._model.kind(row, column)

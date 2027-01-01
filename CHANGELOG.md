@@ -379,6 +379,8 @@ here.
   `expands_on_click`, also when the `selection_changed` callback gives the same rows again. Before,
   it only selected the row. A click also opens its row once when the `row_activated` callback gives
   new rows. Before, it could open it twice.
+- On Qt, a click in a table that shows no row, such as one whose search finds nothing, does nothing.
+  Before, it raised `IndexError`, which could stop the app.
 - On Qt, a double click on a button or a link in a table's cell no longer opens its row, as on
   Textual and the web. A double click on another cell edits it, or opens its row, also when the
   first click's `selection_changed` callback gives the same rows again. Before, it did nothing the
