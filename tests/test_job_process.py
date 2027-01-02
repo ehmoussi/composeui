@@ -228,7 +228,10 @@ def test_a_process_stopping_on_sigterm_gets_its_last_output_to_on_output() -> No
         "    sys.exit(0)\n"
         "signal.signal(signal.SIGTERM, save)\n"
         "print('ready', flush=True)\n"
-        "time.sleep(60)\n"
+        # not one long sleep: Python runs the handler of a SIGTERM that comes just before it
+        # only once the sleep ends
+        "for _ in range(1200):\n"
+        "    time.sleep(0.05)\n"
     )
     output: list[str] = []
     grace = 60.0
