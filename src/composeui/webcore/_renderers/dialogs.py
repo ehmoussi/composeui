@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import enum
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Optional
 
 from markupsafe import Markup
 from typing_extensions import assert_never, override
@@ -46,6 +46,16 @@ def _box_width(width: PageWidth) -> str:
     if width is PageWidth.FULL:
         return " max-w-none"
     assert_never(width)
+
+
+def _box_style(max_height: Optional[int]) -> Markup:
+    """Get the style of a dialog's box at most `max_height` pixels high, within the window.
+
+    And at least a few lines high, between its title and its buttons.
+    """
+    if max_height is None:
+        return Markup("")
+    return Html(' style="max-height: clamp(14rem, {}px, 100vh)"').format(int(max_height))
 
 
 class WebDialogRenderer(WebRenderer[DialogView]):
@@ -265,6 +275,7 @@ class WebBlankDialogRenderer(WebDialogRenderer):
         self._holding_view = view
         self._refresh_dispatcher.update(
             {
+                "max_height": self._mark_dirty,
                 "web": self._mark_dirty,
                 # the other backends' only
                 "qt": self._noop,
@@ -329,12 +340,13 @@ class WebBlankDialogRenderer(WebDialogRenderer):
         return Html(
             '<dialog {root_attributes} class="modal" data-dialog'
             '{labelledby}{describedby}{cancel} hx-swap="none">'
-            '<div class="modal-box flex flex-col gap-4{box_width}"{box_attributes}>'
+            '<div class="modal-box flex flex-col gap-4{box_width}"{box_style}{box_attributes}>'
             '{title}{text}{form_html}<div class="cui-dialog-foot">{log_html}{actions}</div>'
             "</div></dialog>"
         ).format(
             root_attributes=self._root_attributes(oob=oob),
             box_width=_box_width(view.web.width),
+            box_style=_box_style(view.max_height),
             # its box takes the focus, not a button: the user may be typing
             box_attributes=(
                 Markup(' tabindex="-1" autofocus')

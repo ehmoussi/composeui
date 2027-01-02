@@ -23,10 +23,12 @@ from textual.widgets import (
 from composeui.core.application import ModelApplication
 from composeui.core.registry import RendererType
 from composeui.core.view import (
+    ContentDialogView,
     DialogView,
     FormDialogView,
     MainView,
     ProgressDialogView,
+    TableView,
     TextualDialog,
     define_view,
 )
@@ -406,10 +408,69 @@ async def test_a_long_message_of_a_dialog_s_checks_scrolls_above_its_buttons() -
 
 
 @pytest.mark.asyncio
-async def test_a_very_low_dialog_with_a_long_message_still_shows_the_field_to_correct() -> None:
+async def test_a_dialog_stops_at_its_max_height_within_the_terminal() -> None:
     view = LongDialogMainView()
+    view.settings.max_height = 320  # 20 lines
     app = _app_of(view)
-    async with app.run_test(size=(60, 12)) as pilot:
+
+    def height() -> int:
+        screen = app.screen
+        return screen.box.region.height if isinstance(screen, ComposeFormDialog) else 0
+
+    async with app.run_test(size=(90, 40)) as pilot:
+        view.settings.open()
+        await _wait_until(pilot, lambda: height() == 20)
+
+        await pilot.resize_terminal(90, 20)
+        await _wait_until(pilot, lambda: height() == 18)  # the 90% of a dialog without one
+        await pilot.resize_terminal(90, 40)
+        await _wait_until(pilot, lambda: height() == 20)
+
+        view.settings.max_height = 480  # changed while it is open
+        await _wait_until(pilot, lambda: height() == 30)
+        view.settings.max_height = 1  # a few lines stay between its title and its buttons
+        await _wait_until(pilot, lambda: height() == 14)
+        view.settings.max_height = None
+        await _wait_until(pilot, lambda: height() == 36)
+
+
+@define_view
+class _LongTableMainView(MainView):
+    files: ContentDialogView[TableView] = Factory(
+        lambda: ContentDialogView(
+            title="Files",
+            content=TableView(headers=["Name"], rows=[[f"{n}.med"] for n in range(500)]),
+        )
+    )
+
+
+@pytest.mark.asyncio
+async def test_a_long_table_ends_above_the_buttons_of_a_dialog_with_a_max_height() -> None:
+    view = _LongTableMainView()
+    view.files.max_height = 400
+    app = _app_of(view)
+    async with app.run_test(size=(60, 40)) as pilot:
+        view.files.open()
+        await _wait_until(pilot, lambda: isinstance(app.screen, ComposeFormDialog))
+        screen = app.screen
+        assert isinstance(screen, ComposeFormDialog)
+        await _wait_until(
+            pilot,
+            lambda: (
+                screen.form.region.bottom == screen.foot.region.y and screen.box.max_scroll_y == 0
+            ),
+        )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("lines", "max_height"), [(12, None), (40, 1)])
+async def test_a_very_low_dialog_with_a_long_message_still_shows_the_field_to_correct(
+    lines: int, max_height: int | None
+) -> None:
+    view = LongDialogMainView()
+    view.settings.max_height = max_height
+    app = _app_of(view)
+    async with app.run_test(size=(60, lines)) as pilot:
         view.settings.open()
         await _wait_until(pilot, lambda: isinstance(app.screen, ComposeFormDialog))
         screen = app.screen

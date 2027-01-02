@@ -362,6 +362,24 @@ web, the dialog scrolls the whole table: to keep its headers shown, give the tab
 On Qt, an open dialog grows with its content, and gets lower again only at its next opening. Once
 the user has resized it, it keeps the user's size.
 
+To stop a dialog lower, give it a `max_height`, in pixels, on every backend. A terminal line is
+about 16 pixels:
+
+```python
+import composeui as cui
+
+table = cui.TableView(
+    headers=["Name", "Size"],
+    rows=[[f"plate-{number}.med", "120 MB"] for number in range(500)],
+)
+dialog = cui.ContentDialogView(title="Remove files", content=table, max_height=400)
+```
+
+A shorter content gives a lower dialog. With a very small `max_height`, the dialog keeps room for a
+few lines of its content: it has at least 14 lines on Textual, and 14rem on the web. On Qt, the user
+can still make the dialog higher, and a height in its [`QtDialog`](#dialog-width) comes first. A
+[study](../user-guide/core-concepts.md#studies) does not save `max_height`.
+
 ## Buttons and checks of a dialog
 
 A form or content dialog can have buttons of its own between Cancel and OK, for example

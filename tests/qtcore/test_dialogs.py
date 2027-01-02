@@ -508,6 +508,45 @@ def test_a_long_table_beside_a_text_that_wraps_scrolls_alone_in_a_form_dialog(
     assert _is_shown_whole(dialog, buttons)
 
 
+@pytest.mark.parametrize("size", [None, (400, None)])
+def test_a_dialog_s_content_stops_at_its_max_height_which_the_user_can_exceed(
+    qtbot: QtBot, size: Optional[tuple[int, Optional[int]]]
+) -> None:
+    view = LongDialogMainView()
+    view.settings.max_height = 300
+    view.settings.qt = QtDialog(size=size)
+    view.render(RendererType.QT)
+    window = _widget(view)
+    qtbot.addWidget(window)
+    window.show()
+    view.settings.open()
+    dialog = _widget(view.settings)
+    assert isinstance(dialog, QFormDialog)
+    assert dialog.height() == 300
+    assert _is_shown_whole(dialog, dialog.ok_button)
+
+    view.settings.text = "Set the fields. " * 50  # a longer content, while it is open
+    QApplication.processEvents()
+    assert dialog.height() == 300
+    view.settings.max_height = 400
+    assert dialog.height() == 400
+
+    dialog.resize(500, 600)  # the user drags its border
+    view.settings.max_height = 350
+    view.settings.reject()
+    view.settings.open()
+    assert (dialog.width(), dialog.height()) == (500, 600)
+
+
+def test_a_dialog_keeps_the_height_that_the_app_gives_it_over_its_max_height(
+    qtbot: QtBot,
+) -> None:
+    view = _SizedDialogMainView()
+    view.files.max_height = 300
+    dialog = _open_files(qtbot, view)
+    assert dialog.height() == 420
+
+
 @define_view
 class _FieldsAndFiles(VerticalView):
     fields: FiftyFields = child(FiftyFields)

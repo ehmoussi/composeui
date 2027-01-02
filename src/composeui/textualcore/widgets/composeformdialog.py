@@ -21,10 +21,10 @@ if TYPE_CHECKING:
     from textual.widget import Widget
 
 
-#: below this height of a dialog, its checks' message has one line, which scrolls, and not six
+#: the least height that an app can limit a dialog to: a few lines between its title and its buttons
+MIN_DIALOG_ROWS = 14
+#: below this height, the checks' message has one line, which scrolls, and not six
 _LOW_ROWS = 20
-#: and below this one, its title and its buttons scroll too: a field would have no room
-_LOWEST_ROWS = 14
 
 
 class _MessageScroll(VerticalScroll):
@@ -105,6 +105,8 @@ class ComposeFormDialog(ModalScreen[None]):
         self.reject_button = Button("", id="reject")
         #: holds everything: disabled with its dialog, which then can't be closed
         self.box = VerticalScroll()
+        #: the most height of the dialog, None for the stylesheet's part of the terminal
+        self._most_rows: Optional[int] = None
         #: the checks' message and the buttons, which stay shown while the rest scrolls
         self.foot = Vertical(classes="foot")
         self.answered: Signal[str] = Signal()
@@ -118,10 +120,25 @@ class ComposeFormDialog(ModalScreen[None]):
         self.box.styles.width = width
         self.box.styles.max_width = None if width is None else "100%"
 
+    def set_most_rows(self, rows: Optional[int]) -> None:
+        """Be at most `rows` high, its border included, and within the terminal."""
+        self._most_rows = rows
+        if self.is_attached:  # else as it shows
+            self._limit_height()
+
+    def _limit_height(self) -> None:
+        rows = self._most_rows
+        most = self.app.size.height * 9 // 10  # the stylesheet's
+        # both limits hold, and a style has one
+        limit = most if rows is None else min(rows, most)
+        self.box.styles.max_height = limit if limit < most else None
+        # a field always has room between the title and the buttons: in a very low terminal, they
+        # scroll with it
+        self.set_class(limit < _LOW_ROWS, "-low")
+        self.set_class(most < MIN_DIALOG_ROWS, "-lowest")
+
     def on_resize(self) -> None:
-        rows = self.app.size.height * 9 // 10  # the stylesheet's
-        self.set_class(rows < _LOW_ROWS, "-low")
-        self.set_class(rows < _LOWEST_ROWS, "-lowest")
+        self._limit_height()
 
     def on_screen_resume(self) -> None:
         self.resumed.emit()

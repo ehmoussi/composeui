@@ -1764,6 +1764,7 @@ def test_a_download_view_without_a_job_lets_a_bug_in_its_content_escape_as_a_job
         (lambda: SourceTableView(max_height=0), "SourceTableView.max_height"),
         (lambda: TreeView(max_height=0), "TreeView.max_height"),
         (lambda: MarkdownView(max_height=0), "MarkdownView.max_height"),
+        (lambda: FormDialogView(max_height=0), "FormDialogView.max_height"),
         (lambda: TextEditorView(height=0), "TextEditorView.height"),
     ],
 )
