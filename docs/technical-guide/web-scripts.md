@@ -19,6 +19,8 @@ swaps that the scripts handle.
     the page shows the first chart, map or mesh. `widgets.js` loads once the page shows the first
     view or cell that a script of the app or of a package draws, or the first widget whose renderer
     names `page_files`.
+  - `hx-sse.min.js`, an extension of htmx, loads once the page opens
+    [its first stream](web-backend.md#the-stream-of-an-open-page).
 - **Compressed once, kept by the browser.** `CompressedStaticFiles` (`staticfiles.py`) reads and
   compresses each file at gzip level 9 at its first request, in a thread, and keeps both forms in
   memory: about 6 MB for all of them. `GZipMiddleware` would compress a file again at each

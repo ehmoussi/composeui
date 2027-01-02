@@ -304,21 +304,21 @@ counts the elements that Chromium restyles when the user checks a box, types, so
 filters a chart. The rows of its page hold fields. It fails when the count grows with the page for
 the same action, also when a script of the page is the cause.
 
-The page's scripts are committed in `webcore/static/`: htmx, uPlot, Cally, deck.gl, and
-vtk.js. uPlot's stylesheet, `css/uPlot.min.css`, is committed too. The package then needs no
-download, and the page works offline. `make web-deps` downloads these files from npm at the
-versions in the `Makefile`, and checks their SHA-256. It adds Cally's license to `cally.js`
+The page's scripts are committed in `webcore/static/`: htmx and its `hx-sse` extension, uPlot,
+Cally, deck.gl, and vtk.js. uPlot's stylesheet, `css/uPlot.min.css`, is committed too. The package
+then needs no download, and the page works offline. `make web-deps` downloads these files from npm
+at the versions in the `Makefile`, and checks their SHA-256. It adds Cally's license to `cally.js`
 as a comment. It removes the block at the start of vtk.js's file that adds a `<style>` element,
-which the page's policy refuses (see [The mesh view](web-mesh-view.md)), and checks
-the SHA-256 of the result too.
-It keeps the licenses of deck.gl, vtk.js and uPlot beside their scripts, in `deckgl.LICENSE`,
-`vtk.LICENSE` and `uPlot.LICENSE`, and daisyUI's beside `app.css`, in `daisyui.LICENSE`.
-ComposeUI's font, Hanken Grotesk (SIL Open Font License), is committed too, cut to its Latin
-letters: for the web, one variable file of every weight, `webcore/static/hanken-grotesk.woff2`,
-with its license in `hanken-grotesk.LICENSE`; for Qt, a file per weight in `composeui/fonts/`, as
-Qt takes a single weight of a variable file. They come from Google Fonts' variable file,
-`ofl/hankengrotesk/HankenGrotesk[wght].ttf` of the `google/fonts` repository (SHA-256
-`813b3f8fa0965405669a89b38e51bbefd95eef6b8e20d1cb2d8c10cce062662f`), cut with fontTools:
+which the page's policy refuses (see [The mesh view](web-mesh-view.md)), and checks the SHA-256 of
+the result too. It keeps the licenses of deck.gl, vtk.js and uPlot beside their scripts, in
+`deckgl.LICENSE`, `vtk.LICENSE` and `uPlot.LICENSE`, and daisyUI's beside `app.css`, in
+`daisyui.LICENSE`. ComposeUI's font, Hanken Grotesk (SIL Open Font License), is committed too, cut
+to its Latin letters: for the web, one variable file of every weight,
+`webcore/static/hanken-grotesk.woff2`, with its license in `hanken-grotesk.LICENSE`; for Qt, a file
+per weight in `composeui/fonts/`, as Qt takes a single weight of a variable file. They come from
+Google Fonts' variable file, `ofl/hankengrotesk/HankenGrotesk[wght].ttf` of the `google/fonts`
+repository (SHA-256 `813b3f8fa0965405669a89b38e51bbefd95eef6b8e20d1cb2d8c10cce062662f`), cut with
+fontTools:
 
 ```bash
 LATIN=U+0000-00FF,U+0100-017F,U+0192,U+0218-021B,U+02BB-02BC,U+02C6,U+02DA,U+02DC

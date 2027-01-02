@@ -161,6 +161,9 @@ class RenderTarget:
         self.settings = DEFAULT_SETTINGS
         #: the session closed: nothing runs in it anymore, a job's outcome included
         self.has_ended = False
+        #: what to call, under the lock, once something changed outside any request, or the session
+        #: ended: the streams of its pages (`PageStream.tell`)
+        self.watchers: set[Callable[[], None]] = set()
         #: the session's id, which its tab's addresses hold, with a session per tab
         #: (`SessionStore.per_tab`); None when the cookie alone names the session
         self.tab: str | None = None
@@ -353,6 +356,11 @@ class RenderTarget:
         assert not self.is_taken_from(renderer)
         self.renderers[renderer.widget_id] = renderer
 
+    def tell_watchers(self) -> None:
+        """Tell the session's open pages that they have something to ask for."""
+        for watcher in tuple(self.watchers):
+            watcher()
+
     def take_pending(self) -> dict[str, WebRenderer[Any]]:
         """Get the renderers changed outside any request, sending them is then the caller's."""
         pending, self.pending = self.pending, {}
@@ -382,6 +390,8 @@ def call_in_session(target: RenderTarget | None, callback: Callable[[], None]) -
             callback()
         finally:  # what it changed before an error too, such as the message that tells it
             target.pending.update(dirty)
+            # also without a view changed: an address, a download or a job's end
+            target.tell_watchers()
 
 
 @contextlib.contextmanager

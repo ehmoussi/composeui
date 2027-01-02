@@ -184,6 +184,7 @@ def test_the_page_names_each_static_file_by_its_content(client: TestClient) -> N
         "/_composeui/static/countries.json",
         "/_composeui/static/deckgl.min.js",
         "/_composeui/static/htmx.min.js",
+        "/_composeui/static/hx-sse.min.js",
         "/_composeui/static/maps.js",
         "/_composeui/static/meshes.js",
         "/_composeui/static/page.js",

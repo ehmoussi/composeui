@@ -205,12 +205,12 @@ def _check_main_thread(method: str) -> None:
 class DisplayDelay:
     """How long a web page waits, while a task runs, before it asks for what the run changed.
 
-    The server can't tell the page that a run ended or reported progress: the page asks. It
-    asks after `first` seconds, then waits longer as the run goes on, up to `longest`. So a
-    short run shows soon, and a long one costs few requests. For a run that the user doesn't
-    start, such as one that the end of another run starts, or a repeating task's next one, the
-    time counts from the last run that the user started. Qt and Textual show each change at once:
-    they don't use it.
+    The page asks after `first` seconds, then waits longer as the run goes on, up to `longest`. So a
+    short run shows soon, and a long one costs few requests. Once the run has lasted 2 seconds,
+    the server tells the page when something changed: the page then asks for a change only, no
+    more often than these waits. For a run that the user doesn't start, such as one that the end
+    of another run starts, or a repeating task's next one, the time counts from the last run
+    that the user started. Qt and Textual show each change at once: they don't use it.
     """
 
     #: seconds from the start of a run to the first request, 0.02 or more, and the least
@@ -1636,6 +1636,8 @@ class Jobs:
         self.running_changed.set_main_view(main_view)
         # the jobs started and not over yet: only changed on the main thread
         self._running: set[Job[Any, Any]] = set()
+        #: how many ended, for a page to hear of each end without the wait of the others
+        self._ended = 0
         #: the jobs whose outcome won't be emitted, while their threads go on
         self._forgotten: weakref.WeakSet[Job[Any, Any]] = weakref.WeakSet()
         #: where `drop` leaves its signals for later (`_replacing_study`); None to emit them
@@ -1760,6 +1762,16 @@ class Jobs:
             if task.every is not None and task._repeat_args is not None  # noqa: SLF001 (shared task lifecycle)
         )
         return waits
+
+    def _runs_since(self, seconds: float) -> bool:
+        """Tell whether a job has run for `seconds` or more."""
+        now = time.monotonic()
+        return any(now - job._starts_at >= seconds for job in self._running)  # noqa: SLF001 (the jobs' own bookkeeping)
+
+    def _least_running_wait(self) -> float | None:
+        """Get the shortest wait of the jobs running (`_display_waits`), or None if none runs."""
+        waits = [job._display_wait() for job in self._running]  # noqa: SLF001 (the jobs' own bookkeeping)
+        return min(waits, default=None)
 
     @property
     def repeat_every(self) -> float | None:
@@ -2347,6 +2359,7 @@ class Jobs:
         if job not in self._running:
             return
         self._running.discard(job)
+        self._ended += 1
         try:
             if isinstance(outcome, DatabaseVersionError):
                 # first: a callback of `failed` can show a message of its own instead
@@ -2386,6 +2399,7 @@ class Jobs:
         if job not in self._running:
             return
         self._running.discard(job)
+        self._ended += 1
         try:
             for task in self._live_tasks():
                 if task._job is job:  # noqa: SLF001 (shared job lifecycle)

@@ -404,10 +404,15 @@ main_view.jobs.wait()  # Only for a main view with no toolkit.
 
 ## Show a run sooner on the web
 
-On the web, the server can't tell the page that a run ended or reported progress: the page asks.
-It asks 0.05 seconds after the start of the run. Between two requests, it then waits half of the
-time since the start: 0.05 seconds at least, and 0.3 seconds at most. So a short run shows soon, and
-a long one costs few requests.
+On the web, the page asks the server for what a run changed. It asks 0.05 seconds after the start of
+the run. Between two requests, it then waits half of the time since the start: 0.05 seconds at
+least, and 0.3 seconds at most. So a short run shows soon.
+
+Once a run has lasted 2 seconds, the server tells the page when something changed. The page then
+asks only for a change, no more often than before, and asks at once when the run ends. So a run that
+reports nothing costs no request. A hidden tab goes on asking by itself, with the waits above. So do
+the tabs past the third of one browser, and a page behind a proxy that keeps the server's messages
+(see [Deploy behind nginx](../deploying/deploying-behind-a-proxy.md#deploy-behind-nginx)).
 
 For a run that changes the page all the time, such as a chart that follows a simulation, give the
 task a `DisplayDelay` with a shorter `longest`:
@@ -465,9 +470,9 @@ The page then shows about 9 values per second, instead of 3.
 - **The same wait each time.** Give `first` and `longest` the same value.
 - **Several runs at once.** Each run has its own waits. The page asks after the shortest one. A job
   that `jobs.start` runs has the default waits.
-- **A wait under way.** The page can't shorten it, unless the user acts. When a callback of a run
-  starts another job, the page asks for the first time after the wait that the first run left, up to
-  its `longest`.
+- **A wait under way.** In the first 2 seconds of a run, the page can't shorten it, unless the user
+  acts. When a callback of a run starts another job, the page asks for the first time after the wait
+  that the first run left, up to its `longest`.
 - **After a cancel,** the page asks after 0.05 seconds, then waits up to 0.3 seconds. A longer
   `DisplayDelay` doesn't change this, and a shorter one still applies.
 - **With `start_latest`,** the first request comes `first` seconds after the `debounce` wait. This
@@ -558,10 +563,11 @@ main_view.checker.cancel()
   current run and the arguments of the next ones, and the waits start again from its run.
 - **On the web.** While a task only waits, the page asks the server for its changes once each
   `every`, or each `longest` of its [`DisplayDelay`](#show-a-run-sooner-on-the-web) when that is
-  longer: 0.3 seconds by default. For a shorter `every`, set a shorter `longest`. During a run,
-  the page asks as for any other run. A session that goes to disk (`session_idle`) or ends starts
-  no more runs. When a session comes back from disk, its `loaded` callbacks start its tasks again:
-  start a repeating task there, not only from a button.
+  longer: 0.3 seconds by default. With a `shared` database, the server tells the page instead. For a
+  shorter `every`, set a shorter `longest`. During a run, the page asks as for any other run. A
+  session that goes to disk (`session_idle`) or ends starts no more runs. When a session comes back
+  from disk, its `loaded` callbacks start its tasks again: start a repeating task there, not only
+  from a button.
 - **Without a toolkit.** `jobs.wait()` emits the outcome of the run in progress. A later call
   starts a run that is due. To wait for a later run, give `wait` a condition that the run
   makes true, such as `jobs.wait(until=lambda: len(values) == 3)` for a `finished` callback

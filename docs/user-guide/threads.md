@@ -488,8 +488,9 @@ These rules hold for every job, and for the jobs of a task.
   has ended. `MainView.close`, as the Exit action, emits it.
 - **On the web,** while any job runs, the page asks the server for the changes of the jobs. It asks
   50 ms after the user starts a job, then waits longer each time, up to 300 ms. It does the same
-  when a click cancels a job, such as on a Stop button. It stops once the jobs are over. A task can
-  choose [its own waits](tasks.md#show-a-run-sooner-on-the-web).
+  when a click cancels a job, such as on a Stop button. Once a job has run for 2 seconds, the server
+  tells the page when to ask. The page stops once the jobs are over. A task can choose
+  [its own waits](tasks.md#show-a-run-sooner-on-the-web).
 - **Tests.** When no toolkit shows a main view, its jobs emit their results when the test
   calls `main_view.jobs.wait()`, on the thread of the test (see
   [Test the jobs](testing.md#test-the-jobs)).

@@ -78,6 +78,7 @@ from composeui.webcore.limits import BodySizeLimitMiddleware
 from composeui.webcore.order import DuplicatePostError
 from composeui.webcore.origin import SameOriginMiddleware
 from composeui.webcore.page import FOLLOW_QUERY
+from composeui.webcore.push import PageStreams
 from composeui.webcore.rendertarget import FieldIds
 from composeui.webcore.routes import (
     SESSION_SCOPE,
@@ -98,6 +99,7 @@ from composeui.webcore.routes import (
     open_url,
     outdated_database,
     page,
+    page_events,
     picture,
     reload_poll,
     state_download,
@@ -210,6 +212,7 @@ def create_starlette_app(  # noqa: PLR0913 (each sets a part of the server)
     secret_key: str | None = None,
     reloading: bool = False,
     stream_places: StreamPlaces | None = None,
+    page_streams: PageStreams | None = None,
     style: WebStyle | None = None,
     user_headers: UserHeaders | None = None,
     logout_url: str | None = None,
@@ -220,10 +223,10 @@ def create_starlette_app(  # noqa: PLR0913 (each sets a part of the server)
     """Create the Starlette app serving one main view per browser session.
 
     `max_upload_size` and `max_study_size` set the largest file of the route of file uploads and
-    of Open (None: no limit), and `stream_places` the downloads written at once
-    (`StreamContent`). The pages load `style`, checked here: `ValueError` if a stylesheet is
-    missing or names what the page couldn't load. `secret_key`
-    signs the session cookie, a new one by default. A ``--reload`` server's process
+    of Open (None: no limit), `stream_places` the downloads written at once (`StreamContent`),
+    and `page_streams` the streams that tell the pages when to ask. The pages load `style`,
+    checked here: `ValueError` if a stylesheet is missing or names what the page couldn't load.
+    `secret_key` signs the session cookie, a new one by default. A ``--reload`` server's process
     (`reloading`) saves the sessions as it stops (`SessionStore.save_all`), and its pages
     reload once another process serves (`reload_poll`). The cookie lasts `cookie_ttl`
     seconds after the last answer that set it (`_SessionMiddleware`), at most
@@ -268,6 +271,7 @@ def create_starlette_app(  # noqa: PLR0913 (each sets a part of the server)
                     Route("/log-out", log_out, methods=["POST"]),
                     Route("/icon/{name}", icon),
                     Route("/jobs", jobs_poll),
+                    Route("/events", page_events, methods=["GET"]),
                     Route("/style/theme.css", theme, methods=["GET"]),
                     Route("/style/files/{name:path}", style_file, methods=["GET"]),
                     Route("/widget-files/{key}/{name:path}", web_widget_file, methods=["GET"]),
@@ -338,6 +342,8 @@ def create_starlette_app(  # noqa: PLR0913 (each sets a part of the server)
     app.state.notice_look = NoticeLook() if notice_look is None else notice_look
     #: the places of the downloads written at once (`StreamResponse`)
     app.state.stream_places = StreamPlaces() if stream_places is None else stream_places
+    #: the streams that tell the open pages when to ask (`push.py`)
+    app.state.page_streams = PageStreams() if page_streams is None else page_streams
     #: this process of a `--reload` server, which its pages name: None for another server
     app.state.reload_instance = secrets.token_urlsafe(8) if reloading else None
     _hide_steady_polls()
@@ -527,7 +533,7 @@ if sys.version_info < (3, 10):  # pragma: no cover (only Python 3.9 runs it)
 
 
 #: the paths whose answers `_GZipMiddleware` leaves as they are
-_NOT_COMPRESSED = ("/_composeui/download/", "/_composeui/static/")
+_NOT_COMPRESSED = ("/_composeui/download/", "/_composeui/static/", "/_composeui/events")
 
 
 class _GZipMiddleware(GZipMiddleware):
@@ -538,6 +544,9 @@ class _GZipMiddleware(GZipMiddleware):
     loop's time, which every session shares, piece after piece.
 
     The static files (`/_composeui/static/`) come compressed once (`CompressedStaticFiles`).
+
+    Nor a page's stream (`/_composeui/events`): its messages are a few bytes, and what compresses
+    an answer stays in memory as long as it is open, about 80 KiB.
     """
 
     def __init__(self, app: ASGIApp, *, minimum_size: int, compresslevel: int) -> None:
@@ -569,9 +578,10 @@ def _is_logged(record: logging.LogRecord) -> bool:
     """Tell whether uvicorn logs a request: not a page's ask that it makes while it's open.
 
     Every page of a ``--reload`` server asks every second whether it restarted
-    (`reload_poll`), and a page that follows other sessions asks for their changes every 2
-    seconds (`follows_only`): they would flood the access log. The answer that reloads the
-    page stays: once per restart, it shows the page followed.
+    (`reload_poll`). A page that follows other sessions asks for their changes every 2 seconds
+    without a stream (`follows_only`), and opens its stream again each time that its tab shows
+    again. They would flood the access log. The answer that reloads the page stays: once per
+    restart, it shows the page followed. So does a stream refused to another site.
     """
     args = record.args
     if not isinstance(args, tuple) or len(args) != len(_ACCESS_FIELDS):
@@ -580,6 +590,8 @@ def _is_logged(record: logging.LogRecord) -> bool:
     if path == f"/_composeui/jobs?{FOLLOW_QUERY}":
         return False
     status = args[_ACCESS_FIELDS.index("status")]
+    if path == "/_composeui/events":
+        return status == HTTPStatus.FORBIDDEN
     return path.split("?", maxsplit=1)[0] != "/_composeui/reload" or status != HTTPStatus.NO_CONTENT
 
 
@@ -885,6 +897,9 @@ class WebApplication(Application[MainViewT]):
         """
         check_routes(self.main_view)
         settings = self.settings
+        # the cookie holds the session's id and the browser's: a session would end with it, as at
+        # 14 days before, whatever `session_ttl` said
+        cookie_ttl = max(settings.browser_ttl, settings.session_ttl)
         sessions = SessionStore(
             self._new_session,
             ttl=settings.session_ttl,
@@ -909,12 +924,14 @@ class WebApplication(Application[MainViewT]):
                 sessions,
                 max_upload_size=upload_limit(settings),
                 max_study_size=study_limit(settings),
-                # the cookie holds both: a session would end with it, as at 14 days
-                # before, whatever `session_ttl` said
-                cookie_ttl=max(settings.browser_ttl, settings.session_ttl),
+                cookie_ttl=cookie_ttl,
                 stream_places=StreamPlaces(
                     self.settings.max_download_streams,
                     self.settings.max_session_download_streams,
+                ),
+                page_streams=PageStreams.for_ends(
+                    idle=settings.session_idle,
+                    cookie=max(settings.browser_ttl, settings.session_ttl),
                 ),
                 secret_key=secret_key,
                 reloading=saved_sessions is not None,

@@ -13,6 +13,7 @@ from composeui.core._views.files import MAX_DROP_ENTRIES
 from composeui.core.backend import FOLLOW_SECONDS
 from composeui.core.translation import T
 from composeui.webcore.markup import Html
+from composeui.webcore.push import wants_stream
 from composeui.webcore.rendertarget import TAB_QUERY
 from composeui.webcore.staticfiles import static_digest
 from composeui.webcore.uploads import MAX_UPLOAD_FILES
@@ -54,14 +55,15 @@ _PAGE = Template(
      htmx's 60 s. No other prefix than `hx-`: htmx would look for each `data-hx-` attribute too.
      The page's script is the one extension. -->
 <meta name="htmx-config" content='{"history": "reload", "includeIndicatorCSS": false,
-  "defaultSettleDelay": 0, "defaultTimeout": 0, "prefix": "", "extensions": "composeui"}' />
+  "defaultSettleDelay": 0, "defaultTimeout": 0, "prefix": "", "extensions": "composeui, sse"}' />
 <script src="$htmx_url"></script>
 <!-- built from css/app.css by `make css`: no CDN, so the page works offline -->
 <link href="$css_url" rel="stylesheet" type="text/css" />
 $style_links<script src="$page_url" data-uplot="$uplot_url" data-cally="$cally_url"
   data-deckgl="$deckgl_url" data-charts="$charts_url" data-maps="$maps_url"
   data-countries="$countries_url"
-  data-vtk="$vtk_url" data-meshes="$meshes_url" data-widgets="$widgets_url"></script>
+  data-vtk="$vtk_url" data-meshes="$meshes_url" data-widgets="$widgets_url"
+  data-sse="$sse_url"></script>
 <script src="$tables_url"></script>
 </head>
 
@@ -108,6 +110,8 @@ _STATIC_URLS = {
     "widgets_url": _static_url("widgets.js"),
     # uPlot 1.6.32 (https://github.com/leeoniya/uPlot), its stylesheet in css/uPlot.min.css,
     # its license in uPlot.LICENSE
+    # the htmx extension of the page's stream (`push.py`), only once the page opens one
+    "sse_url": _static_url("hx-sse.min.js"),
     "uplot_url": _static_url("uPlot.iife.min.js"),
     # Cally 0.9.2 (https://github.com/WickyNilliams/cally), styled by daisyUI's `cally`
     "cally_url": _static_url("cally.js"),
@@ -346,16 +350,21 @@ def follows_only(jobs: Jobs) -> bool:
 def jobs_poller(jobs: Jobs, *, oob: bool = False) -> Markup:
     """Get the element asking the server for what the jobs changed, while they run.
 
-    No response carries what a job's result changes (see `RenderTarget.pending`), nor what
-    another session's change does. While the main view's jobs run, a task repeats, or other
-    sessions' changes reach it, this element fetches itself after `jobs_poll_delay`, which
-    brings the changes along, until it comes back without a fetch once they are over.
+    No response carries what a job's result changes (see `RenderTarget.pending`), nor what another
+    session's change does. While the main view's jobs run, a task repeats, or other sessions'
+    changes reach it, this element fetches itself after `jobs_poll_delay`, or once the page's
+    stream says so (`push.py`), which brings the changes along, until it comes back without a
+    fetch once they are over.
     """
     swap = Markup(' hx-swap-oob="true"') if oob else Markup()
     delay_ms = jobs_poll_delay(jobs)
     url = "/_composeui/jobs" + (f"?{FOLLOW_QUERY}" if follows_only(jobs) else "")
+    # the page then opens a stream, which says when to ask, in place of this wait (`push.py`)
+    stream = Markup(" data-stream") if wants_stream(jobs) else Markup()
     poll = (
-        Html(' hx-get="{}" hx-trigger="load delay:{}ms" hx-swap="outerHTML"').format(url, delay_ms)
+        Html(' hx-get="{}" hx-trigger="load delay:{}ms" hx-swap="outerHTML"{}').format(
+            url, delay_ms, stream
+        )
         if delay_ms is not None
         else Markup()
     )

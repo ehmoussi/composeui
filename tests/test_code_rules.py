@@ -144,8 +144,8 @@ def test_a_qt_renderer_connects_a_lambda_only_to_a_widget_a_page_has_few_of() ->
 
 
 #: the functions of the browser tests that may sleep: they wait for a server or a check,
-#: with a deadline, where no event tells them
-BROWSER_SLEEPS = {"_serve", "_eventually"}
+#: with a deadline, where no event tells them. `_poll_slowly` is a server that takes long
+BROWSER_SLEEPS = {"_serve", "_eventually", "_poll_slowly"}
 
 
 def test_the_browser_tests_wait_on_events_and_find_elements_as_a_user_does() -> None:
@@ -747,6 +747,7 @@ INTERNAL_NAMES_LEFT = {
     "_files": ["folder_file", "hold_scratch", "partial_path", "scratch_directory"],
     "_json": ["UnsavableStateError", "plain_number", "read_json", "write_json"],
     "_selectedids": ["compact_ids"],
+    "_sharedwrites": ["SHARED_WRITES"],
     "_stylesheets": ["COMMENT", "IMPORT", "SCHEME", "URL"],
     "_toolicons": ["HIDE_ICON", "SHOW_ICON", "TOOL_ICONS"],
     "_turns": ["EndlessWaitError", "waiting_for_page"],
