@@ -46,23 +46,10 @@ declare global {
     charts?: { sync(): void; redraw(): void; drawn: Map<HTMLElement, uPlot | null> };
     /* added by `maps.js` */
     maps?: { sync(): void };
-    /* added by `scenes.js` */
-    scenes?: {
-      isAvailable(): boolean;
-      create(element: HTMLElement, settings: SceneSettings, events: SceneEvents): Scene3D;
-      newPoints(values: Float32Array): ScenePoints;
-      newValues(values: Float32Array): SceneValues;
-      newTable(colors: number[][]): SceneTable;
-      /* the place of no value, in a shape's values */
-      noValue: number;
-      nearestTriangle(points: Float32Array, triangles: Uint32Array, ray: SceneRay):
-        {index: number; depth: number} | null;
-      nearestSegment(points: Float32Array, segments: Uint32Array, ray: SceneRay, reach: number,
-        farthest: number):
-        {index: number; depth: number; distance: number; toward: SceneVector} | null;
-      pointAt(points: Float32Array, point: number): SceneVector;
-      along(from: SceneVector, share: number, way: SceneVector): SceneVector;
-    };
+    /* added by `scenes.js`, which `loadScenes` loads */
+    scenes?: Scenes;
+    /* the 3D scenes, once loaded; refused when they can't be */
+    loadScenes(): Promise<Scenes>;
     /* added by `meshes.js` */
     meshes?: { sync(): void; repaint(): void };
     /* added by `widgets.js` */
@@ -427,6 +414,32 @@ declare global {
   /* a 3D scene (`scenes.js`). No name here is three.js's: a script that fills a scene doesn't
      know what draws it */
   type SceneVector = [number, number, number];
+  interface Scenes {
+    /* whether the browser draws in 3D; `create` throws without */
+    isAvailable(): boolean;
+    /* tells each scene that the theme changed: the page's menu calls it */
+    followTheme(): void;
+    create(element: HTMLElement, settings: SceneSettings,
+      events: Partial<SceneEvents>): Scene3D;
+    newPoints(values: Float32Array): ScenePoints;
+    newValues(values: Float32Array): SceneValues;
+    newTable(colors: number[][]): SceneTable;
+    /* the place of no value, in a shape's values */
+    noValue: number;
+    nearestTriangle(points: Float32Array, triangles: Uint32Array, ray: SceneRay):
+      {index: number; depth: number} | null;
+    nearestSegment(points: Float32Array, segments: Uint32Array, ray: SceneRay, reach: number,
+      farthest: number):
+      {index: number; depth: number; distance: number; toward: SceneVector} | null;
+    pointAt(points: Float32Array, point: number): SceneVector;
+    along(from: SceneVector, share: number, way: SceneVector): SceneVector;
+    /* a color as #rrggbb, from 0 to 1 per channel */
+    rgb(color: string): number[];
+    /* an element's own background color, which a class such as `bg-base-100` takes from the
+       theme, from 0 to 255 per channel: black without one. And whether it is a dark theme's */
+    backgroundOf(element: HTMLElement): number[];
+    isDark(background: number[]): boolean;
+  }
   interface SceneCamera {
     position: SceneVector;
     focalPoint: SceneVector;
@@ -449,6 +462,19 @@ declare global {
     /* the share of each color that every face shows, and where the lamp stands from the camera */
     ambient: number;
     lamp: SceneVector;
+    /* whether the middle button pans, which does nothing else */
+    hasMiddlePan?: boolean;
+  }
+  /* what stays upright: `up`, and what is up in a view along it */
+  interface SceneVertical {
+    up: SceneVector;
+    back: SceneVector;
+  }
+  /* a place of a scene's container, in its pixels, and how far from the camera */
+  interface SceneSpot {
+    x: number;
+    y: number;
+    depth: number;
   }
   /* what a scene tells the script that fills it */
   interface SceneEvents {
@@ -462,8 +488,14 @@ declare global {
     textAt(clientX: number, clientY: number, signal: AbortSignal): Promise<string> | null;
     /* before the draw at a new size */
     resized(): void;
+    /* the page's theme changed: give the scene its colors, then draw */
+    themed?(): void;
+    /* the scene shows another image: what lies over it follows (`spotAt`) */
+    drawn?(): void;
+    /* the point that a drag from here turns the camera around; null for what it looks at */
+    pivotAt?(clientX: number, clientY: number): SceneVector | null;
   }
-  /* points that shapes share; `set` moves them all */
+  /* points that the shapes of one scene share; `set` moves them all */
   interface ScenePoints {
     values: Float32Array;
     attribute: any;
@@ -488,7 +520,7 @@ declare global {
   interface SceneShape {
     /* whether other faces lie on these ones, and hide them */
     isUnder: boolean;
-    /* a line's, in the canvas's pixels at its plain size */
+    /* a line's or a dot's, in the canvas's pixels at its plain size */
     width: number;
     isVisible(): boolean;
     setVisible(isVisible: boolean): void;
@@ -506,7 +538,8 @@ declare global {
   /* what the scene alone knows of a shape */
   interface SceneDrawn extends SceneShape {
     points: ScenePoints;
-    isLines: boolean;
+    indices: Uint32Array;
+    kind: "faces" | "lines" | "dots";
     look: string; // its color and its opacity
     /* just before a draw */
     prepare(offset: number): void;
@@ -520,6 +553,8 @@ declare global {
     /* what two fingers do, once they went far enough, and how they stood last */
     fingers: "zoom" | "roll" | "pan" | null;
     last: {distance: number; angle: number; x: number; y: number};
+    /* what a turn goes around; null for what the camera looks at */
+    pivot: SceneVector | null;
   }
   /* the axes in the corner, and what ends the press on them, while one lasts */
   interface SceneAxes {
@@ -535,26 +570,64 @@ declare global {
     y: number;
     isAimed: boolean;
   }
+  /* a saved image, always in the light theme */
+  interface SceneImage {
+    /* over the scene, and the file's name; `name` without one */
+    title: string;
+    name: string;
+    /* gives the scene its colors on this background, from 0 to 255 per channel: the image's,
+       then that of the scene's element */
+    dress(background: number[]): void;
+    /* draws over the scene, in the container's pixels, as `spotAt` gives them */
+    over?(context: CanvasRenderingContext2D): void;
+    /* what the image shows under the scene, `height` of the page's pixels high. It is drawn from
+       `top`, in the image's pixels: `scale` for each of the page's */
+    under?: {height: number; draw(context: CanvasRenderingContext2D, top: number, width: number,
+      ink: string, scale: number): void} | null;
+  }
+  interface SceneFit {
+    /* from the scene to the camera */
+    direction: SceneVector;
+    viewUp: SceneVector;
+    /* the height's, in degrees */
+    angle: number;
+    /* what the camera looks at: the middle of the shapes' box by default */
+    center?: SceneVector;
+  }
   interface Scene3D {
     /* holds the canvas, moved into each new element of the widget */
     container: HTMLElement;
-    addFaces(points: ScenePoints, triangles: Uint32Array): SceneShape;
+    /* flat faces, or smooth ones with a normal per point: x, y and z from -1 to 1, or whole
+       numbers that stand for them. They look at either side of the face */
+    addFaces(points: ScenePoints, triangles: Uint32Array,
+      normals?: Float32Array | Int8Array | Int16Array): SceneShape;
     addLines(points: ScenePoints, segments: Uint32Array): SceneShape;
+    /* a disk at each of these places of `points`, `width` pixels wide, over the lines */
+    addDots(points: ScenePoints, places: Uint32Array): SceneShape;
     draw(): void;
     /* red, green and blue from 0 to 1 */
     setBackground(color: number[]): void;
     camera(): SceneCamera;
     /* shown at the next draw; the angle is the height's, in degrees */
     setCamera(camera: SceneCamera, angle: number): void;
+    /* keeps this upright as the user turns the camera, which then never leans, and in a view from
+       an axis of the corner. Null, the default: the camera turns freely, with z up from an axis */
+    setVertical(vertical: SceneVertical | null): void;
     /* whether a drag of the user's lasts */
     isMoving(): boolean;
     isLost(): boolean;
     rayAt(clientX: number, clientY: number): SceneRay;
+    spotAt(point: SceneVector): SceneSpot | null;
+    /* an element over the canvas for the script's own, such as labels, that takes no pointer */
+    overlay(): HTMLElement;
     /* what the text at the mouse says changed: it comes again */
     restAgain(): void;
     moveInto(element: HTMLElement): void;
     showAxes(colors: string[] | null): void;
-    capture(pixels: number, use: (picture: HTMLCanvasElement, smoothing: number) => void): boolean;
+    /* downloads the scene as an image */
+    saveImage(image: SceneImage): void;
+    /* the camera that shows every visible shape from a side, at the canvas's size */
+    fitted(fit: SceneFit): SceneCamera;
     setEnabled(isEnabled: boolean): void;
     remove(): void;
   }

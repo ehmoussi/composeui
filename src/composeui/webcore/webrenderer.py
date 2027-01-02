@@ -65,7 +65,7 @@ if TYPE_CHECKING:
     from composeui.webcore.pagefiles import WebFiles
 
 
-__all__ = ["WebRenderer", "is_index"]
+__all__ = ["OutdatedDataError", "UnknownPlaceError", "WebRenderer", "is_index"]
 
 TView = TypeVar("TView", bound=ViewLike)
 
@@ -83,6 +83,14 @@ class UnsupportedEventError(Exception):
         super().__init__(f"{name} does not take the event {event!r}")
         #: the widget that refused it, if any
         self.renderer = renderer
+
+
+class OutdatedDataError(Exception):
+    """A view doesn't show the version of the data that its page asks for."""
+
+
+class UnknownPlaceError(ValueError):
+    """A page names a place that its widget's image doesn't have."""
 
 
 #: no part marked: a widget swaps whole
@@ -273,6 +281,31 @@ class WebRenderer(Renderer[TView, str]):
         The view may have changed since: it drops what no longer fits it, and ends as the
         renderer before would have with the same changes. Nothing by default.
         """
+
+    def data_at(self, name: str, version: str) -> Callable[[], bytes] | None:
+        """Get what makes the data that the page's script asks for; None for an unknown name.
+
+        The page gets them at `/_composeui/widget/{id}/data/{name}?version=...`, which only
+        reads: change nothing here. The browser can send any name and version, and keeps the
+        answer for good: give what the version names, or raise `OutdatedDataError`. The address is
+        the same for each session and user of a browser, so the version names all that the
+        data are made from, such as a digest of them: never a counter.
+
+        Called under the session's lock, which guards the view and the model: take what the data
+        are made from. The call that it gives makes them outside the lock, and reads neither.
+        The page gets 404 for None, and 204 for an outdated version. None by default.
+        """
+        return None
+
+    def text_at(self, query: Mapping[str, str]) -> Callable[[], str] | None:
+        """Get what makes the text of a place, where the mouse rests; None for a view without one.
+
+        `query` is what the page's script sends to `/_composeui/widget/{id}/place-text`: the
+        place, and the version of the image. Raise `OutdatedDataError` for an image that the view
+        no longer shows, and `UnknownPlaceError` for a place that the image lacks. Called as
+        `data_at` is. None by default.
+        """
+        return None
 
     @property
     def takes_events(self) -> bool:

@@ -75,6 +75,7 @@ def packages(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
     for name in (
         "fake_widgets",
         "broken_widgets",
+        "tests_solid",
         "tests_turn",
         "fake_paper",
         "fake_stamps",

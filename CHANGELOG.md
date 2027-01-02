@@ -83,6 +83,10 @@ here.
   mesh was shown. With `needs_opengl = True` on the view's renderer, the window no longer disappears
   and comes back when the user first opens the view's page. See
   [Add a widget from another package](https://ehmoussi.github.io/composeui/technical-guide/extending.html#add-a-widget-from-another-package).
+- On the web, a package can show its own 3D scene, such as a CAD part, with the 3D drawing of
+  `MeshView`: smooth faces, lines, dots, labels, clicks, a text at the mouse and a saved image. Its
+  web renderer gives the data with `data_at`. See
+  [Show a 3D scene](https://ehmoussi.github.io/composeui/technical-guide/extending.html#show-a-3d-scene).
 - A `BlankDialogView` holds any view with only the buttons that the app declares, or none, on every
   backend. Escape closes it, unless `can_dismiss=False`. See
   [Blank dialog](https://ehmoussi.github.io/composeui/widgets/dialogs.html#blank-dialog).

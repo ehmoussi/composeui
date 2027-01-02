@@ -107,7 +107,7 @@ $CallyVersion = '0.9.2'
 $DeckglVersion = '9.2.6'
 $ThreeVersion = '0.188.0'
 # the file that esbuild makes of three.js's modules (see Invoke-WebDeps)
-$ThreeBundleSha256 = '818b6dd6c123b0660778358b0904e144a4706b9d759d2023761f5cd75feebf78'
+$ThreeBundleSha256 = '51ea2ec5fa5cbe164ea65124a5833a10a547ac218725aeb20cb1c7531d0644cd'
 # esbuild, a binary without Node, downloaded into js/vendor/, as TypeScript's compiler is
 $EsbuildVersion = '0.28.2'
 # the SHA-256 of each archive of npm's @esbuild/<platform>: change them with the version

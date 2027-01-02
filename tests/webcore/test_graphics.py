@@ -1011,7 +1011,9 @@ def test_the_geometry_route_gives_each_part_s_surface(
     beam.beam.shown_groups = ["right"]
     widget = _widget_id(beam.beam.renderer)
     version = _mesh_spec(beam_client, beam.beam)["version"]
-    response = beam_client.get(f"/_composeui/widget/{widget}/mesh", params={"version": version})
+    response = beam_client.get(
+        f"/_composeui/widget/{widget}/data/geometry", params={"version": version}
+    )
     assert response.status_code == 200
     assert response.headers["content-type"] == "application/octet-stream"
     assert response.headers["cache-control"] == "private, max-age=31536000, immutable"
@@ -1028,13 +1030,17 @@ def test_the_geometry_route_gives_each_part_s_surface(
     # the group alone: the other cells hidden
     beam.beam.other_cells = OtherCells.HIDDEN
     version = _mesh_spec(beam_client, beam.beam)["version"]
-    response = beam_client.get(f"/_composeui/widget/{widget}/mesh", params={"version": version})
+    response = beam_client.get(
+        f"/_composeui/widget/{widget}/data/geometry", params={"version": version}
+    )
     _, ((alone, _, _),) = _decode(response.content)
     assert len(alone) == 12
     # the whole mesh: one part, the face the cubes share inside it
     beam.beam.shown_groups = []
     version = _mesh_spec(beam_client, beam.beam)["version"]
-    response = beam_client.get(f"/_composeui/widget/{widget}/mesh", params={"version": version})
+    response = beam_client.get(
+        f"/_composeui/widget/{widget}/data/geometry", params={"version": version}
+    )
     _, ((whole, whole_edges, _),) = _decode(response.content)
     assert (len(whole), len(whole_edges)) == (20, 20)
 
@@ -1063,7 +1069,9 @@ def test_the_geometry_route_gives_the_points_and_the_faces_to_the_last_bit(
     beam.beam.camera = MeshCamera(position=(1, 2, 3), focal_point=(0, 0, 0))
     widget = _widget_id(beam.beam.renderer)
     version = _mesh_spec(beam_client, beam.beam)["version"]
-    response = beam_client.get(f"/_composeui/widget/{widget}/mesh", params={"version": version})
+    response = beam_client.get(
+        f"/_composeui/widget/{widget}/data/geometry", params={"version": version}
+    )
     shown, ((shown_triangles, _edges, _segments),) = _decode(response.content)
     assert shown.tobytes() == mesh.points.astype("<f4").tobytes()
     assert shown_triangles.tolist() == triangles
@@ -1078,7 +1086,9 @@ def test_the_geometry_route_keeps_the_details_of_a_mesh_far_from_the_origin(
     beam.beam.shown_groups = []
     widget = _widget_id(beam.beam.renderer)
     version = _mesh_spec(beam_client, beam.beam)["version"]
-    response = beam_client.get(f"/_composeui/widget/{widget}/mesh", params={"version": version})
+    response = beam_client.get(
+        f"/_composeui/widget/{widget}/data/geometry", params={"version": version}
+    )
     shown, _parts = _decode(response.content)
     (length,) = struct.unpack("<I", response.content[:4])
     middle = json.loads(response.content[4 : 4 + length])["middle"]
@@ -1093,7 +1103,9 @@ def test_the_geometry_route_answers_for_a_mesh_without_cells(
     beam.beam.shown_groups = []
     widget = _widget_id(beam.beam.renderer)
     version = _mesh_spec(beam_client, beam.beam)["version"]
-    response = beam_client.get(f"/_composeui/widget/{widget}/mesh", params={"version": version})
+    response = beam_client.get(
+        f"/_composeui/widget/{widget}/data/geometry", params={"version": version}
+    )
     points, _parts = _decode(response.content)
     assert len(points) == 0
 
@@ -1104,15 +1116,17 @@ def test_the_geometry_route_answers_only_its_session_s_mesh_at_its_version(
     widget = _widget_id(beam.beam.renderer)
     version = _mesh_spec(beam_client, beam.beam)["version"]
     label = _widget_id(beam.controls.camera.renderer)
-    address = f"/_composeui/widget/{widget}/mesh"
+    address = f"/_composeui/widget/{widget}/data/geometry"
     _check_outdated(beam_client.get(address, params={"version": "0" * 16}))
     _check_outdated(beam_client.get(address))
-    label_address = f"/_composeui/widget/{label}/mesh"
+    label_address = f"/_composeui/widget/{label}/data/geometry"
     assert beam_client.get(label_address, params={"version": version}).status_code == 404
     # another browser, without the session's cookie; not entered: its lifespan would stop the app's
     stranger = _Browser(beam_client.app)
     assert stranger.get(address, params={"version": version}).status_code == 404
     assert beam_client.get(address, params={"version": version}).status_code == 200
+    other_address = f"/_composeui/widget/{widget}/data/other"
+    assert beam_client.get(other_address, params={"version": version}).status_code == 404
     beam.beam.mesh = None
     _check_outdated(beam_client.get(address, params={"version": version}))
 
@@ -1198,7 +1212,7 @@ def test_a_click_names_the_cell_of_each_face_that_the_page_has(
     picks: list[MeshPick] = []
     view.clicked.connect(picks.append)
     spec = _mesh_spec(beam_client, view)
-    address = f"/_composeui/widget/{_widget_id(view.renderer)}/mesh"
+    address = f"/_composeui/widget/{_widget_id(view.renderer)}/data/geometry"
     points, parts = _decode(beam_client.get(address, params={"version": spec["version"]}).content)
     for part, group in enumerate(["right", None]):
         triangles = parts[part][0]
@@ -1356,7 +1370,7 @@ def test_the_text_of_a_place_is_that_of_the_image_that_the_page_shows(
     def ask(client: TestClient, query: dict[str, str]) -> httpx.Response:
         place = {"part": "0", "face": "0", "point": "4"}
         response: httpx.Response = client.get(
-            f"/_composeui/widget/{_widget_id(view.renderer)}/mesh-text", params={**place, **query}
+            f"/_composeui/widget/{_widget_id(view.renderer)}/place-text", params={**place, **query}
         )
         assert response.headers["cache-control"] == "no-store"
         return response
@@ -1388,7 +1402,7 @@ def test_the_text_of_a_place_is_that_of_the_image_that_the_page_shows(
     view.mesh = None
     _check_outdated(ask(beam_client, second))
     label = _widget_id(beam.controls.camera.renderer)
-    assert beam_client.get(f"/_composeui/widget/{label}/mesh-text").status_code == 404
+    assert beam_client.get(f"/_composeui/widget/{label}/place-text").status_code == 404
 
 
 def test_a_disabled_mesh_view_refuses_a_click(beam: BeamMainView, beam_client: TestClient) -> None:
@@ -1591,9 +1605,11 @@ def _field_body(client: TestClient, view: MeshView) -> tuple[Any, Any]:
 
     widget = _widget_id(view.renderer)
     spec = _mesh_spec(client, view)
-    geometry = client.get(f"/_composeui/widget/{widget}/mesh", params={"version": spec["version"]})
+    geometry = client.get(
+        f"/_composeui/widget/{widget}/data/geometry", params={"version": spec["version"]}
+    )
     response = client.get(
-        f"/_composeui/widget/{widget}/mesh-field", params={"version": spec["field"]["version"]}
+        f"/_composeui/widget/{widget}/data/field", params={"version": spec["field"]["version"]}
     )
     assert response.status_code == 200
     assert response.headers["content-type"] == "application/octet-stream"
@@ -1715,7 +1731,7 @@ def test_a_change_of_field_changes_the_field_s_version_but_not_the_geometry_s(
         assert spec["version"] == first["version"]
         versions.append(spec["field"]["version"])
     assert len(set(versions)) == len(versions)
-    address = f"/_composeui/widget/{widget}/mesh-field"
+    address = f"/_composeui/widget/{widget}/data/field"
     _check_outdated(beam_client.get(address, params={"version": versions[0]}))
     assert beam_client.get(address, params={"version": versions[-1]}).status_code == 200
     stranger = _Browser(beam_client.app)
@@ -1724,7 +1740,7 @@ def test_a_change_of_field_changes_the_field_s_version_but_not_the_geometry_s(
     assert _mesh_spec(beam_client, view)["field"] is None
     _check_outdated(beam_client.get(address, params={"version": versions[-1]}))
     label = _widget_id(beam.controls.camera.renderer)
-    address = f"/_composeui/widget/{label}/mesh-field"
+    address = f"/_composeui/widget/{label}/data/field"
     assert beam_client.get(address, params={"version": versions[-1]}).status_code == 404
 
 
@@ -1734,9 +1750,11 @@ def _deformation_body(client: TestClient, view: MeshView) -> tuple[Any, Any]:
 
     widget = _widget_id(view.renderer)
     spec = _mesh_spec(client, view)
-    geometry = client.get(f"/_composeui/widget/{widget}/mesh", params={"version": spec["version"]})
+    geometry = client.get(
+        f"/_composeui/widget/{widget}/data/geometry", params={"version": spec["version"]}
+    )
     response = client.get(
-        f"/_composeui/widget/{widget}/mesh-deformation",
+        f"/_composeui/widget/{widget}/data/deformation",
         params={"version": spec["deformation"]["version"]},
     )
     assert response.status_code == 200
@@ -1774,7 +1792,7 @@ def test_a_change_of_deformation_scale_keeps_the_versions_and_another_field_chan
     view.mesh = mesh = _fielded_pair()
     view.deformation = "Displacement"
     widget = _widget_id(view.renderer)
-    address = f"/_composeui/widget/{widget}/mesh-deformation"
+    address = f"/_composeui/widget/{widget}/data/deformation"
     first = _mesh_spec(beam_client, view)
     # the scale alone: the page moves the points by the values it has
     view.deformation_scale = 3
@@ -1800,7 +1818,7 @@ def test_a_change_of_deformation_scale_keeps_the_versions_and_another_field_chan
     stranger = _Browser(beam_client.app)
     assert stranger.get(address, params=params).status_code == 404
     label = _widget_id(beam.controls.camera.renderer)
-    label_address = f"/_composeui/widget/{label}/mesh-deformation"
+    label_address = f"/_composeui/widget/{label}/data/deformation"
     assert beam_client.get(label_address, params=params).status_code == 404
     # no field that moves the points: none to fetch
     for name in [None, "Missing"]:
@@ -1881,8 +1899,8 @@ def test_a_field_asked_while_its_surfaces_are_made_waits_for_them_rather_than_ma
     spec = _mesh_spec(beam_client, view)
     renderer = view.renderer
     assert isinstance(renderer, graphics.WebMeshRenderer)
-    make_geometry = renderer.geometry(spec["version"])
-    make_field = renderer.field(spec["field"]["version"])
+    make_geometry = renderer.data_at("geometry", spec["version"])
+    make_field = renderer.data_at("field", spec["field"]["version"])
     assert make_geometry is not None
     assert make_field is not None
     made: list[str] = []
@@ -1956,9 +1974,9 @@ def _fetch_mesh(
     spec = _spec_in(_show_pages(session, "pipe"), view)
     widget_id = _widget_id(view.renderer)
     return [
-        *([session.mesh_geometry(widget_id, spec["version"])] if with_geometry else []),
-        session.mesh_field(widget_id, spec["field"]["version"]),
-        session.mesh_deformation(widget_id, spec["deformation"]["version"]),
+        *([session.widget_data(widget_id, "geometry", spec["version"])] if with_geometry else []),
+        session.widget_data(widget_id, "field", spec["field"]["version"]),
+        session.widget_data(widget_id, "deformation", spec["deformation"]["version"]),
     ]
 
 
@@ -1994,11 +2012,11 @@ def test_the_server_keeps_a_geometry_until_the_page_has_it_or_while_a_corner_fie
         spec = _spec_in(_show_pages(session, "pipe"), view)
         widget_id = _widget_id(view.renderer)
         if name == "geometry":
-            answer = session.mesh_geometry(widget_id, spec["version"])
+            answer = session.widget_data(widget_id, "geometry", spec["version"])
         elif name == "deformation":
-            answer = session.mesh_deformation(widget_id, spec["deformation"]["version"])
+            answer = session.widget_data(widget_id, "deformation", spec["deformation"]["version"])
         else:
-            answer = session.mesh_field(widget_id, spec["field"]["version"])
+            answer = session.widget_data(widget_id, "field", spec["field"]["version"])
         assert answer is not None
         # the same content each time, kept or made again
         assert answers.setdefault(name, answer) == answer
@@ -2047,7 +2065,7 @@ def test_a_geometry_made_while_its_page_is_freed_serves_the_page_shown_again(
     monkeypatch.setattr(graphics, "_geometry", held)
     bodies: list[bytes | None] = []
     asking = threading.Thread(
-        target=lambda: bodies.append(session.mesh_geometry(widget_id, version))
+        target=lambda: bodies.append(session.widget_data(widget_id, "geometry", version))
     )
     asking.start()
     try:
@@ -2058,6 +2076,6 @@ def test_a_geometry_made_while_its_page_is_freed_serves_the_page_shown_again(
         asking.join(30)
 
     spec = _spec_in(_show_pages(session, "pipe"), view)
-    assert session.mesh_field(widget_id, spec["field"]["version"]) is not None
+    assert session.widget_data(widget_id, "field", spec["field"]["version"]) is not None
     assert made.count("geometry") == 1
-    assert bodies == [session.mesh_geometry(widget_id, version)]
+    assert bodies == [session.widget_data(widget_id, "geometry", version)]

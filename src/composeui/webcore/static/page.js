@@ -47,10 +47,11 @@
     init: function (api) { api.initSecurity(null, NoCode, NoCodeLater); },
   });
   /* what the page's other scripts share: `dispatch`, `fetch`, `saveFile`, `ANSWER_SHOWN`,
-     `BEFORE_PART` and `onceReleased` from here, then `charts`, `maps`, `meshes` and `widgets`,
-     which their scripts add once loaded */
+     `BEFORE_PART`, `onceReleased` and `loadScenes` from here, then `charts`, `maps`, `scenes`,
+     `meshes` and `widgets`, which their scripts add once loaded */
   window.ComposeUI = {dispatch: dispatch, fetch: fetchOwn, saveFile: saveFile,
-    ANSWER_SHOWN: ANSWER_SHOWN, BEFORE_PART: BEFORE_PART, onceReleased: onceReleased};
+    ANSWER_SHOWN: ANSWER_SHOWN, BEFORE_PART: BEFORE_PART, onceReleased: onceReleased,
+    loadScenes: loadScenes};
   /* the most bytes of files that the page sends together: no limit without the attribute,
      on a server of one user (`upload_limit`) */
   function maxUpload() {
@@ -80,9 +81,9 @@
   }
   /**
    * @param {Loader} loader @param {string} url @param {(() => void) | null} onload
-   * @param {string} [type]
+   * @param {string} [type] @param {() => void} [onfailure]
    */
-  function loadLibrary(loader, url, onload, type) {
+  function loadLibrary(loader, url, onload, type, onfailure) {
     if (loader.isLoading || loader.failures >= MAX_LIBRARY_FAILURES) return;
     loader.isLoading = true;
     var script = document.createElement("script");
@@ -96,6 +97,7 @@
       script.remove();
       loader.isLoading = false;
       loader.failures += 1;
+      if (onfailure) onfailure();
     };
     document.head.appendChild(script);
   }
@@ -135,16 +137,54 @@
   }
   var threeLoader = newLoader();
   var scenesLoader = newLoader();
+  /** @type {Promise<Scenes> | null} the load under way or done; null before, and once it failed */
+  var scenesLoad = null;
+  /* the 3D scenes (`scenes.js`), for `meshes.js` and for the script of a package: one load for
+     all that ask. A failed one is refused to them, and the next call asks again */
+  /** @returns {Promise<Scenes>} */
+  function loadScenes() {
+    if (scenesLoad === null) {
+      scenesLoad = loadPart(
+        threeLoader, PAGE_SCRIPT.dataset.three, function () { return typeof THREE !== "undefined"; }
+      ).then(function () {
+        return loadPart(scenesLoader, PAGE_SCRIPT.dataset.scenes, function () {
+          return window.ComposeUI.scenes !== undefined;
+        });
+      }).then(function () {
+        return /** @type {Scenes} */ (window.ComposeUI.scenes);
+      });
+      scenesLoad.catch(function () { scenesLoad = null; });
+    }
+    return scenesLoad;
+  }
+  /* a script of the scenes, unless the page has what it defines: a load before, whose other
+     script failed, left it. One that arrives without defining it, such as a cut file, failed */
+  /** @param {Loader} loader @param {string | undefined} url @param {() => boolean} isThere
+      @returns {Promise<void>} */
+  function loadPart(loader, url, isThere) {
+    return new Promise(function (resolve, reject) {
+      function fail() { reject(new Error("The page could not load its 3D scenes")); }
+      if (isThere()) resolve();
+      else if (loader.failures >= MAX_LIBRARY_FAILURES) fail();
+      else loadLibrary(loader, /** @type {string} */ (url), function () {
+        if (isThere()) resolve();
+        else {
+          loader.isLoading = false;
+          loader.failures += 1;
+          fail();
+        }
+      }, undefined, fail);
+    });
+  }
   var meshesLoader = newLoader();
   function syncMeshes() {
     var meshes = window.ComposeUI.meshes;
     if (meshes !== undefined) {
       meshes.sync();
     } else if (document.querySelector("[data-mesh]") !== null) {
-      if (typeof THREE === "undefined") {
-        loadLibrary(threeLoader, /** @type {string} */ (PAGE_SCRIPT.dataset.three), syncMeshes);
-      } else if (window.ComposeUI.scenes === undefined) {
-        loadLibrary(scenesLoader, /** @type {string} */ (PAGE_SCRIPT.dataset.scenes), syncMeshes);
+      if (window.ComposeUI.scenes === undefined) {
+        // one that fails is asked again at a later change of the page
+        loadScenes().then(syncMeshes, function () {});
       } else {
         loadLibrary(meshesLoader, /** @type {string} */ (PAGE_SCRIPT.dataset.meshes), syncMeshes);
       }
@@ -185,6 +225,7 @@
     // uPlot can't recolor a chart: drawn again
     if (window.ComposeUI.charts !== undefined) window.ComposeUI.charts.redraw();
     if (window.ComposeUI.meshes !== undefined) window.ComposeUI.meshes.repaint();
+    if (window.ComposeUI.scenes !== undefined) window.ComposeUI.scenes.followTheme();
     if (window.ComposeUI.widgets !== undefined) window.ComposeUI.widgets.followTheme();
   }
   /** @param {string} choice */

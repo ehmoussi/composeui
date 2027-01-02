@@ -1,5 +1,6 @@
-/* a 3D scene in a canvas, which `meshes.js` fills: three.js draws it, and this script alone
-   calls three.js. A scene holds faces and lines over shared points, one camera, one lamp that
+/* a 3D scene in a canvas, which `meshes.js` or a package's script fills: three.js draws it,
+   and this script alone calls three.js. A scene holds faces, lines and dots over shared points,
+   one camera, one lamp that
    turns with it, the user's gestures and keys, the axes in the corner, the text at the mouse
    and the image that the user saves. It knows neither the server nor what the faces mean: it
    tells its owner through `SceneEvents`.
@@ -37,6 +38,13 @@
      The faces that others lie on go farther still */
   var FACE_OFFSET = 1;
   var UNDER_OFFSET = 2;
+  /* how near to the vertical a camera looks straight down or up, in degrees */
+  var STEEP = 0.1;
+  /* past this cosine, two ways are the same */
+  var ALONG = 0.99999;
+  /* what is up in the views along an axis, unless the scene has a vertical of its own */
+  /** @type {SceneVertical} */
+  var Z_UP = {up: [0, 0, 1], back: [0, 1, 0]};
   /* the nearest depth drawn, as a share of the farthest: with less, the depths of a graphics
      card no longer tell two faces apart */
   var NEAREST = 1e-3;
@@ -49,8 +57,16 @@
   /* the pixels that such a canvas is enlarged to at most: each takes 8 bytes, and as many again
      in a saved image */
   var MAX_PIXELS = 16e6;
+  /* how much farther than needed a fitted camera stands: the edges stay off the canvas's */
+  var FIT_MARGIN = 1.05;
   /* the value of no value in a color table, far under any place from 0 to 1 */
   var NO_VALUE = -1e6;
+  /* the lightness of a background past which it is light, as on Qt */
+  var LIGHT = 128;
+  /* how many pixels of a saved image a pixel of the page gives, as on Qt: sharp in a document */
+  var IMAGE_SCALE = 2;
+  /* the height of a saved image's title, in the page's pixels */
+  var IMAGE_TITLE_HEIGHT = 28;
   /** @type {boolean | null} whether the browser draws WebGL, once asked */
   var hasWebGL = null;
   /* whether the processor draws, without a graphics card. A name that the browser hides or
@@ -90,19 +106,53 @@
     "attribute float value;",
     "varying float place;",
     "varying vec3 seen;",
+    "varying vec3 side;",
+    "void main() {",
+    "  place = value;",
+    "  vec4 at = modelViewMatrix * vec4(position, 1.0);",
+    "  seen = at.xyz;",
+    "  side = normalMatrix * normal;",
+    "  gl_Position = projectionMatrix * at;",
+    "}"
+  ].join("\n");
+  /* faces lit from either side: the slope of the place on the screen gives the side that the
+     camera sees. A flat face has this side, and a smooth one that of its points' normals, turned
+     to the camera's side of the face */
+  var FACE_FRAGMENT = COLOR + [
+    "",
+    "uniform bool isSmooth;",
+    "varying vec3 side;",
+    "void main() {",
+    "  vec3 flatSide = normalize(cross(dFdx(seen), dFdy(seen)));",
+    "  vec3 smoothSide = dot(side, flatSide) < 0.0 ? -side : side;",
+    "  bool hasSide = isSmooth && dot(side, side) > 0.0;",
+    "  gl_FragColor = lit(hasSide ? normalize(smoothSide) : flatSide);",
+    "}"
+  ].join("\n");
+  /* a disk of `width` pixels that faces the camera, as near as the front of a ball of its size:
+     the lines and the faces that leave it toward the camera, up to 45 degrees, don't cut it */
+  var DOT_VERTEX = [
+    "attribute float value;",
+    "uniform vec2 pixel;",
+    "uniform float width;",
+    "varying float place;",
+    "varying vec3 seen;",
     "void main() {",
     "  place = value;",
     "  vec4 at = modelViewMatrix * vec4(position, 1.0);",
     "  seen = at.xyz;",
     "  gl_Position = projectionMatrix * at;",
+    "  float radius = 0.5 * width * pixel.y * gl_Position.w / projectionMatrix[1][1];",
+    "  vec4 front = projectionMatrix * vec4(at.xy, at.z + radius, 1.0);",
+    "  gl_Position.z = max(-1.0, front.z / front.w) * gl_Position.w;", // not before the nearest
+    "  gl_PointSize = width;",
     "}"
   ].join("\n");
-  /* flat faces, lit from either side: the slope of the place on the screen gives the side that
-     the camera sees */
-  var FACE_FRAGMENT = COLOR + [
+  var DOT_FRAGMENT = COLOR + [
     "",
     "void main() {",
-    "  gl_FragColor = lit(normalize(cross(dFdx(seen), dFdy(seen))));",
+    "  if (distance(gl_PointCoord, vec2(0.5)) > 0.5) discard;",
+    "  gl_FragColor = vec4(ownColor(), opacity);",
     "}"
   ].join("\n");
   /* a browser draws a line one pixel wide whatever is asked. A wider one is drawn several times,
@@ -148,6 +198,12 @@
     "}"
   ].join("\n");
 
+  /** @type {Record<SceneDrawn["kind"], [string, string]>} */
+  var SHADERS = {
+    faces: [FACE_VERTEX, FACE_FRAGMENT], lines: [LINE_VERTEX, LINE_FRAGMENT],
+    dots: [DOT_VERTEX, DOT_FRAGMENT]
+  };
+
   /** @returns {boolean} */
   function isAvailable() {
     if (hasWebGL === null) {
@@ -179,6 +235,35 @@
     return Math.max(1, Math.min(
       wanted, maxSize / Math.max(width, height), Math.sqrt(MAX_PIXELS / (width * height))
     ));
+  }
+
+  /** @param {string} color @returns {number[]} red, green, blue from 0 to 1 */
+  function rgb(color) {
+    return [1, 3, 5].map(function (start) {
+      return parseInt(color.slice(start, start + 2), 16) / 255;
+    });
+  }
+  /** a CSS color as red, green, blue from 0 to 255
+   * @param {string} color @returns {number[]} */
+  function rgbOf(color) {
+    var canvas = document.createElement("canvas");
+    canvas.width = 1;
+    canvas.height = 1;
+    var context = /** @type {CanvasRenderingContext2D} */ (canvas.getContext("2d"));
+    // the browser resolves any color syntax, oklch included
+    context.fillStyle = color;
+    context.fillRect(0, 0, 1, 1);
+    return Array.from(context.getImageData(0, 0, 1, 1).data.slice(0, 3));
+  }
+  /* whether a background, from 0 to 255 per channel, is a dark theme's */
+  /** @param {number[]} background @returns {boolean} */
+  function isDark(background) {
+    return (Math.max.apply(null, background) + Math.min.apply(null, background)) / 2 < LIGHT;
+  }
+  /** the element's background, which the theme sets
+   * @param {HTMLElement} element @returns {number[]} */
+  function backgroundOf(element) {
+    return rgbOf(getComputedStyle(element).backgroundColor);
   }
 
   /** @param {SceneVector} a @param {SceneVector} b @returns {number} */
@@ -270,17 +355,61 @@
       viewUp: camera.viewUp
     };
   }
-  /* the camera on the side of `sign` of `axis` (0 to 2), as far from what it looks at, +z up, or
-     +y up along z */
-  /** @param {SceneCamera} camera @param {number} axis @param {number} sign
+  /* the first of `ups` that isn't along `way`, where it would tell no side */
+  /** @param {SceneVector} way @param {SceneVector[]} ups @returns {SceneVector} */
+  function upright(way, ups) {
+    return ups.find(function (up) {
+      return Math.abs(dot(unit(way), unit(up))) < ALONG;
+    }) || /** @type {SceneVector} */ (ups[0]);
+  }
+  /* as `orbited`, around the vertical, which stays upright on the screen: a camera that leans
+     stands up first. It stops above and below */
+  /** @param {SceneCamera} camera @param {number} right @param {number} upward in degrees
+      @param {SceneVertical} vertical @returns {SceneCamera} */
+  function orbitedUpright(camera, right, upward, vertical) {
+    var up = vertical.up;
+    var way = along(camera.position, -1, camera.focalPoint);
+    var height = Math.asin(Math.min(1, Math.max(-1, dot(unit(way), up)))) * 180 / Math.PI;
+    var standing = {
+      position: camera.position, focalPoint: camera.focalPoint,
+      // from right above or below, the vertical is a point: the camera's own up tells its right
+      viewUp: Math.abs(height) > 90 - STEEP ? upright(way, [camera.viewUp, vertical.back]) : up
+    };
+    var across = along([0, 0, 0], -1, frameOf(standing).right);
+    upward = Math.min(90 - height, Math.max(-90 - height, upward));
+    /** @param {SceneVector} vector */
+    function moved(vector) { return turned(turned(vector, across, upward), up, right); }
+    return {
+      position: along(camera.focalPoint, 1, moved(way)), focalPoint: camera.focalPoint,
+      viewUp: moved(frameOf(standing).up)
+    };
+  }
+  /* `next`, moved without a turn so that `pivot` shows where `camera` shows it */
+  /** @param {SceneCamera} camera @param {SceneCamera} next @param {SceneVector} pivot
       @returns {SceneCamera} */
-  function seenAlong(camera, axis, sign) {
+  function heldAt(camera, next, pivot) {
+    var before = frameOf(camera);
+    var after = frameOf(next);
+    var way = along(pivot, -1, camera.position);
+    var position = along(along(along(pivot, -dot(way, before.sight), after.sight),
+      -dot(way, before.right), after.right), -dot(way, before.up), after.up);
+    return {
+      position: position,
+      focalPoint: along(next.focalPoint, 1, along(position, -1, next.position)),
+      viewUp: next.viewUp
+    };
+  }
+  /* the camera on the side of `sign` of `axis` (0 to 2), as far from what it looks at */
+  /** @param {SceneCamera} camera @param {number} axis @param {number} sign
+      @param {SceneVertical} vertical @returns {SceneCamera} */
+  function seenAlong(camera, axis, sign, vertical) {
     /** @type {SceneVector} */
     var way = [0, 0, 0];
     way[axis] = 1;
     return {
       position: along(camera.focalPoint, sign * distanceOf(camera), way),
-      focalPoint: camera.focalPoint, viewUp: axis === 2 ? [0, 1, 0] : [0, 0, 1]
+      focalPoint: camera.focalPoint,
+      viewUp: upright(way, [vertical.up, vertical.back])
     };
   }
 
@@ -421,10 +550,17 @@
 
   /**
    * @param {HTMLElement} element where the scene goes
-   * @param {SceneSettings} settings @param {SceneEvents} events
+   * @param {SceneSettings} settings @param {Partial<SceneEvents>} given
    * @returns {Scene3D}
    */
-  function create(element, settings, events) {
+  function create(element, settings, given) {
+    /** @type {SceneEvents} */
+    var events = Object.assign({
+      moveStarted: function () {}, moved: function () {}, clicked: function () {},
+      textAt: function () { return null; }, resized: function () {}
+    }, given);
+    // it also tells whether the processor draws
+    if (!isAvailable()) throw new Error("This browser can't draw in 3D");
     var container = document.createElement("div");
     container.style.position = "absolute";
     container.style.inset = "0";
@@ -464,13 +600,18 @@
     var emptyTable = newTable([[0, 0, 0]]);
     /** @type {SceneDrawn[]} */
     var shapes = [];
-    /* each array of indices or displacements as three.js takes it: once on the graphics card for
-       all its shapes */
-    /** @type {WeakMap<Uint32Array | Float32Array, any>} */
+    /* each array of indices, normals or displacements as three.js takes it: once on the graphics
+       card for all its shapes */
+    /** @type {WeakMap<Uint32Array | Float32Array | Int8Array | Int16Array, any>} */
     var attributes = new WeakMap();
     /** @type {SceneCamera} */
     var camera = {position: [0, 0, 1], focalPoint: [0, 0, 0], viewUp: [0, 1, 0]};
     var viewAngle = 30;
+    /* what stays upright as the user turns the camera; null: nothing does */
+    /** @type {SceneVertical | null} */
+    var vertical = null;
+    /** @type {HTMLElement | null} what a script lays over the canvas, once it asks */
+    var overlay = null;
     var background = new THREE.Color();
     /* how many pixels the canvas draws across a pixel of the screen: more than 1 to smooth the
        scene at rest without a graphics card, on a screen that isn't HiDPI */
@@ -478,6 +619,7 @@
     /* the draw of a move, at the browser's next frame */
     var frame = 0;
     var isRemoved = false;
+    var isCaptured = false; // whether the draw is a saved image's
     var isEnabled = true;
     /* the presses that hold the scene or its axes, by the pointer's id */
     /** @type {Map<number, PointerEvent>} */
@@ -506,11 +648,14 @@
 
     /* ---- what is drawn ---- */
 
-    /** @param {Uint32Array | Float32Array} values @param {number} size how many per item */
+    /** @param {Uint32Array | Float32Array | Int8Array | Int16Array} values
+        @param {number} size how many per item */
     function attributeOf(values, size) {
       var attribute = attributes.get(values);
       if (attribute === undefined) {
-        attribute = new THREE.BufferAttribute(values, size);
+        // small whole numbers stand for -1 to 1
+        var isShort = values instanceof Int8Array || values instanceof Int16Array;
+        attribute = new THREE.BufferAttribute(values, size, isShort);
         attributes.set(values, attribute);
       }
       return attribute;
@@ -525,7 +670,9 @@
     }
     /** @param {any} geometry */
     function keep(geometry) {
-      eachAttribute(geometry, function (attribute) { attribute.users = (attribute.users || 0) + 1; });
+      eachAttribute(geometry, function (attribute) {
+        attribute.users = (attribute.users || 0) + 1;
+      });
     }
     /** @param {any} geometry */
     function discard(geometry) {
@@ -538,19 +685,22 @@
       renderer.resetState(); // it would hold the last geometry drawn until the next one
     }
     /**
-     * @param {ScenePoints} points @param {Uint32Array} indices @param {boolean} isLines
+     * @param {ScenePoints} points @param {Uint32Array} indices
+     * @param {SceneDrawn["kind"]} kind
+     * @param {Float32Array | Int8Array | Int16Array | null} normals of the points, of smooth faces
      * @returns {SceneShape}
      */
-    function addShape(points, indices, isLines) {
+    function addShape(points, indices, kind, normals) {
+      var isLines = kind === "lines";
       var uniforms = Object.assign({
         color: {value: new THREE.Vector3(1, 1, 1)}, opacity: {value: 1},
         isColored: {value: false}, isLit: {value: true}, table: {value: emptyTable},
-        noValue: {value: new THREE.Vector3()}, width: {value: 1}, isMovedOnly: {value: false}
+        noValue: {value: new THREE.Vector3()}, width: {value: 1}, isMovedOnly: {value: false},
+        isSmooth: {value: false}
       }, shared);
       var material = new THREE.ShaderMaterial({
-        uniforms: uniforms, vertexShader: isLines ? LINE_VERTEX : FACE_VERTEX,
-        fragmentShader: isLines ? LINE_FRAGMENT : FACE_FRAGMENT,
-        side: THREE.DoubleSide, polygonOffset: !isLines
+        uniforms: uniforms, vertexShader: SHADERS[kind][0], fragmentShader: SHADERS[kind][1],
+        side: THREE.DoubleSide, polygonOffset: kind === "faces"
       });
       /* a point of its own at each corner, and the points that they were copied from: two faces
          that share a point show their own values. Null while the shape shares its points */
@@ -561,6 +711,7 @@
       /** @type {SceneColoring | null} */
       var coloring = null;
       var drawn = isLines ? new THREE.LineSegments(newGeometry(), material) :
+        kind === "dots" ? new THREE.Points(newGeometry(), material) :
         new THREE.Mesh(newGeometry(), material);
       drawn.frustumCulled = false; // it would need each shape's sphere, for shapes all in sight
       world.add(drawn);
@@ -573,6 +724,12 @@
         var geometry = drawn.geometry = newGeometry();
         geometry.setAttribute("position", corners === null ? points.attribute : corners.attribute);
         if (corners === null) geometry.setIndex(attributeOf(indices, 1));
+        // a point of its own at each corner has no normal: its face is flat
+        uniforms.isSmooth.value = false;
+        if (normals !== null && corners === null) {
+          uniforms.isSmooth.value = true;
+          geometry.setAttribute("normal", attributeOf(normals, 3));
+        }
         if (displacement !== null) geometry.setAttribute("displacement", displacement);
         if (coloring !== null) geometry.setAttribute("value", coloring.values);
         keep(geometry);
@@ -594,7 +751,7 @@
       }
       /** @type {SceneDrawn} */
       var shape = {
-        points: points, isUnder: false, width: 1, isLines: isLines, look: "",
+        points: points, indices: indices, isUnder: false, width: 1, kind: kind, look: "",
         isVisible: function () { return drawn.visible; },
         setVisible: function (isVisible) { drawn.visible = isVisible; },
         setColor: function (color, opacity) {
@@ -644,7 +801,8 @@
             var width = Math.max(1, shape.width * scale);
             uniforms.width.value = width;
             drawn.geometry.instanceCount = 2 * Math.ceil(width) - 1;
-          } else {
+          } else if (kind === "dots") uniforms.width.value = Math.max(1, shape.width * scale);
+          else {
             material.polygonOffsetFactor = offset + (shape.isUnder ? UNDER_OFFSET : 0);
             material.polygonOffsetUnits = material.polygonOffsetFactor;
           }
@@ -664,13 +822,18 @@
     function lookOf(shape) {
       return shapes.findIndex(function (other) { return other.look === shape.look; });
     }
-    /** @param {ScenePoints} points @param {Uint32Array} triangles @returns {SceneShape} */
-    function addFaces(points, triangles) {
-      return addShape(points, triangles, false);
+    /** @param {ScenePoints} points @param {Uint32Array} triangles
+        @param {Float32Array | Int8Array | Int16Array} [normals] @returns {SceneShape} */
+    function addFaces(points, triangles, normals) {
+      return addShape(points, triangles, "faces", normals || null);
     }
     /** @param {ScenePoints} points @param {Uint32Array} segments @returns {SceneShape} */
     function addLines(points, segments) {
-      return addShape(points, segments, true);
+      return addShape(points, segments, "lines", null);
+    }
+    /** @param {ScenePoints} points @param {Uint32Array} places @returns {SceneShape} */
+    function addDots(points, places) {
+      return addShape(points, places, "dots", null);
     }
 
     /* ---- drawing ---- */
@@ -710,7 +873,8 @@
       var height = canvas.height;
       shared.pixel.value.set(2 / width, 2 / height);
       var widest = shapes.reduce(function (widest, shape) {
-        return shape.isLines && shape.isVisible() ? Math.max(widest, shape.width * scale) : widest;
+        return shape.kind === "lines" && shape.isVisible() ?
+          Math.max(widest, shape.width * scale) : widest;
       }, 1);
       shapes.forEach(function (shape) { shape.prepare(FACE_OFFSET + widest / 2); });
       var range = depths();
@@ -725,6 +889,7 @@
       eye.lookAt(camera.focalPoint[0], camera.focalPoint[1], camera.focalPoint[2]);
       renderer.setClearColor(background, 1); // a context given back has lost it
       renderer.render(world, eye);
+      if (!isCaptured && events.drawn) events.drawn();
     }
     /* draws at the browser's next frame: once for all the moves of the pointer until then */
     function drawSoon() {
@@ -757,6 +922,14 @@
       if (axes !== null) drawAxes(axes, camera);
       restAgain();
     }
+    /* the camera turned by the user, around the vertical if the scene has one, and around what it
+       looks at, or the place that the script gave at the start of the drag */
+    /** @param {number} right @param {number} up in degrees @returns {SceneCamera} */
+    function turnedBy(right, up) {
+      var next = vertical === null ? orbited(camera, right, up) :
+        orbitedUpright(camera, right, up, vertical);
+      return drag === null || drag.pivot === null ? next : heldAt(camera, next, drag.pivot);
+    }
     /* a whole move of the user's, such as a key's or a turn of the wheel. During a drag, it is a
        part of it */
     /** @param {SceneCamera} next */
@@ -773,13 +946,16 @@
       var box = container.getBoundingClientRect();
       return {x: event.clientX - box.left, y: event.clientY - box.top};
     }
-    /* what the left button does with the keys held, as VTK's trackball */
+    /* what the left button does with the keys held, as VTK's trackball, and the middle one if the
+       scene takes it. Nothing leans a scene with a vertical */
     /** @param {PointerEvent} press @returns {SceneDrag["kind"] | null} */
     function kindOf(press) {
       if (press.pointerType !== "mouse") return "turn";
-      if ((press.buttons & 1) === 0) return null; // another button moves nothing
+      if ((press.buttons & 1) === 0) { // another button moves nothing
+        return settings.hasMiddlePan && (press.buttons & 4) !== 0 ? "pan" : null;
+      }
       if (press.shiftKey) return press.ctrlKey || press.altKey ? "zoom" : "pan";
-      return press.ctrlKey || press.altKey ? "roll" : "turn";
+      return (press.ctrlKey || press.altKey) && vertical === null ? "roll" : "turn";
     }
     /* whether the pointer is still where it was pressed, but for a hand's tremble */
     /** @param {PointerEvent} press @param {PointerEvent} event */
@@ -809,6 +985,8 @@
       }));
       drag = {
         kind: kind, spots: spots, starts: new Map(spots), fingers: null,
+        pivot: kind === "turn" && events.pivotAt ?
+          events.pivotAt(first.clientX, first.clientY) : null,
         last: {distance: 1, angle: 0, x: 0, y: 0}
       };
     }
@@ -842,7 +1020,7 @@
       if (drag.kind === "fingers") moveFingers(drag);
       else if (right === 0 && down === 0) return;
       else if (drag.kind === "turn") {
-        setCamera(orbited(camera, -DRAG_TURN * right / width, DRAG_TURN * down / height));
+        setCamera(turnedBy(-DRAG_TURN * right / width, DRAG_TURN * down / height));
       } else if (drag.kind === "pan") panBy(right, down);
       else if (drag.kind === "zoom") {
         setCamera(neared(camera, Math.pow(DRAG_ZOOM, -20 * down / height)));
@@ -874,7 +1052,7 @@
         var least = Math.max(FINGERS_DISTANCE,
           FINGERS_SHARE * Math.hypot(container.clientWidth, container.clientHeight));
         if (apart > least && apart > around && apart > away) fingers.fingers = "zoom";
-        else if (around > least && around > away) fingers.fingers = "roll";
+        else if (around > least && around > away && vertical === null) fingers.fingers = "roll";
         else if (away > least) fingers.fingers = "pan";
         else return;
         fingers.last = start;
@@ -934,6 +1112,10 @@
         startDrag([event]); // the left button, pressed while another one is
       } else if (isMouse && drag !== null && drag.kind !== "axes" && kindOf(event) === null) {
         endDrag(); // the left button, released while another one is pressed
+      } else if (isMouse && drag !== null && drag.kind !== "axes" && drag.kind !== "pan" &&
+          (event.buttons & 1) === 0) {
+        // released while the middle one is pressed, which pans. A pan goes on: the first decides
+        startDrag([event]);
       }
       movePointer(event);
     });
@@ -941,6 +1123,10 @@
       if (event.pointerType !== "touch") rest(null);
     });
     container.addEventListener("contextmenu", function (event) { event.preventDefault(); });
+    container.addEventListener("mousedown", function (event) {
+      // else the browser scrolls the page with the middle button
+      if (event.button === 1 && settings.hasMiddlePan) event.preventDefault();
+    });
     container.addEventListener("wheel", function (event) {
       event.preventDefault(); // the page doesn't scroll too
       // a mouse's turn is 100 pixels or 3 lines, and a touchpad sends many small ones
@@ -989,10 +1175,10 @@
       }
       if (event.key === "+" || event.key === "=") moveOnce(squared(neared(camera, ZOOM_STEP)));
       else if (event.key === "-") moveOnce(squared(neared(camera, 1 / ZOOM_STEP)));
-      else if (event.key === "ArrowLeft") moveOnce(orbited(camera, ROTATE_STEP, 0));
-      else if (event.key === "ArrowRight") moveOnce(orbited(camera, -ROTATE_STEP, 0));
-      else if (event.key === "ArrowUp") moveOnce(orbited(camera, 0, -ROTATE_STEP));
-      else if (event.key === "ArrowDown") moveOnce(orbited(camera, 0, ROTATE_STEP));
+      else if (event.key === "ArrowLeft") moveOnce(turnedBy(ROTATE_STEP, 0));
+      else if (event.key === "ArrowRight") moveOnce(turnedBy(-ROTATE_STEP, 0));
+      else if (event.key === "ArrowUp") moveOnce(turnedBy(0, -ROTATE_STEP));
+      else if (event.key === "ArrowDown") moveOnce(turnedBy(0, ROTATE_STEP));
       else return;
       event.preventDefault();
       draw();
@@ -1085,6 +1271,31 @@
       };
     }
 
+    /* where a point of the scene shows, in the container's pixels; null behind the camera */
+    /** @param {SceneVector} point @returns {SceneSpot | null} */
+    function spotAt(point) {
+      var seen = frameOf(camera);
+      var way = along(point, -1, camera.position);
+      var depth = dot(way, seen.sight);
+      if (!(depth > 0)) return null;
+      var pixel = pixelSize() * depth;
+      return {
+        x: container.clientWidth / 2 + dot(way, seen.right) / pixel,
+        y: container.clientHeight / 2 - dot(way, seen.up) / pixel, depth: depth
+      };
+    }
+    /* the place of a script's own elements over the canvas, such as labels. It takes no pointer */
+    /** @returns {HTMLElement} */
+    function overlayOf() {
+      if (overlay === null) {
+        overlay = document.createElement("div");
+        overlay.style.cssText = "position: absolute; inset: 0; overflow: hidden;" +
+          " pointer-events: none";
+        canvas.after(overlay); // under the text at the mouse and the axes
+      }
+      return overlay;
+    }
+
     /* ---- the axes ---- */
 
     /* a press on the axes: a drag turns the camera, as the arrow keys do, and a click on a dot
@@ -1107,11 +1318,11 @@
           startHold(press);
           events.moveStarted();
           drag = {
-            kind: "axes", spots: new Map(), starts: new Map(), fingers: null,
+            kind: "axes", spots: new Map(), starts: new Map(), fingers: null, pivot: null,
             last: {distance: 1, angle: 0, x: 0, y: 0}
           };
         }
-        setCamera(orbited(camera, (last.clientX - event.clientX) * AXES_TURN,
+        setCamera(turnedBy((last.clientX - event.clientX) * AXES_TURN,
           (event.clientY - last.clientY) * AXES_TURN));
         last = event;
         drawSoon();
@@ -1126,7 +1337,7 @@
         if (isDragging) endDrag();
         else if (isRelease && end !== null && isEnabled) {
           moveOnce(seenAlong(camera, Number(end.getAttribute("data-axis")),
-            Number(end.getAttribute("data-sign"))));
+            Number(end.getAttribute("data-sign")), vertical || Z_UP));
           draw();
         }
       }
@@ -1166,22 +1377,107 @@
     /* the scene drawn `pixels` times as large as on the page, on `background`, then given to
        `use` as a canvas, with how many of its pixels, across, make a pixel of the image: more
        than 1 to smooth it without a graphics card. All in one task: the page shows no frame of
-       it, and no change comes in between. False without graphics to draw it with */
+       it, and no change comes in between. Nothing without graphics to draw it with */
     /**
      * @param {number} pixels @param {(picture: HTMLCanvasElement, smoothing: number) => void} use
      */
     function capture(pixels, use) {
-      if (isLost()) return false;
+      if (isLost()) return;
       var width = container.clientWidth * pixels;
       var height = container.clientHeight * pixels;
-      if (width === 0 || height === 0) return false;
+      if (width === 0 || height === 0) return;
       var smoothing = restScale(width, height, REST_PIXELS);
       renderer.setSize(Math.round(width * smoothing), Math.round(height * smoothing), false);
       scale = pixels * smoothing; // the lines' widths are in the page's pixels
-      draw();
-      use(canvas, smoothing);
-      fitCanvas();
-      return true;
+      try {
+        isCaptured = true; // no draw of the page's: what lies over the canvas stays as it is
+        draw();
+        use(canvas, smoothing);
+      } finally {
+        isCaptured = false;
+        fitCanvas();
+      }
+    }
+
+    /* the file of the scene: drawn again at `IMAGE_SCALE` times its size, in the light theme
+       whatever the page's (a figure for a document), under its title. Then the page's colors
+       again, in the same task */
+    /** @param {SceneImage} image */
+    function saveImage(image) {
+      if (isRemoved) return;
+      var stage = document.createElement("div");
+      stage.dataset.theme = "composeui";
+      stage.style.cssText = "position: fixed; left: -100000px; top: 0;" +
+        " background-color: var(--color-base-100); color: var(--color-base-content)";
+      document.body.appendChild(stage);
+      var style = getComputedStyle(stage);
+      var background = rgbOf(style.backgroundColor);
+      var ink = "rgb(" + rgbOf(style.color).join(",") + ")";
+      stage.remove();
+      try {
+        image.dress(background);
+        capture(IMAGE_SCALE, function (picture, smoothing) {
+          composeImage(picture, smoothing, image, background, ink).toBlob(function (blob) {
+            window.ComposeUI.saveFile(
+              /** @type {Blob} */ (blob), imageName(image.title, image.name));
+          });
+        });
+      } finally {
+        image.dress(backgroundOf(/** @type {HTMLElement} */ (container.parentElement)));
+        draw();
+      }
+    }
+    /* the camera from the side of `direction`, at the distance that shows every shape: `center`
+       is in the middle of the canvas, that of their box by default */
+    /** @param {SceneFit} fit @returns {SceneCamera} */
+    function fitted(fit) {
+      var shown = shownPoints();
+      var center = fit.center || middleOf(shown);
+      var way = unit(fit.direction);
+      var ups = vertical || Z_UP;
+      var viewUp = upright(way, [fit.viewUp, ups.back, ups.up]);
+      var seen = frameOf({position: along(center, 1, way), focalPoint: center, viewUp: viewUp});
+      var upward = Math.tan(fit.angle * Math.PI / 360);
+      var across = upward * (container.clientWidth / container.clientHeight || 1);
+      var right = seen.right;
+      var up = seen.up;
+      var distance = 0;
+      // plain numbers: an array per point takes seconds for millions
+      shown.forEach(function (marks, points) {
+        /** @type {any} */
+        var values = points.values;
+        for (var place = 0; place < marks.length; place++) {
+          if (marks[place] === 0) continue;
+          var x = values[place * 3] - center[0];
+          var y = values[place * 3 + 1] - center[1];
+          var z = values[place * 3 + 2] - center[2];
+          var least = x * way[0] + y * way[1] + z * way[2] + Math.max(
+            Math.abs(x * right[0] + y * right[1] + z * right[2]) / across,
+            Math.abs(x * up[0] + y * up[1] + z * up[2]) / upward
+          );
+          if (least > distance) distance = least; // not a number: no place to show
+        }
+      });
+      return {
+        position: along(center, distance * FIT_MARGIN || 1, way), focalPoint: center,
+        viewUp: viewUp
+      };
+    }
+    /* which points the visible shapes use, 1 for each: others can share them, and be hidden */
+    /** @returns {Map<ScenePoints, Uint8Array>} */
+    function shownPoints() {
+      /** @type {Map<ScenePoints, Uint8Array>} */
+      var shown = new Map();
+      shapes.forEach(function (shape) {
+        if (!shape.isVisible()) return;
+        /** @type {any} */
+        var marks = shown.get(shape.points) || new Uint8Array(shape.points.values.length / 3);
+        shown.set(shape.points, marks);
+        /** @type {any} */
+        var indices = shape.indices;
+        for (var at = 0; at < indices.length; at++) marks[indices[at]] = 1;
+      });
+      return shown;
     }
 
     /* ---- its life ---- */
@@ -1207,11 +1503,15 @@
     moveInto(element);
     fitCanvas();
     observer.observe(container);
+    /* a function of its own: two scenes can share the script's */
+    function follow() { if (events.themed) events.themed(); }
+    themed.add(follow);
 
     return {
       container: container,
       addFaces: addFaces,
       addLines: addLines,
+      addDots: addDots,
       draw: draw,
       setBackground: function (color) {
         background.setRGB(color[0], color[1], color[2]);
@@ -1221,13 +1521,22 @@
         viewAngle = angle;
         setCamera(next);
       },
+      setVertical: function (next) {
+        vertical = next === null ? null : {up: unit(next.up), back: unit(next.back)};
+        // a roll under way would lean the scene. Two fingers do nothing more until they leave
+        if (vertical !== null && drag !== null &&
+            (drag.kind === "roll" || drag.fingers === "roll")) endDrag();
+      },
       isMoving: function () { return drag !== null; },
       isLost: isLost,
       rayAt: rayAt,
+      spotAt: spotAt,
+      overlay: overlayOf,
       restAgain: restAgain,
       moveInto: moveInto,
       showAxes: showAxes,
-      capture: capture,
+      saveImage: saveImage,
+      fitted: fitted,
       setEnabled: function (enabled) {
         isEnabled = enabled;
         container.style.pointerEvents = enabled ? "" : "none";
@@ -1243,6 +1552,7 @@
         rest(null);
         cancelAnimationFrame(frame);
         observer.disconnect();
+        themed.delete(follow);
         document.removeEventListener("pointerup", releasePointer);
         document.removeEventListener("pointercancel", releasePointer);
         shapes.slice().forEach(function (shape) { shape.remove(); });
@@ -1252,6 +1562,73 @@
         container.remove();
       }
     };
+  }
+  /* the middle of the box of the points marked; the origin without any */
+  /** @param {Map<ScenePoints, Uint8Array>} shown @returns {SceneVector} */
+  function middleOf(shown) {
+    /** @type {SceneVector} */
+    var low = [Infinity, Infinity, Infinity];
+    /** @type {SceneVector} */
+    var high = [-Infinity, -Infinity, -Infinity];
+    shown.forEach(function (marks, points) {
+      /** @type {any} */
+      var values = points.values;
+      for (var place = 0; place < marks.length; place++) {
+        if (marks[place] === 0) continue;
+        for (var axis of /** @type {(0 | 1 | 2)[]} */ ([0, 1, 2])) {
+          var value = values[place * 3 + axis];
+          // compared, which leaves out what is no number
+          if (value < low[axis]) low[axis] = value;
+          if (value > high[axis]) high[axis] = value;
+        }
+      }
+    });
+    return low[0] > high[0] ? [0, 0, 0] : along(along([0, 0, 0], 0.5, low), 0.5, high);
+  }
+  /* the file's name: the title's letters, digits, spaces, "-" and "_", the other characters
+     as "_", as Qt names it (`image_name` in `chartimage.py`) */
+  /** @param {string} title @param {string} name without a title */
+  function imageName(title, name) {
+    return (title.replace(/[^\p{L}\p{N} _-]/gu, "_").trim() || name) + ".png";
+  }
+  /**
+   * @param {HTMLCanvasElement} picture @param {number} smoothing how many of its pixels, across,
+   *   make a pixel of the image
+   * @param {SceneImage} image
+   * @param {number[]} background @param {string} ink
+   */
+  function composeImage(picture, smoothing, image, background, ink) {
+    var width = Math.round(picture.width / smoothing);
+    var height = Math.round(picture.height / smoothing);
+    var titleHeight = image.title === "" ? 0 : IMAGE_TITLE_HEIGHT * IMAGE_SCALE;
+    var canvas = document.createElement("canvas");
+    canvas.width = width;
+    canvas.height = titleHeight + height +
+      (image.under ? image.under.height * IMAGE_SCALE : 0);
+    var context = /** @type {CanvasRenderingContext2D} */ (canvas.getContext("2d"));
+    context.fillStyle = "rgb(" + background.join(",") + ")";
+    context.fillRect(0, 0, canvas.width, canvas.height);
+    context.fillStyle = ink;
+    context.textBaseline = "middle";
+    if (titleHeight > 0) {
+      context.font = "600 " + 16 * IMAGE_SCALE + "px system-ui, sans-serif";
+      context.fillText(image.title, 0, titleHeight / 2);
+    }
+    context.drawImage(picture, 0, titleHeight, width, height);
+    if (image.over) {
+      context.save();
+      context.beginPath();
+      context.rect(0, titleHeight, width, height);
+      context.clip();
+      context.translate(0, titleHeight);
+      context.scale(IMAGE_SCALE, IMAGE_SCALE);
+      image.over(context);
+      context.restore();
+    }
+    if (image.under) {
+      image.under.draw(context, titleHeight + height, width, ink, IMAGE_SCALE);
+    }
+    return canvas;
   }
   /* where the text of this size starts, past the pointer, or before it at the far edge */
   /** @param {number} at @param {number} size @param {number} room @returns {string} */
@@ -1335,9 +1712,22 @@
     if (!isSame) ends.forEach(function (item) { axes.svg.appendChild(item.end); });
   }
 
+  /* what each scene does once the page's theme changed */
+  /** @type {Set<() => void>} */
+  var themed = new Set();
+  function followTheme() {
+    themed.forEach(function (follow) {
+      // an error of a package's script stops neither the other scenes nor the page's menu
+      try { follow(); } catch (error) { console.error(error); }
+    });
+  }
+  window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", followTheme);
+
   window.ComposeUI.scenes = {
-    isAvailable: isAvailable, create: create, newPoints: newPoints, newValues: newValues,
-    newTable: newTable, noValue: NO_VALUE, nearestTriangle: nearestTriangle,
-    nearestSegment: nearestSegment, pointAt: pointAt, along: along
+    isAvailable: isAvailable, create: create, followTheme: followTheme,
+    newPoints: newPoints, newValues: newValues, newTable: newTable,
+    noValue: NO_VALUE, nearestTriangle: nearestTriangle,
+    nearestSegment: nearestSegment, pointAt: pointAt, along: along,
+    rgb: rgb, backgroundOf: backgroundOf, isDark: isDark
   };
 })();

@@ -7,8 +7,9 @@ renderer (`WebMeshRenderer`) and `meshes.js` keep it out of the fragments, which
 Two scripts share the work in the page. `scenes.js` is the 3D part: faces and lines, the camera,
 the user's gestures and keys, the axes, the text at the mouse and the capture of the image. It knows
 neither the server nor what a mesh is, and it is the only script that calls three.js. `meshes.js`
-fetches the surfaces and the values, and gives them to the scene. Neither is public: an app uses
-`MeshView`.
+fetches the surfaces and the values, and gives them to the scene. An app uses `MeshView`. The script
+of a package can fill a scene of its own ([Show a 3D scene](extending.md#show-a-3d-scene)). What
+only such a script uses, such as a vertical or the dots, is off for a mesh.
 
 - **The core makes the surface.** `mesh_surfaces` in `core/_views/meshes.py` turns sets of
   cells into triangles, the faces' edges without the diagonals of split quads, and the line
@@ -38,10 +39,11 @@ fetches the surfaces and the values, and gives them to the scene. Neither is pub
   the parts' colors in both themes, their opacity and edges, the view's own camera or the fit,
   and the geometry's version: a hash of the mesh's `digest`, `shown_groups` and
   `other_cells`. A change of edges, camera, title or height sends this JSON alone.
-  `GET /_composeui/widget/{id}/mesh?version=...` gives the geometry, as `picture` gives an
+  `GET /_composeui/widget/{id}/data/geometry?version=...` gives the geometry, as `picture` gives an
   image: the session's lock guards the lookup and the read of the view, and the surface is
   made outside it, in the thread pool. Its address names its content, so the browser keeps it
-  (`private`, `immutable`). Another kind of widget, or no session, answers 404. Any version but
+  (`private`, `immutable`). The renderer gives it (`WebRenderer.data_at`), as that of any package
+  can. A widget without this data, or no session, answers 404. Any version but
   the one that the view shows answers 204, which the browser doesn't keep (`no-store`): see
   "Values that don't come".
 - **Binary, not JSON.** The body is a JSON header's length and the header, then the points as
@@ -116,7 +118,7 @@ fetches the surfaces and the values, and gives them to the scene. Neither is pub
   fields are never read. The mesh's `digest` leaves the fields out, so a change of field sends no
   surface. The meshes that `Mesh.with_fields` makes share one `_MeshShape`, which holds the points,
   the cells, the groups and their digest: the digest is made once for all the steps.
-- **The field's route.** `GET /_composeui/widget/{id}/mesh-field?version=...` gives the
+- **The field's data.** `GET /_composeui/widget/{id}/data/field?version=...` gives the
   positions as float32, one per point of the geometry, or one per triangle, then per segment,
   of each part, in the geometry's order. A field on the cells' corners gives 3 per triangle,
   then 2 per segment: each one's cell's value at its point, which `corner_numbers` finds. The
@@ -143,7 +145,7 @@ fetches the surfaces and the values, and gives them to the scene. Neither is pub
   by `deformation` moves each point (`mesh_displacement`), and the renderer keeps it at its mesh
   and field (`MeshDisplacements`). The JSON holds the scale and the deformation's version: a hash
   of the geometry's version and the digest of the field. The scale is not in the version.
-  `GET /_composeui/widget/{id}/mesh-deformation?version=...` gives float32 x, y and z per point of
+  `GET /_composeui/widget/{id}/data/deformation?version=...` gives float32 x, y and z per point of
   the geometry, in its order, with the session's lock and the cache headers of the geometry's
   route. `meshes.js` keeps the geometry's points apart, and gives the parts the points moved by the
   displacement times the scale. It moves them again only when one of the two versions or the scale
@@ -241,7 +243,7 @@ fetches the surfaces and the values, and gives them to the scene. Neither is pub
 - **The text at the mouse, from the server.** The page has the positions on the scale, as float32,
   not the values. Once the pointer has rested for 0.15 s, `scenes.js` asks for the text (`tell`):
   `textAt` in `meshes.js` finds the face as a click does, and asks `GET
-  /_composeui/widget/{id}/mesh-text`, with the place and the versions of the geometry and of the
+  /_composeui/widget/{id}/place-text`, with the place and the versions of the geometry and of the
   field shown. The core makes the text for Qt and the web (`MeshHoverText`).
   - **Never another image's value.** The server answers 204 for a version that the view no longer
     shows. `rest` hides the text, sets the pointer's place anew at each move, press, camera or
@@ -259,17 +261,18 @@ fetches the surfaces and the values, and gives them to the scene. Neither is pub
   sends no event for a removed element, and the next swap would set the server's camera back. The
   dots are elements of the page, so a test clicks them as a user does. The image draws the canvas
   alone, so the axes stay out of it.
-- **The image, made by the page.** Save Image needs no route: the server has no WebGL to draw
-  the mesh. `meshes.js` gives the scene the light theme's colors, and the scene draws itself twice
-  as large (`capture`), its lines too: the image has two pixels per page's pixel on any screen, as
-  on Qt, and its texts and edges keep their size in it. Without a graphics card, it draws up to
-  twice as large again, within the same limits as the canvas, and the script shrinks the result to
-  smooth it. The script then copies the canvas under the title and over the legend, on a canvas of
-  its own, and draws the page's colors again. All of it runs in the click's task, so no change of
-  the page comes in between, and the browser shows no frame of it. The JSON holds what the legend
-  needs: its title, the scale's colors and the ticks. The page makes the file's name from the title,
-  as Qt does (`image_name`). The markup holds no file name: it would be a changed copy of the title,
-  and a view's text must show exactly as set (`test_every_view_text_is_escaped`).
+- **The image, made by the page.** Save Image needs no route: the server has no WebGL to draw the
+  mesh. `saveImage` of `scenes.js` has `meshes.js` give the scene the light theme's colors, and the
+  scene draws itself twice as large (`capture`), its lines too: the image has two pixels per page's
+  pixel on any screen, as on Qt, and its texts and edges keep their size in it. Without a graphics
+  card, it draws up to twice as large again, within the same limits as the canvas, and the script
+  shrinks the result to smooth it. `scenes.js` then copies the canvas under the title, on a canvas
+  of its own (`composeImage`), has `meshes.js` draw the legend under it, and gives the page's colors
+  again. All of it runs in the click's task, so no change of the page comes in between, and the
+  browser shows no frame of it. The JSON holds what the legend needs: its title, the scale's colors
+  and the ticks. The page makes the file's name from the title, as Qt does (`image_name`). The
+  markup holds no file name: it would be a changed copy of the title, and a view's text must show
+  exactly as set (`test_every_view_text_is_escaped`).
 - **Depth offsets.** A line on a face has the same depth as the face, and would flicker through it.
   So each face is drawn a little farther than its place, by WebGL's polygon offset, and more when
   the lines are wider. The faces that others lie on go farther still (`isUnder`): those of the other

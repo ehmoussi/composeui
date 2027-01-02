@@ -419,9 +419,12 @@ release, without a word there.
 | `Renderer`, the base of the three classes below | `_view`, `_rendered_object`, `_refresh_dispatcher`, `render`, `refresh`, `stop_refresh`, `giving_back` |
 | `composeui.qtcore.qtrenderer.QtWidgetRenderer` | `_connect`, `qt_object`, `needs_opengl` |
 | `composeui.textualcore.textualrenderer.TextualWidgetRenderer` | `widget` |
-| `composeui.webcore.webrenderer.WebRenderer` | `_role`, `_mark_dirty`, `_root_attributes`, `_adopt`, `page_files`, `widget_id`, `is_enabled`, `is_drawn_apart`, `to_html`, `dispatch`, `kept_state`, `restore_state` |
+| `composeui.webcore.webrenderer.WebRenderer` | `_role`, `_mark_dirty`, `_root_attributes`, `_adopt`, `page_files`, `widget_id`, `is_enabled`, `is_drawn_apart`, `to_html`, `dispatch`, `data_at`, `text_at`, `kept_state`, `restore_state` |
 
-`composeui.webcore` also has `webrenderer.is_index`, `markup.Html` and `pagefiles.WebFiles`.
+`composeui.webcore` also has `webrenderer.is_index`, `webrenderer.OutdatedDataError`,
+`webrenderer.UnknownPlaceError`, `markup.Html` and `pagefiles.WebFiles`. A script can use
+`ComposeUI.fetch`, `ComposeUI.loadScenes` and the names of [Show a 3D scene](#show-a-3d-scene),
+which are new, and more likely to change than the others.
 
 Before 1.0, a minor version can change these names: pin ComposeUI to one, such as
 `composeui>=0.8,<0.9`.
@@ -702,6 +705,194 @@ page_files = WebFiles(
 The app agrees with the same `PageNeeds` in `WebSettings(page_needs=...)`. Until then, a message
 takes the widget's place, the server refuses its events, and the log gives the line to write. The
 agreement opens the policy of the whole page, not of the widget alone.
+
+### Show a 3D scene
+
+On the web, the script of a web renderer can draw in 3D with the scenes that draw `MeshView`. It
+gives the points, the faces and the lines. The scene brings the camera, the user's gestures, the
+text at the mouse and the saved image. The page loads the 3D scripts at the first call only.
+
+This view shows a box, and says which side the user clicks:
+
+```python
+from __future__ import annotations
+
+import struct
+from collections.abc import Callable, Mapping
+from itertools import product
+from pathlib import Path
+from typing import Optional
+
+import attrs
+from markupsafe import Markup
+
+import composeui as cui
+from composeui.webcore.markup import Html
+from composeui.webcore.pagefiles import WebFiles
+from composeui.webcore.webrenderer import OutdatedDataError, WebRenderer, is_index
+
+
+@cui.define_view(renderer_key="acme_box.box")
+class BoxView(cui.View):
+    """A box in 3D, whose sides the user clicks."""
+
+    height: float = 1.0
+    side_clicked: cui.Signal[int] = attrs.field(factory=cui.Signal)
+
+
+def box_points(height: float) -> bytes:
+    """Get x, y and z of the eight corners, as 32-bit floats."""
+    corners = product((0.0, 1.0), (0.0, 1.0), (0.0, height))
+    return b"".join(struct.pack("<3f", *corner) for corner in corners)
+
+
+class BoxRenderer(WebRenderer[BoxView]):
+    _role = "box"
+    page_files = WebFiles(folder=Path(__file__).parent / "static", scripts=("box.js",))
+
+    def __init__(self, view: BoxView) -> None:
+        super().__init__(view)
+        self._refresh_dispatcher.update({"height": self._mark_dirty})
+
+    def to_html(self, *, oob: bool = False) -> Markup:
+        return Html(
+            '<div {}><acme-box class="bg-base-100" data-version="{}" tabindex="0"'
+            ' role="region" aria-label="Box"'
+            ' style="display: block; position: relative; height: 24rem">'
+            '<input type="hidden" name="side"'
+            ' hx-post="/_composeui/widget/{}" hx-trigger="side-clicked" data-post-event'
+            ' hx-swap="none"></acme-box></div>'
+        ).format(self._root_attributes(oob=oob), self._view.height, self.widget_id)
+
+    def data_at(self, name: str, version: str) -> Optional[Callable[[], bytes]]:
+        if name != "points":
+            return None
+        height = self._view.height
+        if version != str(height):
+            raise OutdatedDataError
+        return lambda: box_points(height)
+
+    def dispatch(self, event: str, form: Mapping[str, str]) -> None:
+        side = form.get("side", "")
+        if event != "side-clicked" or not is_index(side) or int(side) > 5:
+            super().dispatch(event, form)  # refuses the post
+        self._view.side_clicked.emit(int(side))
+
+
+RENDERERS = {"acme_box.box": BoxRenderer}
+```
+
+Its script, `static/box.js`, reads the points and fills the scene:
+
+```javascript
+/* static/box.js */
+const { ComposeUI } = window;
+// two triangles per side, by the places of their corners
+const SIDES = new Uint32Array([
+  0, 1, 3, 0, 3, 2, 4, 6, 7, 4, 7, 5, 0, 4, 5, 0, 5, 1,
+  2, 3, 7, 2, 7, 6, 0, 2, 6, 0, 6, 4, 1, 5, 7, 1, 7, 3,
+]);
+const EDGES = new Uint32Array([
+  0, 1, 2, 3, 4, 5, 6, 7, 0, 2, 1, 3, 4, 6, 5, 7, 0, 4, 1, 5, 2, 6, 3, 7,
+]);
+
+customElements.define("acme-box", class extends HTMLElement {
+  connectedCallback() {
+    this.show().catch((error) => { this.append(error.message); });
+  }
+
+  disconnectedCallback() {
+    this.scene?.remove();
+  }
+
+  async show() {
+    const scenes = await ComposeUI.loadScenes();
+    const answer = await ComposeUI.fetch(
+      "/_composeui/widget/" + this.parentElement.id + "/data/points?version=" +
+        encodeURIComponent(this.dataset.version));
+    // 200 alone has the points: with 204, the next answer shows the new version
+    if (answer.status !== 200) return;
+    const values = new Float32Array(await answer.arrayBuffer());
+    if (!this.isConnected) return; // the page replaced the element meanwhile
+    const scene = this.scene = scenes.create(this, { ambient: 0.3, lamp: [0, 0, 1] }, {
+      clicked: (x, y) => {
+        const hit = scenes.nearestTriangle(values, SIDES, scene.rayAt(x, y));
+        if (hit === null) return;
+        const input = this.querySelector("input");
+        input.value = Math.floor(hit.index / 2);
+        input.dispatchEvent(new Event("side-clicked"));
+      },
+      themed: () => paint(),
+    });
+    const paint = () => {
+      scene.setBackground(scenes.backgroundOf(this).map((value) => value / 255));
+      scene.draw();
+    };
+    const points = scenes.newPoints(values);
+    scene.addFaces(points, SIDES).setColor(scenes.rgb("#7aa2d6"), 1);
+    scene.addLines(points, EDGES).setColor(scenes.rgb("#20304a"), 1);
+    scene.setVertical({ up: [0, 0, 1], back: [0, 1, 0] });
+    scene.setCamera(
+      scene.fitted({ direction: [2, -3, 2], viewUp: [0, 0, 1], angle: 30 }), 30);
+    paint();
+  }
+});
+```
+
+- **`data_at` gives the data of the view's widget.** The page reads it at
+  `/_composeui/widget/{id}/data/{name}?version=...`. Only the user's own session gets it, also while
+  the view is hidden or disabled.
+- **The version names all that the data depend on.** The browser keeps the data for good, and the
+  address is the same for each user and session of this browser. Use a digest of what the data are
+  made from, never a counter. Here, the height is enough: nothing else changes the points.
+- **`data_at` runs under the session's lock.** Read the view and the model there. The function that
+  it returns makes the bytes outside the lock, and reads neither. Raise `OutdatedDataError` for a
+  version that the view no longer shows (the page gets 204), and return `None` for an unknown name
+  (404).
+- **Read with `ComposeUI.fetch`.** It names the page's session, which the browser's `fetch` doesn't.
+- **Give the scene's element a height, `position: relative` and a background.** The scene fills the
+  element. A custom element also needs `display: block`. The class `bg-base-100` gives the theme's
+  background. Without one, `backgroundOf` gives black.
+- **Give it `tabindex="0"` for the keys.** The arrow keys turn the camera, + and - zoom, and Enter
+  clicks the middle of the scene.
+- **Call `draw` after a change that your script makes.** The scene draws the user's moves itself.
+- **Write the points near the origin.** A 32-bit float has about seven digits: subtract the middle
+  of a shape that is far away.
+- **Call `remove` when the element leaves.** A browser keeps about 16 canvases with 3D at once.
+- **An answer that changes the widget replaces its HTML,** and the new element makes a new scene.
+  Here, a click changes nothing that the HTML shows, so the camera stays. To keep the scene and its
+  camera, hold it outside of the element, such as in a `Map` by the widget's id. Give the new
+  element to `scene.moveInto`, and call `remove` once the page has no element of this id.
+- **Expect a failure.** `loadScenes` fails when a file doesn't arrive: the next call asks again, and
+  after five failures, the user must reload the page. `create` fails in a browser without 3D
+  (WebGL 2), as `scenes.isAvailable()` tells.
+
+What else a scene does:
+
+| To | Use |
+| --- | --- |
+| Draw a smooth surface | The third argument of `addFaces`: a normal per point, as 32-bit floats or as 8-bit or 16-bit integers. Without it, each triangle is flat. |
+| Draw points as disks | `scene.addDots(points, places)`, with its `width` in pixels. |
+| Keep a direction upright | `scene.setVertical`, as above. Without it, the user can lean the camera. |
+| Turn around the point under the mouse | `pivotAt: (x, y) => point` in the events, or `null` for what the camera looks at. |
+| Pan with the middle button | `hasMiddlePan: true` in the settings. |
+| Follow the user's camera | `moveStarted` and `moved` in the events, and `scene.camera()`. |
+| Show the axes in the corner | `scene.showAxes(["#d04040", "#40a040", "#4060d0"])`, for x, y and z. |
+| Disable the scene | `scene.setEnabled(false)`. |
+| Show a text where the mouse rests | `textAt: (x, y, signal) => promise` in the events, or `null` for no text. |
+| Put labels over the scene | Add elements to `scene.overlay()`, and place them with `scene.spotAt(point)` in the event `drawn`. |
+| Save an image | `scene.saveImage({title, name, dress})`. The scene calls `dress(background)` with the light theme's background, then with that of the scene's element: set the colors there. `over` draws the labels again, as the image doesn't hold the page's elements. |
+
+For a text that the server makes, write `text_at` in the renderer. It gets the query that your
+script sends to `/_composeui/widget/{id}/place-text`, and returns a function that makes the text, as
+`data_at` does. Raise `UnknownPlaceError` for a place that the view lacks. Show the answer's text
+only when `answer.ok`.
+
+[`js/composeui.d.ts`](../../js/composeui.d.ts) has the type of each name. The package of the tests,
+[`tests/solid.py`](../../tests/solid.py) and
+[`tests/solid_files/solid.js`](../../tests/solid_files/solid.js), shows a smooth cylinder with dots,
+a label, a text at the mouse and a saved image. These files are in the repository, not in the
+installed package.
 
 ## Add a backend
 

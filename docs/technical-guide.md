@@ -84,6 +84,7 @@ This guide explains how ComposeUI works and how to contribute to it. To build an
     [Add a widget from another package](technical-guide/extending.md#add-a-widget-from-another-package)
     - [Move a web renderer to htmx 4](technical-guide/extending.md#move-a-web-renderer-to-htmx-4)
     - [Add scripts to a web renderer](technical-guide/extending.md#add-scripts-to-a-web-renderer)
+    - [Show a 3D scene](technical-guide/extending.md#show-a-3d-scene)
   - <a id="add-a-backend" name="add-a-backend"></a>
     [Add a backend](technical-guide/extending.md#add-a-backend)
   - [Add a backend from another package](technical-guide/extending.md#add-a-backend-from-another-package)
