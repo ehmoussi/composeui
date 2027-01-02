@@ -5,7 +5,7 @@
 each importing a backend module. Views now name their renderer with a registry key
 and ``composeui.core.registry.create_renderer`` resolves it against the backend's
 ``RENDERERS`` mapping, so ``composeui.core`` stays free of backend imports and a
-new backend only adds a `RendererType` member plus its own ``RENDERERS`` mapping.
+new backend only adds a `RendererType` plus its own ``RENDERERS`` mapping.
 """
 
 from __future__ import annotations

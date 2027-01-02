@@ -924,27 +924,11 @@ def _undefined_message(cls: type) -> str:
 _ClassT = TypeVar("_ClassT", bound=type)
 
 
-def _path_of(
-    renderer_type: RendererType,
-    web: Union[WebWidget, str, None],
-    qt: Optional[str],
-    textual: Optional[str],
-) -> Optional[str]:
-    """Get the path of the renderer class that a view gives for `renderer_type`'s backend."""
-    if renderer_type is RendererType.WEB:
-        return web if isinstance(web, str) else None
-    if renderer_type is RendererType.QT:
-        return qt
-    if renderer_type is RendererType.TEXTUAL:
-        return textual
-    assert_never(renderer_type)
-
-
 def _add_key(
     cls: type[Any],
     key: str,
     web: Optional[WebWidget],
-    paths: dict[RendererType, str],
+    paths: dict[str, str],
     replaced_key: Optional[str],
 ) -> None:
     """Tell the registry what shows the views of `cls`, whose key was `replaced_key` before."""
@@ -958,11 +942,27 @@ def _add_key(
             {f.name for f in fields if _LAZY_SIGNAL in f.metadata},
         )
         add_web_widget(key, web, owner)
-    for renderer_type, path in paths.items():
-        add_renderer_path(renderer_type, key, path, owner)
-    forget_given(key, owner, [*paths, *([] if web is None else [RendererType.WEB])])
+    for backend, path in paths.items():
+        add_renderer_path(backend, key, path, owner)
+    forget_given(key, owner, [*paths, *([] if web is None else ["web"])])
     shows_replaced = web is not None or len(paths) > 0 or cls._shows_replaced
     set_replaced_key(key, replaced_key if shows_replaced else None, owner)
+
+
+def _renderer_paths(own: Mapping[str, Optional[str]], others: Mapping[str, str]) -> dict[str, str]:
+    """Get the renderer classes that `define_view` is given, by backend's name.
+
+    `own` has those of each backend of ComposeUI, None without one. Refuse one of them in `others`,
+    and a name that ``--backend`` wouldn't take, which would show nothing without a word.
+    """
+    for backend, path in others.items():
+        if backend in own:
+            msg = f"others can't name ComposeUI's own backend {backend!r}: write {backend}={path!r}"
+            raise TypeError(msg)
+        if backend != backend.lower():
+            msg = f"others names a backend as --backend does: {backend.lower()!r}, not {backend!r}"
+            raise ValueError(msg)
+    return {**{backend: path for backend, path in own.items() if path is not None}, **others}
 
 
 def _set_lazy_signals(defined: type[AttrsInstance]) -> None:
@@ -988,16 +988,18 @@ def define_view(
     web: Union[WebWidget, str, None] = None,
     qt: Optional[str] = None,
     textual: Optional[str] = None,
+    others: Optional[Mapping[str, str]] = None,
     **kwargs: Any,
 ) -> Callable[[_ClassT], _ClassT]: ...
 @dataclass_transform(kw_only_default=True, field_specifiers=(attrs.field,))
-def define_view(
+def define_view(  # noqa: PLR0913 (keyword-only: what shows the view on each backend)
     cls: Union[_ClassT, None] = None,
     *,
     renderer_key: Optional[str] = None,
     web: Union[WebWidget, str, None] = None,
     qt: Optional[str] = None,
     textual: Optional[str] = None,
+    others: Optional[Mapping[str, str]] = None,
     **kwargs: Any,
 ) -> Union[_ClassT, Callable[[_ClassT], _ClassT]]:
     """Define a view class: an `attrs` class whose field changes reach its renderer.
@@ -1034,17 +1036,17 @@ def define_view(
     `qt` and `textual` name the renderer class that shows the view on their backend, as a module
     and a class, such as ``"my_app.qt_widgets:QtAngle"``. The module is imported only when the app
     runs on that backend: as a Qt app starts, else once the view shows. `web` can name a web
-    renderer class in the same way. Each needs a `renderer_key` with a dot too, and comes before
-    the renderers of a package.
+    renderer class in the same way. `others` names those of the backends that packages add, by
+    the name that ``--backend`` takes, such as ``{"tk": "my_app.tk_widgets:TkAngle"}``. A wrong
+    name raises no error, as the backend may not be installed: the view then shows as on a backend
+    that it names no class for, with a warning in the log. Each needs a `renderer_key` with a dot
+    too, and comes before the renderers of a package.
     """
     script = None if isinstance(web, str) else web
-    paths = {
-        renderer_type: path
-        for renderer_type in RendererType
-        if (path := _path_of(renderer_type, web, qt, textual)) is not None
-    }
+    own = {"qt": qt, "textual": textual, "web": web if isinstance(web, str) else None}
+    paths = _renderer_paths(own, {} if others is None else others)
     if renderer_key is None and (web is not None or paths):
-        name = "web" if web is not None else next(iter(paths)).name.lower()
+        name = "web" if web is not None else next(iter(paths))
         msg = f"{name} needs a renderer_key too, such as 'acme_knob.knob'"
         raise TypeError(msg)
 

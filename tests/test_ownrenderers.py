@@ -827,6 +827,24 @@ def test_a_view_defined_again_shows_what_it_names_now(folder: Path) -> None:
     assert define(None) == ""
 
 
+@pytest.mark.parametrize("backend", list(RendererType))
+def test_the_log_tells_of_a_class_that_the_reloaded_code_no_longer_names(
+    backend: RendererType, caplog: pytest.LogCaptureFixture
+) -> None:
+    def shows(others: Optional[dict[str, str]]) -> bool:
+        @cui.define_view(renderer_key="tests_own.reloaded", others=others)
+        class _Slider(cui.SliderView):
+            pass
+
+        return create_renderer(backend, "tests_own.reloaded", _Slider()) is not None
+
+    assert shows({"tk": "own_note:Note"})
+    assert caplog.text == ""  # a slider on this backend: the replacement is meant
+    forget_views_of({__name__})()
+    assert not shows(None)
+    assert "has no renderer for _Slider (tests_own.reloaded)." in caplog.text
+
+
 def test_a_reload_forgets_the_views_renamed_and_takes_them_back_when_it_fails(
     folder: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -950,6 +968,22 @@ def test_a_class_that_can_t_be_imported_names_the_view_and_its_text(
 def test_a_class_needs_a_renderer_key() -> None:
     with pytest.raises(TypeError, match="textual needs a renderer_key"):
         cui.define_view(textual="own_note:Note")
+    with pytest.raises(TypeError, match="tk needs a renderer_key"):
+        cui.define_view(others={"tk": "own_note:Note"})
+
+
+@pytest.mark.parametrize(
+    ("name", "kind", "error"),
+    [
+        ("qt", TypeError, "own backend 'qt': write qt='own_note:Note'"),
+        ("TK", ValueError, "as --backend does: 'tk', not 'TK'"),
+    ],
+)
+def test_others_names_only_the_backends_of_packages(
+    name: str, kind: type[Exception], error: str
+) -> None:
+    with pytest.raises(kind, match=error):
+        cui.define_view(renderer_key="tests_own.others", others={name: "own_note:Note"})
 
 
 @pytest.mark.parametrize(

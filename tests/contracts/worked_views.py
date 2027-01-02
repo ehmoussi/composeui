@@ -42,7 +42,7 @@ class WorkedViews:
 
         # a backend whose extra isn't installed notes nothing
         for backend, worked in sorted(self._worked.items()):
-            self._wrong += views_not_worked(RendererType[backend], worked)
+            self._wrong += views_not_worked(getattr(RendererType, backend), worked)
         if self._wrong:
             session.exitstatus = pytest.ExitCode.TESTS_FAILED
 

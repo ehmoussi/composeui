@@ -49,14 +49,17 @@ import. On Python 3.9, the app imports them when it starts.
 
 `composeui.core.registry` maps renderer keys to the renderers of each backend:
 
-- Each `RendererType` member is a backend. Its value is a `Backend`, which holds:
+- Each `RendererType` is a backend: ComposeUI's three, and those of other packages, which `run`
+  finds through the `composeui.backends` entry points (see
+  [Add a backend from another package](extending.md#add-a-backend-from-another-package)).
+  Its value is a `Backend`, which holds:
   - `renderers`: the dotted path of the module that exposes the `RENDERERS` mapping,
     `dict[str, Callable[[Any], Renderer]]`;
   - `applications`: the dotted path of the module that exposes `APPLICATION` and
     `MODEL_APPLICATION`, the application classes that `core.application.run` starts;
-  - `extra` and `packages`: the extra of the package that installs the backend's
-    dependencies, and their top-level modules. When the backend's import fails and one of
-    these modules is missing, `run` stops and names the extra.
+  - `extra` and `packages`: the extra of ComposeUI that installs the backend's dependencies, and
+    their top-level modules. When the backend's import fails and one of these modules is missing,
+    `run` stops and names it, with the extra if there is one.
 - A view names its renderer with its `_renderer_key` class variable, for example
   `"label"`. A view of an app or of another package sets it with `define_view(renderer_key=...)`.
 - `create_renderer(renderer_type, key, view)` imports the renderers module of the backend
@@ -72,8 +75,9 @@ import. On Python 3.9, the app imports them when it starts.
   renderer of the view that they subclass, such as `SliderView`. `_added_fields` counts the fields
   that the class adds as data, so the renderer needs no handler for them. Without any renderer,
   `create_renderer` returns `None`, and the backend leaves the view out. A missing renderer logs a
-  warning once per backend and key, but for a view with a script or a class of its own that another
-  view replaces.
+  warning once per backend and key, until a reload. A view with a script or a class of its own that
+  another view replaces logs none, unless the app runs on a package's backend and the view names a
+  backend that no installed package adds.
 - A renderer for the `"router"` or `"tabs"` key can set `renders_on_demand = True`. `Router` and
   `TabView` read this flag with `renders_on_demand(renderer_type, key)`. With this flag, the backend
   waits until a page or tab is first shown to render its content. Its navigation entry and dialogs

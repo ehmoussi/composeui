@@ -57,6 +57,11 @@ here.
   `page_files = WebFiles(folder=..., scripts=("knob.js",))`. The page loads them when it shows the
   first widget that needs them. See
   [Add scripts to a web renderer](https://ehmoussi.github.io/composeui/technical-guide/extending.html#add-scripts-to-a-web-renderer).
+- A package outside ComposeUI can add a backend, with an entry point of the `composeui.backends`
+  group: `--backend tk` then starts the app on it. An app gives its own widget for that backend with
+  `define_view(..., others={"tk": "my_app.tk_widgets:TkAngle"})`. Any release of ComposeUI can break
+  such a backend. See
+  [Add a backend from another package](https://ehmoussi.github.io/composeui/technical-guide/extending.html#add-a-backend-from-another-package).
 - An app can show a view with its own Qt and Textual widgets, without a package to install:
   `define_view(renderer_key="my_app.angle", qt="my_app.qt_widgets:QtAngle",
   textual="my_app.textual_widgets:TextualAngle")`. `web` can name a renderer class in the same way.
@@ -162,6 +167,10 @@ here.
   server, no longer of the main view. Give them to the app:
   `run(..., web_settings=WebSettings(max_upload_size=200 * 1024 * 1024))`. A main view that still
   sets one raises a `TypeError`.
+- **Breaking:** `RendererType` is no longer an enum, as a package can add a backend.
+  `RendererType.QT` and a loop over `RendererType` work as before. `RendererType["QT"]` doesn't:
+  write `RendererType.QT`. A type checker no longer knows that a backend is one of three: a
+  function that ends with `assert_never` must give other backends an answer.
 - **Breaking:** `RendererContainer.render` is gone. Its `render_view` builds the widgets and shows
   the view.
 - **Breaking:** A field's `converter` also runs when code or the user sets the field, before its

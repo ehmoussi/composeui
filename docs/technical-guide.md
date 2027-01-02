@@ -8,7 +8,7 @@ This guide explains how ComposeUI works and how to contribute to it. To build an
 - [Set up the repository](technical-guide/development.md#setup) for your first contribution.
 - [Read the architecture](technical-guide/architecture.md) to see how the code fits together.
 - [Extend ComposeUI](technical-guide/extending.md) with a widget or a backend, with an app's own
-  Qt and Textual widgets, or with a widget from another package.
+  Qt and Textual widgets, or with a widget or a backend from another package.
 
 ## Contents
 
@@ -85,6 +85,7 @@ This guide explains how ComposeUI works and how to contribute to it. To build an
     - [Add scripts to a web renderer](technical-guide/extending.md#add-scripts-to-a-web-renderer)
   - <a id="add-a-backend" name="add-a-backend"></a>
     [Add a backend](technical-guide/extending.md#add-a-backend)
+  - [Add a backend from another package](technical-guide/extending.md#add-a-backend-from-another-package)
 - [Test your widget](technical-guide/testing-a-widget.md)
   - [Install the test tools](technical-guide/testing-a-widget.md#install-the-test-tools)
   - [Describe your widget](technical-guide/testing-a-widget.md#describe-your-widget)

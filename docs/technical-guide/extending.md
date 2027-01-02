@@ -1,7 +1,7 @@
 # Extend ComposeUI
 
 This page explains how to add a widget or a backend to ComposeUI, how an app gives a view its own
-Qt and Textual widgets, and how a package outside ComposeUI adds a widget.
+Qt and Textual widgets, and how a package outside ComposeUI adds a widget or a backend.
 
 ## Add a widget
 
@@ -137,6 +137,11 @@ class AngleView(cui.View):
 Each string names a module, then a class in it, with a colon between them. ComposeUI imports the
 module only when the app runs on that backend, so the web app needs no Qt. Keep the renderers out of
 the module that defines the view, and out of the script that starts the app.
+
+For a [backend that a package adds](#add-a-backend-from-another-package), name the class in
+`others`, by the name that `--backend` takes: `others={"tk": "my_app.tk_widgets:TkAngle"}`. A wrong
+name, such as `tkk`, raises no error, as the backend may not be installed. On Tk, the view then
+shows as if you named no class for it, and a warning in the log gives the wrong name.
 
 The `renderer_key` is a name that you choose, with a dot in it. Two views can't give different
 classes for one key: a subclass with a class of its own takes a new key.
@@ -695,8 +700,9 @@ agreement opens the policy of the whole page, not of the widget alone.
 
 ## Add a backend
 
-1. Add one `RendererType` member in `core/registry.py`, with the `Backend` paths of the new
-   modules, and the extra in `pyproject.toml` that installs its dependencies.
+1. Add one `RendererType` in `core/registry.py`, with the `Backend` paths of the new modules. Add it
+   to the loop over the class (`_OwnBackends`) too. Add the extra that installs its dependencies to
+   `pyproject.toml`.
 2. In the renderers module of the new backend, add a `RENDERERS` mapping. Its renderers take what
    every backend needs of the core, besides the public names, from `core/backend.py`.
 3. In its application module, add its application classes as `APPLICATION` and
@@ -720,3 +726,202 @@ agreement opens the policy of the whole page, not of the widget alone.
 
 The views (`core/view.py` and `core/_views/`) should not need changes. `run` reads the `--backend`
 choices from `RendererType`, so the new backend is one of them.
+
+## Add a backend from another package
+
+A package outside ComposeUI can add a whole backend. For example, `composeui-tk` shows an app with
+Tk, the toolkit that comes with Python: `python app.py --backend tk`.
+
+**Any release of ComposeUI can break such a backend.** Its renderers need the handlers of each view,
+and often names of `composeui.core.backend`, which change without a word in the changelog. Pin one
+exact version of ComposeUI, such as `composeui==0.8.0`, and try each new one before you allow it.
+
+1. Make the backend's `RendererType` in the package's first module, `composeui_tk/__init__.py`. Its
+   name is in capitals. Its `Backend` names the two modules below, which ComposeUI imports only when
+   the app runs on this backend, and the modules that the backend needs:
+
+   ```python
+   from composeui.core.registry import Backend, RendererType
+
+   TK = RendererType(
+       "TK",
+       Backend(
+           "composeui_tk.renderers",
+           "composeui_tk.application",
+           packages=("tkinter", "_tkinter"),  # a Python built without Tk lacks `_tkinter`
+       ),
+   )
+   ```
+
+2. Declare it in the package's `pyproject.toml`. The entry point has the same name, in lower case:
+
+   ```toml
+   [project.entry-points."composeui.backends"]
+   tk = "composeui_tk:TK"
+   ```
+
+3. Write a renderer per view, and the mapping `RENDERERS`, in `composeui_tk/renderers.py`. Its keys
+   are the `_renderer_key` of ComposeUI's views:
+
+   ```python
+   import queue
+   import tkinter as tk
+   from pathlib import Path
+   from tkinter import filedialog
+
+   from composeui.core.renderer import MainRenderer, Renderer
+
+
+   class TkRenderer(Renderer):
+       """Makes its widget once the one around it is there, as Tk needs."""
+
+       def __init__(self, view):
+           super().__init__(view)
+           self._refresh_dispatcher.update(
+               {"is_visible": self._show, "is_enabled": self._enable, "tooltip": self._ignore}
+           )
+
+       def render(self):
+           """Wait for `make`: ComposeUI renders the views inside a container first."""
+
+       def refresh_attribute(self, attr_name, value):
+           if self._rendered_object is not None:  # else `make` shows it
+               super().refresh_attribute(attr_name, value)
+
+       def make(self, parent):
+           self._rendered_object = self.widget(parent)
+           self._rendered_object.grid(row=len(parent.winfo_children()), sticky="w")
+           self.refresh()
+
+       def _show(self, _view, widget, is_visible):
+           widget.grid() if is_visible else widget.grid_remove()
+
+       def _enable(self, _view, widget, is_enabled):
+           widget.configure(state="normal" if is_enabled else "disabled")
+
+       def _ignore(self, _view, _widget, _value):
+           """Leave out what Tk doesn't show."""
+
+
+   class TkLabelRenderer(TkRenderer):
+       def __init__(self, view):
+           super().__init__(view)
+           self._refresh_dispatcher.update({"text": self._refresh_text, "role": self._ignore})
+
+       def widget(self, parent):
+           return tk.Label(parent)
+
+       def _refresh_text(self, _view, label, text):
+           label.configure(text=text)
+
+
+   class TkMainRenderer(MainRenderer):
+       def __init__(self, view):
+           super().__init__(view)
+           ignored = ("title", "state_filepath", "is_visible", "is_enabled", "tooltip")
+           self._refresh_dispatcher.update(dict.fromkeys(ignored, self._ignore))
+           self._calls = queue.Queue()
+
+       def call_on_main_thread(self, callback):
+           """Keep what a job's thread reports for Tk's own thread."""
+           self._calls.put(callback)
+
+       def _run_calls(self):
+           self._rendered_object.after(20, self._run_calls)
+           while not self._calls.empty():
+               self._calls.get()()
+
+       def render(self):
+           self._rendered_object = tk.Tk()
+           self._rendered_object.after(20, self._run_calls)
+           for view in self._view.children_views:
+               if view.renderer is not None:  # a view that this backend doesn't show has none
+                   view.renderer.make(self._rendered_object)
+
+       def _ignore(self, _view, _widget, _value):
+           """Leave out what this window doesn't show."""
+
+       def close(self):
+           self._rendered_object.destroy()
+
+       def open_file(self):
+           path = filedialog.askopenfilename()
+           return Path(path) if path else None
+
+       def save_file(self):
+           path = filedialog.asksaveasfilename()
+           return Path(path) if path else None
+
+       def download(self, file):
+           raise NotImplementedError
+
+
+   RENDERERS = {"main": TkMainRenderer, "label": TkLabelRenderer}
+   ```
+
+4. Write the application classes in `composeui_tk/application.py`, as `APPLICATION` and
+   `MODEL_APPLICATION`. ComposeUI builds them as its own (see [Add a backend](#add-a-backend)), and
+   also gives them the `theme` and the `services` of `run`, when the app has some:
+
+   ```python
+   import tkinter  # noqa: F401 (`run` says that it is missing when this module can't import it)
+
+   from composeui.core.application import Application, ModelApplication
+   from composeui_tk import TK
+
+
+   class _RunsTk:
+       backend = TK
+
+       def __init__(self, *, theme=None, **options):
+           super().__init__(**options)
+           self.theme = theme
+
+       def run(self):
+           super().run()  # reads the command line, and opens the study that it names
+           self.render(TK)
+           with self:  # the app's services
+               self.main_view.renderer._rendered_object.mainloop()
+
+
+   class TkApplication(_RunsTk, Application):
+       """The Tk app."""
+
+
+   class TkModelApplication(_RunsTk, ModelApplication):
+       """The Tk app with a model."""
+
+
+   APPLICATION, MODEL_APPLICATION = TkApplication, TkModelApplication
+   ```
+
+Then add a renderer per view. The mapping of ComposeUI's Textual backend,
+[`textualcore/renderers.py`](../../src/composeui/textualcore/renderers.py), lists the keys of the
+widgets that every backend of ComposeUI shows. To go on:
+
+- **A handler for each field.** A field that the app changes without one raises
+  `MissingRefreshAttributeFunctionError`. The [view's API](../api/view.md) lists its fields. Give
+  `_ignore` to those that the toolkit can't show.
+- **A view without a renderer** doesn't show, and the log has a warning. `renders` tells the app.
+  The example has such warnings for the main view's own parts, such as its menu, its status bar and
+  its dialogs: none of these shows until the backend has their renderers.
+- **The user's changes.** A renderer gives them to the view as
+  [Rules for a widget of your own](#rules-for-a-widget-of-your-own) says.
+- **Jobs.** They report from another thread, through `call_on_main_thread` of the main view's
+  renderer. A backend with an event loop must override it, as the example does: otherwise, a job's
+  callback runs in the job's thread, and a result can be lost. If yours waits for the callback,
+  override `post_on_main_thread` too, without waiting. The renderer of a status bar needs
+  `call_on_main_thread` too, as a timer clears its message.
+- **What the example leaves out.** It shows no theme, has no autosave and no `--reload`, and
+  doesn't stop the jobs and close the model as the app ends: a job that writes a file is cut short.
+  [`textualcore/textualapplication.py`](../../src/composeui/textualcore/textualapplication.py) does.
+- **Widgets of other packages.** They add renderers to your backend with an entry point of the
+  `composeui.renderers` group that has its name, such as `tk`.
+- **Widgets of an app.** An app names its renderer class for your backend in `define_view`:
+  `others={"tk": "my_app.tk_widgets:TkAngle"}` (see
+  [Give a view your own Qt and Textual widgets](#give-a-view-your-own-qt-and-textual-widgets)).
+- **The name is taken.** ComposeUI's own backends keep their names. Two installed packages that add
+  the same name raise a `ValueError` when the app asks for it.
+- **Without an entry point.** An app can give the backend itself:
+  `run(MainViewClass, default_backend=TK)`. In a job that runs in another process, `TK` is then a
+  copy, which `is` doesn't recognize: only an entry point makes it the same object there.
