@@ -3,9 +3,9 @@
 These benchmarks measure the example apps against the [budgets](../ROADMAP.md#budgets) of the
 roadmap, what a web session costs as an app grows, the web backend against other Python
 frameworks, what saving idle web sessions to disk gives, what the sessions in memory cost
-each request, what a click that changes many widgets costs on the web, and what reads of a
-shared SQLite database cost when many callbacks run at once. They are not part of the test
-suite.
+each request, what a click that changes many widgets costs on the web, what reads of a
+shared SQLite database cost when many callbacks run at once, and what an app with long
+calculations costs on the web. They are not part of the test suite.
 
 Run a benchmark before and after work on speed, or when someone reports a slow case. No schedule
 refreshes the results: each result names its commit.
@@ -1257,3 +1257,93 @@ Every run passed its checks.
 - **One step of the probe is not explained.** A `time.sleep(0)` in place of each row also lets
   the other threads run, but costs about 20 times less than a row of SQLite.
 - **Without a browser.** The times leave out the browser's work.
+
+## The heat sink study benchmark
+
+[`simulation/measure.py`](simulation/measure.py) measures a small web app that runs long
+calculations, the same one written with several frameworks. The user fills in a form, starts a
+study of 304 points, and follows it on the page. [`simulation/SPEC.md`](simulation/SPEC.md)
+describes the app, and [`simulation/acceptance.py`](simulation/acceptance.py) checks that each
+version does it.
+
+These results compare three versions. They show what the event stream of
+[pull request #840](https://github.com/ehmoussi/composeui/pull/840) changes: the server tells an
+open page when something changed, so the page no longer asks every 0.3 s during a long job.
+
+- **Before:** ComposeUI at `3a7e0860`, without the stream.
+- **After:** ComposeUI at `bad6e231`, with the stream. It is merged as `6ac963f93`, after a small
+  change of `push.py` that was not measured.
+- **React:** the app of [`simulation/apps/react`](simulation/apps/react), with FastAPI and a
+  WebSocket.
+
+### Run the heat sink study benchmark
+
+Each app's `setup.sh` installs it first. The script runs the apps in turn, in headless Chromium:
+
+```bash
+cd benchmarks/simulation
+uv run measure.py --apps apps/composeui-0-7-0 apps/react --repeat 3 --output results.json
+```
+
+The two ComposeUI versions are copies of `apps/composeui-0-7-0`, with ComposeUI installed from each
+commit. Both needed the same change in `app.py`, as the page's width has moved since 0.7.0: `width
+= cui.PageWidth.FULL` became `web = cui.WebPage(width=cui.PageWidth.FULL)`.
+
+### Heat sink study results
+
+The results come from a virtual machine with 4 processors at 2.3 GHz and 16 GB of memory, on
+2027-01-02, with Python 3.12.3, Starlette 1.11.2, uvicorn 0.58.0 and Chromium 148:
+
+- [`results/simulation-bad6e231.json`](results/simulation-bad6e231.json): three runs of each
+  version, "before" measured first;
+- [`results/simulation-bad6e231-after-first.json`](results/simulation-bad6e231-after-first.json):
+  three more runs, "after" measured first, to see whether the order matters;
+- [`results/simulation-requests-bad6e231.json`](results/simulation-requests-bad6e231.json): the
+  requests of one study with one page open, counted three times for each ComposeUI version.
+
+In the first two files, `runs` holds each run, and `summary` the medians of its file. This table
+gives the median of the six runs, then the lowest and the highest:
+
+| Measure | Before | After | React |
+| --- | ---: | ---: | ---: |
+| An input at rest | 16 ms (13–18) | 17 ms (15–20) | 3 ms (2–3) |
+| An input during a study | 11 ms (10–14) | 11 ms (10–12) | 3 ms (2–3) |
+| An input during ten studies | 305 ms (191–488) | 86 ms (53–146) | 6 ms (4–7) |
+| A click on "Run" | 17 ms (16–17) | 17 ms (16–17) | 36 ms (34–40) |
+| A click on "Stop" | 75 ms (74–79) | 75 ms (74–77) | 65 ms (53–72) |
+| Bytes of a study | 226 kB (219–239) | 149 kB (145–150) | 124 kB (124–124) |
+| A study alone | 24.7 s (23.5–27.2) | 25.7 s (24.3–27.0) | 25.9 s (25.3–27.1) |
+| Ten studies at once | 57.0 s (49.6–68.4) | 64.4 s (50.8–69.0) | 82.8 s (66.6–96.6) |
+| The server's CPU time, a study alone | 24.9 s (23.6–27.5) | 25.8 s (24.5–27.2) | 25.9 s (25.3–26.9) |
+| The server's CPU time, ten studies | 223 s (190–271) | 246 s (195–266) | 229 s (198–253) |
+| Memory, one page | 74 MiB (74–75) | 74 MiB (74–75) | 95 MiB (95–95) |
+| Memory at the most, ten studies | 246 MiB (245–247) | 247 MiB (246–247) | 128 MiB (128–128) |
+
+The requests of one study, in each of the three counts:
+
+| Requests | Before | After |
+| --- | ---: | ---: |
+| `/_composeui/jobs` | 65, 65, 67 | 30, 29, 29 |
+| All | 69, 69, 71 | 36, 35, 35 |
+
+### Heat sink study findings
+
+- **Half the requests, and a third fewer bytes.** After 2 seconds, the page asks about once a
+  second, when the job reports its points.
+- **Inputs are about 3.5 times faster while ten studies run.** The slowest run with the stream is
+  faster than the fastest one without it. The fewer requests are the likely reason, not checked.
+- **No slowdown of the studies is shown, and a small one is not excluded.** The medians are higher
+  with the stream, but the runs overlap. In the second file, the gap is about 2%.
+- **React answers an input faster.** Its page draws the section without a request. ComposeUI's
+  server does it, and shares the processors with the studies.
+- **Ten studies end sooner with ComposeUI, and take more memory.** The ComposeUI app starts a
+  process for each study. The React app has at most one for each processor.
+
+### Heat sink study limits
+
+- **One machine.** The server, the studies and the browsers share it. Ten studies take from 51 to
+  69 s with the same code.
+- **Not the same server libraries.** The React app installs uvloop and httptools, and the ComposeUI
+  apps don't.
+- **The requests of React are not counted.** Its page gets the points through a WebSocket.
+- **The script that counted the requests is not in the repository.**
