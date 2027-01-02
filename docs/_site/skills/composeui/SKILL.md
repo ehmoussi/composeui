@@ -618,10 +618,11 @@ See https://ehmoussi.github.io/composeui/user-guide/building-views.html#structur
   `DialogButtonView` fields, or no button. Escape closes it unless `can_dismiss=False`. The app
   closes it with `forget()`. See
   https://ehmoussi.github.io/composeui/widgets/dialogs.html#blank-dialog
-- **Widen a form, content or blank dialog on the web** with
-  `web=cui.WebDialog(width=cui.PageWidth.WIDE)` (or `FULL`), such as for a table of many columns
-  or a chart. A subclass writes the type:
-  `web: cui.WebDialog = cui.WebDialog(width=cui.PageWidth.WIDE)`. See
+- **Widen a form, content or blank dialog** for each backend that the app runs on, such as for a
+  table of many columns or a chart: `qt=cui.QtDialog(size=(900, 600))` in pixels,
+  `textual=cui.TextualDialog(width=140)` in columns, and
+  `web=cui.WebDialog(width=cui.PageWidth.WIDE)` (or `FULL`). A subclass writes the type:
+  `qt: cui.QtDialog = cui.QtDialog(size=(900, 600))`. See
   https://ehmoussi.github.io/composeui/widgets/dialogs.html#dialog-width
 - **Give a dialog buttons of its own**, such as Apply, as `DialogButtonView` fields of a
   form or content dialog: a click leaves the dialog open unless `closes=True`, and waits for

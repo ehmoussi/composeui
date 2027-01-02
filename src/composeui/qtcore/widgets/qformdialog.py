@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Optional
 
 from qtpy.QtCore import Qt
 from qtpy.QtCore import Signal as QtSignal
@@ -8,6 +8,7 @@ from qtpy.QtWidgets import QDialog, QDialogButtonBox, QPushButton, QVBoxLayout, 
 from typing_extensions import override
 
 from composeui.qtcore.widgets.qplaintext import plain_label
+from composeui.qtcore.widgets.qscreenroom import size_on_screen
 
 if TYPE_CHECKING:
     from qtpy.QtGui import QCloseEvent, QShowEvent
@@ -36,6 +37,10 @@ class QFormDialog(QDialog):
         self.setModal(True)
         #: whether the dialog itself takes the focus as it opens, not one of its widgets
         self._takes_focus = False
+        #: the size that the app gives it, or None for its content's
+        self._opening_size: Optional[tuple[int, int]] = None
+        #: whether its next showing gives it that size: its parent, set by then, tells the screen
+        self._is_size_due = False
         self._layout = QVBoxLayout(self)
         self.text = plain_label()
         self.text.setWordWrap(True)
@@ -77,6 +82,23 @@ class QFormDialog(QDialog):
         self.buttons.show()
         self.buttons.addButton(button, QDialogButtonBox.ButtonRole.ActionRole)
 
+    def set_opening_size(self, size: Optional[tuple[int, int]]) -> None:
+        """Open at `size`, or as its content asks for with None; resize it now if it's shown.
+
+        The same size again changes nothing, e.g. as the renderer refreshes every field: the user
+        may have resized the dialog since.
+        """
+        if size == self._opening_size:
+            return
+        self._opening_size = size
+        self._is_size_due = size is not None and not self.isVisible()
+        if size is None:
+            self.adjustSize()
+            # as a dialog never resized: each opening fits its content again
+            self.setAttribute(Qt.WidgetAttribute.WA_Resized, on=False)
+        elif self.isVisible():
+            self.resize(size_on_screen(self, size, self.screen()))
+
     def take_focus(self) -> None:
         """Take the focus at each opening: Enter and Space press a button only once it has it.
 
@@ -95,6 +117,12 @@ class QFormDialog(QDialog):
 
     @override
     def showEvent(self, event: QShowEvent) -> None:
+        if self._opening_size is not None and self._is_size_due:
+            self._is_size_due = False
+            # on its parent's screen, where Qt moves it only later in its showing
+            parent = self.parentWidget()
+            screen = (self if parent is None else parent.window()).screen()
+            self.resize(size_on_screen(self, self._opening_size, screen))
         if self._takes_focus:
             self.setFocus()
         super().showEvent(event)

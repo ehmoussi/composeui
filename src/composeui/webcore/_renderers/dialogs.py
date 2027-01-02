@@ -266,6 +266,9 @@ class WebBlankDialogRenderer(WebDialogRenderer):
         self._refresh_dispatcher.update(
             {
                 "web": self._mark_dirty,
+                # the other backends' only
+                "qt": self._noop,
+                "textual": self._noop,
                 # each button follows it (`is_blocked`), and swaps by itself
                 "has_failing_check": self._noop,
             }

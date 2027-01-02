@@ -23,7 +23,13 @@ from composeui.core._views.actions import (
     ThemeMenu,
     ToolBar,
 )
-from composeui.core._views.backendlooks import QtWindow, WebDialog, WebPage
+from composeui.core._views.backendlooks import (
+    QtDialog,
+    QtWindow,
+    TextualDialog,
+    WebDialog,
+    WebPage,
+)
 from composeui.core._views.base import (
     CONVERTER,
     FILL,
@@ -479,6 +485,7 @@ __all__ = [
     "PolylineShape",
     "ProgressBarView",
     "ProgressDialogView",
+    "QtDialog",
     "QtWindow",
     "RadioGroupMixin",
     "RadioGroupView",
@@ -523,6 +530,7 @@ __all__ = [
     "TextRole",
     "TextShape",
     "TextStyle",
+    "TextualDialog",
     "ThemeMenu",
     "TileServer",
     "Tone",

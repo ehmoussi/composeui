@@ -53,6 +53,38 @@ class WebPage:
 
 
 @attrs.frozen(kw_only=True)
+class QtDialog:
+    """The window of a dialog on Qt: the size that it opens at.
+
+    A form, content or blank dialog takes it as its ``qt``, e.g. ``qt=QtDialog(size=(900, 600))``.
+    The user can then resize the dialog, which opens again at that size until the app closes.
+    """
+
+    #: the width and the height that the dialog opens at, in pixels: less on a screen with less
+    #: room, and more when its content needs it. None opens it at the size that its content asks for
+    size: Optional[tuple[int, int]] = None
+
+    def __attrs_post_init__(self) -> None:
+        if self.size is not None and min(self.size) <= 0:
+            msg = f"size={self.size!r} must be a positive width and height, in pixels"
+            raise ValueError(msg)
+
+
+@attrs.frozen(kw_only=True)
+class TextualDialog:
+    """How a terminal shows a dialog: its width, e.g. ``textual=TextualDialog(width=140)``."""
+
+    #: the width of the dialog, its border included, in columns: less in a narrower terminal. None
+    #: takes 70% of the terminal, and at most 100 columns
+    width: Optional[int] = None
+
+    def __attrs_post_init__(self) -> None:
+        if self.width is not None and self.width <= 0:
+            msg = f"width={self.width!r} must be a positive number of columns"
+            raise ValueError(msg)
+
+
+@attrs.frozen(kw_only=True)
 class WebDialog:
     """How the web shows a dialog: its width, e.g. ``web=WebDialog(width=PageWidth.WIDE)``."""
 

@@ -302,12 +302,8 @@ For work during which the user can go on, show a
 
 ## Dialog width
 
-On the web, a dialog is at most 32rem wide. A form, content or blank dialog that needs more room,
-such as for a table of many columns or a chart, sets the `width` of its `web`, a `WebDialog`:
-
-- **`NARROW`,** the default, keeps the dialog at most 32rem wide.
-- **`WIDE`** lets it grow to 56rem.
-- **`FULL`** takes almost the whole width of the window.
+A form, content or blank dialog can need more room than it gets, such as for a table of many
+columns or a chart. Each backend has its own setting for it:
 
 ```python
 import composeui as cui
@@ -317,17 +313,35 @@ table = cui.TableView(
     rows=[["plate.med", "Heat sink", "120 MB", "2026-12-01", "laptop"]],
 )
 dialog = cui.ContentDialogView(
-    title="Remove files", content=table, web=cui.WebDialog(width=cui.PageWidth.WIDE)
+    title="Remove files",
+    content=table,
+    qt=cui.QtDialog(size=(900, 600)),
+    textual=cui.TextualDialog(width=140),
+    web=cui.WebDialog(width=cui.PageWidth.WIDE),
 )
 ```
 
-A subclass gives its default with the type:
-`web: cui.WebDialog = cui.WebDialog(width=cui.PageWidth.WIDE)` (see
-[Change a default in a subclass](../user-guide/building-views.md#change-a-default-in-a-subclass)).
-Only a [page or a main view](organizing-the-window.md#page-width) sets its `web` without the type.
+- **`qt`,** a `QtDialog`, gives the width and the height that the dialog opens at, in pixels. The
+  user can then resize the dialog, which opens again at that size until the app closes. Without a
+  `size`, the dialog opens at the size that its content asks for.
+- **`textual`,** a `TextualDialog`, gives the width of the dialog in columns, its border included.
+  Its height follows its content. Without a `width`, the dialog takes 70% of the terminal, and at
+  most 100 columns.
+- **`web`,** a `WebDialog`, gives the most that the dialog can grow:
+  - **`NARROW`,** the default, keeps the dialog at most 32rem wide.
+  - **`WIDE`** lets it grow to 56rem.
+  - **`FULL`** takes almost the whole width of the window.
 
-The dialog never gets wider than the window: on a phone, a wide table still scrolls sideways. A
-`DialogView`, a message or a question, has no `web`. On Qt and Textual, `web` changes nothing.
+Each setting changes nothing on the other backends. A size larger than the screen, the terminal or
+the browser's window is cut to it. A table wider than its dialog scrolls sideways; on Qt, its
+columns share the width and cut their long texts. A `DialogView`, a message or a question, has none
+of these settings.
+
+A subclass gives its default with the type:
+`qt: cui.QtDialog = cui.QtDialog(size=(900, 600))` (see
+[Change a default in a subclass](../user-guide/building-views.md#change-a-default-in-a-subclass)).
+Only a [page or a main view](organizing-the-window.md#page-width) sets its `web` without the type,
+and only a main view its [`qt`](../user-guide/main-view.md#the-windows-size).
 
 ## Buttons and checks of a dialog
 

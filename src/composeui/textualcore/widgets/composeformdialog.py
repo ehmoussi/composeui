@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, ClassVar
+from typing import TYPE_CHECKING, ClassVar, Optional
 
 from textual.binding import Binding
 from textual.containers import VerticalScroll
@@ -80,6 +80,11 @@ class ComposeFormDialog(ModalScreen[None]):
         self.mounted: SignalNoArgs = SignalNoArgs()
         #: the screen is on top again, e.g. the one above it closed
         self.resumed: SignalNoArgs = SignalNoArgs()
+
+    def set_width(self, width: Optional[int]) -> None:
+        """Take `width` columns, within the terminal, or the width of the stylesheet with None."""
+        self.box.styles.width = width
+        self.box.styles.max_width = None if width is None else "100%"
 
     def on_screen_resume(self) -> None:
         self.resumed.emit()
