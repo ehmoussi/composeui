@@ -67,9 +67,11 @@ here.
   textual="my_app.textual_widgets:TextualAngle")`. `web` can name a renderer class in the same way.
   Each module is imported only on its backend. See
   [Give a view your own Qt and Textual widgets](https://ehmoussi.github.io/composeui/technical-guide/extending.html#give-a-view-your-own-qt-and-textual-widgets).
-- `composeui.testing` has ready-made tests for a widget of your own that shows a value: they run on
-  Qt, Textual and the web. They check, for example, that the widget shows what the app sets, and
-  that a disabled widget takes no change. Install them with the `testing` extra. See
+- `composeui.testing` has ready-made tests for a widget of your own that shows a value, or rows that
+  the user selects: they run on Qt, Textual and the web. They check, for example, that the widget
+  shows what the app sets, that a disabled widget takes no change, and that, once the app gave
+  other rows, a click selects the row now shown at its place. Install them with the `testing` extra.
+  See
   [Test your widget](https://ehmoussi.github.io/composeui/technical-guide/testing-a-widget.html).
 - The base classes of a widget's renderers, `QtWidgetRenderer`, `TextualWidgetRenderer` and
   `WebRenderer`, are public, with the names that a subclass uses, such as `_connect`. A change of

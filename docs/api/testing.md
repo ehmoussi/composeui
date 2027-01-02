@@ -7,6 +7,11 @@ See [Test your widget](../technical-guide/testing-a-widget.md) for how to use it
 ```
 
 ```{eval-rst}
+.. autoclass:: composeui.testing.rules.ChangeTests
+   :members:
+```
+
+```{eval-rst}
 .. autoclass:: composeui.testing.base.Tools
    :members:
 ```

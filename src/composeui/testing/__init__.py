@@ -11,6 +11,10 @@ import pytest
 # before they are imported: pytest then tells the values of an assertion that fails there
 pytest.register_assert_rewrite("composeui.testing.rules", "composeui.testing.web")
 
-from composeui.testing.rules import ValueWidgetTests, WidgetTests  # noqa: E402 (once registered)
+from composeui.testing.rules import (  # noqa: E402 (once registered)
+    SelectionWidgetTests,
+    ValueWidgetTests,
+    WidgetTests,
+)
 
-__all__ = ["ValueWidgetTests", "WidgetTests"]
+__all__ = ["SelectionWidgetTests", "ValueWidgetTests", "WidgetTests"]

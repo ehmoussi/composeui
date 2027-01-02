@@ -370,6 +370,9 @@ class AngleField(Horizontal):
 
 - **Use the value that the handler gets.** `_refresh_value(view, widget, value)` runs before the
   view holds the new value: `view.value` is still the old one, and the screen would show it.
+- **Show the selection again after new rows.** When the app gives other rows, the view still holds
+  the selection, and doesn't send it again. A widget that makes its rows again forgets which ones
+  were selected, as `QListWidget.clear()` does. Select them in the method that shows the rows.
 - **Don't emit a composeui `Signal` from the method that shows the value,** such as `submitted`
   above: it is not blocked.
 - **A report that comes later counts as the user's,** such as one that your widget sends from a
@@ -401,7 +404,9 @@ class AngleField(Horizontal):
   `event.value != self.value`.
 - **A value that the view changes.** With a `converter` on the field, the view can hold another
   value than the user's. The widget then shows the view's value. Emit that value too:
-  `self._view.value_changed.emit(self._view.value)`.
+  `self._view.value_changed.emit(self._view.value)`. Set a field that holds a list or a dict,
+  such as the rows selected, inside `giving_back()`: `stop_refresh()` doesn't show a list or a dict
+  that the converter changed.
 
 ### The names that you can use
 
