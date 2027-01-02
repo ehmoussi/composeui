@@ -400,7 +400,13 @@ def _most_lines(node: DOMNode) -> list[int]:
     most = node.styles.max_height
     if most is None or not isinstance(node, Widget) or not isinstance(node.parent, Widget):
         return []
-    return [int(most.resolve(node.parent.size, node.screen.size)) - node.gutter.height]
+    # a dialog's title and buttons stay over its content
+    docked = sum(
+        child.outer_size.height + child.styles.margin.height
+        for child in node.displayed_children
+        if child.styles.is_docked
+    )
+    return [int(most.resolve(node.parent.size, node.screen.size)) - node.gutter.height - docked]
 
 
 class ComposeFilterTable(FittedTable):

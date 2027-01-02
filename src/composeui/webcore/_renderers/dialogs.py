@@ -310,7 +310,9 @@ class WebBlankDialogRenderer(WebDialogRenderer):
             else " data-keep-open"
         )
         title = (
-            Html('<h2 id="{}" class="text-lg font-bold">{}</h2>').format(title_id, view.title)
+            Html('<h2 id="{}" class="cui-dialog-head text-lg font-bold">{}</h2>').format(
+                title_id, view.title
+            )
             if view.title
             else ""
         )
@@ -328,8 +330,8 @@ class WebBlankDialogRenderer(WebDialogRenderer):
             '<dialog {root_attributes} class="modal" data-dialog'
             '{labelledby}{describedby}{cancel} hx-swap="none">'
             '<div class="modal-box flex flex-col gap-4{box_width}"{box_attributes}>'
-            "{title}{text}{form_html}{log_html}"
-            "{actions}</div></dialog>"
+            '{title}{text}{form_html}<div class="cui-dialog-foot">{log_html}{actions}</div>'
+            "</div></dialog>"
         ).format(
             root_attributes=self._root_attributes(oob=oob),
             box_width=_box_width(view.web.width),

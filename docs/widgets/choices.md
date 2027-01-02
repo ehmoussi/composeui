@@ -99,7 +99,8 @@ What each backend shows, with `has_search`:
   `QListWidget`. The arrow keys in the search field move in the list, and Escape closes it.
 - **Textual** shows a `Select`. While its list is open, the keys typed edit the search, and
   Backspace erases its last character. The line of the `Select` then shows the search in place
-  of the choice. The arrow keys and Enter work the list as usual.
+  of the choice. The arrow keys and Enter work the list as usual. A `Select` narrower than its
+  choice cuts it with "…", and its open list shows it whole.
 - **The web** shows a daisyUI dropdown with a search field above a list of buttons, in place of a
   `<select>`. It is open while the focus is in it. The arrow keys move from the search field
   through the choices, Tab leaves the list, and Escape closes it.

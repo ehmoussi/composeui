@@ -42,7 +42,7 @@ pytest.importorskip("starlette")
 pytest.importorskip("playwright.sync_api")
 
 import uvicorn
-from playwright.sync_api import Browser, Error, expect, sync_playwright
+from playwright.sync_api import Browser, Error, Locator, expect, sync_playwright
 from starlette.applications import Starlette
 from starlette.concurrency import run_in_threadpool
 from starlette.responses import FileResponse, HTMLResponse, PlainTextResponse, Response
@@ -243,6 +243,7 @@ from tests.knob import KnobFormMainView, KnobMainView, KnobView
 from tests.leftpages import LeftPagesMainView
 from tests.links import LinksMainView
 from tests.listview import PIPES, PipesMainView
+from tests.longdialog import LongDialogMainView
 from tests.maps import (
     PIXELS_PER_DEGREE,
     AreasMapMainView,
@@ -2999,11 +3000,10 @@ class _WidthsMainView(MainView):
         super().__attrs_post_init__()
         self.show.clicked.connect(self.dialog.open)
         self.dialog.content.clicked.connect(self._widen)
+        self._widths = iter([PageWidth.WIDE, PageWidth.FULL])
 
     def _widen(self) -> None:
-        is_narrow = self.dialog.web.width is PageWidth.NARROW
-        width = PageWidth.WIDE if is_narrow else PageWidth.FULL
-        self.dialog.web = WebDialog(width=width)
+        self.dialog.web = WebDialog(width=next(self._widths))
 
 
 def test_a_dialog_takes_the_width_that_the_app_gives_it_within_the_window(
@@ -3027,6 +3027,73 @@ def test_a_dialog_takes_the_width_that_the_app_gives_it_within_the_window(
         expect(box).to_have_css("width", re.compile(r"^14\d\d"))  # most of the window
         page.set_viewport_size({"width": 390, "height": 800})  # a phone: within it
         expect(box).to_have_css("width", re.compile(r"^3[56]\d"))
+
+
+@define_view
+class _LongDialogMainView(LongDialogMainView):
+    show: ButtonView = child(ButtonView, text="Show")
+    pick: ButtonView = child(ButtonView, text="Pick")
+    picker: ContentDialogView[MultiComboBoxView[int]] = attrs.Factory(
+        lambda: ContentDialogView(
+            title="Choices",
+            content=MultiComboBoxView(values={f"Choice {n}": n for n in range(8)}),
+        )
+    )
+
+    @override
+    def __attrs_post_init__(self) -> None:
+        super().__attrs_post_init__()
+        self.show.clicked.connect(self._show)
+        self.pick.clicked.connect(self.picker.open)
+
+    def _show(self) -> None:
+        self.settings.open()
+        self.settings.show_message("A field is wrong.\n" * 40)
+
+
+def _edges(locator: Locator) -> tuple[float, float]:
+    """Get the top and the bottom of an element, in the window."""
+    box = locator.bounding_box()
+    assert box is not None
+    return box["y"], box["y"] + box["height"]
+
+
+def test_a_long_dialog_scrolls_its_fields_between_its_title_and_its_buttons(
+    browser: Browser,
+) -> None:
+    app = WebApplication(build_main_view=_LongDialogMainView)
+    with (
+        _serve(app.create_starlette_app()) as url,
+        browser.new_context(base_url=url, viewport={"width": 900, "height": 600}) as context,
+    ):
+        page = context.new_page()
+        page.goto("/")
+        page.get_by_role("button", name="Show").click()
+        message = page.get_by_text("A field is wrong.")
+        fields = page.get_by_role("dialog").get_by_role("textbox")
+        expect(fields).to_have_count(50)
+        title, ok = (
+            page.get_by_role("heading", name="Settings"),
+            page.get_by_role("button", name="OK"),
+        )
+        expect(ok).to_be_in_viewport(ratio=1)
+        fields.first.focus()
+        for key, order in (("Tab", range(1, 50)), ("Shift+Tab", range(48, -1, -1))):
+            for index in order:
+                page.keyboard.press(key)
+                expect(fields.nth(index)).to_be_focused()
+                top, bottom = _edges(fields.nth(index))
+                assert _edges(title)[1] <= top
+                assert bottom <= _edges(message)[0]
+        expect(title).to_be_in_viewport(ratio=1)
+        expect(ok).to_be_in_viewport(ratio=1)
+        page.keyboard.press("Escape")
+
+        # a list opened in a short dialog goes over its buttons, which would hide its choices
+        page.get_by_role("button", name="Pick").click()
+        expect(page.get_by_role("button", name="None")).to_be_focused()  # which opens its list
+        page.get_by_role("checkbox", name="Choice 7").check()
+        expect(page.get_by_role("button", name="Choice 7")).to_be_visible()
 
 
 def test_no_text_shows_over_a_dialog_nor_on_a_mesh_that_lost_its_context(

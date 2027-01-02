@@ -325,8 +325,7 @@ dialog = cui.ContentDialogView(
   user can then resize the dialog, which opens again at that size until the app closes. Without a
   `size`, the dialog opens at the size that its content asks for. To set only the width, give
   `None` for the height: `qt=cui.QtDialog(size=(900, None))`. The dialog is then as high as its
-  content at this width, until the user resizes it. It grows with its content while it is open, and
-  gets lower again only at its next opening.
+  content at this width, until the user resizes it.
 - **`textual`,** a `TextualDialog`, gives the width of the dialog in columns, its border included.
   Its height follows its content. Without a `width`, the dialog takes 70% of the terminal, and at
   most 100 columns.
@@ -345,6 +344,23 @@ A subclass gives its default with the type:
 [Change a default in a subclass](../user-guide/building-views.md#change-a-default-in-a-subclass)).
 Only a [page or a main view](organizing-the-window.md#page-width) sets its `web` without the type,
 and only a main view its [`qt`](../user-guide/main-view.md#the-windows-size).
+
+## Dialog height
+
+A form, content or blank dialog is as high as its text and its view, such as a form of five or of
+forty fields. It stops at the edge of the screen or of the browser's window, and at 90% of the
+terminal. Its text and its view then scroll. These parts stay shown:
+
+- the title.
+- the message of the checks. A long one scrolls too.
+- the buttons, such as OK.
+
+On Qt and Textual, a table of many rows takes the height left, and scrolls its rows itself. On the
+web, the dialog scrolls the whole table: to keep its headers shown, give the table its own
+[`max_height`](tables.md).
+
+On Qt, an open dialog grows with its content, and gets lower again only at its next opening. Once
+the user has resized it, it keeps the user's size.
 
 ## Buttons and checks of a dialog
 

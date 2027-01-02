@@ -7,6 +7,7 @@ from qtpy.QtCore import Signal as QtSignal
 from qtpy.QtWidgets import QDialog, QDialogButtonBox, QPushButton, QVBoxLayout, QWidget
 from typing_extensions import override
 
+from composeui.qtcore.widgets.qdialogarea import QDialogArea
 from composeui.qtcore.widgets.qplaintext import plain_label
 from composeui.qtcore.widgets.qscreenroom import size_on_screen
 
@@ -17,6 +18,8 @@ if TYPE_CHECKING:
 #: the least width of a dialog without OK and Cancel: what it holds may have none of its own, such
 #: as a progress bar
 _BLANK_WIDTH = 360
+#: the most height of the checks' message, which would else push the buttons off the screen
+_MOST_LOG_HEIGHT = 160
 
 
 class QFormDialog(QDialog):
@@ -41,12 +44,16 @@ class QFormDialog(QDialog):
         self._opening_size: Optional[tuple[int, Optional[int]]] = None
         #: the size that it last took with its content's height, until the user resizes it
         self._fitted_size: Optional[QSize] = None
-        #: whether its next showing gives it that size: its parent, set by then, tells the screen
-        self._is_size_due = False
+        #: whether its next showing gives it its opening size: its parent, set by then, tells the
+        #: screen
+        self._is_size_due = True
         self._layout = QVBoxLayout(self)
+        #: its text, then what it holds: they scroll, and its buttons stay shown
+        self._area = QDialogArea()
+        self._layout.addWidget(self._area)
         self.text = plain_label()
         self.text.setWordWrap(True)
-        self._layout.addWidget(self.text)
+        self._area.views.addWidget(self.text)
         self.buttons = QDialogButtonBox()
         if has_answers:
             self.buttons.setStandardButtons(
@@ -72,12 +79,14 @@ class QFormDialog(QDialog):
         return button
 
     def set_form(self, form: QWidget) -> None:
-        """Show `form` between the text and the buttons."""
-        self._layout.insertWidget(1, form)
+        """Show `form` below the text, scrolling with it."""
+        self._area.views.addWidget(form)
 
     def set_log(self, log: QWidget) -> None:
-        """Show `log`, the dialog's own checks, just above the buttons."""
-        self._layout.insertWidget(self._layout.indexOf(self.buttons), log)
+        """Show `log`, the dialog's own checks, just above the buttons; a long one scrolls."""
+        area = QDialogArea(_MOST_LOG_HEIGHT, follows=log)
+        area.views.addWidget(log)
+        self._layout.insertWidget(self._layout.indexOf(self.buttons), area)
 
     def add_button(self, button: QPushButton) -> None:
         """Show `button` among Cancel and OK, if any; clicking it answers nothing."""
@@ -85,7 +94,7 @@ class QFormDialog(QDialog):
         self.buttons.addButton(button, QDialogButtonBox.ButtonRole.ActionRole)
 
     def set_opening_size(self, size: Optional[tuple[int, Optional[int]]]) -> None:
-        """Open at `size`, or as its content asks for with None; resize it now if it's shown.
+        """Open at `size`, or at its content's with None; resize it now if it's shown.
 
         A height of None follows the content, until the user resizes the dialog.
 
@@ -95,18 +104,17 @@ class QFormDialog(QDialog):
         if size == self._opening_size:
             return
         self._opening_size = size
-        self._is_size_due = size is not None and not self.isVisible()
+        self._is_size_due = not self.isVisible()
         self._fitted_size = None
-        if size is None:
-            self.adjustSize()
-            # as a dialog never resized: each opening fits its content again
-            self.setAttribute(Qt.WidgetAttribute.WA_Resized, on=False)
-        elif self.isVisible():
-            self._take_size(size, self.screen())
+        if self.isVisible():
+            self._take_size(self.screen())
 
-    def _take_size(self, size: tuple[int, Optional[int]], screen: QScreen) -> None:
-        """Resize it to `size` within `screen`, to its content's height at this width for None."""
-        width, height = size
+    def _take_size(self, screen: QScreen) -> None:
+        """Resize it to its opening size within `screen`, or to its content's for a None."""
+        width, height = self._opening_size or (None, None)
+        if width is None:
+            # as Qt opens a window: its lines without a wrap don't make it as wide as the screen
+            width = min(self.sizeHint().width(), screen.availableGeometry().width() * 2 // 3)
         if height is None:
             self._fit_height(width, screen)
         else:
@@ -145,19 +153,31 @@ class QFormDialog(QDialog):
     @override
     def showEvent(self, event: QShowEvent) -> None:
         # a spontaneous one restores a minimized window, which keeps its size
-        if (
-            self._opening_size is not None
-            and not event.spontaneous()
-            and (self._is_size_due or self._fitted_size is not None)
-        ):
+        if not event.spontaneous() and (self._is_size_due or self._fitted_size is not None):
             self._is_size_due = False
             # on its parent's screen, where Qt moves it only later in its showing
             parent = self.parentWidget()
             screen = (self if parent is None else parent.window()).screen()
-            self._take_size(self._opening_size, screen)
+            self._take_size(screen)
         if self._takes_focus:
             self.setFocus()
         super().showEvent(event)
+
+    @override
+    def setVisible(self, visible: bool) -> None:
+        if visible:
+            # Qt tells nothing of what changed in the area while it was hidden
+            self._area.updateGeometry()
+            self._area.verticalScrollBar().setValue(0)
+        super().setVisible(visible)
+
+    @override
+    def focusNextPrevChild(self, next: bool) -> bool:
+        is_moved = super().focusNextPrevChild(next)
+        # also from a button to a field: Qt's own area hears only of a move between its fields
+        if is_moved and self._area.isAncestorOf(self.focusWidget()):
+            self._area.show_field(self.focusWidget())
+        return is_moved
 
     @override
     def resizeEvent(self, event: QResizeEvent) -> None:

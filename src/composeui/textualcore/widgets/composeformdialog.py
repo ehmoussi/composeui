@@ -3,7 +3,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, ClassVar, Optional
 
 from textual.binding import Binding
-from textual.containers import VerticalScroll
+from textual.containers import Vertical, VerticalScroll
 from textual.screen import ModalScreen
 from textual.widgets import Button, Label, Static
 from typing_extensions import override
@@ -19,6 +19,20 @@ if TYPE_CHECKING:
     from textual.app import ComposeResult
     from textual.binding import BindingType
     from textual.widget import Widget
+
+
+#: below this height of a dialog, its checks' message has one line, which scrolls, and not six
+_LOW_ROWS = 20
+#: and below this one, its title and its buttons scroll too: a field would have no room
+_LOWEST_ROWS = 14
+
+
+class _MessageScroll(VerticalScroll):
+    """The checks' message, which scrolls when it is long; only then does Tab stop at it."""
+
+    @override
+    def allow_focus(self) -> bool:
+        return self.max_scroll_y > 0
 
 
 class ComposeFormDialog(ModalScreen[None]):
@@ -45,8 +59,24 @@ class ComposeFormDialog(ModalScreen[None]):
         background: $surface;
     }
     ComposeFormDialog .title {
+        dock: top;
+        width: 100%;
         text-style: bold;
         margin-bottom: 1;
+    }
+    ComposeFormDialog .foot {
+        dock: bottom;
+        height: auto;
+    }
+    ComposeFormDialog .foot > VerticalScroll {
+        height: auto;
+        max-height: 6;
+    }
+    ComposeFormDialog.-low .foot > VerticalScroll {
+        max-height: 1;
+    }
+    ComposeFormDialog.-lowest .title, ComposeFormDialog.-lowest .foot {
+        dock: none;
     }
     ComposeFormDialog ComposeFlow {
         width: 100%;
@@ -75,6 +105,8 @@ class ComposeFormDialog(ModalScreen[None]):
         self.reject_button = Button("", id="reject")
         #: holds everything: disabled with its dialog, which then can't be closed
         self.box = VerticalScroll()
+        #: the checks' message and the buttons, which stay shown while the rest scrolls
+        self.foot = Vertical(classes="foot")
         self.answered: Signal[str] = Signal()
         #: the screen's widgets are mounted, its form's among them: once, as it's installed
         self.mounted: SignalNoArgs = SignalNoArgs()
@@ -86,23 +118,36 @@ class ComposeFormDialog(ModalScreen[None]):
         self.box.styles.width = width
         self.box.styles.max_width = None if width is None else "100%"
 
+    def on_resize(self) -> None:
+        rows = self.app.size.height * 9 // 10  # the stylesheet's
+        self.set_class(rows < _LOW_ROWS, "-low")
+        self.set_class(rows < _LOWEST_ROWS, "-lowest")
+
     def on_screen_resume(self) -> None:
         self.resumed.emit()
 
     @override
     def compose(self) -> ComposeResult:
+        buttons = self.buttons
+        if self._has_answers:
+            buttons = [self.reject_button, *buttons, self.accept_button]
         with self.box:
             yield self.title_label
             yield self.text_label
             yield self.form
-            yield self.checks_log
-            # buttons too wide for one line wrap onto the next, not past the dialog's edge
-            with ComposeFlow(align=Align.END):
-                if self._has_answers:
-                    yield self.reject_button
-                yield from self.buttons
-                if self._has_answers:
-                    yield self.accept_button
+            with self.foot:
+                yield _MessageScroll(self.checks_log)
+                # buttons too wide for one line wrap onto the next, not past the dialog's edge
+                yield ComposeFlow(*buttons, align=Align.END)
+
+    @override
+    def can_view_entire(self, widget: Widget) -> bool:
+        # Textual scrolls to the widget that takes the focus unless this says that it shows, and
+        # forgets here what the title and the buttons cover
+        is_covered = self.foot not in widget.ancestors and any(
+            widget.region.overlaps(part.region) for part in (self.title_label, self.foot)
+        )
+        return super().can_view_entire(widget) and not is_covered
 
     def on_mount(self) -> None:
         self.mounted.emit()

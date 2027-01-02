@@ -317,6 +317,11 @@ here.
 
 - On the web, a dialog stays open when the user closes the browser's file chooser without a file.
   Before, a dialog with a file field closed, and lost what the user had typed.
+- A form, content or blank dialog longer than the screen scrolls its text and its view, and keeps
+  its title, the message of its checks and its buttons shown. Before, OK was off the screen on Qt,
+  and at the end of the scroll on Textual and the web. On Qt, a dialog with a long table and no
+  size of its own now opens as high as the screen. See
+  [Dialog height](https://ehmoussi.github.io/composeui/widgets/dialogs.html#dialog-height).
 - File's Open tells the user of a file that it can't read, such as one without the permission,
   instead of raising an error.
 - On Textual, a closed `ComboBoxView` narrower than its choice stays on one line, and cuts the

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import functools
+
 import pytest
 
 pytest.importorskip("textual")
@@ -14,6 +16,7 @@ from textual.screen import Screen
 from textual.widget import Widget
 from textual.widgets import (
     Button,
+    Input,
     Tab,
 )
 
@@ -42,6 +45,7 @@ from examples.pipecatalogue import PipeCatalogueMainView, PipeCatalogueModel
 from examples.pipecatalogue import PipeExpander as CataloguePipeExpander
 from tests.dialogs import DialogsMainView, LongButtonsMainView
 from tests.formdialog import PipeMainView
+from tests.longdialog import LongDialogMainView
 from tests.settingsdialog import SettingsMainView
 from tests.studydialog import StudyDialogMainView
 from tests.tabs import TabsDialogMainView
@@ -354,3 +358,72 @@ async def test_a_dialog_takes_the_columns_that_the_app_gives_it_within_the_termi
 
         view.settings.textual = TextualDialog()  # 70% of the terminal, and at most 100
         await _wait_until(pilot, lambda: width() == 100)
+
+
+@pytest.mark.asyncio
+async def test_a_long_dialog_scrolls_its_fields_between_its_title_and_its_buttons() -> None:
+    view = LongDialogMainView()
+    app = _app_of(view)
+    async with app.run_test(size=(90, 30)) as pilot:
+        view.settings.open()
+        await _wait_until(pilot, lambda: isinstance(app.screen, ComposeFormDialog))
+        screen = app.screen
+        assert isinstance(screen, ComposeFormDialog)
+        await _wait_until(pilot, lambda: screen.accept_button.region.height > 0)
+
+        def is_between(field: Widget) -> bool:
+            top, foot = screen.title_label.region.bottom, screen.foot.region.y
+            return top <= field.region.y and field.region.bottom <= foot
+
+        fields = list(screen.form.query(Input))
+        for field in [*fields, *reversed(fields)]:  # down, then up again
+            field.focus()
+            await _wait_until(pilot, functools.partial(is_between, field))
+            assert screen.accept_button.region in screen.box.content_region
+            assert screen.title_label.region in screen.box.content_region
+
+
+@pytest.mark.asyncio
+async def test_a_long_message_of_a_dialog_s_checks_scrolls_above_its_buttons() -> None:
+    view = LongDialogMainView()
+    app = _app_of(view)
+    async with app.run_test(size=(90, 30)) as pilot:
+        view.settings.open()
+        await _wait_until(pilot, lambda: isinstance(app.screen, ComposeFormDialog))
+        screen = app.screen
+        assert isinstance(screen, ComposeFormDialog)
+        await _wait_until(pilot, lambda: screen.accept_button.region.height > 0)
+        message = screen.checks_log.parent
+        assert isinstance(message, Widget)
+        view.settings.show_message("A field is wrong.")
+        await _wait_until(pilot, lambda: message.region.height == 1)
+        assert not message.focusable
+
+        view.settings.show_message("A field is wrong.\n" * 40)
+        await _wait_until(pilot, lambda: message.region.height == 6)
+        assert message.focusable  # its keys scroll it
+        assert screen.accept_button.region in screen.box.content_region
+
+
+@pytest.mark.asyncio
+async def test_a_very_low_dialog_with_a_long_message_still_shows_the_field_to_correct() -> None:
+    view = LongDialogMainView()
+    app = _app_of(view)
+    async with app.run_test(size=(60, 12)) as pilot:
+        view.settings.open()
+        await _wait_until(pilot, lambda: isinstance(app.screen, ComposeFormDialog))
+        screen = app.screen
+        assert isinstance(screen, ComposeFormDialog)
+        view.settings.show_message("A field is wrong.\n" * 20)
+        await _wait_until(pilot, lambda: screen.checks_log.region.height > 1)
+        field = screen.form.query(Input)[7]
+        field.focus()
+
+        def is_shown() -> bool:
+            region = field.region
+            covers = [screen.title_label, screen.foot]
+            return region in screen.box.content_region and not any(
+                region.overlaps(cover.region) for cover in covers
+            )
+
+        await _wait_until(pilot, is_shown)
