@@ -17,6 +17,7 @@ from typing_extensions import override
 
 from composeui.core._userchanges import take_filter
 from composeui.core.backend import split_pattern
+from composeui.qtcore.taborder import end_tab_order, put_in_tab_order
 from composeui.qtcore.theme import set_theme_style, theme_color
 from composeui.qtcore.widgets.qflowlayout import QFlowLayout
 from composeui.qtcore.widgets.qplaintext import plain_label, plain_title, plain_tool_tip
@@ -81,6 +82,7 @@ class QFilterChip(QWidget):
         layout.setSpacing(0)
         layout.addWidget(self.open_button)
         layout.addWidget(self.remove_button)
+        end_tab_order(self)
         self.setObjectName("chip")
         self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground)
         self.setStyleSheet("#chip { border: 1px solid palette(mid); border-radius: 10px; }")
@@ -214,6 +216,7 @@ class QTableFilterBar(QWidget):
                 # once shown: the layout shows a widget it takes on the next pass
                 QTimer.singleShot(0, chip.open_button.setFocus)
         self.focused_chip = None
+        put_in_tab_order(self.add, self._chips)  # the last field before them
         self.clear.setVisible(len(filters) >= 2)  # noqa: PLR2004 (a clear button for two filters or more)
 
     @property

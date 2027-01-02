@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Literal, Optional
 
+from textual.widget import Widget
 from textual.widgets import Label, OptionList
 from typing_extensions import override
 
@@ -19,7 +20,7 @@ if TYPE_CHECKING:
     from collections.abc import Callable
     from contextlib import AbstractAsyncContextManager
 
-    from textual.widget import Widget
+    from textual.dom import DOMNode
 
 
 class TextualBase(TextualTools):
@@ -85,8 +86,11 @@ class TextualBase(TextualTools):
             focused = self._pilot.app.screen.focused
             if focused is None or focused is first:  # back at the start of the screen
                 return reached
-            if focused in shown:
-                reached.append(shown[focused])
+            around: Optional[DOMNode] = focused
+            while isinstance(around, Widget) and around not in shown:
+                around = around.parent
+            if isinstance(around, Widget) and shown[around] is not reached[-1]:
+                reached.append(shown[around])
         msg = "Tab never comes back to the first field"
         raise AssertionError(msg)
 

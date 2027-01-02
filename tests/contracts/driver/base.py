@@ -38,6 +38,8 @@ class BaseDriver(Protocol):
     async def tab_through(self, views: list[View]) -> list[View]:
         """Get those of `views` that Tab reaches from the first one to the window's end, in turn.
 
+        One with several parts that take the focus, such as check boxes, comes once for those
+        that follow one another.
         The web reads the order of the page, which a browser follows.
         """
         ...

@@ -429,6 +429,10 @@ here.
 - On Qt, an app no longer crashes, in rare cases, some time after a `MeshView` was removed, such as
   with its record in a `ListView`. The view now also frees what it had on the graphics card.
 - On Qt, a `MeshView` and its mesh no longer stay in memory once the view is removed.
+- On Qt, Tab goes in the order shown through the fields of a tab or a page opened later, and the
+  filters added to a table. It does so too for the choices of a `RadioGroupView` or a
+  `CheckListView` once the app changes them or their orientation. Before, Tab reached them only
+  after all the other fields of the window.
 - On Qt, a `MeshView` shows the whole mesh when its deformation grows after the user turned it.
   Before, the part that came nearer to the viewer was cut.
 - On the web, a map shows its points and its streets on both sides of the date line. Of two points

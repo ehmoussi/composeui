@@ -2035,6 +2035,26 @@ def test_a_filter_s_chip_opens_on_space_and_its_editor_closes_on_escape(qtbot: Q
     assert bar.search.text() == "kit"
 
 
+def test_tab_reaches_the_chips_of_new_filters_after_the_filter_button(qtbot: QtBot) -> None:
+    view, box = _sorted_rooms(qtbot)
+    window = box.window()
+    window.show()
+    window.activateWindow()
+    qtbot.waitUntil(window.isActiveWindow)
+    bar = box.bar
+    for filters in ({3: "true"}, {3: "false", 1: ">2"}):
+        view.rooms.filters = filters
+        # the chips replaced, which Qt deletes as it handles events
+        QApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
+        bar.add_filter.setFocus()
+        for chip in bar.chips:
+            for button in (chip.open_button, chip.remove_button):
+                qtbot.keyClick(QApplication.focusWidget(), Qt.Key.Key_Tab)
+                assert QApplication.focusWidget() is button
+    qtbot.keyClick(QApplication.focusWidget(), Qt.Key.Key_Tab)
+    assert QApplication.focusWidget() is bar.clear
+
+
 class _FailingGatedSource(GatedSource):
     """A large source whose order, asked in a job, fails: e.g. its database gone."""
 

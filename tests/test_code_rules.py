@@ -291,6 +291,18 @@ def test_the_web_reads_json_with_the_reader_that_refuses_a_deep_one() -> None:
     assert _uses(SOURCE / "composeui" / "webcore", "json.loads", "json.load") == []
 
 
+def test_qt_never_reads_the_order_of_tab() -> None:
+    # PySide then takes each widget for a child of the one before it, the window too, and the app
+    # can crash once one of them goes: `put_in_tab_order` sets the order without reading it
+    readers = re.compile(r"\.(?:next|previous)InFocusChain\(")
+    wrong = [
+        path.relative_to(ROOT).as_posix()
+        for path in _python_files(SOURCE / "composeui" / "qtcore")
+        if readers.search(path.read_text(encoding="utf-8"))
+    ]
+    assert wrong == []
+
+
 def test_mypy_runs_in_a_test_s_process_through_run_mypy_only() -> None:
     # it leaves Python's recursion limit high: a later test overflowed the stack on Windows
     wrong = [

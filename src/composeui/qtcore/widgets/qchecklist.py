@@ -19,6 +19,7 @@ from qtpy.QtWidgets import (
 )
 from typing_extensions import override
 
+from composeui.qtcore.taborder import put_in_tab_order, tab_anchor
 from composeui.qtcore.widgets.qactionmenu import QActionMenu
 from composeui.qtcore.widgets.qflowlayout import QFlowLayout
 from composeui.qtcore.widgets.qplaintext import plain_title
@@ -85,6 +86,7 @@ class QCheckList(QWidget):
         layout.addWidget(self.check_all)
         layout.addWidget(self._scroll)
         self.setLayout(layout)
+        self._tab_anchor = tab_anchor(self)
         self._rows: list[tuple[str, str]] = []
         #: the box of each choice shown, in order
         self.boxes: list[QCheckBox] = []
@@ -122,6 +124,7 @@ class QCheckList(QWidget):
         assert old is not None  # the list always holds its rows
         self._scroll.setWidget(rows)
         old.deleteLater()
+        put_in_tab_order(self._tab_anchor, self.boxes)
         self._fit_height()
 
     def show_choices(self, shown: ChoicesShown) -> None:
@@ -147,6 +150,7 @@ class QCheckList(QWidget):
             self._group.addButton(box, index)
             self._add_box(box)
             self.boxes.append(box)
+        put_in_tab_order(self._tab_anchor, self.boxes)
         self._fit_height()
 
     def _fit_height(self) -> None:

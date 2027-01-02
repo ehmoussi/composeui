@@ -11,12 +11,17 @@ from attrs import Factory
 from composeui.core.view import (
     CheckListView,
     ComboBoxView,
+    InputView,
     MainView,
     MultiComboBoxView,
     Orientation,
     RadioGroupView,
+    TabPage,
+    TabView,
     TreeNode,
     TreeView,
+    View,
+    child,
     define_view,
 )
 from tests.buildings import SITE
@@ -473,3 +478,71 @@ async def test_a_tree_s_search_shows_what_it_finds_and_then_the_tree_as_the_user
             None,
             [],
         )
+
+
+@define_view
+class _SitesMainView(MainView):
+    project: InputView = child(InputView)
+    site: RadioGroupView[str] = child(RadioGroupView[str])
+    checks: CheckListView[str] = child(CheckListView[str])
+    comment: InputView = child(InputView)
+
+
+@pytest.mark.asyncio
+async def test_tab_reaches_new_choices_before_the_fields_below_them(driver: Driver) -> None:
+    view = _SitesMainView()
+    fields: list[View] = [view.project, view.site, view.checks, view.comment]
+    async with driver.open(view):
+        async with driver.by_code():  # none before
+            view.site.values = {"Nantes": "nantes", "Lyon": "lyon"}
+            view.checks.values = {"Wind": "wind", "Snow": "snow"}
+        assert await driver.tab_through(fields) == fields
+
+        async with driver.by_code():
+            view.site.values = {"Brest": "brest", "Lille": "lille"}
+            view.checks.values = {"Fire": "fire", "Flood": "flood"}
+        assert await driver.tab_through(fields) == fields
+
+        async with driver.by_code():
+            view.site.orientation = Orientation.VERTICAL
+            view.checks.orientation = Orientation.HORIZONTAL
+        assert await driver.tab_through(fields) == fields
+
+
+@define_view
+class _GeneralTab(TabPage):
+    note: InputView = child(InputView)
+
+
+@define_view
+class _SiteTab(TabPage):
+    name: InputView = child(InputView)
+    site: RadioGroupView[str] = child(RadioGroupView[str])
+    checks: CheckListView[str] = child(CheckListView[str])
+
+
+@define_view
+class _SiteTabs(TabView):
+    general: _GeneralTab = child(_GeneralTab, title="General")
+    place: _SiteTab = child(_SiteTab, title="Site")
+
+
+@define_view
+class _SiteTabsMainView(MainView):
+    tabs: _SiteTabs = child(_SiteTabs)
+    comment: InputView = child(InputView)
+
+
+@pytest.mark.asyncio
+async def test_tab_reaches_in_order_the_first_choices_of_a_tab_opened_later(
+    driver: Driver,
+) -> None:
+    view = _SiteTabsMainView()
+    place = view.tabs.place
+    fields: list[View] = [place.name, place.site, place.checks, view.comment]
+    async with driver.open(view):
+        await driver.click_tab(view.tabs, "Site")
+        async with driver.by_code():
+            place.site.values = {"Nantes": "nantes", "Lyon": "lyon"}
+            place.checks.values = {"Wind": "wind", "Snow": "snow"}
+        assert await driver.tab_through(fields) == fields
