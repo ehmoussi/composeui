@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Optional
+from typing import TYPE_CHECKING, Optional, Union
 
 import attrs
 
@@ -94,10 +94,19 @@ class TextualDialog:
 
 @attrs.frozen(kw_only=True)
 class WebDialog:
-    """How the web shows a dialog: its width, e.g. ``web=WebDialog(width=PageWidth.WIDE)``."""
+    """How the web shows a dialog: its width, e.g. ``web=WebDialog(width=PageWidth.WIDE)``.
 
-    #: how wide the dialog may grow, e.g. for a table or a chart
-    width: PageWidth = PageWidth.NARROW
+    Or in pixels: ``web=WebDialog(width=700)``.
+    """
+
+    #: how wide the dialog may grow, e.g. for a table or a chart: a width of the web's pages, or a
+    #: number of pixels. Less in a narrower window
+    width: Union[PageWidth, int] = PageWidth.NARROW
+
+    def __attrs_post_init__(self) -> None:
+        if not isinstance(self.width, PageWidth) and self.width <= 0:
+            msg = f"width={self.width!r} must be a PageWidth or a positive number of pixels"
+            raise ValueError(msg)
 
 
 #: the settings that a page or a main view held before, each with its type and what replaces it

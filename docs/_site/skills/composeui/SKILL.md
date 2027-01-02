@@ -622,8 +622,8 @@ See https://ehmoussi.github.io/composeui/user-guide/building-views.html#structur
   table of many columns or a chart: `qt=cui.QtDialog(size=(900, 600))` in pixels
   (`size=(900, None)` sets the width only: the height follows the content),
   `textual=cui.TextualDialog(width=140)` in columns, and
-  `web=cui.WebDialog(width=cui.PageWidth.WIDE)` (or `FULL`). A subclass writes the type:
-  `qt: cui.QtDialog = cui.QtDialog(size=(900, 600))`. See
+  `web=cui.WebDialog(width=cui.PageWidth.WIDE)` (or `FULL`, or pixels: `width=700`). A subclass
+  writes the type: `qt: cui.QtDialog = cui.QtDialog(size=(900, 600))`. See
   https://ehmoussi.github.io/composeui/widgets/dialogs.html#dialog-width
 - **Limit the height of a form, content or blank dialog** with `max_height=400`, in pixels on every
   backend: its text and its view scroll between its title and its buttons. Without it, a long
