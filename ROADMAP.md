@@ -275,9 +275,6 @@ Not on Textual.
   keep the elements that stay the same. The focus, the text being typed, the scroll and an open
   list would then stay without the scripts that put them back, and a progress bar would move
   smoothly. First measure the cost on a long table, and check each script that it would replace.
-- **Lighter polls** (To research). With `hx-ptag`, htmx 4 names the version that it shows, and the
-  server can answer 304 when nothing changed. First count the polls that change nothing, and what
-  each costs: the answer's number, the lost answers and `session_ttl` must work as today.
 
 ## Deployment and users
 
