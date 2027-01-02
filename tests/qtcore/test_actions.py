@@ -144,8 +144,9 @@ def test_open_file_action_runs_the_native_dialog_and_loads_state(
     assert action is not None
     action.trigger()
 
+    # in a thread, which the action stops waiting for once it takes long
+    qtbot.waitUntil(lambda: view.pages.inputs.pipe_form.name.text == "loaded_name")
     assert view.file_view.filepath == filepath
-    assert view.pages.inputs.pipe_form.name.text == "loaded_name"
     name_widget = _field_widget(view.pages.inputs.pipe_form.name)
     assert isinstance(name_widget, QLineEdit)
     assert name_widget.text() == "loaded_name"
@@ -177,6 +178,7 @@ def test_save_file_action_runs_the_native_dialog_and_saves_state(
     assert action is not None
     action.trigger()
 
+    qtbot.waitUntil(lambda: len(saved) > 0)  # in a thread, as Open
     saved_path = target.with_suffix(".pipe")
     assert saved_path.exists()
     assert view.file_view.filepath == saved_path
