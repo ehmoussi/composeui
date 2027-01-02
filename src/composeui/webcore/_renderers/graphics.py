@@ -564,7 +564,9 @@ class MeshViewLike(ViewLike, Protocol):
 
 
 #: raised when `_geometry` makes other surfaces from the same mesh, or writes them another way
-_GEOMETRY_FORMAT: Final = 4
+_GEOMETRY_FORMAT: Final = 5
+#: a mesh this many times farther from the origin than its size is sent around its own middle
+_FAR: Final = 16
 
 
 def _geometry_version(mesh: Mesh, groups: list[str], other_cells: OtherCells) -> str:
@@ -621,6 +623,22 @@ def _packed(numbers: NDArray[Any]) -> bytes:
     return body
 
 
+def _middle(points: NDArray[Any]) -> list[float]:
+    """Get the place that a geometry's points are counted from: the origin, unless it is far.
+
+    The page and the graphics card count in 32 bits: in geographic coordinates, such as
+    6,860,000 m, they would round each point to half a meter.
+    """
+    if len(points) == 0:
+        return [0.0, 0.0, 0.0]
+    low, high = points.min(axis=0), points.max(axis=0)
+    middle = (low + high) / 2
+    if abs(middle).max() <= _FAR * (high - low).max():
+        return [0.0, 0.0, 0.0]
+    values: list[float] = middle.tolist()
+    return values
+
+
 def _unpacked(body: bytes, offset: int, count: int, width: int) -> NDArray[Any]:
     """Get back the `count` rows of `width` integers that `_packed` wrote in `body` at `offset`."""
     import numpy as np  # noqa: PLC0415 (the mesh extra's: a mesh view comes with it)
@@ -634,12 +652,12 @@ def _unpacked(body: bytes, offset: int, count: int, width: int) -> NDArray[Any]:
 def _geometry(mesh: Mesh, groups: tuple[str, ...], other_cells: OtherCells) -> _Geometry:
     """Get the surfaces of a mesh view's parts, as the page's script reads them.
 
-    A little-endian uint32, the length of a JSON header; the header, padded with spaces to 4
-    bytes; the points used, as float32 x, y, z; then each part's triangles, edges and segments,
-    as uint32. `_packed` writes each of these arrays. The other cells' part has no edges: it
-    never draws them. The header counts them, and each part's quads (`MeshSurface.quad_count`).
-    The page doesn't have the cells' numbers: it names a face by its place, which `_Places` gives
-    the cell of.
+    A little-endian uint32, the length of a JSON header; the header, padded with spaces to 4 bytes;
+    the points used, as float32 x, y, z from the header's `middle`; then each part's triangles,
+    edges and segments, as uint32. `_packed` writes each of these arrays. The other cells' part has
+    no edges: it never draws them. The header counts them, and each part's quads
+    (`MeshSurface.quad_count`). The page doesn't have the cells' numbers: it names a face by its
+    place, which `_Places` gives the cell of.
     """
     import numpy as np  # noqa: PLC0415 (the mesh extra's: a mesh view comes with it)
 
@@ -668,9 +686,12 @@ def _geometry(mesh: Mesh, groups: tuple[str, ...], other_cells: OtherCells) -> _
     def numbered(indices: NDArray[Any]) -> bytes:
         return _packed(numbers[indices])
 
+    points = mesh.points[used]
+    middle = _middle(points)
     header = json.dumps(
         {
             "points": len(used),
+            "middle": middle,
             "parts": [
                 [len(s.triangles), len(e), len(s.segments), s.quad_count]
                 for s, e in zip(surfaces, edges)
@@ -682,7 +703,7 @@ def _geometry(mesh: Mesh, groups: tuple[str, ...], other_cells: OtherCells) -> _
     blocks = [
         np.uint32(len(header)).astype("<u4").tobytes(),
         header,
-        _packed(mesh.points[used].astype("<f4")),
+        _packed((points - middle).astype("<f4")),
     ]
     in_body: list[tuple[int, int, int, int]] = []
     offset = sum(map(len, blocks))

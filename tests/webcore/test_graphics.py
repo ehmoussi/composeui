@@ -1069,6 +1069,35 @@ def test_the_geometry_route_gives_the_points_and_the_faces_to_the_last_bit(
     assert shown_triangles.tolist() == triangles
 
 
+@pytest.mark.parametrize("offset", [0, 6_860_000])
+def test_the_geometry_route_keeps_the_details_of_a_mesh_far_from_the_origin(
+    beam: BeamMainView, beam_client: TestClient, offset: float
+) -> None:
+    points = [[offset + x, y, 0.1] for x, y in ((0.1, 0.2), (0.3, 0.2), (0.3, 0.7))]
+    beam.beam.mesh = Mesh(points, {CellType.TRIANGLE: [[0, 1, 2]]})
+    beam.beam.shown_groups = []
+    widget = _widget_id(beam.beam.renderer)
+    version = _mesh_spec(beam_client, beam.beam)["version"]
+    response = beam_client.get(f"/_composeui/widget/{widget}/mesh", params={"version": version})
+    shown, _parts = _decode(response.content)
+    (length,) = struct.unpack("<I", response.content[:4])
+    middle = json.loads(response.content[4 : 4 + length])["middle"]
+    for place, point in zip(shown.tolist(), points):
+        assert [a + b for a, b in zip(place, middle)] == pytest.approx(point, rel=0, abs=1e-7)
+
+
+def test_the_geometry_route_answers_for_a_mesh_without_cells(
+    beam: BeamMainView, beam_client: TestClient
+) -> None:
+    beam.beam.mesh = Mesh([[1, 2, 3]], {})
+    beam.beam.shown_groups = []
+    widget = _widget_id(beam.beam.renderer)
+    version = _mesh_spec(beam_client, beam.beam)["version"]
+    response = beam_client.get(f"/_composeui/widget/{widget}/mesh", params={"version": version})
+    points, _parts = _decode(response.content)
+    assert len(points) == 0
+
+
 def test_the_geometry_route_answers_only_its_session_s_mesh_at_its_version(
     beam: BeamMainView, beam_client: TestClient
 ) -> None:
