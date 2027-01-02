@@ -35,11 +35,20 @@ for a server that you start yourself, such as `uvicorn examples.velib:create_app
 - **The network can lose a click.** The request of an action can fail, such as when the computer is
   offline or a proxy answers with an error. If no answer comes in the next second, a notice says
   that the server doesn't answer. When the network stops without closing the connection, the browser
-  can report nothing for a long time. The page then waits without a notice, and the click can still
-  reach the app once the network is back. After a failure, once the network is back, the page shows
-  what the app has: a dialog that the lost click closed opens again, and a check box goes back. If
-  the click never reached the app, the notice says so. The page doesn't send the click again: the
-  user does it again, or not. A typed text stays in its field, and the page sends it again.
+  can report nothing for a long time. The page then waits without a notice, unless it also updates
+  by itself, and the click can still reach the app once the network is back. After a failure, once
+  the network is back, the page shows what the app has: a dialog that the lost click closed opens
+  again, and a check box goes back. If the click never reached the app, the notice says so. The page
+  doesn't send the click again: the user does it again, or not. A typed text stays in its
+  field, and the page sends it again.
+- **A page can outlive its server.** A page that updates by itself, such as during a job, asks the
+  server again 2 seconds after a request that failed. After 5 failures in a row, about 8 seconds, a
+  notice says that what the page shows may be out of date. It goes at the next answer. Once the user
+  closes it, it stays away until the server answers again. A page that asks for nothing by itself
+  can't know that the server stopped: it says so at the next action only. When the network stops
+  without closing the connection, or when a callback of the app runs for long, no request fails. The
+  same notice then shows once a request that the page sends by itself waited 30 seconds: up to a
+  minute after the network stopped.
 - **Each session wires its own views.** Connect the signals in the views'
   `__attrs_post_init__`, as the quickstart does: each session builds its views, so each gets
   its connections. Two other places also run once per session:

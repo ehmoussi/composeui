@@ -382,8 +382,8 @@ reproducible.
   answer until the user releases the handle.
 - **A silent network shows no notice.** On the web, when the network stops but the connection stays
   open, the browser can report no failure for a long time. The page then waits for the answer to a
-  click without saying so. It can't tell a silent network from a slow callback, which also delays
-  the answer.
+  click without saying so, unless it also updates by itself. It can't tell a silent network
+  from a slow callback, which also delays the answer.
 
 ## Stable release (Later)
 

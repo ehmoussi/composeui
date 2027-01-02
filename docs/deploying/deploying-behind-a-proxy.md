@@ -88,6 +88,10 @@ pages then wait. Serve such an address over HTTP/2, which has no such limit: add
 nginx passes the `Origin`, `Referer`, and `Sec-Fetch-*` headers on as the browser sent
 them. Do not remove them: the server needs them to accept the app's own requests.
 
+Let the app's own error answers pass too: do not set `proxy_intercept_errors on`. The app marks its
+404 with a header. Without this mark, a page takes a 404 for a proxy's whose server is gone, and
+says that the server doesn't answer.
+
 The app has no login. To ask for a password, add these lines to the `location` block:
 
 ```nginx

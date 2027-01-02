@@ -19,7 +19,12 @@ from composeui.core.view import (
 )
 from composeui.webcore.headers import POLICY
 from composeui.webcore.icons import icon_url
-from composeui.webcore.page import SESSION_TAG_FIELD, SESSION_TAG_HEADER, TAB_HEADER
+from composeui.webcore.page import (
+    NOT_FOUND_HEADER,
+    SESSION_TAG_FIELD,
+    SESSION_TAG_HEADER,
+    TAB_HEADER,
+)
 from composeui.webcore.rendertarget import TAB_QUERY
 
 if TYPE_CHECKING:
@@ -247,3 +252,6 @@ def test_every_response_carries_the_security_headers(app: _HelloApp, tmp_path: P
         assert POLICY in response.headers.get_list("content-security-policy")
         assert response.headers.get_list("x-content-type-options") == ["nosniff"]
         assert response.headers["referrer-policy"] == "same-origin"
+        # a page takes a 404 without it for a proxy's, whose server is gone
+        assert (NOT_FOUND_HEADER in response.headers) == (response.status_code == 404)
+    assert any(response.status_code == 404 for response in responses)

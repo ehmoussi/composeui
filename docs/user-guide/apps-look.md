@@ -253,7 +253,7 @@ These are the parts that carry a `data-cui`:
 | `status_line` | The line of the status bar and its zones, at the bottom, when the main view has a `StatusZones` |
 | `row` | A form row, in a form or alone: its label, its field, and its message |
 | `reloaded` | What the page says after a reload, such as "Your session ended" |
-| `connection` | The notice that the server doesn't answer, or that it didn't get an action |
+| `connection` | The notice that the server doesn't answer, that the page may be out of date, or that an action didn't reach the server |
 | The kind of widget | Each widget, such as `button`, `input`, `combobox`, `form`, `group_form`, `table`, `chart`, or `tabs` |
 
 A button also has a `data-variant` that gives its `variant`: `primary`, `secondary`, or

@@ -11,6 +11,8 @@
   uploaded or served file can't run as a script or a page it doesn't say it is.
 - Referrer: the app's addresses aren't sent to other sites, and its own requests still
   carry them, which the origin check falls back to.
+
+A 404 also says that it is the app's own (`NOT_FOUND_HEADER`), not a proxy's.
 """
 
 from __future__ import annotations
@@ -18,8 +20,10 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from starlette.datastructures import MutableHeaders
+from starlette.status import HTTP_404_NOT_FOUND
 
 from composeui.core.webwidget import NO_NEEDS
+from composeui.webcore.page import NOT_FOUND_HEADER
 
 if TYPE_CHECKING:
     from starlette.types import ASGIApp, Message, Receive, Scope, Send
@@ -63,7 +67,10 @@ POLICY = page_policy(NO_NEEDS)
 
 
 class SecurityHeadersMiddleware:
-    """Add the content, framing, sniffing and referrer headers to every response."""
+    """Add the content, framing, sniffing and referrer headers to every response.
+
+    And its own mark to a 404: outermost, it sees those of each route and middleware.
+    """
 
     def __init__(self, app: ASGIApp, policy: str = POLICY) -> None:
         self.app = app
@@ -84,6 +91,8 @@ class SecurityHeadersMiddleware:
                 # kept when a route sets them (e.g. an icon's)
                 headers.setdefault("X-Content-Type-Options", "nosniff")
                 headers.setdefault("Referrer-Policy", "same-origin")
+                if message["status"] == HTTP_404_NOT_FOUND:
+                    headers[NOT_FOUND_HEADER] = "true"
             await send(message)
 
         await self.app(scope, receive, send_with_headers)

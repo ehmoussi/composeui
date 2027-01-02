@@ -191,6 +191,9 @@ STALE_HEADER = "X-ComposeUI-Stale"
 #: by Exit: a page that followed one follows another only after a while, for an action of the user
 #: or once a request failed (`page.js`)
 LEFT_HEADER = "X-ComposeUI-Left"
+#: the header of each 404 of the app. One without it comes from a proxy whose server is gone, such
+#: as Traefik once the app's container stopped: the page says that the server doesn't answer
+NOT_FOUND_HEADER = "X-ComposeUI-Not-Found"
 #: the header of a reload (``HX-Refresh``) that says why, a `ReloadReason`: the reloaded page
 #: says so (`page.js`). A reload that loses nothing, such as a ``--reload`` server's, has none.
 RELOADED_HEADER = "X-ComposeUI-Reloaded"
@@ -430,7 +433,8 @@ def get_page(  # noqa: PLR0913 (each is a part of the page)
     `downloads` names the files the page fetches (`downloads.downloads_marker`), and
     `style_links` the app's stylesheets, after ComposeUI's (`style.StyleFiles`).
     `notices` holds what the page can say, hidden: once reloaded for a `ReloadReason`
-    (`reloaded_notice`), and when a post gets no answer (`connection_notice`).
+    (`reloaded_notice`), and when the server doesn't answer a post
+    or the page's own asks (`connection_notice`).
     """
     return _PAGE.substitute(
         {
