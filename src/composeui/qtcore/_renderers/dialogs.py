@@ -10,7 +10,13 @@ from qtpy.QtWidgets import QAbstractButton, QMessageBox, QPushButton
 from typing_extensions import override
 
 from composeui.core.backend import HoldingDialogView
-from composeui.core.view import BlankDialogView, DialogKind, DialogView, OkCancelDialogView
+from composeui.core.view import (
+    BlankDialogView,
+    DialogKind,
+    DialogView,
+    OkCancelDialogView,
+    QtDialog,
+)
 from composeui.qtcore._renderers.forms import _widget_of
 from composeui.qtcore.qtrenderer import QtWidgetRenderer
 from composeui.qtcore.qtslot import connect_slot
@@ -158,7 +164,9 @@ class QtBlankDialogRenderer(QtWidgetRenderer[HoldingT, QFormDialog]):
                 "title": self._refresh_dialog_title,
                 "text": self._refresh_text,
                 "has_failing_check": self._noop,  # each button follows it (`is_blocked`)
-                # the web's only: here, the content sizes the dialog
+                "qt": self._refresh_qt,
+                # the other backends' only
+                "textual": self._noop,
                 "web": self._noop,
                 # OK's and Cancel's
                 "kind": self._noop,
@@ -202,6 +210,10 @@ class QtBlankDialogRenderer(QtWidgetRenderer[HoldingT, QFormDialog]):
     @staticmethod
     def _refresh_dialog_title(_view: HoldingT, rendered_object: QFormDialog, value: str) -> None:
         rendered_object.setWindowTitle(value)
+
+    @staticmethod
+    def _refresh_qt(_view: HoldingT, rendered_object: QFormDialog, value: QtDialog) -> None:
+        rendered_object.set_opening_size(value.size)
 
     @staticmethod
     def _refresh_text(_view: HoldingT, rendered_object: QFormDialog, value: str) -> None:

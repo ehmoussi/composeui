@@ -19,7 +19,7 @@ import attrs
 from typing_extensions import override
 
 from composeui.core import reactivity
-from composeui.core._views.backendlooks import WebDialog
+from composeui.core._views.backendlooks import QtDialog, TextualDialog, WebDialog
 from composeui.core._views.base import (
     OMIT,
     UI_TEXT,
@@ -326,8 +326,21 @@ class HoldingDialogView(DialogView):
     #: button has the focus then, which Enter or a space would press
     _opens_by_itself: ClassVar[bool] = False
 
-    #: how the web shows the dialog, e.g. wider for a table or a chart; the app's setup, not
-    #: study data
+    # how each backend shows the dialog, e.g. wider for a table or a chart: the app's setup, not
+    # study data
+    #: the size that the dialog opens at on Qt: ``qt=QtDialog(size=(900, 600))``
+    qt: QtDialog = attrs.field(
+        default=QtDialog(),
+        validator=attrs.validators.instance_of(QtDialog),
+        metadata={OMIT: True},
+    )
+    #: the width of the dialog in a terminal: ``textual=TextualDialog(width=140)``
+    textual: TextualDialog = attrs.field(
+        default=TextualDialog(),
+        validator=attrs.validators.instance_of(TextualDialog),
+        metadata={OMIT: True},
+    )
+    #: the width of the dialog on the web: ``web=WebDialog(width=PageWidth.WIDE)``
     web: WebDialog = attrs.field(
         default=WebDialog(),
         validator=attrs.validators.instance_of(WebDialog),

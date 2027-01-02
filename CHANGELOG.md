@@ -87,9 +87,11 @@ here.
   Open and the autosave don't freeze the window. Its `data_writer` copies the data, and returns what
   writes the copy. Its `data_reader` reads the file, and returns what replaces the data. See
   [Write and read your own data without freezing the window](https://ehmoussi.github.io/composeui/user-guide/saving-and-loading-state.html#write-and-read-your-own-data-without-freezing-the-window).
-- On the web, `web=WebDialog(width=PageWidth.WIDE)`, or `FULL`, on a form, content or blank dialog
-  gives its content more room, such as for a table of many columns or a chart. Before, every dialog
-  was at most 32rem wide. See
+- A form, content or blank dialog can give its content more room, such as for a table of many
+  columns or a chart: `qt=QtDialog(size=(900, 600))` is the size that it opens at on Qt,
+  `textual=TextualDialog(width=140)` its columns on Textual, and
+  `web=WebDialog(width=PageWidth.WIDE)`, or `FULL`, its width on the web. Before, it was at most
+  100 columns wide on Textual and 32rem on the web. See
   [Dialog width](https://ehmoussi.github.io/composeui/widgets/dialogs.html#dialog-width).
 - On Qt, an app sets the size that its window opens at:
   `qt = QtWindow(size=(1200, 800))` in its `MainView` subclass. The user can still make the window
@@ -224,8 +226,9 @@ here.
   `width` and `has_card`: write `web = WebPage(width=PageWidth.WIDE, has_card=False)` in the class.
   A subclass that sets `web` replaces the whole `web` of its base class: a subclass of
   `DashboardView` that sets only `has_card=False` is no longer wide. A view of the app can no longer
-  be named `qt` in a main view, nor `web` in a main view, a page or a dialog. A class that still
-  sets `width` or `has_card` raises a `TypeError` when the app builds it.
+  be named `qt` in a main view or a dialog, `textual` in a dialog, nor `web` in a main view, a page
+  or a dialog. A class that still sets `width` or `has_card` raises a `TypeError` when the app
+  builds it.
 - **Breaking:** A view class that gives its fields a default without `@define_view` raises a
   `TypeError` when the app builds the view. Before, its fields were ignored. Add
   `@cui.define_view` above the class.

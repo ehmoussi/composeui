@@ -77,6 +77,7 @@ from composeui.core.view import (
     ParsedInputView,
     PolygonShape,
     PolylineShape,
+    QtDialog,
     QtWindow,
     Series,
     SourceTableView,
@@ -84,6 +85,7 @@ from composeui.core.view import (
     TableView,
     TextEditorView,
     TextStyle,
+    TextualDialog,
     TreeFound,
     TreeView,
     TypedFormDialogView,
@@ -1912,6 +1914,17 @@ def test_a_window_refuses_to_open_below_its_least_size(size: tuple[int, int]) ->
         QtWindow(size=size)
 
 
+@pytest.mark.parametrize("size", [(0, 400), (900, -1)])
+def test_a_dialog_refuses_a_size_that_is_not_positive(size: tuple[int, int]) -> None:
+    with pytest.raises(ValueError, match="must be a positive width and height"):
+        QtDialog(size=size)
+
+
+def test_a_dialog_refuses_a_number_of_columns_that_is_not_positive() -> None:
+    with pytest.raises(ValueError, match="must be a positive number of columns"):
+        TextualDialog(width=0)
+
+
 @pytest.mark.parametrize(
     ("base", "name", "value", "replacement"),
     [
@@ -1972,12 +1985,24 @@ class _WebDialogOfLinks(FormDialogView):
     web: LabelView = child(LabelView)  # type: ignore[assignment]  # ty: ignore[invalid-attribute-override]
 
 
+@define_view
+class _QtDialogOfLinks(FormDialogView):
+    qt: LabelView = child(LabelView)  # type: ignore[assignment]  # ty: ignore[invalid-attribute-override]
+
+
+@define_view
+class _TextualDialogOfLinks(FormDialogView):
+    textual: LabelView = child(LabelView)  # type: ignore[assignment]  # ty: ignore[invalid-attribute-override]
+
+
 @pytest.mark.parametrize(
     ("view_type", "message"),
     [
         (_WebPageOfLinks, "_WebPageOfLinks.web must be a WebPage"),
         (_QtMainView, "_QtMainView.qt must be a QtWindow"),
         (_WebDialogOfLinks, "'web' must be .*WebDialog"),
+        (_QtDialogOfLinks, "'qt' must be .*QtDialog"),
+        (_TextualDialogOfLinks, "'textual' must be .*TextualDialog"),
     ],
 )
 def test_a_view_named_as_a_backend_s_setting_is_refused_as_the_app_builds_it(

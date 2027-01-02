@@ -4,7 +4,9 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Optional
 
-from qtpy.QtCore import Qt
+import pytest
+from attrs import Factory
+from qtpy.QtCore import QRect, Qt
 from qtpy.QtWidgets import (
     QApplication,
     QMessageBox,
@@ -13,8 +15,13 @@ from qtpy.QtWidgets import (
 
 from composeui.core.registry import RendererType
 from composeui.core.view import (
+    ContentDialogView,
     DialogKind,
+    LabelView,
+    MainView,
     ProgressDialogView,
+    QtDialog,
+    define_view,
 )
 from composeui.qtcore.widgets.qformdialog import QFormDialog
 from composeui.qtcore.widgets.qwindowrelease import release_when_hidden
@@ -22,7 +29,6 @@ from tests.containeddialogs import HolderMainView, Machine
 from tests.formdialog import PipeMainView as EditedPipeMainView
 
 if TYPE_CHECKING:
-    import pytest
     from pytestqt.qtbot import QtBot
 
 
@@ -154,3 +160,103 @@ def test_a_progress_dialog_opens_without_the_focus_on_cancel_which_the_last_open
             assert view.cancel.is_enabled  # not asked to stop
         _widget(view.cancel).setFocus()
         view.forget()
+
+
+@define_view
+class _SizedDialogMainView(MainView):
+    files: ContentDialogView[LabelView] = Factory(
+        lambda: ContentDialogView(
+            title="Files", content=LabelView(text="plate.med"), qt=QtDialog(size=(700, 420))
+        )
+    )
+
+
+def _open_files(qtbot: QtBot, view: _SizedDialogMainView) -> QFormDialog:
+    """Show the window of `view`, then its dialog."""
+    view.render(RendererType.QT)
+    window = _widget(view)
+    qtbot.addWidget(window)
+    window.show()
+    view.files.open()
+    dialog = _widget(view.files)
+    assert isinstance(dialog, QFormDialog)
+    return dialog
+
+
+def test_a_dialog_opens_at_its_size_then_at_the_one_that_the_user_gave_it(qtbot: QtBot) -> None:
+    view = _SizedDialogMainView()
+    dialog = _open_files(qtbot, view)
+    assert (dialog.width(), dialog.height()) == (700, 420)
+
+    dialog.resize(500, 300)  # the user drags its border
+    view.files.accept()
+    view.files.open()
+
+    assert (dialog.width(), dialog.height()) == (500, 300)
+
+
+@pytest.mark.parametrize("is_open", [False, True])
+def test_a_dialog_larger_than_the_screen_stays_within_it(qtbot: QtBot, *, is_open: bool) -> None:
+    view = _SizedDialogMainView()
+    larger = QtDialog(size=(20_000, 20_000))
+    if not is_open:
+        view.files.qt = larger
+    dialog = _open_files(qtbot, view)
+    if is_open:
+        view.files.qt = larger
+
+    room = dialog.screen().availableGeometry()
+    assert dialog.width() == room.width()
+    assert 420 < dialog.height() < room.height()  # its title bar shows too
+
+
+class _SmallScreen:
+    """The screen of a window that isn't on the primary one: offscreen, Qt has only one."""
+
+    def availableGeometry(self) -> QRect:  # noqa: N802 (Qt's name)
+        return QRect(0, 0, 500, 400)
+
+
+def test_a_dialog_opens_within_the_screen_of_its_window_not_the_primary_one(
+    qtbot: QtBot, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    view = _SizedDialogMainView()
+    view.render(RendererType.QT)
+    window = _widget(view)
+    qtbot.addWidget(window)
+    window.show()
+    monkeypatch.setattr(window, "screen", _SmallScreen)
+
+    view.files.open()
+
+    dialog = _widget(view.files)
+    assert dialog.width() == 500
+    assert dialog.height() < 400
+
+
+def test_a_dialog_takes_the_size_that_the_app_gives_it_open_or_closed(qtbot: QtBot) -> None:
+    view = _SizedDialogMainView()
+    dialog = _open_files(qtbot, view)
+
+    view.files.qt = QtDialog(size=(600, 350))
+    assert (dialog.width(), dialog.height()) == (600, 350)
+
+    dialog.resize(500, 300)  # the user's, after the app's
+    view.files.accept()
+    view.files.open()
+    assert (dialog.width(), dialog.height()) == (500, 300)
+
+    view.files.accept()
+    view.files.qt = QtDialog(size=(650, 380))
+    view.files.open()
+    assert (dialog.width(), dialog.height()) == (650, 380)
+
+    view.files.qt = QtDialog()  # its content's again
+    assert dialog.width() < 600
+    assert dialog.height() < 350
+    # and that of a longer content at the next opening, as for a dialog never given a size
+    view.files.accept()
+    width = dialog.width()
+    view.files.content.text = "a longer name of a file " * 20
+    view.files.open()
+    assert dialog.width() > width

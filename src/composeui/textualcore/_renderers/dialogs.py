@@ -9,7 +9,13 @@ from textual.content import Content
 from typing_extensions import override
 
 from composeui.core.renderer import Renderer
-from composeui.core.view import BlankDialogView, DialogKind, DialogView, OkCancelDialogView
+from composeui.core.view import (
+    BlankDialogView,
+    DialogKind,
+    DialogView,
+    OkCancelDialogView,
+    TextualDialog,
+)
 from composeui.textualcore._renderers.forms import _widget_of
 from composeui.textualcore.textualrenderer import _call_on_app_thread, _refresh_tree
 from composeui.textualcore.widgets.composedialog import ComposeDialog
@@ -162,7 +168,9 @@ class TextualBlankDialogRenderer(TextualDialogRenderer):
         self._refresh_dispatcher.update(
             {
                 "has_failing_check": self._noop,  # each button follows it (`is_blocked`)
-                # the web's only: here, the terminal sizes the dialog
+                "textual": self._refresh_textual,
+                # the other backends' only
+                "qt": self._noop,
                 "web": self._noop,
                 # OK's and Cancel's
                 "kind": self._noop,
@@ -244,6 +252,12 @@ class TextualBlankDialogRenderer(TextualDialogRenderer):
         assert self.form_screen is not None
         self.form_screen.title_label.update(value)
         self.form_screen.title_label.display = value != ""
+
+    def _refresh_textual(
+        self, _view: DialogView, _rendered_object: DialogView, value: TextualDialog
+    ) -> None:
+        assert self.form_screen is not None
+        self.form_screen.set_width(value.width)
 
     @override
     def _refresh_text(self, _view: DialogView, _rendered_object: DialogView, value: str) -> None:

@@ -9,7 +9,7 @@ from collections import deque
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from qtpy.QtCore import QSize, Qt, QThread, QTimer
+from qtpy.QtCore import Qt, QThread, QTimer
 from qtpy.QtGui import QIcon, QKeySequence, QShortcut
 from qtpy.QtWidgets import (
     QDockWidget,
@@ -20,7 +20,6 @@ from qtpy.QtWidgets import (
     QMenuBar,
     QStackedWidget,
     QStatusBar,
-    QStyle,
     QToolBar,
     QVBoxLayout,
     QWidget,
@@ -78,6 +77,7 @@ from composeui.qtcore.widgets.qpagearea import QPageArea
 from composeui.qtcore.widgets.qpageentry import QPageList, QPageToolBar
 from composeui.qtcore.widgets.qpagetrail import QPageCrumb, QPageTrail
 from composeui.qtcore.widgets.qplaintext import plain_title, plain_tool_tip
+from composeui.qtcore.widgets.qscreenroom import size_on_screen
 from composeui.qtcore.widgets.qsidebar import QSidebar
 
 if TYPE_CHECKING:
@@ -456,14 +456,6 @@ def _may_close(check: weakref.WeakMethod[Callable[[], bool]]) -> bool:
     return method is None or method()
 
 
-def _size_on_screen(window: QMainWindow, size: tuple[int, int]) -> QSize:
-    """Get `size`, or the room of the window's screen below the title bar, if smaller."""
-    style = window.style()
-    room = window.screen().availableGeometry().size()
-    title_bar = style.pixelMetric(QStyle.PixelMetric.PM_TitleBarHeight, None, window)
-    return QSize(*size).boundedTo(QSize(room.width(), room.height() - title_bar))
-
-
 def _follow_others(jobs_reference: weakref.ref[Jobs]) -> None:
     """Emit what other sessions changed, on a tick of the main renderer's timer.
 
@@ -517,7 +509,9 @@ class QtMainRenderer(
             self._rendered_object.setMinimumSize(*self._view.qt.minimum_size)
             if self._window is None and self._view.qt.size is not None:
                 self._rendered_object.resize(
-                    _size_on_screen(self._rendered_object, self._view.qt.size)
+                    size_on_screen(
+                        self._rendered_object, self._view.qt.size, self._rendered_object.screen()
+                    )
                 )
             if self._view.app_icon is not None:
                 self._rendered_object.setWindowIcon(QIcon(str(self._view.app_icon)))

@@ -24,6 +24,7 @@ from composeui.core.view import (
     FormDialogView,
     MainView,
     ProgressDialogView,
+    TextualDialog,
     define_view,
 )
 from composeui.textualcore._renderers.navigation import TextualMainRenderer
@@ -327,3 +328,29 @@ async def test_a_progress_dialog_opens_without_the_focus_on_cancel_which_the_las
             await _wait_until(pilot, lambda: app.focused is _widget(view.progress.cancel))
             view.progress.forget()
             await _wait_until(pilot, lambda: not isinstance(app.screen, ComposeFormDialog))
+
+
+@pytest.mark.asyncio
+async def test_a_dialog_takes_the_columns_that_the_app_gives_it_within_the_terminal() -> None:
+    view = SettingsMainView()
+    view.settings.textual = TextualDialog(width=140)
+    app = _app_of(view)
+
+    def width() -> int:
+        screen = app.screen
+        return screen.box.region.width if isinstance(screen, ComposeFormDialog) else 0
+
+    async with app.run_test(size=(200, 30)) as pilot:
+        await pilot.pause()
+        view.settings.open()
+        await _wait_until(pilot, lambda: width() == 140)
+
+        await pilot.resize_terminal(90, 30)
+        await _wait_until(pilot, lambda: width() == 90)
+
+        await pilot.resize_terminal(200, 30)
+        view.settings.textual = TextualDialog(width=150)  # changed while it is open
+        await _wait_until(pilot, lambda: width() == 150)
+
+        view.settings.textual = TextualDialog()  # 70% of the terminal, and at most 100
+        await _wait_until(pilot, lambda: width() == 100)
