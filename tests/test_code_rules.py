@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import ast
+import hashlib
 import importlib
 import re
 from pathlib import Path
@@ -401,6 +402,32 @@ def _makefile_targets() -> set[str]:
         for line in re.findall(r"^\.PHONY: (.+)$", text, re.MULTILINE)
         for target in line.split()
     }
+
+
+def test_scenes_js_alone_calls_three_js_by_the_names_that_its_bundle_has() -> None:
+    """`THREE` is any to `make js-check`: a name missing from the bundle fails in the browser."""
+    static = SOURCE / "composeui" / "webcore" / "static"
+    bundle = (ROOT / "js" / "three.js").read_text(encoding="utf-8")
+    (names,) = re.findall(r"export \{([^}]*)\}", bundle)
+    exported = {name.strip() for name in names.split(",")}
+    used = {
+        path.name: set(re.findall(r"\bTHREE\.(\w+)", path.read_text(encoding="utf-8")))
+        for path in static.glob("*.js")
+        if not path.name.endswith(".min.js")
+    }
+    assert used.pop("scenes.js") == exported, "js/three.js names what scenes.js uses, no more"
+    assert [name for name, calls in used.items() if calls] == [], "only scenes.js calls three.js"
+
+
+def test_the_bundle_of_three_js_is_the_one_that_both_build_files_check() -> None:
+    bundle = SOURCE / "composeui" / "webcore" / "static" / "three.min.js"
+    # git can write its lines' ends as Windows does
+    digest = hashlib.sha256(bundle.read_bytes().replace(b"\r\n", b"\n")).hexdigest()
+    for name, line in (
+        ("Makefile", f"THREE_BUNDLE_SHA256 := {digest}"),
+        ("make.ps1", f"$ThreeBundleSha256 = '{digest}'"),
+    ):
+        assert line in (ROOT / name).read_text(encoding="utf-8"), name
 
 
 def test_make_ps1_has_the_makefile_s_targets_and_translated_apps() -> None:

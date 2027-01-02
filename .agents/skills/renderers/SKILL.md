@@ -112,8 +112,8 @@ Load the `web-security` skill too when a browser reaches what you change.
   page doesn't let act (disabled or hidden). A request that only reads uses `_widget`. No other code
   looks up `renderers` by id (`tests/test_code_rules.py`).
 - **Never call `json.loads`:** use `read_json` (`core/_json.py`).
-- **Put a script's feature in the file of its domain** in `webcore/static/`: `page.js`,
-  `tables.js`, `charts.js`, `maps.js`, `meshes.js` or `widgets.js`. They are classic scripts with
+- **Put a script's feature in the file of its domain** in `webcore/static/`: `page.js`, `tables.js`,
+  `charts.js`, `maps.js`, `scenes.js`, `meshes.js` or `widgets.js`. They are classic scripts with
   JSDoc types, each one closure that shares only `window.ComposeUI`.
 - **`make js-check` must pass.** Type what you add with a JSDoc cast, not with a runtime check that
   changes what the code does.

@@ -569,7 +569,7 @@ ComposeUI has no offline street map.
   point under the pointer there too, to show its text. A polygon layer between the tiles and the
   points draws the areas. The page's script finds the point clicked. A map wider than the world
   shows the world again on each side, with its points and its areas. The legends of the values are
-  HTML under the map. The browser needs WebGL2. New points or areas replace the old ones in the
+  HTML under the map. The browser needs WebGL 2. New points or areas replace the old ones in the
   map shown, which keeps its tiles: it fits them, or keeps the viewport of the user. They also let
   the user finish a move of the map. The server sends the places of the points, their colors,
   radii and texts, and the outlines of the areas, each only when they change. So a new

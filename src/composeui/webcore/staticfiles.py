@@ -1,6 +1,6 @@
 """The page's scripts and stylesheet, compressed once and kept by the browser.
 
-`GZipMiddleware` would compress a file again at each download: 150 ms for vtk.js. So each file
+`GZipMiddleware` would compress a file again at each download: 50 ms for deck.gl. So each file
 is compressed once, in a thread, at its first request, and its bytes stay in memory.
 
 The page names each file by its content (`?v=` in `page.py`). An address that names the
@@ -75,7 +75,7 @@ class CompressedStaticFiles(StaticFiles):
         """Read and compress a file, and keep it.
 
         Requests that come while a first one compresses compress too, each in its own thread:
-        no lock to wait on, for at most 0.2 s of a thread's work each (vtk.js), only while the
+        no lock to wait on, for at most 0.1 s of a thread's work each (deck.gl), only while the
         server starts. The first file kept is the one that every later request gets.
         """
         content = (self._directory / name).read_bytes()

@@ -39,7 +39,7 @@ make specs         # the TLA+ specs of specs/, and the code's runs against them,
 make check         # lint + mypy + translations + js-check
 make all           # clean + check + test
 make css           # rebuild webcore/static/app.css after changing css/ or classes in webcore
-make web-deps      # download htmx, uPlot, Cally, deck.gl and vtk.js at pinned versions (commit them)
+make web-deps      # download htmx, uPlot, Cally, deck.gl and three.js at pinned versions (commit them)
 make docs          # build the documentation site into docs/_build/html
 make screenshots   # the screenshots of the examples guide, on every backend
 make widget-screenshots  # the screenshots of the widget catalog, on each supported backend
@@ -304,21 +304,25 @@ counts the elements that Chromium restyles when the user checks a box, types, so
 filters a chart. The rows of its page hold fields. It fails when the count grows with the page for
 the same action, also when a script of the page is the cause.
 
-The page's scripts are committed in `webcore/static/`: htmx and its `hx-sse` extension, uPlot,
-Cally, deck.gl, and vtk.js. uPlot's stylesheet, `css/uPlot.min.css`, is committed too. The package
-then needs no download, and the page works offline. `make web-deps` downloads these files from npm
-at the versions in the `Makefile`, and checks their SHA-256. It adds Cally's license to `cally.js`
-as a comment. It removes the block at the start of vtk.js's file that adds a `<style>` element,
-which the page's policy refuses (see [The mesh view](web-mesh-view.md)), and checks the SHA-256 of
-the result too. It keeps the licenses of deck.gl, vtk.js and uPlot beside their scripts, in
-`deckgl.LICENSE`, `vtk.LICENSE` and `uPlot.LICENSE`, and daisyUI's beside `app.css`, in
-`daisyui.LICENSE`. ComposeUI's font, Hanken Grotesk (SIL Open Font License), is committed too, cut
-to its Latin letters: for the web, one variable file of every weight,
-`webcore/static/hanken-grotesk.woff2`, with its license in `hanken-grotesk.LICENSE`; for Qt, a file
-per weight in `composeui/fonts/`, as Qt takes a single weight of a variable file. They come from
-Google Fonts' variable file, `ofl/hankengrotesk/HankenGrotesk[wght].ttf` of the `google/fonts`
-repository (SHA-256 `813b3f8fa0965405669a89b38e51bbefd95eef6b8e20d1cb2d8c10cce062662f`), cut with
-fontTools:
+The page's scripts are committed in `webcore/static/`: htmx and its `hx-sse`
+extension, uPlot, Cally, deck.gl, and three.js.
+uPlot's stylesheet, `css/uPlot.min.css`, is committed too. The package then needs no download, and
+the page works offline. `make web-deps` downloads these files from npm at the versions in the
+`Makefile`, and checks their SHA-256. It adds Cally's license to `cally.js` as a comment. npm has
+three.js as modules only: `make web-deps` makes one script of the parts that `js/three.js` names,
+with esbuild, and checks the SHA-256 of the result too. esbuild is a binary without Node, downloaded
+into `js/vendor/`, which is not committed. When `scenes.js` needs another name of three.js, add it
+to `js/three.js`. `make web-deps` then fails and prints the new SHA-256: put it in
+`THREE_BUNDLE_SHA256` and `$ThreeBundleSha256`, and run it again. It keeps the licenses of deck.gl,
+three.js and uPlot beside their scripts, in `deckgl.LICENSE`, `three.LICENSE` and `uPlot.LICENSE`,
+and daisyUI's beside `app.css`, in `daisyui.LICENSE`.
+
+ComposeUI's font, Hanken Grotesk (SIL Open Font License), is committed too, cut to its Latin
+letters: for the web, one variable file of every weight, `webcore/static/hanken-grotesk.woff2`,
+with its license in `hanken-grotesk.LICENSE`; for Qt, a file per weight in `composeui/fonts/`, as
+Qt takes a single weight of a variable file. They come from Google Fonts' variable file,
+`ofl/hankengrotesk/HankenGrotesk[wght].ttf` of the `google/fonts` repository (SHA-256
+`813b3f8fa0965405669a89b38e51bbefd95eef6b8e20d1cb2d8c10cce062662f`), cut with fontTools:
 
 ```bash
 LATIN=U+0000-00FF,U+0100-017F,U+0192,U+0218-021B,U+02BB-02BC,U+02C6,U+02DA,U+02DC
@@ -344,8 +348,9 @@ files, and delete `js/vendor/`.
 `make web-deps` also downloads the declarations of htmx and uPlot into `js/`, for
 `make js-check`. They don't go in the package. To update one of them:
 
-1. Change its version and its SHA-256 in the `Makefile` and in `make.ps1`. For vtk.js, also
-   change the SHA-256 of the stripped file (`VTKJS_STRIPPED_SHA256`, `$VtkjsStrippedSha256`).
+1. Change its version and its SHA-256 in the `Makefile` and in `make.ps1`. For three.js
+   or esbuild, also change the SHA-256 of the script that esbuild makes (`THREE_BUNDLE_SHA256`,
+   `$ThreeBundleSha256`).
 2. Change its version in the comments of `webcore/page.py`.
 3. Run `make web-deps css`, then the tests, and commit the files.
 
@@ -452,7 +457,7 @@ files, and delete `js/vendor/`.
 - The page's scripts in `webcore/static/` are classic scripts with JSDoc types, each one
   closure that shares only `window.ComposeUI`. Put a feature's
   code in the script of its domain (`page.js`, `tables.js`, `charts.js`, `maps.js`,
-  `meshes.js`, `widgets.js`).
+  `scenes.js`, `meshes.js`, `widgets.js`).
   `make js-check` must pass: type what you add, with a JSDoc cast rather than a runtime check
   that changes what the code does.
 - Put imports that only typing needs under `if TYPE_CHECKING:`.

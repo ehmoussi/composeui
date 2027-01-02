@@ -105,9 +105,20 @@ $HtmxVersion = '4.0.2'
 $UplotVersion = '1.6.32'
 $CallyVersion = '0.9.2'
 $DeckglVersion = '9.2.6'
-$VtkjsVersion = '38.0.9'
-# vtk.js's file without its style block (see Invoke-WebDeps)
-$VtkjsStrippedSha256 = 'e264a02c45fbca3111214212fa1a0694d59b55bf0e937a5f7a2512f2e070a6ae'
+$ThreeVersion = '0.188.0'
+# the file that esbuild makes of three.js's modules (see Invoke-WebDeps)
+$ThreeBundleSha256 = '818b6dd6c123b0660778358b0904e144a4706b9d759d2023761f5cd75feebf78'
+# esbuild, a binary without Node, downloaded into js/vendor/, as TypeScript's compiler is
+$EsbuildVersion = '0.28.2'
+# the SHA-256 of each archive of npm's @esbuild/<platform>: change them with the version
+$EsbuildSha256 = @{
+    'linux-x64'    = '9573bb2233aab0f9ea7647d5cca9726113cc1768de61d66b17267f4db84488f6'
+    'linux-arm64'  = 'a96dbfa41d3ef5dbd1ef22b1c10d5187be9267e86093a870f06402a7ec931596'
+    'darwin-x64'   = 'abb6a7a895aaf2cc0df36fecc3bf0042479ffec51a643a056d54e9109f27db55'
+    'darwin-arm64' = '1980cde09749094452b20d36ff267585ccb3f72749c7bc97291cd9996ccf5a2a'
+    'win32-x64'    = '7286c3611b6f1f4c4d9ec90adcbc478407ff0d28ead96567f361d53e67613e19'
+    'win32-arm64'  = 'b3cffeaa165134f7da679c8619266953afd5f41641a254615a57e757f67c7336'
+}
 $WebDeps = @(
     # the declarations of htmx and uPlot, for js-check, not in the package
     @{
@@ -131,14 +142,19 @@ $WebDeps = @(
         Sha256 = 'e499a2c2ba3b9faabe91fdfddf43e329439263264b7148e5548d0ec605cce9f2'
     }
     @{
-        Url    = "https://unpkg.com/vtk.js@$VtkjsVersion/vtk.js"
-        Path   = "$Static/vtk.dist.js"
-        Sha256 = '090c125d6f6a1a340b42139f32634049ad52fc446fc461e4b58a55480b68c5aa'
+        Url    = "https://unpkg.com/three@$ThreeVersion/build/three.module.js"
+        Path   = "$JsVendor/three/three.module.js"
+        Sha256 = '39285d39d35cc2200d6f702a4ecdd72289ee905fdc47efee823b3b254221e25d'
     }
     @{
-        Url    = "https://unpkg.com/vtk.js@$VtkjsVersion/LICENSE"
-        Path   = "$Static/vtk.LICENSE"
-        Sha256 = '975132688e5330fc9bef98cf3260af11d74f7ef2ffe8309b5d10bd73e212a5fc'
+        Url    = "https://unpkg.com/three@$ThreeVersion/build/three.core.js"
+        Path   = "$JsVendor/three/three.core.js"
+        Sha256 = 'd1b39908842386771ba74ea324af1e0e9778f9c3667a95fb2e4bef07038519a7'
+    }
+    @{
+        Url    = "https://unpkg.com/three@$ThreeVersion/LICENSE"
+        Path   = "$Static/three.LICENSE"
+        Sha256 = '8b378ebe60e2fe500158cb0ac71cb5e8b7d92953c2abcc63a0eb90499653b5bc'
     }
     @{
         Url    = "https://unpkg.com/htmx.org@$HtmxVersion/dist/htmx.min.js"
@@ -455,10 +471,9 @@ function Invoke-Specs {
 }
 
 # Cally's file has no license comment: it gets Cally's LICENSE as one; uPlot's has only its
-# address, and its LICENSE goes beside it. vtk.js's file starts with a block (lines 1 to 5)
-# that adds a <style> element, the CSS of vtk.js's own widgets, which the page doesn't use and
-# whose policy refuses it (`style-src 'self'`, headers.py): removed, and the result checked
-# too, so a change of that block upstream fails here.
+# address, and its LICENSE goes beside it. npm has three.js as modules only: esbuild makes one
+# script of the parts that js/three.js names, the same on each platform. Its SHA-256 is checked:
+# change it with js/three.js, js/tsconfig.json, which esbuild reads, or a version.
 function Invoke-WebDeps {
     foreach ($dependency in $WebDeps) {
         Save-Verified $dependency.Url $dependency.Path $dependency.Sha256
@@ -473,20 +488,27 @@ function Invoke-WebDeps {
     [IO.File]::WriteAllText("$PSScriptRoot/$Static/cally.js", ($lines -join "`n") + "`n" + $body,
         (New-Object System.Text.UTF8Encoding $false))
     Remove-Item "$Static/cally.dist.js", "$Static/cally.LICENSE" -Force
-    $bytes = [IO.File]::ReadAllBytes("$PSScriptRoot/$Static/vtk.dist.js")
-    $start = 0
-    for ($line = 0; $line -lt 5; $line++) {
-        $start = [Array]::IndexOf($bytes, [byte] 10, $start) + 1
+    $platform = $TscPlatform
+    if (-not $platform) { $platform = Get-Platform -MacOS 'darwin' -Windows 'win32' }
+    if (-not $EsbuildSha256.ContainsKey($platform)) {
+        throw ("No esbuild binary for '$platform': pass one of " +
+            "$($EsbuildSha256.Keys -join ' ') as -TscPlatform")
     }
-    $stripped = "$PSScriptRoot/$Static/vtk.min.js.tmp"
-    $file = [IO.File]::Create($stripped)
-    try { $file.Write($bytes, $start, $bytes.Length - $start) } finally { $file.Close() }
-    Remove-Item "$Static/vtk.dist.js" -Force
-    if (-not (Test-Sha256 $stripped $VtkjsStrippedSha256)) {
-        Remove-Item $stripped -Force
-        throw "The SHA-256 of vtk.js without its style block is not ${VtkjsStrippedSha256}"
+    $directory = "$JsVendor/esbuild-$EsbuildVersion-$platform"
+    Save-Verified "https://registry.npmjs.org/@esbuild/$platform/-/$platform-$EsbuildVersion.tgz" `
+        "$directory.tgz" $EsbuildSha256[$platform]
+    New-Item -ItemType Directory -Force $directory | Out-Null
+    Invoke-Native tar @('-xzf', "$directory.tgz", '-C', $directory, '--strip-components=1')
+    $esbuild = if ($platform -like 'win32-*') { 'esbuild.exe' } else { 'bin/esbuild' }
+    $bundle = "$JsVendor/three.min.js"
+    Invoke-Native (Resolve-Path "$directory/$esbuild").Path @('js/three.js', '--bundle',
+        '--minify', '--format=iife', '--global-name=THREE', '--target=es2022',
+        '--legal-comments=inline', '--log-level=warning', "--outfile=$bundle")
+    if (-not (Test-Sha256 $bundle $ThreeBundleSha256)) {
+        $actual = (Get-FileHash -Algorithm SHA256 $bundle).Hash.ToLower()
+        throw "The SHA-256 of $bundle is $actual, not $ThreeBundleSha256"
     }
-    Move-Item -Force $stripped "$Static/vtk.min.js"
+    Move-Item -Force $bundle "$Static/three.min.js"
 }
 
 # git's hooks of .githooks/ in this clone: a commit's message and branch follow AGENTS.md

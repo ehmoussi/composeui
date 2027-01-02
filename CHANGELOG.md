@@ -307,6 +307,10 @@ here.
   address. If several apps share one address, serve it over HTTP/2, or their pages can wait for each
   other (see
   [Deploy behind nginx](https://ehmoussi.github.io/composeui/deploying/deploying-behind-a-proxy.html#deploy-behind-nginx)).
+- On the web, three.js draws a `MeshView` in place of vtk.js. The browser downloads 0.14 MB for it,
+  once, instead of 0.67 MB. Without a graphics card, a mesh of 414,000 triangles with its edges is
+  drawn in 0.19 s instead of 0.23 s. The mouse moves the mesh as before. The edges can differ by a
+  part of a pixel, and the browser needs WebGL 2.
 - On the web, the page uses htmx 4, which shows a large change sooner. In a table of 10,000 rows, a
   click on a row shows after about 0.5 s, not 1 s. An app that only uses ComposeUI changes
   nothing.

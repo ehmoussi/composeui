@@ -992,7 +992,7 @@ class OutdatedMeshError(Exception):
 
 
 class WebMeshRenderer(WebRenderer[MeshViewLike]):
-    """A mesh that the page's script draws with vtk.js, from surfaces of the session's route.
+    """A mesh that the page's script draws with three.js, from surfaces of the session's route.
 
     The fragment holds what the script needs but the geometry, as JSON: the geometry's
     version, the parts' colors in both themes, the camera. The script fetches the geometry
