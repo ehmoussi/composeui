@@ -45,7 +45,7 @@ fetches the surfaces and the values, and gives them to the scene. Neither is pub
   the one that the view shows answers 204, which the browser doesn't keep (`no-store`): see
   "Values that don't come".
 - **Binary, not JSON.** The body is a JSON header's length and the header, then the points as
-  little-endian float32, then each part's triangles, edges and
+  little-endian float32 from the header's `middle`, then each part's triangles, edges and
   segments as uint32, each on 4 bytes, written as the next point says. The
   renderer makes one geometry at a time, so a request that arrives while the geometry is made
   waits for it, such as the field's request that the page sends at the same time.
@@ -278,11 +278,12 @@ fetches the surfaces and the values, and gives them to the scene. Neither is pub
 - **The nearest and the farthest depths, before each frame.** The graphics card shares its precision
   between these two depths. The script finds them from the box of the points shown, each time that
   it draws: with a wide range, back faces would draw over front faces.
-- **Points far from the origin.** The graphics card computes in 32 bits, and would distort a mesh
-  at 10,000,000 units from the origin. So the shaders count each point from the middle of the
-  geometry's box, and the script finds in 64 bits where this middle stands from the camera. The
-  points that the server sends are in 32 bits too: at 10,000,000 units, it rounds each one to a
-  whole unit. Move a mesh in geographic coordinates near the origin to keep its details.
+- **Points far from the origin.** The page and the graphics card count in 32 bits. In geographic
+  coordinates, such as 6,860,000 m, they would round each point to half a meter. So the server takes
+  the middle of the points from each one, in 64 bits, when it is more than 16 times farther from the
+  origin than the mesh is large (`_middle`). The header gives this middle. The scene counts from it,
+  and the script takes it from each camera that the JSON gives, and adds it to each one that it
+  posts. A click names a point by its number, not its place.
 - **What the graphics card keeps.** three.js frees a shape's data only with its whole geometry, and
   only once it has drawn it. So a shape gets another geometry just before a draw, when its values or
   its points' layout changed. The last one goes, but for the arrays that other shapes still use.

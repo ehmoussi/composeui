@@ -421,6 +421,7 @@ declare global {
   type MeshCounts = [number, number, number, number];
   interface MeshGeometryHeader {
     points: number;
+    middle: SceneVector;
     parts: MeshCounts[];
   }
   /* a 3D scene (`scenes.js`). No name here is three.js's: a script that fills a scene doesn't
@@ -507,8 +508,8 @@ declare global {
     points: ScenePoints;
     isLines: boolean;
     look: string; // its color and its opacity
-    /* just before a draw: `place` says where a point stands from the camera */
-    prepare(offset: number, place: (point: SceneVector) => SceneVector): void;
+    /* just before a draw */
+    prepare(offset: number): void;
   }
   /* what the pointers held do */
   interface SceneDrag {
@@ -570,6 +571,8 @@ declare global {
   /* the surfaces, as read from their route's body */
   interface MeshGeometry {
     counts: MeshCounts[];
+    /* where the points are counted from: the origin, but for a mesh far from it */
+    middle: SceneVector;
     /* the points, as x, y, z */
     base: Float32Array;
     parts: {triangles: Uint32Array; edges: Uint32Array; segments: Uint32Array}[];
@@ -600,6 +603,8 @@ declare global {
     id: string;
     element: HTMLElement;
     scene: Scene3D;
+    /* where the scene's origin is in the mesh's coordinates: its geometry's `middle` */
+    middle: SceneVector;
     spec: MeshSpec;
     /* the JSON that the image shows: an earlier one while what `spec` names is on its way */
     drawn: MeshSpec;

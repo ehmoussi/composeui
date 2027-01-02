@@ -192,11 +192,14 @@
       return {triangles: triangles, edges: take(counts[1], 2), segments: take(counts[2], 2)};
     });
     if (offset !== buffer.byteLength) throw new Error("Mesh geometry of another length");
-    return {counts: header.parts, base: base, parts: parts};
+    return {counts: header.parts, middle: header.middle, base: base, parts: parts};
   }
   /** @param {MeshEntry} entry @param {MeshGeometry} geometry */
   function showGeometry(entry, geometry) {
     removeParts(entry);
+    var camera = cameraShown(entry);
+    entry.middle = geometry.middle;
+    placeCamera(entry, camera); // where it was in the mesh's coordinates
     entry.counts = geometry.counts;
     entry.base = geometry.base;
     var points = entry.points = scenes.newPoints(geometry.base);
@@ -551,13 +554,27 @@
       view_up: fit.view_up
     };
   }
+  /* the scene counts from the geometry's middle, and the JSON and the posts from the mesh's own
+     origin: each camera goes from one to the other here */
   /** @param {MeshEntry} entry @param {MeshCameraSpec} camera */
-  function setCamera(entry, camera) {
+  function placeCamera(entry, camera) {
     entry.scene.setCamera({
-      position: /** @type {SceneVector} */ (camera.position),
-      focalPoint: /** @type {SceneVector} */ (camera.focal_point),
+      position: along(/** @type {SceneVector} */ (camera.position), -1, entry.middle),
+      focalPoint: along(/** @type {SceneVector} */ (camera.focal_point), -1, entry.middle),
       viewUp: /** @type {SceneVector} */ (camera.view_up)
     }, entry.drawn.view_angle);
+  }
+  /** @param {MeshEntry} entry @returns {MeshCameraSpec} */
+  function cameraShown(entry) {
+    var shown = entry.scene.camera();
+    return {
+      position: along(shown.position, 1, entry.middle),
+      focal_point: along(shown.focalPoint, 1, entry.middle), view_up: shown.viewUp
+    };
+  }
+  /** @param {MeshEntry} entry @param {MeshCameraSpec} camera */
+  function setCamera(entry, camera) {
+    placeCamera(entry, camera);
     entry.camera = cameraValues(camera);
   }
   /* the camera of the JSON drawn, shown with its image. A fit equal to the camera shown, such as
@@ -574,11 +591,7 @@
   /* the user moved the camera: posted once they stop */
   /** @param {MeshEntry} entry */
   function cameraMoved(entry) {
-    var shown = entry.scene.camera();
-    /** @type {MeshCameraSpec} */
-    var camera = {
-      position: shown.position, focal_point: shown.focalPoint, view_up: shown.viewUp
-    };
+    var camera = cameraShown(entry);
     entry.camera = cameraValues(camera);
     entry.isFitted = entry.isCameraDue = false; // theirs, also over the next image's
     var move = ++entry.moves;
@@ -798,7 +811,8 @@
     var entry = {
       id: id, element: element, scene: scene, spec: spec, drawn: spec, text: "", parts: [],
       version: null, camera: null, timer: undefined, moves: spec.move, isMoving: false,
-      isFitted: false, isCameraDue: false, counts: null, field: null, colored: null, table: null,
+      isFitted: false, isCameraDue: false, middle: [0, 0, 0], counts: null, field: null,
+      colored: null, table: null,
       base: null, points: null, moved: null, deformation: null, undeformed: null,
       loads: {
         geometry: newLoad("mesh", readGeometry), field: newLoad("mesh-field", readFloats),

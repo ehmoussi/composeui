@@ -366,6 +366,8 @@ here.
   Before, the screen kept the user's zoom, place or camera, and the signal reported a change that
   the `converter` had undone. So an app can keep the start of an axis in sight. On Textual, the
   `scheme` of a `ThemeMenu` does the same.
+- On the web, a `MeshView` keeps the details of a mesh far from the origin, such as in geographic
+  coordinates. At 6,860,000 m, it rounded each point to half a meter.
 - On the web, a mesh shows the `camera` that a `camera_changed` callback sets. Before, the page kept
   the user's.
 - On Qt, a console opened after `show_line`, such as one in a tab not opened yet, shows the line.

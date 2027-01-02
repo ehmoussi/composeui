@@ -2517,16 +2517,33 @@ def _fitted_box(
     return min(xs), min(ys), max(xs), max(ys)
 
 
-def test_a_mesh_far_from_the_origin_is_drawn_as_at_the_origin(browser: Browser) -> None:
-    """Such as a building in geographic coordinates: the graphics card counts in 32 bits."""
+def test_a_mesh_far_from_the_origin_is_drawn_turned_and_clicked_as_at_the_origin(
+    browser: Browser,
+) -> None:
+    """Such as a part of a bridge in geographic coordinates: 32 bits round them to a meter."""
     image = pytest.importorskip("PIL.Image")
     image_chops = pytest.importorskip("PIL.ImageChops")
+    offsets = (0, 10_000_000)
     pictures: list[Image] = []
-    for offset in (0, 10_000_000):
+    cameras: list[MeshCamera] = []
+    clicked: list[int] = []
+    for offset in offsets:
 
         def build(offset: int = offset) -> _BoxMainView:
             main_view = _BoxMainView()
-            main_view.box.mesh = Mesh(_BOX.points + offset, _BOX.cells)
+            box = main_view.box
+
+            def turn() -> None:
+                assert isinstance(box.camera, MeshCamera)
+                cameras.append(box.camera)
+
+            def closer() -> None:  # another mesh, near the last one: the camera stays
+                box.mesh = Mesh(_BOX.points * 0.3 + offset + 0.1, _BOX.cells)
+
+            box.mesh = Mesh(_BOX.points * 0.3 + offset, _BOX.cells)
+            box.camera_changed.connect(turn)
+            box.clicked.connect(lambda pick: clicked.append(pick.point))
+            main_view.top.clicked.connect(closer)
             return main_view
 
         app = WebApplication(build_main_view=build).create_starlette_app()
@@ -2534,11 +2551,37 @@ def test_a_mesh_far_from_the_origin_is_drawn_as_at_the_origin(browser: Browser) 
             page = context.new_page()
             page.goto("/")
             region = page.get_by_role("region", name="Box")
+            canvas = region.locator("canvas")
             expect(region).to_have_attribute("aria-busy", "false")
-            shot = region.locator("canvas").screenshot()
-            pictures.append(image.open(io.BytesIO(shot)).convert("L"))
-    differences = image_chops.difference(*pictures).getdata()
-    assert sum(difference > 40 for difference in differences) < 20
+
+            def see(region: Locator = region, canvas: Locator = canvas) -> None:
+                expect(region).to_have_attribute("aria-busy", "false")
+                shot = image.open(io.BytesIO(canvas.screenshot()))
+                pictures.append(shot.convert("L"))
+
+            see()
+            with _posted(page):
+                region.press("ArrowLeft")
+            see()
+            with _posted(page):
+                canvas.click(position={"x": 330, "y": 190})
+            with _posted(page):
+                page.get_by_role("button", name="Top").click()
+            page.mouse.move(0, 0)
+            see()
+    assert len(pictures) == 6
+    for near, far in zip(pictures[:3], pictures[3:]):
+        differences = image_chops.difference(near, far).getdata()
+        assert sum(difference > 40 for difference in differences) < 20
+    assert len(clicked) == 2
+    assert clicked[0] == clicked[1]
+    near_camera, far_camera = cameras
+    for place, far_place in (
+        (near_camera.position, far_camera.position),
+        (near_camera.focal_point, far_camera.focal_point),
+    ):
+        moved = [value - offsets[1] for value in far_place]
+        assert moved == pytest.approx(place, abs=1e-6)
 
 
 def test_a_see_through_line_is_no_darker_than_a_face_of_its_color(browser: Browser) -> None:

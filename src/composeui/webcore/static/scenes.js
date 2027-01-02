@@ -61,17 +61,6 @@
   /* the colors are the screen's, as given: no light is computed in another color space */
   THREE.ColorManagement.enabled = false;
 
-  /* where a point stands from the camera. The graphics card computes in 32 bits: far from the
-     scene's origin, such as in geographic coordinates, a few units would be lost. So the point
-     counts from the middle of its own points, which the script places in 64 bits */
-  var PLACE = [
-    "uniform vec3 middle;",
-    "uniform vec3 middleSeen;",
-    "vec4 seenFromCamera() {",
-    "  return vec4(mat3(modelViewMatrix) * (position - middle) + middleSeen, 1.0);",
-    "}",
-    ""
-  ].join("\n");
   /* the color of a face or a line: its own, or its value's in the table. The table is read at
      whole texels: a place at the edge of a band has the band above's color, as in the legend */
   var COLOR = [
@@ -97,13 +86,13 @@
     "  return vec4(ownColor() * light, opacity);",
     "}"
   ].join("\n");
-  var FACE_VERTEX = PLACE + [
+  var FACE_VERTEX = [
     "attribute float value;",
     "varying float place;",
     "varying vec3 seen;",
     "void main() {",
     "  place = value;",
-    "  vec4 at = seenFromCamera();",
+    "  vec4 at = modelViewMatrix * vec4(position, 1.0);",
     "  seen = at.xyz;",
     "  gl_Position = projectionMatrix * at;",
     "}"
@@ -118,7 +107,7 @@
   ].join("\n");
   /* a browser draws a line one pixel wide whatever is asked. A wider one is drawn several times,
      `width` pixels apart in all, moved across, then up: a line of any slope has its width */
-  var LINE_VERTEX = PLACE + [
+  var LINE_VERTEX = [
     "attribute float value;",
     "attribute vec3 displacement;",
     "uniform vec2 pixel;",
@@ -129,7 +118,7 @@
     "void main() {",
     "  place = value;",
     "  moved = displacement == vec3(0.0) ? 0.0 : 1.0;",
-    "  vec4 at = seenFromCamera();",
+    "  vec4 at = modelViewMatrix * vec4(position, 1.0);",
     "  seen = at.xyz;",
     "  gl_Position = projectionMatrix * at;",
     "  int count = int(ceil(width));",
@@ -556,8 +545,7 @@
       var uniforms = Object.assign({
         color: {value: new THREE.Vector3(1, 1, 1)}, opacity: {value: 1},
         isColored: {value: false}, isLit: {value: true}, table: {value: emptyTable},
-        noValue: {value: new THREE.Vector3()}, width: {value: 1}, isMovedOnly: {value: false},
-        middle: {value: new THREE.Vector3()}, middleSeen: {value: new THREE.Vector3()}
+        noValue: {value: new THREE.Vector3()}, width: {value: 1}, isMovedOnly: {value: false}
       }, shared);
       var material = new THREE.ShaderMaterial({
         uniforms: uniforms, vertexShader: isLines ? LINE_VERTEX : FACE_VERTEX,
@@ -642,7 +630,7 @@
           isArranged = false;
         },
         setNoValue: function (color) { uniforms.noValue.value.fromArray(color); },
-        prepare: function (offset, place) {
+        prepare: function (offset) {
           if (!drawn.visible) return;
           if (!isArranged) arrange();
           if (corners !== null && corners.from !== points.values) { // the points moved since
@@ -650,13 +638,6 @@
             corners.attribute.needsUpdate = true;
             corners.from = points.values;
           }
-          var box = boxOf(points);
-          var middle = /** @type {SceneVector} */ (box[0].map(function (low, axis) {
-            // exact in 32 bits, as the points are; 0 without a point
-            return Math.fround((low + /** @type {number} */ (box[1][axis])) / 2) || 0;
-          }));
-          uniforms.middle.value.fromArray(middle);
-          uniforms.middleSeen.value.fromArray(place(middle));
           // the lines of one color mark the same: two groups' edges are one where they meet
           if (material.stencilWrite) material.stencilRef = lookOf(shape) % 255 + 1;
           if (isLines) {
@@ -731,13 +712,7 @@
       var widest = shapes.reduce(function (widest, shape) {
         return shape.isLines && shape.isVisible() ? Math.max(widest, shape.width * scale) : widest;
       }, 1);
-      var seen = frameOf(camera);
-      shapes.forEach(function (shape) {
-        shape.prepare(FACE_OFFSET + widest / 2, function (point) {
-          var way = along(point, -1, camera.position);
-          return [dot(way, seen.right), dot(way, seen.up), -dot(way, seen.sight)];
-        });
-      });
+      shapes.forEach(function (shape) { shape.prepare(FACE_OFFSET + widest / 2); });
       var range = depths();
       eye.fov = viewAngle;
       eye.aspect = container.clientWidth > 0 && container.clientHeight > 0 ?
