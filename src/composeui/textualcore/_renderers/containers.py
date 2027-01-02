@@ -293,22 +293,30 @@ class TextualListRenderer(TextualWidgetRenderer["ListView[Any]", ComposeList]):
 
     @staticmethod
     def _refresh_item_views(view: ListView[Any], column: ComposeList, value: list[View]) -> None:
-        # still the records before: the dialogs of those gone close, as their widgets go
-        for dialog in _dialogs_of([record for record in view.item_views if record not in value]):
+        # still the records before: the dialogs of those gone close, as their widgets go. By
+        # identity: `==` reads every field of both views, which is slow for a long list
+        kept = {id(record) for record in value}
+        for dialog in _dialogs_of([each for each in view.item_views if id(each) not in kept]):
             dialog.close_screen()
         records = TextualListRenderer._widgets(value)
+        shown: list[Widget] = []  # the widgets that stay, in the order of the column
         for child in list(column.children):
-            if child not in records:
+            if child in records:
+                shown.append(child)
+            else:
                 child.remove()  # its record is gone
         previous: Widget | None = None
-        for widget, record in records.items():
-            if widget.parent is column:
+        for index, (widget, record) in enumerate(records.items()):
+            if widget.parent is not column:
+                TextualListRenderer._mount(column, record, widget, previous)
+                shown.insert(index, widget)
+            elif shown[index] is not widget:  # else in its place: a move takes time
                 if previous is not None:
                     column.move_child(widget, after=previous)
-                elif column.children[0] is not widget:
+                else:
                     column.move_child(widget, before=0)
-            else:
-                TextualListRenderer._mount(column, record, widget, previous)
+                shown.remove(widget)
+                shown.insert(index, widget)
             previous = widget
 
     @staticmethod

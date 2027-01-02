@@ -252,6 +252,8 @@ here.
   new rows faster. With 20,000 rows of 5 columns, a click on a header takes 1.4 s instead of 3.9 s,
   and new rows take 1.4 s instead of 2.7 s. An app that starts with a `RecordTableView` of 10,000
   rows shows them after 1.6 s instead of 5.2 s.
+- On Textual, a `ListView` of many records shows a record added, moved or removed faster. With 1,000
+  records, each change takes about 0.25 s less.
 - **Breaking:** A number or date field refuses a value out of its `minimum` and `maximum` on every
   backend, and a text that isn't a number or a date. The text stays in the field, the form row says
   why, such as "At least 5", and `form.is_valid` is `False`. A field outside a form shows as
