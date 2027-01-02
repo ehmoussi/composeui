@@ -37,6 +37,17 @@ class Tools(ABC):
         """Change the value as the user does, such as with a key: write it for your widget."""
         raise NotImplementedError
 
+    def selected(self, widget: Any) -> list[str]:
+        """Read the texts of the rows that look selected, in any order.
+
+        Write it for a widget whose user selects rows.
+        """
+        raise NotImplementedError
+
+    async def select(self, widget: Any, position: int) -> None:
+        """Click the row at `position`, from 0: write it for a widget whose user selects rows."""
+        raise NotImplementedError
+
     def open(
         self, view: View, *, build: Callable[[], View] | None = None
     ) -> AbstractAsyncContextManager[None]:

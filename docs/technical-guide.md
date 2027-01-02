@@ -89,6 +89,7 @@ This guide explains how ComposeUI works and how to contribute to it. To build an
 - [Test your widget](technical-guide/testing-a-widget.md)
   - [Install the test tools](technical-guide/testing-a-widget.md#install-the-test-tools)
   - [Describe your widget](technical-guide/testing-a-widget.md#describe-your-widget)
+  - [Describe a widget whose user selects rows](technical-guide/testing-a-widget.md#describe-a-widget-whose-user-selects-rows)
   - [What the tests check](technical-guide/testing-a-widget.md#what-the-tests-check)
   - [Write your own tests](technical-guide/testing-a-widget.md#write-your-own-tests)
 - <a id="development" name="development"></a>

@@ -1,10 +1,15 @@
 # Test your widget
 
-`composeui.testing` has ready-made tests for a widget that shows a value and lets the user change
-it, such as a slider, a field or a row of stars. You describe your widget once per backend, and the
-same tests run on each one.
+`composeui.testing` has ready-made tests for two kinds of widgets. You describe your widget once per
+backend, and the same tests run on each one:
 
-For another widget, such as a gauge or a table, write
+- **A widget that shows a value** and lets the user change it, such as a slider, a field or a row of
+  stars: see [Describe your widget](#describe-your-widget).
+- **A widget that shows rows** and lets the user select them with a click, such as a list or a
+  table: see
+  [Describe a widget whose user selects rows](#describe-a-widget-whose-user-selects-rows).
+
+For another widget, such as a gauge, write
 [your own tests](#write-your-own-tests) with the same tools.
 
 ## Install the test tools
@@ -127,7 +132,7 @@ from composeui.testing.web import Element, WebTools
 class DialOnWeb(WebTools):
     def shown(self, widget: Element) -> str:
         fields = {part.attributes.get("data-field"): part for part in widget.descendants}
-        return fields["value"].attributes["value"]
+        return fields["value"].attributes["value"] or ""
 
     async def change(self, widget: Element) -> None:
         await self.send(event="input", field="value", value="4")
@@ -162,7 +167,143 @@ Here, `widget` is the widget that your renderer makes. It takes the key 4 as 4 s
 has its own `label` and `slider`. A plain `QSlider` takes only the arrows, Home and End. For another
 gesture, such as a drag, use `self.qtbot` of pytest-qt or `self.pilot` of Textual.
 
+## Describe a widget whose user selects rows
+
+Base your class of tests on `SelectionWidgetTests`. In the tools of each backend, write `select`
+and `selected` in place of `change` and `shown`. This example tests a list of rooms on the web:
+
+```python
+from __future__ import annotations
+
+from collections.abc import Mapping, Sequence
+from typing import Any
+
+import attrs
+from markupsafe import Markup
+
+import composeui as cui
+from composeui.testing import SelectionWidgetTests
+from composeui.testing.web import Element, WebTools
+from composeui.webcore.markup import Html
+from composeui.webcore.webrenderer import WebRenderer, is_index
+
+
+@cui.define_view(renderer_key="acme_rooms.rooms", web=f"{__name__}:RoomsRenderer")
+class RoomsView(cui.View):
+    """Rooms, one of which the user picks."""
+
+    rooms: list[str] = attrs.field(factory=list)
+    room: str = ""
+    picked: cui.Signal[str] = attrs.field(factory=cui.Signal)
+
+
+class RoomsRenderer(WebRenderer[RoomsView]):
+    _role = "rooms"
+
+    def __init__(self, view: RoomsView) -> None:
+        super().__init__(view)
+        self._refresh_dispatcher.update({"rooms": self._mark_dirty, "room": self._mark_dirty})
+
+    def to_html(self, *, oob: bool = False) -> Markup:
+        row = Html(
+            '<button type="button" name="row" value="{}" aria-pressed="{}"'
+            ' hx-post="/_composeui/widget/{}" data-post-event hx-swap="none"{}>{}</button>'
+        )
+        disabled = Markup("" if self.is_enabled else " disabled")
+        rows = [
+            row.format(
+                position,
+                "true" if room == self._view.room else "false",
+                self.widget_id,
+                disabled,
+                room,
+            )
+            for position, room in enumerate(self._view.rooms)
+        ]
+        return Html("<div {}>{}</div>").format(self._root_attributes(oob=oob), Markup("").join(rows))
+
+    def dispatch(self, event: str, form: Mapping[str, str]) -> None:
+        row = form.get("row", "")
+        if event != "click" or not is_index(row) or int(row) >= len(self._view.rooms):
+            super().dispatch(event, form)  # refuses the post
+        before = self._view.room
+        with self.giving_back():
+            self._view.room = self._view.rooms[int(row)]
+        if self._view.room != before:
+            self._view.picked.emit(self._view.room)
+
+
+class RoomsOnWeb(WebTools):
+    def selected(self, widget: Element) -> list[str]:
+        rows = widget.descendants
+        return [row.text for row in rows if row.attributes.get("aria-pressed") == "true"]
+
+    async def select(self, widget: Element, position: int) -> None:
+        rows = [part for part in widget.descendants if part.tag == "button"]
+        await self.send(event="click", row=rows[position].attributes["value"] or "")
+
+
+class TestRooms(SelectionWidgetTests):
+    backends = {"web": RoomsOnWeb}
+    field = "room"
+    signal = "picked"
+    rows = "rooms"
+    other_rows = ["Attic", "Bedroom", "Hall"]
+
+    def build(self) -> RoomsView:
+        return RoomsView(rooms=["Hall", "Kitchen", "Attic"], room="Hall")
+
+    def selection_of(self, view: Any, positions: Sequence[int]) -> Any:
+        return view.rooms[positions[0]]
+```
+
+- **`selected`** reads the texts of the rows that look selected, in any order.
+- **`select`** clicks the row at a position, from 0. The tests call it while the widget is disabled
+  too. On the web, post what the click posts, even when the disabled row no longer holds it in an
+  attribute, such as `hx-vals`.
+- **`build`** gives a view of three rows or more, with the first one alone selected.
+- **`field`** names the field that holds the selection, and **`signal`** the signal that reports
+  the user's selection. The signal must give the field's value, and nothing else.
+- **`rows`** names the field that holds the rows. **`other_rows`** holds two rows or
+  more that the app gives in their place, with another text for the first two.
+- **`selection_of`** gives the field's value for the rows at `positions`, the lowest first. There is
+  one position, or any number with `selects_several`, none included. Don't write it for a field that
+  holds the list of positions, such as `[0, 2]`.
+- **`text_of(view, position)`** gives the text that `selected` reads for a row. Write it when the
+  row isn't that text itself: `return view.rooms[position].name`.
+- **`selects_several`** is `True` for a widget where a click adds a row to those selected, and a
+  second click removes it. Without it, a click on a row takes the place of the row selected.
+- **`also_set`** and **`backends`** are those of a widget that shows a value.
+
+On Qt and Textual, click the row itself. Here, the widget is a `QListWidget` on Qt, and a container
+with a `Static` per row on Textual:
+
+```python
+from composeui.testing.qt import QtTools
+from composeui.testing.textual import TextualTools
+
+
+class RoomsOnQt(QtTools):
+    def selected(self, widget):
+        return [item.text() for item in widget.selectedItems()]
+
+    async def select(self, widget, position):
+        place = widget.visualItemRect(widget.item(position)).center()
+        await self.click(widget, widget.viewport().mapTo(widget, place))
+
+
+class RoomsOnTextual(TextualTools):
+    def selected(self, widget):
+        return [str(row.content) for row in widget.children if row.has_class("-selected")]
+
+    async def select(self, widget, position):
+        await self.click(widget.children[position])
+```
+
 ## What the tests check
+
+Both kinds of widgets have these tests. For a widget whose user selects rows, the value is the
+selection:
 
 | Test | What it checks |
 | --- | --- |
@@ -172,6 +313,13 @@ gesture, such as a drag, use `self.qtbot` of pytest-qt or `self.pilot` of Textua
 | `test_it_shows_and_reports_the_value_that_a_converter_gives` | When a converter changes the user's value, the widget shows the converted value, and the signal reports it. With two values only, the converter takes the change back, and the signal reports nothing. |
 | `test_it_shows_the_value_of_a_study_that_the_user_opens` | A study saved, then opened, gives the value back, and the signal doesn't report it. It is skipped for a field with `omit`, which a study doesn't hold. |
 | `test_it_shows_the_view_s_value_after_a_change_of_another_field` | After a change of a field of `also_set`, the widget shows the value of the view, and the signal reports nothing. It is skipped when `also_set` is empty. |
+
+A widget whose user selects rows has these tests too:
+
+| Test | What it checks |
+| --- | --- |
+| `test_each_click_takes_the_place_of_the_row_selected_or_adds_and_removes_it` | A click takes the place of the row selected or, with `selects_several`, adds its row and then removes it. The signal reports each click once, also after the app changed the selection. With `selects_several`, the app selects several rows too, then none. |
+| `test_a_click_selects_the_row_shown_there_once_the_app_gave_other_rows` | Once the app gave other rows, the rows that look selected are still those of the view, and the signal reports nothing. A click then selects the new row at its place, not the old one. |
 
 When a test fails, [Rules for a widget of your own](extending.md#rules-for-a-widget-of-your-own)
 says what the renderer must do.
@@ -188,7 +336,11 @@ The tests don't see everything:
   change, not that the element has the `disabled` attribute.
 - **A change that changes nothing,** such as a click on the star already chosen. The signal must
   report nothing then.
-- **What is special to your widget,** such as the step of a slider. Write a test for it.
+- **The rows that aren't selected.** A widget that leaves an old row on the screen, once the app
+  gave fewer rows, passes.
+- **An empty selection** of a widget that selects one row: from the app, or from a second click.
+- **What is special to your widget,** such as the step of a slider, or a table's sort, its filters,
+  a double click or Shift and a click. Write a test for it.
 
 ## Write your own tests
 
