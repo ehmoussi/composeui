@@ -57,16 +57,24 @@ class QtDialog:
     """The window of a dialog on Qt: the size that it opens at.
 
     A form, content or blank dialog takes it as its ``qt``, e.g. ``qt=QtDialog(size=(900, 600))``.
-    The user can then resize the dialog, which opens again at that size until the app closes.
+    With None for the height, the dialog is as high as its content: ``size=(900, None)``.
+    The user can then resize the dialog, which opens again at the user's size until the app closes.
     """
 
     #: the width and the height that the dialog opens at, in pixels: less on a screen with less
-    #: room, and more when its content needs it. None opens it at the size that its content asks for
-    size: Optional[tuple[int, int]] = None
+    #: room, and more when its content needs it. A height of None is the one that the content asks
+    #: for at this width. None opens the dialog at the size that its content asks for
+    size: Optional[tuple[int, Optional[int]]] = None
 
     def __attrs_post_init__(self) -> None:
-        if self.size is not None and min(self.size) <= 0:
-            msg = f"size={self.size!r} must be a positive width and height, in pixels"
+        if self.size is None:
+            return
+        width, height = self.size
+        if width <= 0 or (height is not None and height <= 0):
+            msg = (
+                f"size={self.size!r} must be a positive width and height, in pixels, or None for"
+                " the height"
+            )
             raise ValueError(msg)
 
 

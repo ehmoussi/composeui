@@ -10,6 +10,7 @@ from qtpy.QtCore import QRect, Qt
 from qtpy.QtWidgets import (
     QApplication,
     QMessageBox,
+    QTableView,
     QWidget,
 )
 
@@ -21,6 +22,7 @@ from composeui.core.view import (
     MainView,
     ProgressDialogView,
     QtDialog,
+    TableView,
     define_view,
 )
 from composeui.qtcore.widgets.qformdialog import QFormDialog
@@ -195,10 +197,14 @@ def test_a_dialog_opens_at_its_size_then_at_the_one_that_the_user_gave_it(qtbot:
     assert (dialog.width(), dialog.height()) == (500, 300)
 
 
+@pytest.mark.parametrize("height", [20_000, None])
 @pytest.mark.parametrize("is_open", [False, True])
-def test_a_dialog_larger_than_the_screen_stays_within_it(qtbot: QtBot, *, is_open: bool) -> None:
+def test_a_dialog_larger_than_the_screen_stays_within_it(
+    qtbot: QtBot, height: Optional[int], *, is_open: bool
+) -> None:
     view = _SizedDialogMainView()
-    larger = QtDialog(size=(20_000, 20_000))
+    view.files.text = "These files are no longer used by a study. " * 20_000
+    larger = QtDialog(size=(20_000, height))
     if not is_open:
         view.files.qt = larger
     dialog = _open_files(qtbot, view)
@@ -260,3 +266,107 @@ def test_a_dialog_takes_the_size_that_the_app_gives_it_open_or_closed(qtbot: QtB
     view.files.content.text = "a longer name of a file " * 20
     view.files.open()
     assert dialog.width() > width
+
+
+def _is_text_whole(dialog: QFormDialog) -> bool:
+    """Whether the dialog's text, which wraps, has the height of its lines."""
+    return dialog.text.height() >= dialog.text.heightForWidth(dialog.text.width())
+
+
+def test_a_dialog_given_only_a_width_is_as_high_as_its_content(qtbot: QtBot) -> None:
+    view = _SizedDialogMainView()
+    view.files.qt = QtDialog(size=(300, None))
+    view.files.text = "These files are no longer used by a study. " * 8
+    dialog = _open_files(qtbot, view)
+    height = dialog.height()
+    assert dialog.width() == 300
+    assert _is_text_whole(dialog)
+
+    view.files.text = "These files are no longer used by a study. " * 16  # while it's open
+    qtbot.waitUntil(lambda: dialog.height() > height)
+    assert dialog.width() == 300
+    assert _is_text_whole(dialog)
+
+    grown = dialog.height()
+    view.files.text = "Unused files"
+    QApplication.processEvents()
+    assert dialog.height() == grown  # its buttons stay in place
+
+    view.files.accept()
+    view.files.open()
+    assert dialog.width() == 300
+    assert dialog.height() < height
+
+    view.files.qt = QtDialog(size=(500, None))
+    assert dialog.width() == 500
+
+
+def test_a_dialog_given_only_a_width_keeps_the_size_that_the_user_gave_it(qtbot: QtBot) -> None:
+    view = _SizedDialogMainView()
+    view.files.qt = QtDialog(size=(300, None))
+    dialog = _open_files(qtbot, view)
+
+    dialog.resize(420, 200)  # the user drags its border
+    view.files.text = "These files are no longer used by a study. " * 16
+    QApplication.processEvents()
+    assert (dialog.width(), dialog.height()) == (420, 200)
+    view.files.accept()
+    view.files.open()
+
+    assert (dialog.width(), dialog.height()) == (420, 200)
+
+
+def test_a_dialog_given_too_small_a_width_has_the_height_for_the_width_it_takes(
+    qtbot: QtBot,
+) -> None:
+    view = _SizedDialogMainView()
+    view.files.qt = QtDialog(size=(20, None))
+    view.files.text = "These files are no longer used by a study. " * 8
+    dialog = _open_files(qtbot, view)
+
+    assert dialog.width() > 20  # its buttons' width
+    assert _is_text_whole(dialog)
+
+
+def test_a_dialog_given_only_a_width_is_lower_again_once_its_long_content_is_gone(
+    qtbot: QtBot,
+) -> None:
+    view = _SizedDialogMainView()
+    view.files.qt = QtDialog(size=(300, None))
+    dialog = _open_files(qtbot, view)
+    height = dialog.height()
+
+    # lines that don't wrap: Qt itself gives the dialog their height
+    view.files.content.text = "\n".join(f"{number}.med" for number in range(20))
+    qtbot.waitUntil(lambda: dialog.height() > height)
+    view.files.accept()
+    view.files.content.text = "plate.med"
+    view.files.open()
+
+    assert dialog.height() == height
+
+
+@define_view
+class _TableDialogMainView(MainView):
+    files: ContentDialogView[TableView] = Factory(
+        lambda: ContentDialogView(
+            title="Files",
+            content=TableView(headers=["Name"], rows=[[f"{n}.med"] for n in range(12)]),
+            qt=QtDialog(size=(400, None)),
+        )
+    )
+
+
+def test_a_dialog_given_only_a_width_shows_each_row_of_its_table(qtbot: QtBot) -> None:
+    view = _TableDialogMainView()
+    view.render(RendererType.QT)
+    window = _widget(view)
+    qtbot.addWidget(window)
+    window.show()
+    view.files.open()
+
+    dialog = _widget(view.files)
+    table = dialog.findChild(QTableView)
+    assert isinstance(table, QTableView)
+    assert dialog.width() == 400
+    assert table.rowViewportPosition(11) + table.rowHeight(11) <= table.viewport().height()
