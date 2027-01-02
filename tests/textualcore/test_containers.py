@@ -573,6 +573,20 @@ async def test_a_list_s_records_set_before_the_app_runs_show_once_it_does() -> N
 
 
 @pytest.mark.asyncio
+async def test_a_record_after_one_that_textual_does_not_show_mounts_as_its_own_view() -> None:
+    view = _SurveyMainView()
+    notes = MarkdownView()
+
+    async with _app_of(view).run_test(size=(100, 40)) as pilot:
+        await pilot.pause()
+        view.parts.item_views = [LabelView(text="Hall"), UnregisteredView(), notes]
+        notes.text = "# Survey"  # its own parts not built yet
+        await pilot.pause()
+
+        assert len(_widget(notes).query(MarkdownH1)) == 1
+
+
+@pytest.mark.asyncio
 async def test_tabs_changed_before_the_app_runs_show_so_once_it_does() -> None:
     view = TabsMainView()
     app = _app_of(view)

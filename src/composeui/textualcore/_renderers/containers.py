@@ -277,15 +277,18 @@ class TextualListRenderer(TextualWidgetRenderer["ListView[Any]", ComposeList]):
             self._rendered_object = ComposeList(*self._widgets(self._view.item_views))
 
     @staticmethod
-    def _widgets(views: list[View]) -> list[Widget]:
-        """Get the views' widgets, rendering the views built since the list was."""
-        widgets: list[Widget] = []
+    def _widgets(views: list[View]) -> dict[Widget, View]:
+        """Get the widgets, each with its view, rendering the views built since the list was.
+
+        A view that Textual doesn't show has none.
+        """
+        widgets: dict[Widget, View] = {}
         for view in views:
             if view.renderer is None:
                 view.render(RendererType.TEXTUAL)
             widget = _widget_of(view)
             if widget is not None:
-                widgets.append(widget)
+                widgets[widget] = view
         return widgets
 
     @staticmethod
@@ -293,12 +296,12 @@ class TextualListRenderer(TextualWidgetRenderer["ListView[Any]", ComposeList]):
         # still the records before: the dialogs of those gone close, as their widgets go
         for dialog in _dialogs_of([record for record in view.item_views if record not in value]):
             dialog.close_screen()
-        widgets = TextualListRenderer._widgets(value)
+        records = TextualListRenderer._widgets(value)
         for child in list(column.children):
-            if child not in widgets:
+            if child not in records:
                 child.remove()  # its record is gone
         previous: Widget | None = None
-        for record, widget in zip(value, widgets):
+        for widget, record in records.items():
             if widget.parent is column:
                 if previous is not None:
                     column.move_child(widget, after=previous)
