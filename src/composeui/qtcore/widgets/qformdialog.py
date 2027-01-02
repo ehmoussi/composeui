@@ -47,6 +47,8 @@ class QFormDialog(QDialog):
         #: whether its next showing gives it its opening size: its parent, set by then, tells the
         #: screen
         self._is_size_due = True
+        #: the most height that its content gives it, None for the screen's
+        self._max_height: Optional[int] = None
         self._layout = QVBoxLayout(self)
         #: its text, then what it holds: they scroll, and its buttons stay shown
         self._area = QDialogArea()
@@ -109,6 +111,12 @@ class QFormDialog(QDialog):
         if self.isVisible():
             self._take_size(self.screen())
 
+    def set_max_height(self, max_height: Optional[int]) -> None:
+        """Take the content's height up to `max_height`, unless the app or the user gave it one."""
+        self._max_height = max_height
+        if self._fitted_size is not None and self.isVisible():
+            self._take_size(self.screen())
+
     def _take_size(self, screen: QScreen) -> None:
         """Resize it to its opening size within `screen`, or to its content's for a None."""
         width, height = self._opening_size or (None, None)
@@ -130,6 +138,8 @@ class QFormDialog(QDialog):
             if self._layout.hasHeightForWidth()
             else self.sizeHint().height()
         )
+        if self._max_height is not None:
+            height = min(height, self._max_height)
         height = max(height, least.height(), least_height)
         self._fitted_size = size_on_screen(self, (width, height), screen)
         self.resize(self._fitted_size)

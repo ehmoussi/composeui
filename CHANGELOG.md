@@ -101,6 +101,9 @@ here.
   `size=(900, None)` sets the width only: the dialog is as high as its content. Before, it was at
   most 100 columns wide on Textual and 32rem on the web. See
   [Dialog width](https://ehmoussi.github.io/composeui/widgets/dialogs.html#dialog-width).
+- `max_height=400` stops a form, content or blank dialog at this height, in pixels, on every
+  backend. Its text and its view then scroll between its title and its buttons. See
+  [Dialog height](https://ehmoussi.github.io/composeui/widgets/dialogs.html#dialog-height).
 - On Qt, an app sets the size that its window opens at:
   `qt = QtWindow(size=(1200, 800))` in its `MainView` subclass. The user can still make the window
   smaller. Before, only a larger least size opened it larger. See

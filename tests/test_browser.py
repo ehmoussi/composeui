@@ -3096,6 +3096,28 @@ def test_a_long_dialog_scrolls_its_fields_between_its_title_and_its_buttons(
         expect(page.get_by_role("button", name="Choice 7")).to_be_visible()
 
 
+def test_a_dialog_stops_at_its_max_height_within_the_window(browser: Browser) -> None:
+    def build() -> MainView:
+        view = _LongDialogMainView()
+        view.settings.max_height = 400
+        return view
+
+    app = WebApplication(build_main_view=build)
+    with (
+        _serve(app.create_starlette_app()) as url,
+        browser.new_context(base_url=url, viewport={"width": 900, "height": 800}) as context,
+    ):
+        page = context.new_page()
+        page.goto("/")
+        page.get_by_role("button", name="Show").click()
+        # its title's parent: the box, not the dialog, which covers the window
+        box = page.get_by_role("heading", name="Settings").locator("..")
+        expect(box).to_have_css("height", "400px")
+        expect(page.get_by_role("button", name="OK")).to_be_in_viewport(ratio=1)
+        page.set_viewport_size({"width": 900, "height": 300})  # a lower window: within it
+        expect(box).to_have_css("height", "300px")
+
+
 def test_no_text_shows_over_a_dialog_nor_on_a_mesh_that_lost_its_context(
     browser: Browser,
 ) -> None:

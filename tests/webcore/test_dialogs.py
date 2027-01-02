@@ -53,6 +53,7 @@ from tests.containeddialogs import (
 )
 from tests.dialogs import DialogsMainView
 from tests.formdialog import PipeMainView as EditedPipeMainView
+from tests.longdialog import LongDialogMainView
 from tests.plotdialog import PlotMainView
 from tests.settingsdialog import NO_FOLDER, SettingsMainView
 from tests.studydialog import StudyDialogMainView
@@ -1119,3 +1120,31 @@ def test_a_dialog_with_ok_alone_refuses_a_cancel() -> None:
         session.handle_event(_widget_id(view.notice.renderer), "reject", {})
 
     assert view.notice.is_visible
+
+
+def test_a_dialog_s_box_has_the_pixels_that_the_app_gives_it_then_changes() -> None:
+    views: list[LongDialogMainView] = []
+
+    def build() -> LongDialogMainView:
+        view = LongDialogMainView()
+        view.settings.max_height = 400
+        view.settings.open()
+        views.append(view)
+        return view
+
+    with _Browser(WebApplication(build_main_view=build).create_starlette_app()) as client:
+        page = client.get("/").text
+        view = views[-1]
+        assert 'style="max-height: clamp(14rem, 400px, 100vh)"' in page
+
+        name = view.settings.content.first.a
+
+        def lower(_text: str) -> None:
+            view.settings.max_height = 300
+
+        name.text_edited.connect(lower)
+        body = client.post(
+            f"/_composeui/widget/{_field_id(name)}", data={"event": "input", "value": "3"}
+        ).text
+        _swapped(body, _widget_id(view.settings.renderer))
+        assert "max-height: clamp(14rem, 300px, 100vh)" in body

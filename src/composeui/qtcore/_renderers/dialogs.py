@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import sys
-from typing import ClassVar, TypeVar
+from typing import ClassVar, Optional, TypeVar
 
 from qtpy.QtCore import Qt
 from qtpy.QtWidgets import QAbstractButton, QMessageBox, QPushButton
@@ -164,6 +164,7 @@ class QtBlankDialogRenderer(QtWidgetRenderer[HoldingT, QFormDialog]):
                 "title": self._refresh_dialog_title,
                 "text": self._refresh_text,
                 "has_failing_check": self._noop,  # each button follows it (`is_blocked`)
+                "max_height": self._refresh_max_height,
                 "qt": self._refresh_qt,
                 # the other backends' only
                 "textual": self._noop,
@@ -210,6 +211,12 @@ class QtBlankDialogRenderer(QtWidgetRenderer[HoldingT, QFormDialog]):
     @staticmethod
     def _refresh_dialog_title(_view: HoldingT, rendered_object: QFormDialog, value: str) -> None:
         rendered_object.setWindowTitle(value)
+
+    @staticmethod
+    def _refresh_max_height(
+        _view: HoldingT, rendered_object: QFormDialog, value: Optional[int]
+    ) -> None:
+        rendered_object.set_max_height(value)
 
     @staticmethod
     def _refresh_qt(_view: HoldingT, rendered_object: QFormDialog, value: QtDialog) -> None:

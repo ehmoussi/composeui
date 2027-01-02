@@ -625,6 +625,10 @@ See https://ehmoussi.github.io/composeui/user-guide/building-views.html#structur
   `web=cui.WebDialog(width=cui.PageWidth.WIDE)` (or `FULL`). A subclass writes the type:
   `qt: cui.QtDialog = cui.QtDialog(size=(900, 600))`. See
   https://ehmoussi.github.io/composeui/widgets/dialogs.html#dialog-width
+- **Limit the height of a form, content or blank dialog** with `max_height=400`, in pixels on every
+  backend: its text and its view scroll between its title and its buttons. Without it, a long
+  dialog stops at the edge of the screen. See
+  https://ehmoussi.github.io/composeui/widgets/dialogs.html#dialog-height
 - **Give a dialog buttons of its own**, such as Apply, as `DialogButtonView` fields of a
   form or content dialog: a click leaves the dialog open unless `closes=True`, and waits for
   the checks unless `checks=False`. Check any view the dialog shows with

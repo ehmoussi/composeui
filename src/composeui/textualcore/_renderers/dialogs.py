@@ -17,9 +17,13 @@ from composeui.core.view import (
     TextualDialog,
 )
 from composeui.textualcore._renderers.forms import _widget_of
-from composeui.textualcore.textualrenderer import _call_on_app_thread, _refresh_tree
+from composeui.textualcore.textualrenderer import (
+    PIXELS_PER_ROW,
+    _call_on_app_thread,
+    _refresh_tree,
+)
 from composeui.textualcore.widgets.composedialog import ComposeDialog
-from composeui.textualcore.widgets.composeformdialog import ComposeFormDialog
+from composeui.textualcore.widgets.composeformdialog import MIN_DIALOG_ROWS, ComposeFormDialog
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -168,6 +172,7 @@ class TextualBlankDialogRenderer(TextualDialogRenderer):
         self._refresh_dispatcher.update(
             {
                 "has_failing_check": self._noop,  # each button follows it (`is_blocked`)
+                "max_height": self._refresh_max_height,
                 "textual": self._refresh_textual,
                 # the other backends' only
                 "qt": self._noop,
@@ -252,6 +257,13 @@ class TextualBlankDialogRenderer(TextualDialogRenderer):
         assert self.form_screen is not None
         self.form_screen.title_label.update(value)
         self.form_screen.title_label.display = value != ""
+
+    def _refresh_max_height(
+        self, _view: DialogView, _rendered_object: DialogView, value: int | None
+    ) -> None:
+        assert self.form_screen is not None
+        rows = None if value is None else max(MIN_DIALOG_ROWS, round(value / PIXELS_PER_ROW))
+        self.form_screen.set_most_rows(rows)
 
     def _refresh_textual(
         self, _view: DialogView, _rendered_object: DialogView, value: TextualDialog

@@ -25,6 +25,7 @@ from composeui.core._views.base import (
     UI_TEXT,
     LogType,
     View,
+    _check_height,
     catching_context,
     child,
     define_view,
@@ -326,6 +327,12 @@ class HoldingDialogView(DialogView):
     #: button has the focus then, which Enter or a space would press
     _opens_by_itself: ClassVar[bool] = False
 
+    #: the most height that its content gives the dialog, in pixels (a terminal line is about 16
+    #: pixels), and never more than the screen's: the rest scrolls, between its title and its
+    #: buttons. None: only the screen's. The app's layout: a study doesn't save it
+    max_height: Optional[int] = attrs.field(
+        default=None, validator=[_check_height], metadata={OMIT: True}
+    )
     # how each backend shows the dialog, e.g. wider for a table or a chart: the app's setup, not
     # study data
     #: the size that the dialog opens at on Qt: ``qt=QtDialog(size=(900, 600))``
