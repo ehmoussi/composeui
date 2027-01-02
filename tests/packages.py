@@ -1,4 +1,4 @@
-"""Fake packages that add renderers to ComposeUI's backends, installed in a test's folder."""
+"""Fake packages that add renderers or a backend to ComposeUI, installed in a test's folder."""
 
 from __future__ import annotations
 
@@ -9,15 +9,20 @@ if TYPE_CHECKING:
 
 
 def install_package(
-    folder: Path, distribution: str, entry_point: str, modules: dict[str, str]
+    folder: Path,
+    distribution: str,
+    entry_point: str,
+    modules: dict[str, str],
+    *,
+    group: str = "composeui.renderers",
 ) -> None:
-    """Install `distribution` in `folder`, with its modules and an entry point of a backend.
+    """Install `distribution` in `folder`, with its modules and an entry point of `group`.
 
     For example, `entry_point` is ``qt = fake_widgets:RENDERERS``.
     """
     info = folder / f"{distribution.replace('-', '_')}-1.0.dist-info"
     info.mkdir(parents=True)
     (info / "METADATA").write_text(f"Metadata-Version: 2.1\nName: {distribution}\nVersion: 1.0\n")
-    (info / "entry_points.txt").write_text(f"[composeui.renderers]\n{entry_point}\n")
+    (info / "entry_points.txt").write_text(f"[{group}]\n{entry_point}\n")
     for name, source in modules.items():
         (folder / f"{name}.py").write_text(source)

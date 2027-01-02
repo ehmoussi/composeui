@@ -72,7 +72,14 @@ def packages(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
     _entry_points.cache_clear()
     yield
     _entry_points.cache_clear()
-    for name in ("fake_widgets", "broken_widgets", "tests_turn"):
+    for name in (
+        "fake_widgets",
+        "broken_widgets",
+        "tests_turn",
+        "fake_paper",
+        "fake_stamps",
+        "fake_seal",
+    ):
         sys.modules.pop(name, None)
 
 

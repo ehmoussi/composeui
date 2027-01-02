@@ -30,7 +30,7 @@ from composeui.core.client import ClientCapabilities, set_client
 from composeui.core.jobs import owned_by, starting_study
 from composeui.core.reactivity import TRACE_LOGGER as REACTIVITY_LOGGER
 from composeui.core.reactivity import start_reactions
-from composeui.core.registry import RendererType, has_renderer
+from composeui.core.registry import RendererType, backend_names, find_backend, has_renderer
 from composeui.core.reload import is_reloaded
 from composeui.core.services import RunningServices
 from composeui.core.signal import _STREAM_HANDLER as SIGNAL_STREAM_HANDLER
@@ -813,6 +813,25 @@ def _backend_settings(
     return settings
 
 
+def _take_backend(parser: argparse.ArgumentParser, default: RendererType) -> RendererType:
+    """Get the backend that the command line names, else the environment, else `default`.
+
+    The rest of the command line stays in `sys.argv`, for the app.
+    """
+    parser.add_argument("--backend")
+    args, rest = parser.parse_known_args()
+    # the app parses the command line itself when it runs
+    sys.argv = [sys.argv[0], *rest]
+    named: str = os.environ.get(BACKEND_VARIABLE, "") if args.backend is None else args.backend
+    if named == default.name.lower():  # maybe of a package that isn't installed
+        return default
+    backend = find_backend(named) if named else None
+    if backend is None and args.backend is not None:
+        choices = ", ".join(map(repr, backend_names(default)))
+        parser.error(f"argument --backend: invalid choice: {named!r} (choose from {choices})")
+    return default if backend is None else backend
+
+
 @overload
 def run(
     build_main_view: Callable[[], MainViewT],
@@ -853,18 +872,18 @@ def run(  # noqa: PLR0913 (each is an option of the app)
 ) -> None:
     """Run the app on the backend the command line names, e.g. ``--backend qt``.
 
-    Without ``--backend``, on the one `BACKEND_VARIABLE` names, else on `default_backend`.
-    The rest of the command line goes to the backend's app (``-f``, ``--language``,
-    ``--port``, ``--help``...). Only that backend is imported, so the others' extras
-    needn't be installed; without its own, it stops and names the extra. With `build_model`,
-    the app has a model, wired to its main view by `setup_model`: once, or per session on the
-    web. Each backend shows the app in the colors of `theme`, as far as it can. On the web, the
-    server keeps to `web_settings`, and the pages take the look of `web_style`; the other
-    backends ignore them, and so the theme of a `web_style`. If you pass `theme`, leave the
-    theme in `web_style` at its default. On Qt, the app takes the stylesheets and fonts of
-    `qt_style`; the other backends ignore it. The app starts `services` as it runs, and stops
-    them as it ends: one of each, whatever the number of web sessions
-    (`composeui.core.services`).
+    Without ``--backend``, on the one `BACKEND_VARIABLE` names, else on `default_backend`. The
+    rest of the command line goes to the backend's app (``-f``, ``--language``, ``--port``,
+    ``--help``...). Only that backend is imported, so the others' extras needn't be installed;
+    without its own, it stops and names the extra. A package can add a backend of its own
+    (`composeui.core.registry`). With `build_model`, the app has a model, wired to its main view
+    by `setup_model`: once, or per session on the web. Each backend shows the app in the colors
+    of `theme`, as far as it can. On the web, the server keeps to `web_settings`, and the pages
+    take the look of `web_style`; the other backends ignore them, and so the theme of a
+    `web_style`. If you pass `theme`, leave the theme in `web_style` at its default. On Qt, the
+    app takes the stylesheets and fonts of `qt_style`; the other backends ignore it. The app
+    starts `services` as it runs, and stops them as it ends: one of each, whatever the number of
+    web sessions (`composeui.core.services`).
     """
     if build_model is None and setup_model is not None:
         msg = "setup_model needs a model: pass build_model too"
@@ -872,30 +891,25 @@ def run(  # noqa: PLR0913 (each is an option of the app)
     if theme is not None and web_style is not None and not web_style.theme.is_default():
         msg = "the theme is given twice: pass it as theme only, for every backend"
         raise ValueError(msg)
-    backends = {backend.name.lower(): backend for backend in RendererType}
     parser = argparse.ArgumentParser(add_help=False)
-    default = os.environ.get(BACKEND_VARIABLE, "")
-    if default not in backends:
-        default = default_backend.name.lower()
-    parser.add_argument("--backend", choices=backends, default=default)
-    args, rest = parser.parse_known_args()
-    # the app parses the command line itself when it runs; a process it starts again
-    # inherits its environment, and so the backend
-    sys.argv = [sys.argv[0], *rest]
-    os.environ[BACKEND_VARIABLE] = args.backend
-    backend = backends[args.backend].value
+    renderer_type = _take_backend(parser, default_backend)
+    name, backend = renderer_type.name.lower(), renderer_type.value
+    # a process that the app starts again inherits its environment, and so the backend
+    os.environ[BACKEND_VARIABLE] = name
     try:
         module = importlib.import_module(backend.applications)
     except ImportError:
-        # only the extra not installed: another import error is a bug, shown as it is
-        missing = [name for name in backend.packages if importlib.util.find_spec(name) is None]
+        # only what isn't installed: another import error is a bug, shown as it is
+        missing = [
+            module for module in backend.packages if importlib.util.find_spec(module) is None
+        ]
         if not missing:
             raise
-        parser.error(
-            f"the {args.backend} backend needs {', '.join(missing)}, from the "
-            f'{backend.extra} extra: pip install "composeui[{backend.extra}]"'
-        )
-    settings = _backend_settings(backends[args.backend], web_settings, web_style, theme, qt_style)
+        needs = f"the {name} backend needs {', '.join(missing)}"
+        if backend.extra:
+            needs += f', from the {backend.extra} extra: pip install "composeui[{backend.extra}]"'
+        parser.error(needs)
+    settings = _backend_settings(renderer_type, web_settings, web_style, theme, qt_style)
     if len(services) > 0:
         settings["services"] = services
     app: Application[MainViewT]

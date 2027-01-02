@@ -159,7 +159,7 @@ matches one, and an audit hunts for existing tests that do.
 - self-comparisons and identity copiers (set a view attribute, read the same
   attribute back without going through the widget);
 - copied inventories: hardcoded lists of `RENDERERS` keys, `_refresh_dispatcher`
-  attribute names, `RendererType` members, or view field names;
+  attribute names, `RendererType`'s backends, or view field names;
 - exact source, import, or string greps, including whole-HTML snapshot matches
   where a targeted fragment or attribute check is the real contract;
 - private predicate or call-shape tests (`_refresh_*` handlers,
