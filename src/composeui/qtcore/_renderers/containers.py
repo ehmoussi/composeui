@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import itertools
 from typing import TYPE_CHECKING, Any, Optional, TypeVar, cast
 
 from qtpy.QtCore import QObject, Qt
@@ -59,6 +58,7 @@ from composeui.core.view import (
 )
 from composeui.qtcore._renderers.forms import _widget_of
 from composeui.qtcore.qtrenderer import _QWIDGETSIZE_MAX, QtWidgetRenderer
+from composeui.qtcore.taborder import end_tab_order, put_in_tab_order, tab_anchor
 from composeui.qtcore.theme import add_own_rules, set_theme_style, theme_color
 from composeui.qtcore.widgets.qcapped import (
     CAPPED,
@@ -467,6 +467,7 @@ class QtListRenderer(QtWidgetRenderer["ListView[Any]", QScrollArea]):
 
     def __init__(self, view: ListView[Any]) -> None:
         super().__init__(view)
+        self._tab_anchor: QWidget | None = None
         self._refresh_dispatcher.update({"item_views": self._refresh_item_views})
 
     @override
@@ -481,12 +482,12 @@ class QtListRenderer(QtWidgetRenderer["ListView[Any]", QScrollArea]):
             layout.setContentsMargins(0, 0, 0, 0)
             # height to spare goes below the views, not between them
             layout.addStretch()
+            self._tab_anchor = tab_anchor(column)
             self._rendered_object.setWidget(column)
             self.refresh()
 
-    @staticmethod
     def _refresh_item_views(
-        view: ListView[Any], rendered_object: QScrollArea, value: list[View]
+        self, view: ListView[Any], rendered_object: QScrollArea, value: list[View]
     ) -> None:
         column = rendered_object.widget()
         widgets: list[QWidget] = []
@@ -499,14 +500,18 @@ class QtListRenderer(QtWidgetRenderer["ListView[Any]", QScrollArea]):
                 if widget.parentWidget() is not column:  # not in the list yet
                     # its dialogs open over the window, not in the list, and go with its record
                     _adopt_dialogs(item_view, widget)
+                    end_tab_order(widget)
                 widgets.append(widget)
         layout = None if column is None else column.layout()
         assert isinstance(layout, QVBoxLayout)
         # the views, ahead of the stretch under them
+        placed: list[QWidget] = []
         while layout.count() > 1:
             item = layout.takeAt(0)
             widget = None if item is None else item.widget()
-            if widget is not None and widget not in widgets:
+            assert widget is not None  # only the stretch has none
+            placed.append(widget)
+            if widget not in widgets:
                 # its record is gone. It stays the column's until Qt deletes it: PyQt gives a
                 # widget without a parent back to Python, which deletes it with its renderer
                 widget.hide()
@@ -514,47 +519,12 @@ class QtListRenderer(QtWidgetRenderer["ListView[Any]", QScrollArea]):
                 removed.add(widget)
         for index, widget in enumerate(widgets):
             layout.insertWidget(index, widget)
-        _put_in_tab_order(rendered_object, widgets)
+        assert self._tab_anchor is not None  # made with the column
+        put_in_tab_order(self._tab_anchor, widgets, placed)
         if len(removed) > 0:
             shown = {id(item_view) for item_view in value}
             gone = [each for each in view.item_views if id(each) not in shown]
             _forget_removed(gone, removed)
-
-
-def _put_in_tab_order(area: QScrollArea, widgets: list[QWidget]) -> None:
-    """Make Tab reach the `widgets` of a list in their order, from `area`, which shows them.
-
-    Qt puts a new widget after all those of the window, whatever its place in the layout: a
-    record's, or a field of a tab that opens later.
-    """
-    stops: dict[QWidget, list[QWidget]] = {widget: [] for widget in widgets}
-    ahead: dict[QWidget, QWidget] = {}  # what Tab leaves to reach each one
-    column = area.widget()
-    assert column is not None
-    last: QWidget = area
-    # the whole window: the fields of one widget need not follow each other in Tab's order, as
-    # `setTabOrder` moves one field, not the widget around it
-    each = area.nextInFocusChain()
-    while each is not None and each is not area:
-        # Qt ignores the others, such as a label, in `setTabOrder`
-        if each.focusPolicy() != Qt.FocusPolicy.NoFocus:
-            if column.isAncestorOf(each):
-                around = each
-                while (parent := around.parentWidget()) is not None and parent is not column:
-                    around = parent
-                if around in stops:  # not one removed, which Qt deletes later
-                    stops[around].append(each)
-                    ahead[each] = last
-            last = each
-        each = each.nextInFocusChain()
-    last = area
-    is_out_of_place = False
-    for stop in itertools.chain.from_iterable(stops.values()):
-        # all those after the first one out of place: a move changes what Tab leaves to reach them
-        is_out_of_place = is_out_of_place or ahead[stop] is not last
-        if is_out_of_place:
-            QWidget.setTabOrder(last, stop)
-        last = stop
 
 
 def _forget_removed(views: list[View], removed: set[QWidget]) -> None:
@@ -654,8 +624,12 @@ class QtTabPageRenderer(QtWidgetRenderer[TabPage, QWidget]):
             _add_content_widget(content_layout, view, filled)
         # height to spare goes below the views, not between them
         content_layout.add_spare_space()
+        end_tab_order(content)
         layout.addWidget(content)
         content.show()
+        tab = _tab_of(self._rendered_object)
+        assert tab is not None  # it shows
+        put_in_tab_order(tab[0].tabBar(), [content])
 
     @staticmethod
     def _refresh_title(view: TabPage, rendered_object: QWidget, value: str) -> None:

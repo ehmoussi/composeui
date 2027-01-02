@@ -95,6 +95,11 @@ that you change:
   make:
   `self._connect(field.editingFinished, self._finish, self._view.editing_finished.call_callbacks)`.
   A widget's own slots, methods of a `QObject`, need no `QtSlot`.
+- **Give a widget built or moved after its window shows its place for Tab,** with
+  `put_in_tab_order` (`qtcore/taborder.py`). Qt puts it after all the other fields of the window.
+  Mark the end of a widget that holds others with `end_tab_order` once it is built. The `first` of
+  `put_in_tab_order` is a button or a `tab_anchor`, never a scroll area. Never read the order with
+  `nextInFocusChain`: with PySide, the app can crash.
 
 ## Web
 

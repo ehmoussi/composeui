@@ -7,12 +7,14 @@ from typing import TYPE_CHECKING
 import pytest
 
 from composeui.core.view import (
+    InputView,
     LabelView,
     MainView,
     PageNavigation,
     PageView,
     Router,
     SidebarView,
+    View,
     child,
     define_view,
 )
@@ -419,3 +421,70 @@ async def test_a_router_inside_a_page_without_a_page_of_its_own_adds_no_row(
         await driver.click_page_entry(main_view.router, "Results")
         assert main_view.router.current_path == "results"
         assert driver.inner_rows() == []
+
+
+@define_view
+class _ShapePage(PageView):
+    route = "shape"
+    page_title = "Shape"
+
+    note: InputView = child(InputView)
+
+
+@define_view
+class _TablePage(PageView):
+    route = "table"
+    page_title = "Table"
+
+    note: InputView = child(InputView)
+
+
+@define_view
+class _ChartsPage(PageView):
+    route = "charts"
+    page_title = "Charts"
+
+    note: InputView = child(InputView)
+
+
+@define_view
+class _OutputPages(Router):
+    table: _TablePage = child(_TablePage)
+    charts: _ChartsPage = child(_ChartsPage)
+
+
+@define_view
+class _OutputPage(PageView):
+    route = "output"
+    page_title = "Output"
+
+    pages: _OutputPages = child(_OutputPages)
+
+
+@define_view
+class _BeamPages(Router):
+    shape: _ShapePage = child(_ShapePage)
+    output: _OutputPage = child(_OutputPage)
+
+
+@define_view
+class _BeamMainView(MainView):
+    project: InputView = child(InputView)
+    pages: _BeamPages = child(_BeamPages)
+    comment: InputView = child(InputView)
+
+
+@pytest.mark.asyncio
+async def test_tab_reaches_a_page_shown_later_before_the_fields_below_it(driver: Driver) -> None:
+    view = _BeamMainView()
+    inner = view.pages.output.pages
+    on_table: list[View] = [view.project, inner.table.note, view.comment]
+    on_charts: list[View] = [view.project, inner.charts.note, view.comment]
+    async with driver.open(view):
+        async with driver.by_code():
+            view.pages.navigate("output")
+        assert await driver.tab_through(on_table) == on_table
+
+        async with driver.by_code():
+            inner.navigate("charts")  # a page inside that page
+        assert await driver.tab_through(on_charts) == on_charts

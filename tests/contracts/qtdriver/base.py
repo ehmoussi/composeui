@@ -53,16 +53,26 @@ class QtBase(QtTools):
         return str(widget.text_label.text()) if widget.isVisible() else None
 
     async def tab_through(self, views: list[View]) -> list[View]:
+        reached = self._walk(views, Qt.Key.Key_Tab)
+        back = self._walk(views, Qt.Key.Key_Backtab)
+        # Qt keeps the order of each way apart: one can be right without the other
+        assert back[1:] == reached[:0:-1], "Shift+Tab doesn't go back as Tab goes"
+        return reached
+
+    def _walk(self, views: list[View], key: Qt.Key) -> list[View]:
         shown = {_widget(view): view for view in views}
         first = self._focus(_widget(views[0]))
         reached = [views[0]]
-        for _ in range(1000):  # a widget can keep Tab, such as a text area
-            self._qtbot.keyClick(QApplication.focusWidget(), Qt.Key.Key_Tab)
+        for _ in range(1000):  # a widget can keep Tab, such as a table
+            self._qtbot.keyClick(QApplication.focusWidget(), key)
             focused = QApplication.focusWidget()
             if focused is None or focused is first:  # back at the start of the window
                 return reached
-            if focused in shown:
-                reached.append(shown[focused])
+            around: Optional[QWidget] = focused
+            while around is not None and around not in shown:
+                around = around.parentWidget()
+            if around is not None and shown[around] is not reached[-1]:
+                reached.append(shown[around])
         msg = "Tab never comes back to the first field"
         raise AssertionError(msg)
 

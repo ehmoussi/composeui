@@ -418,6 +418,11 @@ files, and delete `js/vendor/`.
   methods of one signal to one `_connect`, in order:
   `self._connect(widget.toggled, self._update_checked, self._view.toggled.call_callbacks)`.
   A widget's own slots are methods of a `QObject`, and need no `QtSlot`.
+- In `qtcore`, give a widget built or moved after its window shows its place for Tab with
+  `put_in_tab_order` (`qtcore/taborder.py`). Qt puts it after all the other fields of the window,
+  whatever its place in the layout. Mark the end of a widget that holds others with `end_tab_order`
+  once it is built. The `first` of `put_in_tab_order` is a button or a `tab_anchor`, never a scroll
+  area. Never read the order with `nextInFocusChain`: with PySide, the app can crash.
 - A view's signals report the user's changes only, so a renderer shows a value set by code without
   the widget reporting it. `refresh_attribute` blocks the signals of the widget on Qt, and the
   messages that its class and its bases define on Textual. What a child widget reports meanwhile,

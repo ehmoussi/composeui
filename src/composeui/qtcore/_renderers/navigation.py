@@ -72,6 +72,7 @@ from composeui.qtcore._renderers.files import _file_filters
 from composeui.qtcore._renderers.graphics import prepare_opengl_surface
 from composeui.qtcore.qtrenderer import QtWidgetRenderer
 from composeui.qtcore.qtslot import connect_slot
+from composeui.qtcore.taborder import end_tab_order, put_in_tab_order, tab_anchor
 from composeui.qtcore.widgets.qcolumnlayout import QColumnLayout
 from composeui.qtcore.widgets.qpagearea import QPageArea
 from composeui.qtcore.widgets.qpageentry import QPageList, QPageToolBar
@@ -263,6 +264,7 @@ class QtRouterRenderer(QtWidgetRenderer[Router, QStackedWidget]):
         #: (`PageNavigation.SIDE_LIST`); None when they show elsewhere, or nowhere
         self.entries: QPageToolBar | QPageList | None = None
         self._slots: dict[str, QWidget] = {}
+        self._tab_anchor: QWidget | None = None
         self._history = NavigationHistory(view) if outer_router(view) is None else None
         self._bars: _QtPageBars | None = None
         # the query is the pages' to read: the window shows no address
@@ -274,6 +276,7 @@ class QtRouterRenderer(QtWidgetRenderer[Router, QStackedWidget]):
     def render(self) -> None:
         if self._rendered_object is None:
             self._rendered_object = QStackedWidget()
+            self._tab_anchor = tab_anchor(self._rendered_object)
             place = entries_place(self._view)
             entries: QPageToolBar | QPageList | None
             if place is PageNavigation.TOOLBAR:
@@ -352,9 +355,12 @@ class QtRouterRenderer(QtWidgetRenderer[Router, QStackedWidget]):
             page.render(RendererType.QT)
         assert isinstance(page.renderer, QtPageRenderer)
         assert page.renderer.qt_object is not None
+        end_tab_order(page.renderer.qt_object)
         layout.addWidget(page.renderer.qt_object)
         # its visibility once in the slot: reparenting the widget hid it
         page.renderer.qt_object.setVisible(page.is_visible)
+        assert self._tab_anchor is not None  # made with the slots
+        put_in_tab_order(self._tab_anchor, [page.renderer.qt_object])
 
 
 def _link_label() -> QLabel:

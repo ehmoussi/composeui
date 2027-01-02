@@ -13,6 +13,7 @@ from composeui.core.view import (
     STRETCH,
     Align,
     CheckBoxView,
+    DialogView,
     ExpanderView,
     Frame,
     GridView,
@@ -21,9 +22,11 @@ from composeui.core.view import (
     LabelView,
     ListView,
     MainView,
+    SplitterView,
     T,
     TabPage,
     TabView,
+    TextAreaView,
     VerticalView,
     View,
     child,
@@ -599,6 +602,7 @@ async def test_tab_goes_through_the_records_of_a_list_in_the_order_shown(driver:
             ["Drill", "Cut", "# Shop", "Sand", "Weld", "Paint"],
             ["Paint", "Drill", "Cut", "# Shop", "Sand", "Weld"],
             ["Drill", "# Shop", "Cut", "Paint", "Pack"],
+            ["# Yard", "Pack", "Drill", "Cut"],
         ):
             async with driver.by_code():
                 steps.items = items
@@ -608,6 +612,7 @@ async def test_tab_goes_through_the_records_of_a_list_in_the_order_shown(driver:
 @define_view
 class _PartPage(TabPage):
     note: InputView = child(InputView)
+    confirm: DialogView = child(DialogView)  # a window of its own, out of the order
 
 
 @define_view
@@ -651,6 +656,66 @@ async def test_tab_reaches_a_record_added_after_one_whose_other_tab_the_user_ope
         async with driver.by_code():
             parts.items = ["Flange", "Bolt", "Valve"]
         fields = view.fields_shown()
+        assert await driver.tab_through(fields) == fields
+
+
+@define_view
+class _NoteList(ListView[str]):
+    @override
+    def build_item(self, item: str) -> TextAreaView:
+        return TextAreaView(text=item)
+
+
+@define_view
+class _NotedStep(SplitterView):
+    name: InputView = child(InputView)
+    notes: _NoteList = child(_NoteList)
+
+
+@define_view
+class _NotedStepList(ListView[str]):
+    @override
+    def build_item(self, item: str) -> _NotedStep:
+        return _NotedStep()
+
+
+@define_view
+class _NotedStepsMainView(MainView):
+    project: InputView = child(InputView)
+    steps: _NotedStepList = child(_NotedStepList)
+    comment: InputView = child(InputView)
+
+
+@pytest.mark.asyncio
+async def test_tab_reaches_a_note_added_to_a_step_that_moved(driver: Driver) -> None:
+    view = _NotedStepsMainView()
+    steps = view.steps
+    steps.items = ["Cut", "Weld"]
+    cut, weld = [step for step in steps.item_views if isinstance(step, _NotedStep)]
+    weld.notes.items = ["Use gloves"]
+
+    async with driver.open(view):
+        async with driver.by_code():
+            steps.items = ["Weld", "Cut"]
+        async with driver.by_code():
+            weld.notes.items = ["Use gloves", "Check the gas"]
+        fields = view.project, weld.name, *weld.notes.item_views, cut.name, view.comment
+        assert await driver.tab_through(list(fields)) == list(fields)
+
+
+@define_view
+class _PartMainView(MainView):
+    project: InputView = child(InputView)
+    part: _PartTabs = child(_PartTabs)
+    comment: InputView = child(InputView)
+
+
+@pytest.mark.asyncio
+async def test_tab_reaches_a_tab_opened_later_before_the_fields_below_it(driver: Driver) -> None:
+    view = _PartMainView()
+    fields: list[View] = [view.project, view.part.cost.note, view.comment]
+    async with driver.open(view):
+        await driver.click_tab(view.part, "Cost")  # its field is built now
         assert await driver.tab_through(fields) == fields
 
 

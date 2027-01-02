@@ -12,6 +12,7 @@ from qtpy.QtWidgets import (
 )
 from typing_extensions import override
 
+from composeui.qtcore.taborder import put_in_tab_order, tab_anchor
 from composeui.qtcore.widgets.qflowlayout import QFlowLayout
 from composeui.qtcore.widgets.qplaintext import plain_title
 
@@ -34,6 +35,7 @@ class QRadioGroup(QWidget):
         outer.setContentsMargins(0, 0, 0, 0)
         self.setLayout(outer)
         self._is_vertical = False
+        self._tab_anchor = tab_anchor(self)
         self._buttons = QWidget()
         self._layout: Union[QFlowLayout, QVBoxLayout] = self._make_layout()
         self._buttons.setLayout(self._layout)
@@ -71,6 +73,7 @@ class QRadioGroup(QWidget):
         # detached at once, as a button in `set_values`
         old.setParent(None)
         old.deleteLater()
+        put_in_tab_order(self._tab_anchor, self._button_group.buttons())
         self._fit_height()
 
     def _add(self, button: QAbstractButton) -> None:
@@ -93,6 +96,7 @@ class QRadioGroup(QWidget):
             button = QRadioButton(plain_title(value_text))
             self._add(button)
             self._button_group.addButton(button, i)
+        put_in_tab_order(self._tab_anchor, self._button_group.buttons())
         self._fit_height()
 
     def _fit_height(self) -> None:
