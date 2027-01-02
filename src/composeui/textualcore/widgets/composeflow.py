@@ -72,9 +72,16 @@ class FlowLayout(HorizontalLayout):
             (placement.region.right + placement.margin.right for placement in one_line),
             default=0,
         )
-        # no room at all is a container that asks for its children's best width, such as a
-        # dialog as wide as its content: the line's whole width, as a row gives
-        return min(width, container.width) if container.width else width
+        return at_most(width, container)
+
+
+def at_most(width: int, container: Size) -> int:
+    """Get the `width` of a widget's content, or the room that its `container` has if it's less.
+
+    No room at all is a container that asks for its children's best width, such as a dialog as
+    wide as its content: the whole width then.
+    """
+    return min(width, container.width) if container.width else width
 
 
 def _outer_width(placement: WidgetPlacement) -> int:
