@@ -541,13 +541,13 @@ def test_a_study_leaves_out_what_the_app_shows_now_and_new_sets_it_back() -> Non
     view.progress.value, view.progress.maximum = 3, 8
     view.note.message, view.note.kind, view.note.timeout = "Disk full", LogType.ERROR, 0.0
     view.runs.badge = view.pages.errors.badge = "2"
-    view.more.is_expanded = True
+    view.more.is_expanded, view.app_status = True, "45 %"
     assert view.state_data() == initial
 
     def shown() -> tuple[Any, ...]:
         note = view.note
-        badges = (view.runs.badge, view.pages.errors.badge)
-        return (view.progress.value, view.progress.maximum, note.message, note.kind, *badges)
+        texts = (view.app_status, view.runs.badge, view.pages.errors.badge)
+        return (view.progress.value, view.progress.maximum, note.message, note.kind, *texts)
 
     # Open keeps it, also from a study of a version that saved it
     older = view.state_data()
@@ -556,11 +556,11 @@ def test_a_study_leaves_out_what_the_app_shows_now_and_new_sets_it_back() -> Non
     older["runs"]["badge"] = "9"
     older["more"]["is_expanded"] = False
     view.load_state_data(older)
-    assert shown() == (3, 8, "Disk full", LogType.ERROR, "2", "2")
+    assert shown() == (3, 8, "Disk full", LogType.ERROR, "45 %", "2", "2")
     assert (view.note.timeout, view.more.is_expanded) == (0.0, True)
 
     view.reset_state()  # New: the view as the app builds it, but a page's entry as it is
-    assert shown() == (0, 4, "", LogType.INFO, "", "2")
+    assert shown() == (0, 4, "", LogType.INFO, "", "", "2")
     assert view.note.timeout == 5.0
 
 
@@ -568,7 +568,7 @@ def test_a_reload_lets_loaded_show_again_what_the_app_shows_but_not_where_the_us
     tmp_path: Path,
 ) -> None:
     previous = _PassingStateMainView()
-    previous.progress.value = 4
+    previous.progress.value, previous.app_status = 4, "45 %"
     previous.runs.badge = "3"  # e.g. a count of the errors in data shared with others
     previous.more.is_expanded = True
     save_reloaded_state(previous, None, tmp_path)
@@ -582,11 +582,8 @@ def test_a_reload_lets_loaded_show_again_what_the_app_shows_but_not_where_the_us
     load_reloaded_state(reloaded, None, tmp_path)
 
     # what `loaded` shows wins, the user's place too, and the session keeps the rest
-    assert (reloaded.runs.badge, reloaded.more.is_expanded, reloaded.progress.value) == (
-        "5",
-        True,
-        4,
-    )
+    assert (reloaded.runs.badge, reloaded.more.is_expanded) == ("5", True)
+    assert (reloaded.progress.value, reloaded.app_status) == (4, "45 %")
 
 
 def test_a_reload_that_drops_its_study_drops_what_the_app_showed_of_it(tmp_path: Path) -> None:

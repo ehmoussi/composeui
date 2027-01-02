@@ -24,6 +24,7 @@ from composeui.core.backend import (
     outermost_router,
     path_inside,
     take_expanded,
+    window_title,
 )
 from composeui.core.renderer import MainRenderer
 from composeui.core.view import (
@@ -419,6 +420,7 @@ class TextualMainRenderer(MainRenderer[MainView, _ComposeUIApp]):
         self._refresh_dispatcher.update(
             {
                 "title": self._refresh_title,
+                "app_status": self._refresh_app_status,
                 "is_visible": self._noop,
                 "is_enabled": self._noop,
                 "tooltip": self._noop,
@@ -649,8 +651,12 @@ class TextualMainRenderer(MainRenderer[MainView, _ComposeUIApp]):
         return filepath
 
     @staticmethod
-    def _refresh_title(_view: MainView, rendered_object: _ComposeUIApp, value: str) -> None:
-        rendered_object.title = value
+    def _refresh_title(view: MainView, rendered_object: _ComposeUIApp, value: str) -> None:
+        rendered_object.title = window_title(view.app_status, value)  # the terminal doesn't show it
+
+    @staticmethod
+    def _refresh_app_status(view: MainView, rendered_object: _ComposeUIApp, value: str) -> None:
+        rendered_object.title = window_title(value, view.title)
 
     @staticmethod
     def _noop(_view: MainView, _rendered_object: _ComposeUIApp, _value: Any) -> None:

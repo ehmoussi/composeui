@@ -39,7 +39,7 @@ from composeui.core._views.dialogs import dialogs_in
 from composeui.core._views.files import MAX_DROP_ENTRIES, PathInputMixin, _publish
 from composeui.core._views.main import session_views
 from composeui.core.application import WebSettings
-from composeui.core.backend import GivenBackError, emit_if_made
+from composeui.core.backend import GivenBackError, emit_if_made, window_title
 from composeui.core.model import InvalidStateError
 from composeui.core.reactivity import batch, stop_reactions
 from composeui.core.registry import RendererType
@@ -442,6 +442,18 @@ class Moved(NamedTuple):
     change: AddressChange
 
 
+class _PageParts(NamedTuple):
+    """What the page shows apart from its widgets, as last sent."""
+
+    language: str
+    #: the app's name, in the header
+    title: str
+    #: the title of the browser's tab, with `MainView.app_status`
+    tab_title: str
+    #: the jobs' poller
+    poller: Markup
+
+
 class _Shown(NamedTuple):
     """What the address of the page shown holds."""
 
@@ -625,11 +637,11 @@ class WebSession(RenderTarget):
             router = self._router
             if router is not None:
                 router._settled.append(self._note_navigated)  # noqa: SLF001 (the web's history)
-            #: the language, title and jobs' poller that the page shows, as the last page or
+            #: the language, titles and jobs' poller that the page shows, as the last page or
             #: answer sent them: each answer sends those that changed since (`_changed_parts`),
             #: whatever changed them, such as a job's callback or Save's action, whose answer is a
             #: file. None once an answer was lost, which may have brought any of them
-            self._page_parts: tuple[str, str, Markup] | None = self._parts()
+            self._page_parts: _PageParts | None = self._parts()
             #: from 1 again in a session woken: its page loads again (`page_tag`)
             self._answer_order = AnswerOrder()
 
@@ -1866,33 +1878,38 @@ class WebSession(RenderTarget):
             self.is_leaving = True
         return Answer(body, moved, number, leaves_to)
 
-    def _parts(self) -> tuple[str, str, Markup]:
-        """Get the language, title and jobs' poller as the page shows them once sent."""
+    def _parts(self) -> _PageParts:
+        """Get the language, titles and jobs' poller as the page shows them once sent."""
         main_view = self.main_view
-        return main_view.language, main_view.title, jobs_poller(main_view.jobs)
+        return _PageParts(
+            language=main_view.language,
+            title=main_view.title,
+            tab_title=window_title(main_view.app_status, main_view.title),
+            poller=jobs_poller(main_view.jobs),
+        )
 
     def _changed_parts(self, *, poller: bool = True) -> Markup:
         """Render the parts of the page that changed since it got them, and take them as sent.
 
-        The language and the title change the brand, the page's marker and the menus' texts.
+        The language and the titles change the brand, the page's marker and the menus' texts.
         With `poller`, the jobs' poller too, if it changed: a poll's answer is the poller.
         """
         main_view = self.main_view
         renderer = main_view.renderer
         assert isinstance(renderer, WebMainRenderer)  # the session rendered it on the web
-        shown, self._page_parts = self._page_parts, self._parts()
-        language, title, shown_poller = (None, None, None) if shown is None else shown
+        shown, parts = self._page_parts, self._parts()
+        self._page_parts = parts
         body = Markup()
-        if main_view.title != title:
+        if shown is None or parts.title != shown.title:
             body += renderer.brand_html(oob=True)
-        if (main_view.language, main_view.title) != (language, title):
-            body += page_marker(main_view.language, main_view.title, oob=True)
-        if main_view.language != language:
+        if shown is None or (parts.language, parts.tab_title) != (shown.language, shown.tab_title):
+            body += page_marker(parts.language, parts.tab_title, oob=True)
+        if shown is None or parts.language != shown.language:
             body += renderer.user_menu_html(oob=True)  # its Log out's text
             body += theme_menu_html(main_view.tr, oob=True)
             body += connection_notice(main_view.tr, oob=True)
             body += file_progress(main_view.tr, oob=True)
-        if poller and self._page_parts[2] != shown_poller:
+        if poller and (shown is None or parts.poller != shown.poller):
             body += jobs_poller(main_view.jobs, oob=True)
         return body
 

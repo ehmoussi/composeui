@@ -437,6 +437,22 @@ def test_save_s_action_shows_what_it_changed_with_the_next_answer(
     assert _swapped(polled.text, "cui-page").attributes["data-language"] == "fr"
 
 
+def test_an_app_s_status_changes_the_tab_s_title_but_neither_the_header_nor_the_study_s_name(
+    main_view: HelloMainView, client: TestClient
+) -> None:
+    page = client.get("/").text
+    study = client.get("/_composeui/state").headers["content-disposition"]
+    main_view.app_status = "45 %"
+
+    polled = client.get("/_composeui/jobs").text
+
+    assert _swapped(polled, "cui-page").attributes["data-title"] == "45 % \u2013 Hello ComposeUI"
+    assert 'id="cui-brand"' not in polled
+    assert 'id="cui-page"' not in client.get("/_composeui/jobs").text  # sent once
+    assert _element(client.get("/").text, "cui-brand").text == _element(page, "cui-brand").text
+    assert client.get("/_composeui/state").headers["content-disposition"] == study
+
+
 def test_a_callback_of_saved_that_fails_still_sends_the_study(
     main_view: HelloMainView, client: TestClient, caplog: pytest.LogCaptureFixture
 ) -> None:

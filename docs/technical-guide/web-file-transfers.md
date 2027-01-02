@@ -141,7 +141,7 @@ request order and session lifetime, see [Sessions on the web](web-sessions.md).
   says the same.
 - **What Save's action and `saved` changed.** The file can't carry it. `WebSession.trigger_save` and
   `WebSession._emit_saved` keep the changed views in `pending`, as a job's callback does. The next
-  answer sends them, the new address, and the language, the title and the jobs' poller if they
+  answer sends them, the new address, and the language, the titles and the jobs' poller if they
   changed. See "What the page shows" in [Requests and updates](web-backend.md#requests-and-updates).
   `page.js` asks for them (`GET /_composeui/jobs`) once Save's answer came, which the `cui-saved-`
   cookie tells. When this request fails, such as to a server that stopped, the changes come with the

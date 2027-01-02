@@ -173,13 +173,14 @@ a form. `jobs_poll` runs no event: its response sends the changes that the threa
   normal swap, but an OOB swap can still replace the sender. A text field handles a user edit inside
   `taking_text()` to avoid replacing the field while the user types. If the user leaves a number or
   date field on a text that the field can't read, the text stays, and the view refuses it.
-- **What the page shows.** The session records the language, the title and the jobs' poller as the
-  page last got them (`_page_parts`), and the page's address (`_address`). Each answer sends those
-  that changed since: an event's, a jobs poll's and a widget's fragment's alike. After a lost
-  answer, the session sends the language, the title and the poller again, and the address if a lost
-  answer gave the last one ("An answer that is lost, or that comes after the wait" in [Sessions on
-  the web](web-sessions.md)). Code can change them between two requests, such as a job's callback,
-  or in a request whose answer is a file, such as Save's action. A comparison with the state at the
+- **What the page shows.** The session records the language, the app's name in the header, the title
+  of the browser's tab and the jobs' poller as the page last got them (`_page_parts`), and the
+  page's address (`_address`). Each answer sends those that changed since: an event's, a jobs
+  poll's and a widget's fragment's alike. After a lost answer, the session sends the language, both
+  titles and the poller again, and the address if a lost answer gave the last one ("An answer that
+  is lost, or that comes after the wait" in [Sessions on the web](web-sessions.md)). Code can
+  change them between two requests, such as a job's callback, or in a request whose answer is a
+  file, such as Save's action. A comparison with the state at the
   request's start would miss those changes.
   `test_a_page_shows_what_its_request_changed_whatever_the_route` follows the answer of each route
   that acts, as htmx does.

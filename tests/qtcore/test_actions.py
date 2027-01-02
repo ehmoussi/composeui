@@ -287,9 +287,10 @@ def test_the_language_menu_relabels_the_window(qtbot: QtBot) -> None:
     english, french = language_menu.actions()
     assert (english.isChecked(), french.isChecked()) == (True, False)
 
+    view.app_status = "45 %"
     french.trigger()
 
-    assert window.windowTitle() == "Formulaire de conduite"
+    assert window.windowTitle() == "45 % \u2013 Formulaire de conduite"
     assert [action.text() for action in window.menuBar().actions()] == [
         "Fichier",
         "Conduite",

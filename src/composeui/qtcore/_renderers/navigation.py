@@ -39,6 +39,7 @@ from composeui.core.backend import (
     outermost_router,
     path_inside,
     take_expanded,
+    window_title,
 )
 from composeui.core.registry import RendererType
 from composeui.core.renderer import MainRenderer
@@ -493,6 +494,7 @@ class QtMainRenderer(
         self._refresh_dispatcher.update(
             {
                 "title": self._refresh_title,
+                "app_status": self._refresh_app_status,
                 "state_filepath": self._refresh_state_filepath,
                 # a tooltip over the whole window would hide the views' own
                 "tooltip": self._noop,
@@ -705,8 +707,12 @@ class QtMainRenderer(
         pass
 
     @staticmethod
-    def _refresh_title(_view: MainView, rendered_object: QMainWindow, value: str) -> None:
-        rendered_object.setWindowTitle(value)
+    def _refresh_title(view: MainView, rendered_object: QMainWindow, value: str) -> None:
+        rendered_object.setWindowTitle(window_title(view.app_status, value))
+
+    @staticmethod
+    def _refresh_app_status(view: MainView, rendered_object: QMainWindow, value: str) -> None:
+        rendered_object.setWindowTitle(window_title(value, view.title))
 
     @staticmethod
     def _refresh_state_filepath(

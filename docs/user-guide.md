@@ -84,6 +84,7 @@ not in the package: run them from a clone of the repository (see
   - [Status bar zones](user-guide/main-view.md#status-bar-zones)
   - [Notifications](user-guide/main-view.md#notifications)
   - [System notifications](user-guide/main-view.md#system-notifications)
+  - [The app's status](user-guide/main-view.md#the-apps-status)
   - [The app's icon](user-guide/main-view.md#the-apps-icon)
   - [The window's size](user-guide/main-view.md#the-windows-size)
   - [Command-line options of your own](user-guide/main-view.md#command-line-options-of-your-own)

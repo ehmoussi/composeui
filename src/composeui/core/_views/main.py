@@ -723,6 +723,14 @@ def _show_checked(view: View) -> None:
 _CONTENT_KEY = "<content>"
 
 
+def window_title(app_status: str, title: str) -> str:
+    """Get the title of the window, or of the browser's tab: what the app does, then its name.
+
+    Of the values, not of the main view: a renderer shows a value before the view has it.
+    """
+    return " \u2013 ".join(text for text in (app_status, title) if text != "")
+
+
 def session_views(view: View) -> Iterator[tuple[str, View]]:
     """Get `view` and the views in its fields, below it too, each with its path as a prefix.
 
@@ -936,6 +944,11 @@ class MainView(View):
         init=False,
         on_setattr=attrs.setters.frozen,
     )
+    #: what the app does now, such as "45 %", before its name in the title of the window on Qt
+    #: and of the browser's tab on the web; empty, the name alone. Textual doesn't show it. The
+    #: app sets it, and a study doesn't save it: Open keeps it, New sets it back, and a session
+    #: keeps it
+    app_status: str = attrs.field(default="", metadata={UI_TEXT: True, SESSION: True})
     state_filepath: Optional[Path] = None
 
     file_menu: FileMenu = attrs.Factory(FileMenu)

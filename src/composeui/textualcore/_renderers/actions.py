@@ -671,8 +671,7 @@ class _ComposeUIApp(OrderedKeysApp, SharedKeysApp):
         yield ComposeFooter()
 
     def on_mount(self) -> None:
-        self.title = self._view.title
-        _refresh_tree(self._view)
+        _refresh_tree(self._view)  # the title too
         _register_actions(self, self._view)
         # whatever shows or hides an action's button: its container, its page, its tab
         self.screen.screen_layout_refresh_signal.subscribe(

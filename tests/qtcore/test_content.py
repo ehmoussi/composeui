@@ -609,6 +609,7 @@ def test_a_system_notification_goes_to_the_desktop_only_while_the_app_is_behind(
     alerts: list[QWidget] = []
     monkeypatch.setattr(QApplication, "alert", staticmethod(alerts.append))
     view = runs_main_view()
+    _add_reference_to_signals(view, None)  # as the app does
     view.render(RendererType.QT)
     window = _widget(view)
     qtbot.addWidget(window)
@@ -625,6 +626,7 @@ def test_a_system_notification_goes_to_the_desktop_only_while_the_app_is_behind(
     assert label.text() == "Run 1 ended"
     assert (messages, alerts) == ([], [])
     state[0] = Qt.ApplicationState.ApplicationInactive
+    view.app_status = "1 left"
     qtbot.mouseClick(run, Qt.MouseButton.LeftButton)  # e.g. a job's callback, as it ends
 
     assert alerts == [window]  # the taskbar shows it, with or without a notification area
@@ -640,6 +642,7 @@ def test_a_system_notification_goes_to_the_desktop_only_while_the_app_is_behind(
     assert tray is not None
     assert len(_widget(view.notification).findChildren(QSystemTrayIcon)) == 1
     assert tray.isVisible()
+    assert tray.toolTip() == "Runs"  # not the status, which changes
     assert not tray.icon().isNull()  # else the desktop shows no icon, nor its message
     window.showMinimized()
     tray.messageClicked.emit()

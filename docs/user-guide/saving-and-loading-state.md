@@ -186,8 +186,9 @@ otherwise:
     columns from its `columns`, not from the study.
 
   The `header_groups` and `row_headers` of a table are `UI_TEXT`: New sets them back.
-- **What the app shows now:** the `value` and `maximum` of a
-  [progress bar](../widgets/basic-widgets.md#progress-bar), the `badge` of a
+- **What the app shows now:** the main view's [`app_status`](main-view.md#the-apps-status), the
+  `value` and `maximum` of a [progress bar](../widgets/basic-widgets.md#progress-bar), the `badge`
+  of a
   [tab](../widgets/tabs-and-panes.md#tabs) or of a
   [page](../widgets/organizing-the-window.md#pages), and a `NotificationBar` that the app adds to a
   view of its own. They are `UI_TEXT`: Open keeps them, and New sets them back, except a page's
@@ -226,9 +227,10 @@ A session keeps some of what a study leaves out, as it's saved and opened again:
   chart's `region` and `drag_mode`, and the files of an [upload view](../widgets/file-upload.md).
   These fields are tagged `SESSION`, with `OMIT`. The session sets them after `loaded`: the
   user's place wins over what a callback of `loaded` sets.
-- **What the app shows now:** the progress bars, and the badges of tabs and pages. These fields
-  are tagged `SESSION`, with `UI_TEXT`. The session sets them before `loaded`: a callback of
-  `loaded` that shows them again from the data, which may have changed meanwhile, wins.
+- **What the app shows now:** the progress bars, the badges of tabs and pages, and the
+  [app's status](main-view.md#the-apps-status). These fields are tagged `SESSION`, with `UI_TEXT`.
+  The session sets them before `loaded`: a callback of `loaded` that shows them again from the
+  data, which may have changed meanwhile, wins.
 - **The text of a [console](../widgets/text-editor-and-console.md#console),** with its colors.
 
 It keeps no notification, which would come back without the timer that removes it, and none of the
