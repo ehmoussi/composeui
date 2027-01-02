@@ -21,6 +21,7 @@ from composeui.core.backend import (
     outermost_router,
     path_inside,
     take_expanded,
+    window_title,
 )
 from composeui.core.renderer import MainRenderer
 from composeui.core.view import (
@@ -810,6 +811,7 @@ class WebMainRenderer(MainRenderer[MainView, str]):
                     "state_filepath",
                     # in the page's header and `<title>`: the session swaps them
                     "title",
+                    "app_status",
                 ),
                 self._noop,
             )
@@ -933,7 +935,7 @@ class WebMainRenderer(MainRenderer[MainView, str]):
             Markup("").join(content),
         )
         return get_page(
-            self._view.title,
+            window_title(self._view.app_status, self._view.title),
             # sticky: the menus stay at hand however long the form is
             Html(
                 '<header data-cui="header" class="navbar sticky top-0 z-20 min-h-14{wrap} gap-3'

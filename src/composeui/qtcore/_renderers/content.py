@@ -26,6 +26,7 @@ from qtpy.QtWidgets import (
 from typing_extensions import Protocol, override
 
 from composeui.core._consolelines import ConsoleLines, ConsoleViewLike
+from composeui.core._views.base import main_view_of
 from composeui.core._views.content import shown_badge
 from composeui.core.backend import image_content
 from composeui.core.renderer import ViewLike
@@ -521,7 +522,9 @@ class QtNotificationBarRenderer(QtWidgetRenderer[NotificationBar, QFrame]):
             if icon.isNull():  # none: a tray icon needs one to show
                 icon = window.style().standardIcon(QStyle.StandardPixmap.SP_ComputerIcon)
             tray = QSystemTrayIcon(icon, self._rendered_object)
-            tray.setToolTip(window.windowTitle())
+            main_view = main_view_of(self._view)
+            # the name alone: the window's title can start with `MainView.app_status`, which changes
+            tray.setToolTip("" if main_view is None else main_view.title)
             self._connect(tray.messageClicked, self._show_window)
             self._connect(tray.activated, self._show_window)
             application = QApplication.instance()

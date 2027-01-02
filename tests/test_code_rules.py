@@ -774,6 +774,7 @@ INTERNAL_NAMES_LEFT = {
         "is_refusing",
         "is_unread",
         "made_signals",
+        "main_view_of",
         "may_fill",
         "view_fields",
     ],

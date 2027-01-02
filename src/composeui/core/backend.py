@@ -45,6 +45,7 @@ from composeui.core._views.inputs import (
     parse_decimal,
     read_date,
 )
+from composeui.core._views.main import window_title
 from composeui.core._views.navigation import (
     entries_place,
     inner_routers,
@@ -118,5 +119,6 @@ __all__ = [
     "take_value",
     "text_color",
     "upload_summary",
+    "window_title",
     "with_extension",
 ]

@@ -71,8 +71,9 @@ base language (`fr.json`). Text that no catalog translates shows as written.
   [study](core-concepts.md#studies) saves it by a key that no language changes: the name of an
   enum member, a string value itself, else its position.
 - **The titles follow too.** The `title` of the main view, from the `app_title` of its
-  class, follows the language when it is declared with `T`. It is the title of the window
-  on Qt, of the app in Textual, and the header and `<title>` of the page on the web. The
+  class, follows the language when it is declared with `T`. It is the app's name
+  in the title of the window on Qt, and in the header and the title of the browser's tab on the
+  web. In both titles, the [app's status](main-view.md#the-apps-status) shows before it. The
   `page_title` of a page follows the language too.
 - **ComposeUI translates its own text** (the File menu, the OK and Cancel of a dialog, the
   web header's Theme menu) from its own catalogs. The app's catalog wins over them.

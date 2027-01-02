@@ -2,7 +2,8 @@
 
 A subclass of `MainView` is the app. Its class variables configure it:
 
-- **`app_title`** is the name of the app, in the title of the window.
+- **`app_title`** is the name of the app, in the title of the window. What the app
+  does now can show before it (see [The app's status](#the-apps-status)).
 - **`extension`** is the file type of its studies, for example `".pipe"`.
 - **`has_file_menu = False`** leaves out the File menu, for an app without studies (see
   [The File menu and picking a file](#the-file-menu-and-picking-a-file)).
@@ -204,6 +205,39 @@ A page served over plain HTTP, except on `localhost`, has no notifications: the 
 only to a secure page. `system_notifications` is then `UNAVAILABLE`. A background tab gets the
 message from the jobs' poller, which the browser can slow down to once a minute. When several
 system messages come between two polls, the tab shows only the last one.
+
+## The app's status
+
+The `app_status` of the main view says what the app does now, before its name, in the title of the
+browser's tab or of the window. The user reads it while the tab or the window is behind
+another, for example during a long computation:
+
+```python
+import composeui as cui
+
+
+@cui.define_view
+class SolverMainView(cui.MainView):
+    app_title = "Solver"
+
+
+main_view = SolverMainView()
+main_view.app_status = "45 %"  # the title is now "45 % – Solver"
+```
+
+- **Change it at any time.** Set it, for example, in a callback of a [task](tasks.md). With an empty
+  text, the default, the title is the app's name alone. `app_title` is a class variable: code can't
+  change the app's name while the app runs.
+- **In a background tab,** the browser can slow down the page's requests to once a minute. The
+  title is then late by as much.
+- **In the title only.** The header of the page on the web, the name of a study's file and the
+  [system notifications](#system-notifications) keep the app's name. To show a text in the window,
+  use the [status bar](#the-status-bar).
+- **Not study data.** A study doesn't save it. Open keeps it, and New clears it. A session keeps it
+  (see [What a session keeps](saving-and-loading-state.md#what-a-session-keeps)).
+
+Qt shows it in the title of the window, and the web in the title of the browser's tab. Textual
+doesn't show it: a terminal shows no title of the app.
 
 ## The app's icon
 

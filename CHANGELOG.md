@@ -102,6 +102,10 @@ here.
   `qt = QtWindow(size=(1200, 800))` in its `MainView` subclass. The user can still make the window
   smaller. Before, only a larger least size opened it larger. See
   [The window's size](https://ehmoussi.github.io/composeui/user-guide/main-view.html#the-window-s-size).
+- `MainView.app_status` says what the app does now, such as "45 %", before the app's name in the
+  title of the browser's tab, and of the window on Qt. The user reads it while the tab or the window
+  is behind another. See
+  [The app's status](https://ehmoussi.github.io/composeui/user-guide/main-view.html#the-app-s-status).
 - `MapView.point_opacity` sets the opacity of a map's points, on Qt and the web. With 1, each point
   has the color that the legend gives to its value. By default, the points stay translucent, at
   0.55, as before.

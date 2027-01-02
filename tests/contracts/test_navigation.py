@@ -131,6 +131,22 @@ async def test_the_window_shows_the_app_s_title_as_it_is(driver: Driver) -> None
 
 
 @pytest.mark.asyncio
+async def test_the_title_says_what_the_app_does_before_its_name(driver: Driver) -> None:
+    main_view = _RunsMainView()
+    main_view.app_status = "Waiting"  # before the window shows
+    async with driver.open(main_view):
+        assert driver.window_title() == "Waiting \u2013 R&D <runs>"
+
+        async with driver.by_code():
+            main_view.app_status = "45 % <done>"
+        assert driver.window_title() == "45 % <done> \u2013 R&D <runs>"
+
+        async with driver.by_code():
+            main_view.app_status = ""
+        assert driver.window_title() == "R&D <runs>"
+
+
+@pytest.mark.asyncio
 async def test_one_page_shows_at_a_time_beside_the_sidebar(driver: Driver) -> None:
     main_view = _RunsMainView()
     router = main_view.router
