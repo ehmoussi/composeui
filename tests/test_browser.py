@@ -27,6 +27,7 @@ import threading
 import time
 import urllib.parse
 import urllib.request
+from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Union, cast
@@ -274,6 +275,7 @@ from tests.ranges import FIRST_DAY, RangesMainView
 from tests.ribbon import RibbonMainView
 from tests.runningtasks import TASK_COUNT, RunningTasksMainView
 from tests.sidebar import SidebarMainView, SideListMainView
+from tests.solid import SIDES, SolidView, install_solid_package
 from tests.splitter import SplitterMainView, VerticalSplitterMainView
 from tests.statuszones import ZonesMainView
 from tests.studyfiles import StudyFileMainView, StudyFilesTableMainView
@@ -2181,7 +2183,8 @@ def _beam_page(context: BrowserContext) -> tuple[Page, Locator, list[str]]:
     page = context.new_page()
     fetched: list[str] = []
     page.on(
-        "request", lambda request: fetched.append(request.url) if "/mesh?" in request.url else None
+        "request",
+        lambda request: fetched.append(request.url) if "/data/geometry?" in request.url else None,
     )
     page.goto("/")
     region = page.get_by_role("region", name="Cantilever beam")
@@ -2242,7 +2245,7 @@ def test_a_mesh_draws_turns_with_the_user_and_keeps_its_canvas_across_swaps(
         # other surfaces: fetched again, on the same canvas. The request leaves once the new
         # element is in the page: only then is `aria-busy` the new element's, not the old one's.
         # Playwright reports a request only during a call to it, never during a sleep
-        with page.expect_request(lambda request: "/mesh?" in request.url):
+        with page.expect_request(lambda request: "/data/geometry?" in request.url):
             page.get_by_label("Other cells").select_option("Hidden")
         expect(region).to_have_attribute("aria-busy", "false")
         assert len(fetched) == 2
@@ -3093,9 +3096,9 @@ def test_the_text_at_the_mouse_follows_the_image_and_never_shows_another_one_s_v
             else:
                 held.append(route)
 
-        page.route("**/mesh-text*", hold_first)
+        page.route("**/place-text*", hold_first)
         page.get_by_role("button", name="Switch").focus()
-        with page.expect_request("**/mesh-text*"):
+        with page.expect_request("**/place-text*"):
             page.mouse.move(x, y)
 
         def is_held() -> None:
@@ -3104,8 +3107,8 @@ def test_the_text_at_the_mouse_follows_the_image_and_never_shows_another_one_s_v
 
         _eventually(is_held)
         with (
-            page.expect_response("**/mesh-text*"),
-            page.expect_event("requestfailed", lambda request: "mesh-text" in request.url),
+            page.expect_response("**/place-text*"),
+            page.expect_event("requestfailed", lambda request: "place-text" in request.url),
         ):
             page.keyboard.press("Enter")
         corner = re.compile("Cell: 1\nPoint: 9\nCorner: ")
@@ -3121,7 +3124,7 @@ def test_the_text_at_the_mouse_follows_the_image_and_never_shows_another_one_s_v
         page.mouse.move(x + 30, y, steps=3)
         # longer than the wait of a rest: the timer of a page's own
         _rest(page)
-        assert [url for url in asked if "mesh-text" in url] == []
+        assert [url for url in asked if "place-text" in url] == []
         page.mouse.up()
         expect(text).to_be_visible()  # at rest again, where the drag ended
         # nor once the mouse left, or the view is disabled
@@ -3151,7 +3154,7 @@ def test_a_text_read_as_the_mouse_leaves_does_not_show(browser: Browser) -> None
             const read = Response.prototype.text;
             Response.prototype.text = async function () {
               const text = await read.call(this);
-              if (this.url.includes("/mesh-text")) {
+              if (this.url.includes("/place-text")) {
                 await new Promise((resolve) => { window.giveText = resolve; });
               }
               return text;
@@ -4681,9 +4684,9 @@ def test_a_mesh_that_comes_while_the_context_is_lost_shows_once_it_is_back(
                 first = drawn()
                 extension = canvas.evaluate_handle(_LOSE_CONTEXT) if is_lost else None
                 with (
-                    page.expect_response("**/mesh?version=*"),
-                    page.expect_response("**/mesh-field?version=*"),
-                    page.expect_response("**/mesh-deformation?version=*"),
+                    page.expect_response("**/data/geometry?version=*"),
+                    page.expect_response("**/data/field?version=*"),
+                    page.expect_response("**/data/deformation?version=*"),
                 ):
                     page.get_by_role("button", name="Lengthen the mesh").click()
                 expect(region).to_have_attribute("aria-busy", "false")
@@ -4790,7 +4793,7 @@ def test_a_mesh_removed_while_its_surfaces_load_is_not_drawn_when_they_arrive(
         def hold(route: Route) -> None:
             held.append(route)  # until the test lets it through
 
-        page.route("**/mesh?*", hold)
+        page.route("**/data/geometry?*", hold)
         page.goto("/")
         region = page.get_by_role("region", name="Held beam")
         expect(region).to_have_attribute("aria-busy", "true")
@@ -4817,7 +4820,7 @@ def test_a_mesh_whose_surfaces_fail_to_load_is_no_longer_busy(browser: Browser) 
             failed.append(route.request.url)
             route.abort()
 
-        page.route("**/mesh?*", fail)
+        page.route("**/data/geometry?*", fail)
         page.goto("/")
         region = page.get_by_role("region", name="Held beam")
         expect(region).to_have_attribute("aria-busy", "false")
@@ -4928,8 +4931,8 @@ def test_a_field_colors_the_mesh_by_its_scale_with_a_legend_and_without_new_surf
 
         _eventually(by_its_field)
         assert [address.split("?")[0].rsplit("/", 1)[1] for address in fetched] == [
-            "mesh",
-            "mesh-field",
+            "geometry",
+            "field",
         ]
         # a swap of the view that changes none of its colors: the field's values aren't sent
         # to the GPU again, which takes a while for a large mesh
@@ -5141,7 +5144,7 @@ def _hold_values(page: Page, times: int | None = None) -> dict[str, Route]:
     return held
 
 
-_MESH_VALUES = re.compile(r"/mesh(-field|-deformation)?\?version=")
+_MESH_VALUES = re.compile(r"/data/(geometry|field|deformation)\?version=")
 
 
 def _wait_requested(page: Page, requested: Callable[[], bool]) -> None:
@@ -5178,10 +5181,10 @@ def _legends(page: Page) -> list[str]:
 @pytest.mark.parametrize(
     ("button", "first", "last"),
     [
-        ("Bend the beam", "mesh-field", "mesh-deformation"),
-        ("Bend the beam", "mesh-deformation", "mesh-field"),
-        ("Longer beam", "mesh-field", "mesh"),
-        ("Longer beam", "mesh", "mesh-field"),
+        ("Bend the beam", "field", "deformation"),
+        ("Bend the beam", "deformation", "field"),
+        ("Longer beam", "field", "geometry"),
+        ("Longer beam", "geometry", "field"),
     ],
 )
 def test_a_mesh_keeps_its_last_image_until_all_of_the_next_one_is_here(
@@ -5231,14 +5234,14 @@ def test_a_mesh_back_to_its_last_field_drops_the_one_on_its_way(browser: Browser
         with _posted(page):
             page.get_by_role("button", name="High values").click()
         expect(region).to_have_attribute("aria-busy", "true")
-        _wait_requested(page, lambda: set(held) == {"mesh-field"})
+        _wait_requested(page, lambda: set(held) == {"field"})
         # the server's answer, made before the user goes back, reaches the page after it
-        answer = held["mesh-field"].fetch()
+        answer = held["field"].fetch()
         assert answer.status == 200
         with _posted(page):
             page.get_by_role("button", name="Low values").click()
         expect(region).to_have_attribute("aria-busy", "false")
-        held["mesh-field"].fulfill(response=answer)
+        held["field"].fulfill(response=answer)
         page.wait_for_function("() => window.bodiesRead === 1")
         assert set(_noted_images(page)) == {"red"}
         assert _legends(page) == ["Low, 0 to 1"]
@@ -5252,14 +5255,14 @@ def test_a_mesh_back_to_its_last_field_keeps_nothing_that_came_for_the_step_it_l
         with _posted(page):
             page.get_by_role("button", name="Bend the beam").click()
         expect(region).to_have_attribute("aria-busy", "true")
-        _wait_requested(page, lambda: set(held) == {"mesh-field", "mesh-deformation"})
-        held["mesh-field"].continue_()
+        _wait_requested(page, lambda: set(held) == {"field", "deformation"})
+        held["field"].continue_()
         page.wait_for_function("() => window.bodiesRead === 1")
         with _posted(page):  # the field's values, here, wait for the deformation's
             page.get_by_role("button", name="Low values").click()
         # the view's new JSON is here
         expect(region).to_have_attribute("data-mesh", re.compile('"title":"Low image"'))
-        held["mesh-deformation"].continue_()
+        held["deformation"].continue_()
         expect(region).to_have_attribute("aria-busy", "false")
         assert _noted_images(page) == ["red"]
         assert _legends(page) == ["Low, 0 to 1"]
@@ -5290,10 +5293,10 @@ def test_a_mesh_back_to_a_field_asked_before_drops_the_first_answer(browser: Bro
 @pytest.mark.parametrize(
     ("button", "failing", "last", "is_cut"),
     [
-        ("Bend the beam", "mesh-field", "mesh-deformation", False),
-        ("Longer beam", "mesh", "mesh-field", False),
-        ("Bend the beam", "mesh-field", "mesh-deformation", True),
-        ("Longer beam", "mesh", "mesh-field", True),
+        ("Bend the beam", "field", "deformation", False),
+        ("Longer beam", "geometry", "field", False),
+        ("Bend the beam", "field", "deformation", True),
+        ("Longer beam", "geometry", "field", True),
     ],
 )
 def test_a_mesh_whose_values_fail_to_load_shows_no_other_s_colors_until_they_load(
@@ -5347,7 +5350,7 @@ def test_a_mesh_asked_at_a_version_already_left_keeps_its_image_and_asks_for_the
         with _posted(page):
             page.get_by_role("button", name="High values").click()
         expect(region).to_have_attribute("aria-busy", "true")
-        _wait_requested(page, lambda: set(held) == {"mesh-field"})
+        _wait_requested(page, lambda: set(held) == {"field"})
         # another tab of the session takes the view further, before the server reads the request
         other = page.context.new_page()
         other.goto("/")
@@ -5365,7 +5368,7 @@ def test_a_mesh_asked_at_a_version_already_left_keeps_its_image_and_asks_for_the
 
         page.on("response", count_outdated)
         with page.expect_response(_MESH_VALUES) as answer:
-            held["mesh-field"].continue_()
+            held["field"].continue_()
         assert answer.value.status == 204
         # `ASK_DELAY` of `meshes.js`, then the view, its surfaces and its field
         expect(region).to_have_attribute("aria-busy", "false", timeout=15_000)
@@ -5384,7 +5387,7 @@ def test_a_mesh_whose_view_never_comes_shows_no_other_s_colors(browser: Browser)
         held = _hold_values(page, times=1)
         with _posted(page):
             page.get_by_role("button", name="High values").click()
-        _wait_requested(page, lambda: set(held) == {"mesh-field"})
+        _wait_requested(page, lambda: set(held) == {"field"})
         other = page.context.new_page()
         other.goto("/")
         with _posted(other):
@@ -5399,7 +5402,7 @@ def test_a_mesh_whose_view_never_comes_shows_no_other_s_colors(browser: Browser)
         page.evaluate(
             "() => { setInterval(() => document.body.append(document.createElement('i')), 50); }"
         )
-        held["mesh-field"].continue_()  # answered 204
+        held["field"].continue_()  # answered 204
         # `ASK_DELAY` of `meshes.js` before each of the five requests, and after the last
         expect(region).to_have_attribute("aria-busy", "false", timeout=30_000)
         assert len(asked) == 5
@@ -5424,12 +5427,12 @@ def test_a_mesh_that_asks_for_its_view_asks_again_after_a_failure_and_keeps_the_
         page.route(_WIDGET, hold_view)
         with _posted(page):
             page.get_by_role("button", name="High values").click()
-        _wait_requested(page, lambda: set(held) == {"mesh-field"})
+        _wait_requested(page, lambda: set(held) == {"field"})
         other = page.context.new_page()
         other.goto("/")
         with _posted(other):
             other.get_by_role("button", name="Low values").click()
-        held["mesh-field"].continue_()  # answered 204
+        held["field"].continue_()  # answered 204
         _wait_requested(page, lambda: len(views) == 1)
         views[0].abort()
         _wait_requested(page, lambda: len(views) == 2)
@@ -5455,10 +5458,10 @@ def test_a_mesh_keeps_the_user_s_camera_moved_while_its_next_field_loads(
         region.focus()
         with _posted(page):  # the server has the user's camera, newer than the page's JSON
             region.press("-")
-        _wait_requested(page, lambda: set(held) == {"mesh-field"})
+        _wait_requested(page, lambda: set(held) == {"field"})
         moved = _colored_width(region)
         assert moved < fitted - 10
-        held["mesh-field"].continue_()
+        held["field"].continue_()
         expect(region).to_have_attribute("aria-busy", "false")
         assert _hues(region) == {"green"}
         assert abs(_colored_width(region) - moved) <= 2
@@ -6049,7 +6052,7 @@ def test_a_deformation_moves_the_drawn_points_and_its_scale_moves_them_without_a
         with _posted(page):
             page.get_by_role("button", name="Deform").click()
         _eventually(bends_down)
-        assert fetched == ["mesh", "mesh-deformation"]
+        assert fetched == ["geometry", "deformation"]
 
         def bends_further() -> None:
             nonlocal magnified
@@ -6060,7 +6063,7 @@ def test_a_deformation_moves_the_drawn_points_and_its_scale_moves_them_without_a
         with _posted(page):
             page.get_by_role("button", name="Magnify").click()
         _eventually(bends_further)
-        assert fetched == ["mesh", "mesh-deformation"]
+        assert fetched == ["geometry", "deformation"]
 
         def straight_again() -> None:
             assert _lowest_drawn_row(region) == straight
@@ -6068,7 +6071,7 @@ def test_a_deformation_moves_the_drawn_points_and_its_scale_moves_them_without_a
         with _posted(page):
             page.get_by_role("button", name="Straighten").click()
         _eventually(straight_again)
-        assert fetched == ["mesh", "mesh-deformation"]
+        assert fetched == ["geometry", "deformation"]
 
 
 @define_view
@@ -6266,7 +6269,7 @@ def test_the_mesh_before_its_deformation_shows_in_grey_where_it_was_without_a_fe
         _eventually(functools.partial(_shows_grey_surface, region, straight))
         click("Straighten")
         _eventually(shows_the_mesh_alone)
-        assert fetched == ["mesh", "mesh-deformation"]
+        assert fetched == ["geometry", "deformation"]
         # another geometry, of the group's cells: the grey of the free end goes
         click("Deform")
         _eventually(functools.partial(_shows_grey_beside, region, straight, 500))
@@ -15073,7 +15076,7 @@ def _said(shown: Page | Locator, text: str) -> Locator:
 
 
 @contextlib.contextmanager
-def _page_of(browser: Browser, main_view: MainView) -> Generator[Page]:
+def _page_of(browser: Browser, main_view: MainView) -> Generator[Page, None, None]:
     app = WebApplication(build_main_view=lambda: main_view).create_starlette_app()
     with _serve(app) as url, browser.new_context(base_url=url) as context:
         yield _clocked_page(context)
@@ -23521,6 +23524,507 @@ class _TurnMainView(MainView):
         super().__attrs_post_init__()
         self.reset.clicked.connect(lambda: setattr(self.left, "value", 0))
         self.show.clicked.connect(lambda: setattr(self.other, "is_visible", True))
+
+
+@define_view
+class _SolidMainView(MainView):
+    solid: SolidView = child(SolidView, title="Part: 1")
+    taller: ButtonView = child(ButtonView, text="Taller")
+
+    @override
+    def __attrs_post_init__(self) -> None:
+        super().__attrs_post_init__()
+        self.taller.clicked.connect(self._grow)
+
+    def _grow(self) -> None:
+        self.solid.height = 6.0
+
+
+@contextlib.contextmanager
+def _solid_page(
+    browser: Browser, folder: Path, build: Callable[[], MainView] = _SolidMainView
+) -> Generator[Page, None, None]:
+    """Open an app with the 3D widget of a package, not loaded yet."""
+    install_solid_package(folder)
+    app = WebApplication(build_main_view=build).create_starlette_app()
+    with _serve(app) as url, browser.new_context(base_url=url) as context:
+        yield context.new_page()
+
+
+def _solid_pixels(picture: bytes) -> list[tuple[int, int, int]]:
+    image = pytest.importorskip("PIL.Image")
+    return list(image.open(io.BytesIO(picture)).convert("RGB").getdata())
+
+
+def _blues(pixels: Sequence[tuple[int, int, int]]) -> int:
+    """Count the blues that the round face shows, each on 20 pixels or more: not an edge's mix."""
+    counts = Counter(blue for red, green, blue in pixels if blue > 2 * green and blue > 2 * red)
+    return sum(count >= 20 for count in counts.values())
+
+
+@pytest.mark.usefixtures("packages")
+def test_a_package_s_script_shows_a_3d_scene_that_the_user_clicks(
+    browser: Browser, tmp_path: Path
+) -> None:
+    with _solid_page(browser, tmp_path) as page:
+        page.goto("/")
+        region = page.get_by_role("region", name="Solid")
+        canvas = region.locator("canvas")
+        expect(canvas).to_be_visible()
+
+        # its faces, its edges, and a dot at the top of each edge in sight, wider than the edge
+        pixels = _solid_pixels(canvas.screenshot())
+        reds = sum(red > 200 and green < 60 and blue < 60 for red, green, blue in pixels)
+        assert reds > 3 * 60  # a whole dot has about 113
+        assert sum(green > 150 and red < 60 and blue < 60 for red, green, blue in pixels) > 100
+
+        # the middle is on the side that faces the camera, a third of a radian from +x
+        region.hover()
+        expect(region.get_by_role("status")).to_have_text("Side 0")
+        with _posted(page):
+            region.click()
+        expect(page.get_by_text("Side: 0")).to_be_visible()
+
+        # the same page shows the data of the view's new version
+        with _posted(page), page.expect_response("**/data/points?version=6.0") as answer:
+            page.get_by_role("button", name="Taller").click()
+        assert answer.value.status == 200
+        expect(canvas).to_have_count(1)
+
+
+@pytest.mark.usefixtures("packages")
+def test_faces_with_normals_are_smooth_and_the_others_flat(
+    browser: Browser, tmp_path: Path
+) -> None:
+    shades: dict[bool, int] = {}
+    for is_smooth in (False, True):
+        folder = tmp_path / str(is_smooth)
+        folder.mkdir()
+
+        def build(*, is_smooth: bool = is_smooth) -> _SolidMainView:
+            main_view = _SolidMainView()
+            main_view.solid.is_smooth = is_smooth
+            return main_view
+
+        with _solid_page(browser, folder, build) as page:
+            page.goto("/")
+            canvas = page.get_by_role("region", name="Solid").locator("canvas")
+            expect(canvas).to_be_visible()
+            shades[is_smooth] = _blues(_solid_pixels(canvas.screenshot()))
+
+    assert shades[False] <= SIDES
+    assert shades[True] > 2 * SIDES
+
+
+@pytest.mark.usefixtures("packages")
+def test_a_package_s_3d_scene_is_saved_under_its_title(browser: Browser, tmp_path: Path) -> None:
+    with _solid_page(browser, tmp_path) as page:
+        page.goto("/")
+        expect(page.get_by_role("region", name="Solid").locator("canvas")).to_be_visible()
+        with page.expect_download() as download:
+            page.get_by_role("button", name="Save the solid").click()
+        assert download.value.suggested_filename == "Part_ 1.png"
+        image = pytest.importorskip("PIL.Image")
+        with image.open(download.value.path()) as picture:
+            # twice the page's pixels, the title above
+            assert picture.size == (600, 656)
+            # what the script draws over the scene, where the point shows on the page
+            spot = page.evaluate("document.querySelector('test-solid').scene.spotAt([1, 0, 2])")
+            place = (round(2 * spot["x"]), round(2 * spot["y"]) + 56)
+            assert picture.convert("RGB").getpixel(place) == (255, 0, 255)
+
+
+@pytest.mark.usefixtures("packages")
+@pytest.mark.parametrize("library", ["three.min.js", "scenes.js"])
+@pytest.mark.parametrize("is_empty", [False, True])
+def test_a_3d_library_that_failed_is_refused_to_the_script_then_loads_when_it_asks_again(
+    browser: Browser, tmp_path: Path, library: str, *, is_empty: bool
+) -> None:
+    def fail(route: Route) -> None:
+        if is_empty:  # it loads, and defines nothing
+            route.fulfill(content_type="text/javascript", body="")
+        else:
+            route.abort()
+
+    with _solid_page(browser, tmp_path) as page:
+        page.route(f"**/{library}*", fail, times=1)
+        page.goto("/")
+        page.wait_for_function("() => window.solidFailures === 1")
+        region = page.get_by_role("region", name="Solid")
+        expect(region.locator("canvas")).to_have_count(0)
+        page.evaluate("document.querySelector('test-solid').draw()")
+        expect(region.locator("canvas")).to_be_visible()
+
+
+#: a camera on the side of -y, 10 away, that leans by 30 degrees
+_LEANING = {
+    "position": [0, -10, 1],
+    "focalPoint": [0, 0, 1],
+    "viewUp": [0.5, 0, math.sqrt(0.75)],
+}
+
+
+def _solid_camera(page: Page) -> tuple[list[float], list[float], list[float]]:
+    """Get the way from what the camera looks at to it, this place, and its up."""
+    camera = page.evaluate("document.querySelector('test-solid').scene.camera()")
+    way = [p - f for p, f in zip(camera["position"], camera["focalPoint"])]
+    return way, camera["focalPoint"], camera["viewUp"]
+
+
+def _set_solid(page: Page, *, vertical: str = "null", pivot: str = "null") -> tuple[float, float]:
+    """Show the solid with the leaning camera; get its middle on the page."""
+    page.goto("/")
+    canvas = page.get_by_role("region", name="Solid").locator("canvas")
+    expect(canvas).to_be_visible()
+    page.evaluate(
+        f"""(camera) => {{
+          const solid = document.querySelector("test-solid");
+          solid.pivot = {pivot};
+          solid.scene.setVertical({vertical});
+          solid.scene.setCamera(camera, 30);
+          solid.scene.draw();
+        }}""",
+        _LEANING,
+    )
+    return _center(canvas)
+
+
+_Z_UP = "{up: [0, 0, 2], back: [0, 3, 0]}"  # of any length
+
+
+def _solid_color(page: Page, *points: tuple[float, float, float]) -> tuple[int, int, int]:
+    """Get the color shown at a point, or 4 pixels from the first one toward the second one."""
+    spots = page.evaluate(
+        """(points) => {
+          const scene = document.querySelector("test-solid").scene;
+          return points.map((point) => scene.spotAt(point));
+        }""",
+        points,
+    )
+    x, y = spots[0]["x"], spots[0]["y"]
+    for spot in spots[1:]:
+        right, down = spot["x"] - x, spot["y"] - y
+        x += 4 * right / math.hypot(right, down)
+        y += 4 * down / math.hypot(right, down)
+    image = pytest.importorskip("PIL.Image")
+    canvas = page.get_by_role("region", name="Solid").locator("canvas")
+    picture = image.open(io.BytesIO(canvas.screenshot())).convert("RGB")
+    red, green, blue = picture.getpixel((int(x), int(y)))
+    return red, green, blue
+
+
+def _look_at_solid(page: Page, position: tuple[float, float, float]) -> None:
+    page.evaluate(
+        """(position) => {
+          const scene = document.querySelector("test-solid").scene;
+          scene.setCamera({position, focalPoint: [0, 0, 1], viewUp: [0, 0, 1]}, 30);
+          scene.draw();
+        }""",
+        position,
+    )
+
+
+@pytest.mark.usefixtures("packages")
+def test_smooth_faces_are_lit_on_both_sides_and_edges_cut_no_dot(
+    browser: Browser, tmp_path: Path
+) -> None:
+    with _solid_page(browser, tmp_path) as page:
+        _set_solid(page)
+        _look_at_solid(page, (8, 0, 6))  # over the rim: the near side's outside, the far's inside
+        outside = _solid_color(page, (0.854, 0.354, 1.0))
+        inside = _solid_color(page, (-0.854, 0.354, 1.7))
+        assert min(outside[2], inside[2]) > 170, (outside, inside)
+        # a point without a side takes its face's
+        page.evaluate(
+            """() => {
+              const solid = document.querySelector("test-solid");
+              const [faces] = solid.shapes;
+              faces.setVisible(false);
+              const flat = solid.scene.addFaces(
+                faces.points, faces.indices, new Float32Array(faces.points.values.length));
+              flat.setColor([0.2, 0.4, 0.9], 1);
+              solid.scene.draw();
+            }"""
+        )
+        assert _solid_color(page, (0.854, 0.354, 1.0))[2] > 150
+
+        _look_at_solid(page, (8, 0, -5))  # the edge goes from its dot toward the camera
+        red, green, blue = _solid_color(page, (1, 0, 2), (1, 0, 0))
+        assert (red > 200, green < 60, blue < 60) == (True, True, True), (red, green, blue)
+
+
+@pytest.mark.usefixtures("packages")
+@pytest.mark.parametrize("key", [None, "Control"])
+def test_a_scene_with_a_vertical_stays_upright_and_stops_above(
+    browser: Browser, tmp_path: Path, key: str | None
+) -> None:
+    with _solid_page(browser, tmp_path) as page:
+        x, y = _set_solid(page, vertical=_Z_UP)
+        page.mouse.move(x, y)
+        if key is not None:  # which leans a scene without a vertical
+            page.keyboard.down(key)
+        page.mouse.down()
+        page.mouse.move(x + 30, y)  # a tenth of its width: 20 degrees
+        way, focal_point, view_up = _solid_camera(page)
+        around = math.radians(20)
+        assert way == pytest.approx([-10 * math.sin(around), -10 * math.cos(around), 0])
+        assert focal_point == pytest.approx([0, 0, 1])
+        assert view_up == pytest.approx([0, 0, 1])
+
+        page.mouse.move(x + 30, y + 140)  # 93 degrees: no farther than right above
+        way, _focal_point, view_up = _solid_camera(page)
+        assert way == pytest.approx([0, 0, 10], abs=1e-6)
+        # the back is up on the screen
+        assert view_up == pytest.approx([math.sin(around), math.cos(around), 0], abs=1e-6)
+
+        page.mouse.move(x + 60, y + 95)  # down again by 30 degrees, and 20 more around
+        page.mouse.up()
+        way, _focal_point, view_up = _solid_camera(page)
+        around, height = math.radians(40), math.radians(60)
+        assert way == pytest.approx(
+            [
+                -10 * math.cos(height) * math.sin(around),
+                -10 * math.cos(height) * math.cos(around),
+                10 * math.sin(height),
+            ]
+        )
+        assert view_up[0] * math.cos(around) == pytest.approx(view_up[1] * math.sin(around))
+
+
+@pytest.mark.usefixtures("packages")
+def test_two_fingers_lean_no_scene_with_a_vertical(browser: Browser, tmp_path: Path) -> None:
+    install_solid_package(tmp_path)
+    app = WebApplication(build_main_view=_SolidMainView).create_starlette_app()
+    with _serve(app) as url, browser.new_context(base_url=url, has_touch=True) as context:
+        page = context.new_page()
+        ups = []
+        for vertical in ("null", _Z_UP):
+            x, y = _set_solid(page, vertical=vertical)
+            touch = context.new_cdp_session(page)
+            first = [{"x": x - 80, "y": y, "id": 0}]
+            touch.send("Input.dispatchTouchEvent", {"type": "touchStart", "touchPoints": first})
+            for degrees in range(0, 61, 4):
+                kind = "touchMove" if degrees else "touchStart"
+                right = 80 * math.cos(math.radians(degrees))
+                down = 80 * math.sin(math.radians(degrees))
+                fingers = [
+                    {"x": x - right, "y": y - down, "id": 0},
+                    {"x": x + right, "y": y + down, "id": 1},
+                ]
+                touch.send("Input.dispatchTouchEvent", {"type": kind, "touchPoints": fingers})
+            # the browser gives the moves later than the protocol's answer, then the release
+            page.evaluate(
+                """() => {
+                  window.released = false;
+                  window.addEventListener("pointerup", () => { window.released = true; });
+                }"""
+            )
+            touch.send("Input.dispatchTouchEvent", {"type": "touchEnd", "touchPoints": []})
+            page.wait_for_function("() => window.released")
+            ups.append(_solid_camera(page)[2])
+
+    assert ups[0] != pytest.approx(_LEANING["viewUp"], abs=0.1)
+    assert ups[1] == pytest.approx(_LEANING["viewUp"])
+
+
+@pytest.mark.usefixtures("packages")
+@pytest.mark.parametrize("vertical", ["null", _Z_UP])
+def test_a_drag_turns_the_camera_around_the_point_that_the_script_gives(
+    browser: Browser, tmp_path: Path, vertical: str
+) -> None:
+    spot = "document.querySelector('test-solid').scene.spotAt([1, 0, 2])"
+    with _solid_page(browser, tmp_path) as page:
+        x, y = _set_solid(page, vertical=vertical, pivot="[1, 0, 2]")
+        before = page.evaluate(spot)
+        page.mouse.move(x, y)
+        page.mouse.down()
+        page.mouse.move(x + 60, y + 30)
+        page.mouse.up()
+        way, focal_point, _view_up = _solid_camera(page)
+        assert page.evaluate(spot) == pytest.approx(before)
+        assert math.hypot(*way) == pytest.approx(10)
+        assert way != pytest.approx([0, -10, 0], abs=1)
+        assert focal_point != pytest.approx([0, 0, 1], abs=0.1)
+        # the keys turn it around what it looks at
+        page.get_by_role("region", name="Solid").press("ArrowLeft")
+        assert _solid_camera(page)[1] == pytest.approx(focal_point)
+
+
+@pytest.mark.usefixtures("packages")
+def test_a_fit_shows_the_visible_shapes_alone_also_right_from_above(
+    browser: Browser, tmp_path: Path
+) -> None:
+    with _solid_page(browser, tmp_path) as page:
+        _set_solid(page, vertical=_Z_UP)
+        fitted = page.evaluate(
+            """() => {
+              const solid = document.querySelector("test-solid");
+              const [faces, lines, dots] = solid.shapes;
+              const from = (direction) =>
+                solid.scene.fitted({direction, viewUp: [0, 0, 1], angle: 30}).focalPoint;
+              const all = from([0, -1, 0]);
+              faces.setVisible(false);
+              lines.setVisible(false);
+              const tops = from([0, -1, 0]);
+              const scenes = ComposeUI.scenes;
+              const broken = solid.scene.addDots(
+                scenes.newPoints(new Float32Array([NaN, NaN, NaN])), new Uint32Array([0]));
+              const withoutNumber = from([0, -1, 0]);
+              broken.remove();
+              const above = solid.scene.fitted(
+                {direction: [0, 0, 1], viewUp: [0, 0, 1], angle: 30});
+              solid.scene.setCamera({...above, viewUp: [0, 0, 1]}, 30);
+              return {all, tops, withoutNumber, above};
+            }"""
+        )
+        assert fitted["all"] == pytest.approx([0, 0, 1], abs=1e-6)
+        assert fitted["tops"] == pytest.approx([0, 0, 2], abs=1e-6)
+        assert fitted["withoutNumber"] == fitted["tops"]
+        # the circle of the dots fills the height
+        distance = fitted["above"]["position"][2] - 2
+        assert distance == pytest.approx(1.05 / math.tan(math.radians(15)))
+        # the vertical is a point there: the camera leaves it all the same
+        page.get_by_role("region", name="Solid").press("ArrowUp")
+        way, _focal_point, _view_up = _solid_camera(page)
+        assert math.hypot(*way) == pytest.approx(distance)
+        assert way[2] < 0.99 * distance
+
+
+@pytest.mark.usefixtures("packages")
+def test_a_scene_follows_the_theme_and_takes_its_colors_back_after_an_image(
+    browser: Browser, tmp_path: Path
+) -> None:
+    with _solid_page(browser, tmp_path) as page:
+        page.emulate_media(color_scheme="light")
+        page.goto("/")
+        canvas = page.get_by_role("region", name="Solid").locator("canvas")
+        expect(canvas).to_be_visible()
+
+        def corner() -> tuple[int, int, int]:
+            return _solid_pixels(canvas.screenshot())[0]
+
+        light = corner()
+        assert min(light) > 200
+        page.emulate_media(color_scheme="dark")
+        _eventually(lambda: _assert_in(max(corner()) < 100, [True]))
+        dark = corner()
+        size = canvas.evaluate("canvas => canvas.width")
+        with page.expect_download():
+            page.get_by_role("button", name="Save the solid").click()
+        assert corner() == dark
+        # also when the script fails to draw over the image
+        page.evaluate(
+            """() => {
+              const {scene} = document.querySelector("test-solid");
+              const dress = (background) => scene.setBackground(background.map((c) => c / 255));
+              try {
+                scene.saveImage({title: "", name: "a", dress, over() { throw new Error("no"); }});
+              } catch {}
+            }"""
+        )
+        assert (corner(), canvas.evaluate("canvas => canvas.width")) == (dark, size)
+        # the menu's theme, over the system's
+        page.evaluate("document.querySelector('[data-theme-option=composeui]').click()")
+        _eventually(lambda: _assert_in(corner(), [light]))
+
+
+@pytest.mark.usefixtures("packages")
+def test_a_vertical_set_during_a_roll_ends_it(browser: Browser, tmp_path: Path) -> None:
+    with _solid_page(browser, tmp_path) as page:
+        x, y = _set_solid(page)
+        page.mouse.move(x + 50, y)
+        page.keyboard.down("Control")
+        page.mouse.down()
+        page.mouse.move(x + 50, y + 20)
+        leaning = _solid_camera(page)[2]
+        assert leaning != pytest.approx(_LEANING["viewUp"], abs=0.1)
+        page.evaluate(f"document.querySelector('test-solid').scene.setVertical({_Z_UP})")
+        page.mouse.move(x + 50, y + 40)
+        assert _solid_camera(page)[2] == leaning
+        # the same press turns the camera from there, which stands up first
+        page.mouse.move(x + 50, y + 60)
+        page.mouse.up()
+        assert _solid_camera(page)[2][0] == pytest.approx(0, abs=1e-6)
+
+
+@pytest.mark.usefixtures("packages")
+def test_a_browser_without_3d_refuses_a_scene_to_the_script(
+    browser: Browser, tmp_path: Path
+) -> None:
+    with _solid_page(browser, tmp_path) as page:
+        page.add_init_script(
+            """const getContext = HTMLCanvasElement.prototype.getContext;
+            HTMLCanvasElement.prototype.getContext = function (kind, ...rest) {
+              return kind.startsWith("webgl") ? null : getContext.call(this, kind, ...rest);
+            };"""
+        )
+        page.goto("/")
+        page.wait_for_function("() => window.solidFailures === 1")
+        error = page.evaluate(
+            "document.querySelector('test-solid').draw().catch((error) => error.message)"
+        )
+        assert error == "This browser can't draw in 3D"
+
+
+@pytest.mark.usefixtures("packages")
+def test_the_middle_button_pans_a_scene_that_takes_it_with_its_labels(
+    browser: Browser, tmp_path: Path
+) -> None:
+    with _solid_page(browser, tmp_path) as page:
+        x, y = _set_solid(page)
+        label = page.get_by_text("Top", exact=True)
+        before = label.bounding_box()
+        page.mouse.move(x, y)
+        page.mouse.down(button="middle")
+        page.mouse.move(x + 40, y + 20)
+        page.mouse.up(button="middle")
+        way, focal_point, view_up = _solid_camera(page)
+        assert way == pytest.approx([0, -10, 0])
+        assert view_up == pytest.approx(_LEANING["viewUp"])
+        assert focal_point != pytest.approx([0, 0, 1], abs=0.1)
+        after = label.bounding_box()
+        assert before is not None
+        assert after is not None
+        moved = (after["x"] - before["x"], after["y"] - before["y"])
+        assert moved == pytest.approx((40, 20), abs=0.1)
+        expect(page.get_by_text("Side: None")).to_be_visible()  # no click
+
+        # the left button turns until its release, then the middle one pans
+        page.mouse.move(x, y)
+        page.mouse.down()
+        page.mouse.down(button="middle")
+        page.mouse.move(x + 30, y)
+        turned_way, focal_point, _view_up = _solid_camera(page)
+        assert turned_way != pytest.approx([0, -10, 0], abs=1)
+        page.mouse.up()
+        page.mouse.move(x + 60, y)
+        page.mouse.up(button="middle")
+        way, moved_point, _view_up = _solid_camera(page)
+        assert way == pytest.approx(turned_way)
+        assert moved_point != pytest.approx(focal_point, abs=0.1)
+
+
+@pytest.mark.usefixtures("packages")
+@pytest.mark.parametrize(
+    ("axis", "way", "view_up"), [(0, [10, 0, 0], [0, 1, 0]), (1, [0, 10, 0], [0, 0, -1])]
+)
+def test_a_click_on_an_axis_looks_from_it_with_the_scene_s_vertical_up(
+    browser: Browser, tmp_path: Path, axis: int, way: list[float], view_up: list[float]
+) -> None:
+    with _solid_page(browser, tmp_path) as page:
+        _set_solid(page, vertical="{up: [0, 1, 0], back: [0, 0, -1]}")
+        page.evaluate(
+            """() => {
+              const scene = document.querySelector("test-solid").scene;
+              scene.setCamera({position: [6, 6, 6], focalPoint: [0, 0, 1], viewUp: [0, 1, 0]}, 30);
+              scene.showAxes(["#ff0000", "#00ff00", "#0000ff"]);
+            }"""
+        )
+        distance = math.sqrt(6**2 + 6**2 + 5**2)
+        page.locator(f'[data-axis="{axis}"][data-sign="1"]').click()
+        shown_way, _focal_point, shown_up = _solid_camera(page)
+        assert shown_way == pytest.approx([value * distance / 10 for value in way])
+        assert shown_up == view_up
 
 
 @pytest.fixture

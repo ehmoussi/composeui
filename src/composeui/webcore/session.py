@@ -77,7 +77,6 @@ from composeui.webcore._renderers.files import (
     WebFilePathInputRenderer,
     WebFileUploadRenderer,
 )
-from composeui.webcore._renderers.graphics import WebMeshRenderer
 from composeui.webcore._renderers.navigation import WebMainRenderer, page_path, theme_menu_html
 from composeui.webcore._renderers.tables import WebSourceTableRenderer, WebTableRenderer
 from composeui.webcore.changes import collect_dirty
@@ -2118,58 +2117,28 @@ class WebSession(RenderTarget):
         # outside the lock: a file can take a while to read, and the session's requests go on
         return renderer.picture(version)
 
-    def mesh_geometry(self, widget_id: str, version: str) -> bytes | None:
-        """Get the geometry of one of this session's mesh views at `version`; None if not one.
+    def widget_data(self, widget_id: str, name: str, version: str) -> bytes | None:
+        """Get the data `name` of one of this session's widgets at `version`; None without any.
 
-        Raises `OutdatedMeshError` when the view shows another version.
+        Raises `OutdatedDataError` when the view shows another version.
         """
         with self.lock:
-            renderer = self._widget(widget_id)
-            if not isinstance(renderer, WebMeshRenderer):
-                return None
-            make = renderer.geometry(version)
+            renderer = self._readable(widget_id)
+            make = None if renderer is None else renderer.data_at(name, version)
         # outside the lock: a large mesh's surfaces take a while, and the session's requests go on
-        return make()
+        return None if make is None else make()
 
-    def mesh_field(self, widget_id: str, version: str) -> bytes | None:
-        """Get the field of one of this session's mesh views at `version`; None if not one.
+    def place_text(self, widget_id: str, query: Mapping[str, str]) -> str | None:
+        """Get the text of a place of one of this session's widgets; None for one without any.
 
-        Raises `OutdatedMeshError` when the view shows another version.
-        """
-        with self.lock:
-            renderer = self._widget(widget_id)
-            if not isinstance(renderer, WebMeshRenderer):
-                return None
-            make = renderer.field(version)
-        # outside the lock, as the geometry: it may make the surfaces first
-        return make()
-
-    def mesh_deformation(self, widget_id: str, version: str) -> bytes | None:
-        """Get the deformation of one of this session's mesh views at `version`; None if not one.
-
-        Raises `OutdatedMeshError` when the view shows another version.
-        """
-        with self.lock:
-            renderer = self._widget(widget_id)
-            if not isinstance(renderer, WebMeshRenderer):
-                return None
-            make = renderer.deformation(version)
-        # outside the lock, as the geometry: it may make the surfaces first
-        return make()
-
-    def mesh_text(self, widget_id: str, query: Mapping[str, str]) -> str | None:
-        """Get the text of a place of one of this session's mesh views; None if not one.
-
-        Raises `OutdatedMeshError` when the view shows another image than `query` names, and
+        Raises `OutdatedDataError` when the view shows another image than `query` names, and
         `UnknownPlaceError` for a place that the image lacks.
         """
         with self.lock:
-            renderer = self._widget(widget_id)
-            if not isinstance(renderer, WebMeshRenderer):
-                return None
-            make = renderer.hover_text(query)
-        # outside the lock, as the geometry: it may make the surfaces first
-        return make()
+            renderer = self._readable(widget_id)
+            make = None if renderer is None else renderer.text_at(query)
+        # outside the lock, as the data: it may make the surfaces first
+        return None if make is None else make()
 
     def console_text(self, widget_id: str) -> tuple[str, str] | None:
         """Get the file name and the text of one of this session's consoles; None if not one."""
@@ -2206,11 +2175,15 @@ class WebSession(RenderTarget):
 
     def _large_table(self, widget_id: str) -> WebSourceTableRenderer | None:
         """Get a large table to read; None for another widget, or once the session ended."""
-        renderer = self._widget(widget_id)
-        # an ended session's source may read a closed database
-        if self.is_over or not isinstance(renderer, WebSourceTableRenderer):
-            return None
-        return renderer
+        renderer = self._readable(widget_id)
+        return renderer if isinstance(renderer, WebSourceTableRenderer) else None
+
+    def _readable(self, widget_id: str) -> WebRenderer[Any] | None:
+        """Get one of this session's widgets, as `_widget`; None once the session ended.
+
+        Its code may read the model, whose database is then closed.
+        """
+        return None if self.is_over else self._widget(widget_id)
 
     def _read_in_pieces(self, chunks: Iterator[str]) -> Iterator[str]:
         """Read `chunks` under the session's lock, taken for each piece; the caller holds it."""

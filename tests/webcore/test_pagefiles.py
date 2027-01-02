@@ -20,8 +20,9 @@ import composeui as cui
 from composeui.webcore._renderers.forms import WebGroupFormRenderer
 from composeui.webcore.pagefiles import WebFiles
 from composeui.webcore.webapplication import WebApplication
+from tests.solid import SolidView, install_solid_package, solid_bytes
 from tests.turn import FILES, FOLDER, TurnRenderer, TurnView, install_turn_package
-from tests.webcore.support import _Browser, _element, _widget_id
+from tests.webcore.support import _Browser, _element, _session_of, _widget_id
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -142,3 +143,63 @@ def test_a_button_in_a_widget_that_the_app_refuses_takes_no_click(
 def test_a_renderer_names_only_files_of_its_folder() -> None:
     with pytest.raises(ValueError, match=r"'missing\.js' isn't a"):
         WebFiles(folder=FOLDER, scripts=("missing.js",))
+
+
+@cui.define_view
+class _SolidMainView(cui.MainView):
+    solid: SolidView = cui.child(SolidView)
+
+
+class _SolidApp(WebApplication[_SolidMainView]):
+    def __init__(self) -> None:
+        super().__init__(build_main_view=_SolidMainView)
+        self.main_views: list[_SolidMainView] = []
+
+    @override
+    def setup_session(self, main_view: _SolidMainView) -> None:
+        self.main_views.append(main_view)
+
+
+@pytest.mark.usefixtures("packages")
+def test_a_package_s_renderer_gives_its_data_to_its_own_session_at_the_version_shown(
+    tmp_path: Path,
+) -> None:
+    install_solid_package(tmp_path)
+    app = _SolidApp()
+    starlette = app.create_starlette_app()
+    with _Browser(starlette) as client, _Browser(starlette) as stranger:
+        client.get("/")
+        address = f"/_composeui/widget/{_widget_id(app.main_views[0].solid.renderer)}"
+        shown = client.get(f"{address}/data/points", params={"version": "2.0"})
+        assert shown.content == solid_bytes(2.0)
+        # its address names its content: the browser keeps it, and no proxy does
+        assert shown.headers["Cache-Control"] == "private, max-age=31536000, immutable"
+        assert "default-src 'none'" in shown.headers["Content-Security-Policy"]
+        refused = {
+            f"{address}/data/points?version=3.0": 204,
+            f"{address}/data/other?version=2.0": 404,
+            f"{address}/place-text?side=8": 400,
+            "/_composeui/widget/none/data/points?version=2.0": 404,
+            "/_composeui/widget/none/place-text?side=3": 404,
+        }
+        for path, status in refused.items():
+            answer = client.get(path)
+            assert (answer.status_code, answer.headers["Cache-Control"]) == (status, "no-store")
+        text = client.get(f"{address}/place-text", params={"side": "3"})
+        assert (text.text, text.headers["Cache-Control"]) == ("Side 3", "no-store")
+
+        # without a session, then with another one, whose widget has the same id
+        for path in ("data/points?version=2.0", "place-text?side=3"):
+            assert stranger.get(f"{address}/{path}").status_code == 404
+        stranger.get("/")
+        app.main_views[1].solid.height = 5.0
+        assert stranger.get(f"{address}/data/points?version=2.0").status_code == 204
+        assert stranger.get(f"{address}/data/points?version=5.0").content == solid_bytes(5.0)
+
+        # Exit in another tab: the package's code could read a closed database
+        session = _session_of(starlette, client)
+        widget_id = _widget_id(app.main_views[0].solid.renderer)
+        assert session.widget_data(widget_id, "points", "2.0") == solid_bytes(2.0)
+        session.has_ended = True
+        assert session.widget_data(widget_id, "points", "2.0") is None
+        assert session.place_text(widget_id, {"side": "3"}) is None

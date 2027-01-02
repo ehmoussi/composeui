@@ -91,6 +91,8 @@ from composeui.webcore.markup import Html
 from composeui.webcore.pagefiles import is_agreed, log_refused
 from composeui.webcore.webrenderer import (
     _WHOLE,
+    OutdatedDataError,
+    UnknownPlaceError,
     UnsupportedEventError,
     WebRenderer,
     is_index,
@@ -972,10 +974,6 @@ class _MeshResults:
         return kept
 
 
-class UnknownPlaceError(ValueError):
-    """A page names a place that the image of its mesh doesn't have."""
-
-
 class _Picked(NamedTuple):
     """A face or a segment that a page names by its place in the geometry."""
 
@@ -1008,17 +1006,13 @@ class _Picked(NamedTuple):
         return MeshSpot(cell, int(places.value_cells[self.part][self.face]), point)
 
 
-class OutdatedMeshError(Exception):
-    """A mesh view doesn't show the version of the values that a page asks for."""
-
-
 class WebMeshRenderer(WebRenderer[MeshViewLike]):
     """A mesh that the page's script draws with three.js, from surfaces of the session's route.
 
     The fragment holds what the script needs but the geometry, as JSON: the geometry's
     version, the parts' colors in both themes, the camera. The script fetches the geometry
     only when its version changes, so a change of edges, camera, title or height sends no
-    surface again. A field's positions on the scale come from a route of their own, at a
+    surface again. A field's positions on the scale come as data of their own (`data_at`), at a
     version of their own, so a change of field sends no surface either. The legend is HTML,
     under the canvas. The script draws the view's image itself, from the canvas and from the
     title and the legend's colors and ticks in the JSON: no route.
@@ -1310,50 +1304,61 @@ class WebMeshRenderer(WebRenderer[MeshViewLike]):
         has_corner_field = coloring is not None and coloring.on is FieldLocation.CORNERS
         return _Source(version, mesh, tuple(view.shown_groups), view.other_cells, has_corner_field)
 
-    def geometry(self, version: str) -> Callable[[], bytes]:
-        """Get what makes the geometry at `version`, or raise `OutdatedMeshError`.
+    @override
+    def data_at(self, name: str, version: str) -> Callable[[], bytes] | None:
+        if name == "geometry":
+            return self._geometry_at(version)
+        if name == "field":
+            return self._field_at(version)
+        if name == "deformation":
+            return self._deformation_at(version)
+        return None
+
+    def _geometry_at(self, version: str) -> Callable[[], bytes]:
+        """Get what makes the geometry at `version`, or raise `OutdatedDataError`.
 
         Called under the session's lock, which guards the view: it takes what the geometry
         is made from. The call it gives makes the geometry outside the lock, from those values.
         """
         mesh = self._view.mesh
         if mesh is None:
-            raise OutdatedMeshError
+            raise OutdatedDataError
         source = self._source(mesh)
         if source.version != version:
-            raise OutdatedMeshError
+            raise OutdatedDataError
         return functools.partial(self._results.body, source)
 
-    def field(self, version: str) -> Callable[[], bytes]:
-        """Get what makes the field's positions at `version`, or raise `OutdatedMeshError`.
+    def _field_at(self, version: str) -> Callable[[], bytes]:
+        """Get what makes the field's positions at `version`, or raise `OutdatedDataError`.
 
-        Called under the session's lock, as `geometry` is: the call it gives makes the
+        Called under the session's lock, as `_geometry_at` is: the call it gives makes the
         positions outside the lock, from the values it took.
         """
         shown = self._shown_field()
         if shown is None or shown[0] != version:
-            raise OutdatedMeshError
+            raise OutdatedDataError
         _version, mesh, coloring = shown
         return functools.partial(_make_field, self._results, self._source(mesh), coloring)
 
-    def deformation(self, version: str) -> Callable[[], bytes]:
-        """Get what makes the deformation at `version`, or raise `OutdatedMeshError`.
+    def _deformation_at(self, version: str) -> Callable[[], bytes]:
+        """Get what makes the deformation at `version`, or raise `OutdatedDataError`.
 
-        Called under the session's lock, as `geometry` is: the call it gives makes the
+        Called under the session's lock, as `_geometry_at` is: the call it gives makes the
         displacements outside the lock, from the values it took.
         """
         shown = self._shown_deformation()
         if shown is None or shown[0] != version:
-            raise OutdatedMeshError
+            raise OutdatedDataError
         _version, mesh, displacement = shown
         return functools.partial(_make_deformation, self._results, self._source(mesh), displacement)
 
-    def hover_text(self, query: Mapping[str, str]) -> Callable[[], str]:
-        """Get what makes the text of a place of the image; raise `OutdatedMeshError`.
+    @override
+    def text_at(self, query: Mapping[str, str]) -> Callable[[], str]:
+        """Get what makes the text of a place of the image; raise `OutdatedDataError`.
 
         `query` has the place, the geometry's version and the field's, "" without a field: the
         text is that of the image that the page shows. Called under the session's lock, as
-        `geometry` is: the call it gives reads the values outside the lock, as it may make the
+        `_geometry_at` is: the call it gives reads the values outside the lock, as it may make the
         surfaces first. Both raise `UnknownPlaceError` for a place that the geometry lacks.
         """
         view = self._view
@@ -1367,7 +1372,7 @@ class WebMeshRenderer(WebRenderer[MeshViewLike]):
             or source.version != query.get("version")
             or ("" if field is None else field[0]) != query.get("field")
         ):
-            raise OutdatedMeshError
+            raise OutdatedDataError
         text = MeshHoverText(
             mesh,
             view.shown_field,

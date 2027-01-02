@@ -16,7 +16,8 @@ swaps that the scripts handle.
   - `tables.js` runs once after `page.js`, before the body: row activation, cell editing, the
     check-all box, a large table's scroll windows, and its clipboard.
   - `charts.js` loads with uPlot, `maps.js` with deck.gl, and `meshes.js` with three.js
-    and `scenes.js`, once the page shows the first chart, map or mesh. `widgets.js` loads once the
+    and `scenes.js`, once the page shows the first chart, map or mesh. three.js and `scenes.js` also
+    load when a package's script first calls `loadScenes`. `widgets.js` loads once the
     page shows the first view or cell that a script of the app or of a package draws, or the first
     widget whose renderer names `page_files`.
   - `hx-sse.min.js`, an extension of htmx, loads once the page opens
@@ -35,12 +36,16 @@ swaps that the scripts handle.
   others use, under `window.ComposeUI`: `dispatch`, `fetch`, `saveFile`, `onceReleased` and the
   names of the `ANSWER_SHOWN` and `BEFORE_PART` events from `page.js`, and the `sync` functions of
   `charts.js`, `maps.js`, `meshes.js` and `widgets.js`, which they add once loaded. `page.js` calls
-  them from its observer. `scenes.js` adds `scenes`, which `meshes.js` draws with.
+  them from its observer. `scenes.js` adds `scenes`, which `meshes.js` draws with. A package's
+  script gets it from `loadScenes` of `page.js`.
 - **The library, then the script.** `page.js` loads uPlot, then `charts.js` (deck.gl, then
   `maps.js`; three.js, then `scenes.js`, then `meshes.js`), one after the other. A failed load is
   forgotten, and asked again on a later change of the page, up to five times: never as the other
-  file arrives. Once all are there, each change of the page goes to the script before any check that
-  a chart is shown, so a chart or a map swapped out is moved into its new element, or destroyed.
+  file arrives. For three.js and `scenes.js`, `loadScenes` gives one promise to all that ask: a
+  failure refuses it, and the next call asks again, within the same five times. A file that arrives
+  without defining its name failed too. Once all are there, each change of the page goes to the
+  script before any check that a chart is shown, so a chart or a map swapped out is moved into its
+  new element, or destroyed.
 
 ## Charts
 

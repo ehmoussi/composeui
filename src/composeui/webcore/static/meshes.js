@@ -3,8 +3,9 @@
    positions on its color scale come from a route of their own, at a version of their own, and
    so does how far a deformation moves each point: the script moves the points by it times the
    JSON's scale, so that a change of the scale fetches nothing. The page loads
-   this script, `scenes.js` and three.js only once it shows its first mesh, from a swap too (see
-   `page.js`), which then calls `sync` at each change of the page.
+   this script, `scenes.js` and three.js only once it shows its first mesh, from a swap too, the
+   last two also once a package's script asks (see `page.js`), which then calls `sync` at each
+   change of the page.
 
    The view goes from one whole image to the next: the surfaces, the field, the deformation,
    the title and the legend of the last one stay (`drawn`) until those of the new JSON are all
@@ -22,12 +23,7 @@
   var ASK_DELAY = 1000;
   /* the user's moves post the camera once they stop for this long, in milliseconds */
   var POST_DELAY = 150;
-  /* the lightness of a background past which it is light, as on Qt */
-  var LIGHT = 128;
-  /* how many pixels of a saved image a pixel of the page gives, as on Qt: sharp in a document */
-  var IMAGE_SCALE = 2;
-  /* the heights of the image's title and legend, in the page's pixels */
-  var IMAGE_TITLE_HEIGHT = 28;
+  /* the height of the saved image's legend, in the page's pixels */
   var IMAGE_LEGEND_HEIGHT = 72;
   /* the legend's width at most, as on the page (`WebMeshRenderer`) */
   var IMAGE_LEGEND_WIDTH = 512;
@@ -43,30 +39,8 @@
   var scenes = /** @type {NonNullable<ComposeUI["scenes"]>} */ (window.ComposeUI.scenes);
   var along = scenes.along;
   var pointAt = scenes.pointAt;
+  var rgb = scenes.rgb;
 
-  /** @param {string} color @returns {number[]} red, green, blue from 0 to 1 */
-  function rgb(color) {
-    return [1, 3, 5].map(function (start) {
-      return parseInt(color.slice(start, start + 2), 16) / 255;
-    });
-  }
-  /** a CSS color as red, green, blue from 0 to 255
-   * @param {string} color @returns {number[]} */
-  function rgbOf(color) {
-    var canvas = document.createElement("canvas");
-    canvas.width = 1;
-    canvas.height = 1;
-    var context = /** @type {CanvasRenderingContext2D} */ (canvas.getContext("2d"));
-    // the browser resolves any color syntax, oklch included
-    context.fillStyle = color;
-    context.fillRect(0, 0, 1, 1);
-    return Array.from(context.getImageData(0, 0, 1, 1).data.slice(0, 3));
-  }
-  /** the element's background, which the theme sets
-   * @param {HTMLElement} element @returns {number[]} */
-  function backgroundOf(element) {
-    return rgbOf(getComputedStyle(element).backgroundColor);
-  }
   /** @param {HTMLElement} element */
   function showDescription(element) {
     element.hidden = true;
@@ -336,14 +310,13 @@
      or from another background, an image's */
   /** @param {MeshEntry} entry @param {number[]} [background] */
   function paint(entry, background) {
-    dress(entry, background === undefined ? backgroundOf(entry.element) : background);
+    dress(entry, background === undefined ? scenes.backgroundOf(entry.element) : background);
     entry.scene.draw();
   }
   /** @param {MeshEntry} entry @param {number[]} background */
   function dress(entry, background) {
     var spec = entry.drawn;
-    var isDark = (Math.max.apply(null, background) + Math.min.apply(null, background)) / 2 <
-      LIGHT;
+    var isDark = scenes.isDark(background);
     entry.scene.setBackground(background.map(function (value) { return value / 255; }));
     movePoints(entry);
     // the field's values and table set again only when what they are made of changes: a swap
@@ -411,8 +384,8 @@
   /** @param {MeshEntry} entry @param {string} route @param {string} version
       @returns {Promise<ArrayBuffer | null>} */
   function fetchValues(entry, route, version) {
-    return window.ComposeUI.fetch("/_composeui/widget/" + entry.id + "/" + route + "?version=" +
-      encodeURIComponent(version)).then(function (response) {
+    return window.ComposeUI.fetch("/_composeui/widget/" + entry.id + "/data/" + route +
+      "?version=" + encodeURIComponent(version)).then(function (response) {
       if (!response.ok) throw new Error("Mesh values unavailable");
       return response.status === 204 ? null : response.arrayBuffer();
     });
@@ -729,7 +702,7 @@
     });
     query.set("field", entry.field === null ? "" : entry.field.version);
     return window.ComposeUI.fetch(
-      "/_composeui/widget/" + entry.id + "/mesh-text?" + query, signal
+      "/_composeui/widget/" + entry.id + "/place-text?" + query, signal
     ).then(function (response) { return response.ok ? response.text() : ""; });
   }
   /* the user clicked the image, or pressed Enter: posted at once, with the version of the image,
@@ -815,8 +788,8 @@
       colored: null, table: null,
       base: null, points: null, moved: null, deformation: null, undeformed: null,
       loads: {
-        geometry: newLoad("mesh", readGeometry), field: newLoad("mesh-field", readFloats),
-        deformation: newLoad("mesh-deformation", readFloats)
+        geometry: newLoad("geometry", readGeometry), field: newLoad("field", readFloats),
+        deformation: newLoad("deformation", readFloats)
       },
       askTimer: undefined, asks: 0, legend: null, ownLegend: null, isDeleted: false
     };
@@ -870,62 +843,22 @@
       if (!shown.has(id) || !entry.element.isConnected) remove(entry);
     });
   }
-  /* the file's name: the title's letters, digits, spaces, "-" and "_", the other characters
-     as "_", as Qt names it (`image_name` in `chartimage.py`) */
-  /** @param {string} title */
-  function imageName(title) {
-    return (title.replace(/[^\p{L}\p{N} _-]/gu, "_").trim() || "mesh") + ".png";
-  }
-  /* the view's image: the canvas drawn again at `IMAGE_SCALE` times its size, in the light theme
-     whatever the page's (a figure for a document), under the title and over the field's legend */
+  /* the view's image, in the light theme, under the title and over the field's legend */
   /** @param {MeshEntry} entry */
   function saveImage(entry) {
     var image = entry.drawn.image; // the image drawn now, whatever comes before the file
-    var stage = document.createElement("div");
-    stage.dataset.theme = "composeui";
-    stage.style.cssText = "position: fixed; left: -100000px; top: 0;" +
-      " background-color: var(--color-base-100); color: var(--color-base-content)";
-    document.body.appendChild(stage);
-    var style = getComputedStyle(stage);
-    var background = rgbOf(style.backgroundColor);
-    var ink = "rgb(" + rgbOf(style.color).join(",") + ")";
-    stage.remove();
-    dress(entry, background);
-    entry.scene.capture(IMAGE_SCALE, function (picture, smoothing) {
-      composeImage(picture, smoothing, image, background, ink).toBlob(function (blob) {
-        window.ComposeUI.saveFile(/** @type {Blob} */ (blob), imageName(image.title));
-      });
+    var legend = image.legend;
+    entry.scene.saveImage({
+      title: image.title, name: "mesh",
+      dress: function (background) { dress(entry, background); },
+      under: legend === null ? null : {
+        height: IMAGE_LEGEND_HEIGHT,
+        draw: function (context, top, width, ink, scale) {
+          drawLegend(context, /** @type {NonNullable<MeshImageSpec["legend"]>} */ (legend), top,
+            width, ink, scale);
+        }
+      }
     });
-    paint(entry); // the page's colors again, before the browser shows a frame
-  }
-  /**
-   * @param {HTMLCanvasElement} picture @param {number} smoothing how many of its pixels, across,
-   *   make a pixel of the image
-   * @param {MeshImageSpec} spec
-   * @param {number[]} background @param {string} ink
-   */
-  function composeImage(picture, smoothing, spec, background, ink) {
-    var width = Math.round(picture.width / smoothing);
-    var height = Math.round(picture.height / smoothing);
-    var titleHeight = spec.title === "" ? 0 : IMAGE_TITLE_HEIGHT * IMAGE_SCALE;
-    var legendHeight = spec.legend === null ? 0 : IMAGE_LEGEND_HEIGHT * IMAGE_SCALE;
-    var canvas = document.createElement("canvas");
-    canvas.width = width;
-    canvas.height = titleHeight + height + legendHeight;
-    var context = /** @type {CanvasRenderingContext2D} */ (canvas.getContext("2d"));
-    context.fillStyle = "rgb(" + background.join(",") + ")";
-    context.fillRect(0, 0, canvas.width, canvas.height);
-    context.fillStyle = ink;
-    context.textBaseline = "middle";
-    if (titleHeight > 0) {
-      context.font = "600 " + 16 * IMAGE_SCALE + "px system-ui, sans-serif";
-      context.fillText(spec.title, 0, titleHeight / 2);
-    }
-    context.drawImage(picture, 0, titleHeight, width, height);
-    if (spec.legend !== null) {
-      drawLegend(context, spec.legend, titleHeight + height, width, ink);
-    }
-    return canvas;
   }
   /* the legend as the page shows it: centered under the mesh (a card centers what a figure
      holds), the title, a bar of the colors, the ticks under it, the bar inset by half the
@@ -933,10 +866,9 @@
   /**
    * @param {CanvasRenderingContext2D} context
    * @param {NonNullable<MeshImageSpec["legend"]>} legend
-   * @param {number} top @param {number} width @param {string} ink
+   * @param {number} top @param {number} width @param {string} ink @param {number} scale
    */
-  function drawLegend(context, legend, top, width, ink) {
-    var scale = IMAGE_SCALE;
+  function drawLegend(context, legend, top, width, ink, scale) {
     var tickFont = 12 * scale + "px system-ui, sans-serif";
     context.font = tickFont;
     var inset = legend.marks.reduce(function (widest, mark) {

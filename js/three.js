@@ -3,6 +3,6 @@
 export {
   BufferAttribute, BufferGeometry, Color, ColorManagement, DataTexture, DoubleSide,
   InstancedBufferGeometry, LinearSRGBColorSpace, LineSegments, Mesh, NotEqualStencilFunc,
-  PerspectiveCamera, ReplaceStencilOp, RGBAFormat, Scene, ShaderMaterial, Vector2, Vector3,
+  PerspectiveCamera, Points, ReplaceStencilOp, RGBAFormat, Scene, ShaderMaterial, Vector2, Vector3,
   WebGLRenderer
 } from "./vendor/three/three.module.js";

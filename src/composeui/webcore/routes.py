@@ -27,7 +27,6 @@ from composeui.core.client import building_for_browser
 from composeui.core.model import DATABASE_VERSION_MESSAGE
 from composeui.core.study import UNSAVABLE_MESSAGE
 from composeui.core.view import StreamContent
-from composeui.webcore._renderers.graphics import OutdatedMeshError, UnknownPlaceError
 from composeui.webcore.cookies import cookies_needed_page, cookies_needed_text
 from composeui.webcore.icons import icon_path
 from composeui.webcore.limits import read_fields
@@ -81,7 +80,12 @@ from composeui.webcore.uploads import (
     study_limit,
     upload_limit,
 )
-from composeui.webcore.webrenderer import UnsupportedEventError, is_index
+from composeui.webcore.webrenderer import (
+    OutdatedDataError,
+    UnknownPlaceError,
+    UnsupportedEventError,
+    is_index,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping
@@ -887,59 +891,22 @@ async def picture(request: Request) -> Response:
     return Response(content, media_type=media_type, headers=_PICTURE_HEADERS)
 
 
-async def mesh_geometry(request: Request) -> Response:
-    """Serve the surfaces of one of the session's `MeshView`s, at the version its page names."""
-    session = await _session_off_loop(request)
-    return await _mesh_values(request, None if session is None else session.mesh_geometry)
+async def widget_data(request: Request) -> Response:
+    """Serve data that the script of one of the session's widgets asks for (`data_at`).
 
-
-async def mesh_field(request: Request) -> Response:
-    """Serve the field of one of the session's `MeshView`s, at the version its page names."""
-    session = await _session_off_loop(request)
-    return await _mesh_values(request, None if session is None else session.mesh_field)
-
-
-async def mesh_deformation(request: Request) -> Response:
-    """Serve the deformation of one of the session's `MeshView`s, at the version its page names."""
-    session = await _session_off_loop(request)
-    return await _mesh_values(request, None if session is None else session.mesh_deformation)
-
-
-async def mesh_text(request: Request) -> Response:
-    """Serve the text of a place of one of the session's `MeshView`s, where the mouse rests.
-
-    400 for a place that the image lacks, else as the values of the mesh. The browser keeps none.
+    404 for a widget without data of this name, 204 at a version that its view doesn't show.
     """
     session = await _session_off_loop(request)
     if session is None:
         return PlainTextResponse("Not Found", status_code=404, headers=_NO_STORE)
     try:
-        text = await run_in_threadpool(
-            session.mesh_text, request.path_params["widget_id"], request.query_params
-        )
-    except OutdatedMeshError:
-        return Response(status_code=204, headers=_NO_STORE)
-    except UnknownPlaceError:
-        return PlainTextResponse("Unknown place", status_code=400, headers=_NO_STORE)
-    if text is None:
-        return PlainTextResponse("Not Found", status_code=404, headers=_NO_STORE)
-    return PlainTextResponse(text, headers=_NO_STORE)
-
-
-async def _mesh_values(
-    request: Request, read: Callable[[str, str], bytes | None] | None
-) -> Response:
-    """Answer with what `read`, a method of the session, gives.
-
-    404 without a session or a mesh view, 204 at a version that the view doesn't show.
-    """
-    if read is None:
-        return PlainTextResponse("Not Found", status_code=404, headers=_NO_STORE)
-    try:
         body = await run_in_threadpool(
-            read, request.path_params["widget_id"], request.query_params.get("version", "")
+            session.widget_data,
+            request.path_params["widget_id"],
+            request.path_params["name"],
+            request.query_params.get("version", ""),
         )
-    except OutdatedMeshError:
+    except OutdatedDataError:
         # the view changed since the page showed it, as when its user goes fast through the
         # steps: no error for the browser to log, and nothing for it to keep
         return Response(status_code=204, headers=_NO_STORE)
@@ -947,6 +914,27 @@ async def _mesh_values(
         return PlainTextResponse("Not Found", status_code=404, headers=_NO_STORE)
     # its address names its content, as an image's: the browser keeps it, no one else
     return Response(body, media_type="application/octet-stream", headers=_PICTURE_HEADERS)
+
+
+async def place_text(request: Request) -> Response:
+    """Serve the text of a place of one of the session's widgets, where the mouse rests (`text_at`).
+
+    400 for a place that the image lacks, else as the widget's data. The browser keeps none.
+    """
+    session = await _session_off_loop(request)
+    if session is None:
+        return PlainTextResponse("Not Found", status_code=404, headers=_NO_STORE)
+    try:
+        text = await run_in_threadpool(
+            session.place_text, request.path_params["widget_id"], request.query_params
+        )
+    except OutdatedDataError:
+        return Response(status_code=204, headers=_NO_STORE)
+    except UnknownPlaceError:
+        return PlainTextResponse("Unknown place", status_code=400, headers=_NO_STORE)
+    if text is None:
+        return PlainTextResponse("Not Found", status_code=404, headers=_NO_STORE)
+    return PlainTextResponse(text, headers=_NO_STORE)
 
 
 def _attachment(filename: str) -> str:
