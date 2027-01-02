@@ -120,11 +120,14 @@ for a server that you start yourself, such as `uvicorn examples.velib:create_app
   path that Qt reads). The backend serves them. An SVG icon is drawn in the color of the
   text, so it follows the light and dark themes: only its shape counts, as with a Lucide or
   Material icon. PNG, JPEG, GIF, WebP, and ICO files show as they are.
-- **No push from the server.** The page changes in response to the user's own actions, with two
-  exceptions. A status bar message clears itself after its timeout. While
-  [jobs](threads.md) run, the page asks again and again for the changes from their results, 300 ms
-  apart at most by default (see
-  [Show a run sooner on the web](tasks.md#show-a-run-sooner-on-the-web)).
+- **Changes without the user.** The page changes in response to the user's own actions, with three
+  exceptions. A status bar message clears itself after its timeout. While [jobs](threads.md) run,
+  the page shows what they change (see
+  [Show a run sooner on the web](tasks.md#show-a-run-sooner-on-the-web)). A page also shows what the
+  other sessions write to a [`shared` database](sqlite-model.md). For the last two, the page asks
+  the server again and again, or keeps one request open, through which the server says when to ask.
+  You set nothing for it. To put the app behind a proxy, see
+  [Deploy behind nginx](../deploying/deploying-behind-a-proxy.md#deploy-behind-nginx).
 
 ## A session per tab
 

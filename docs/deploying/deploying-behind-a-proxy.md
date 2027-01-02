@@ -68,6 +68,23 @@ Each line keeps a part of the app working:
   session cookie has no `Secure` flag, so serve the app over HTTPS only. Redirect plain
   HTTP to HTTPS in a `server` block of its own.
 
+While a job runs for more than 2 seconds, and with a `shared` database, each open page keeps a
+request open (`/_composeui/events`), through which the server tells it when something changed. nginx
+needs no line for it: the answer asks nginx not to keep the messages, and the server writes one
+every 15 seconds. Another proxy can need a setting to pass the messages on as they come. If it keeps
+them, the pages still work: they ask the server by themselves, every 2 seconds for a `shared`
+database.
+
+Each of these requests takes two of nginx's `worker_connections`, and one of the files that the
+app's process can open. The app keeps at most 1,000, and never more than half of its files: the
+pages past them ask by themselves. For more than 500 pages open at once, raise both limits:
+`LimitNOFILE=` in a systemd service, and `worker_connections` in nginx.
+
+Over HTTP/1.1, a browser opens at most 6 connections to one address, for all its tabs, and each app
+keeps at most 3 of them for these requests. Two apps at one address can thus take all 6, and their
+pages then wait. Serve such an address over HTTP/2, which has no such limit: add `http2 on;` to the
+`server` block (nginx 1.25.1 or later), or write `listen 443 ssl http2;`.
+
 nginx passes the `Origin`, `Referer`, and `Sec-Fetch-*` headers on as the browser sent
 them. Do not remove them: the server needs them to accept the app's own requests.
 

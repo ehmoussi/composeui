@@ -256,8 +256,8 @@ a form. `jobs_poll` runs no event: its response sends the changes that the threa
 - **Changes from threads.** `call_on_main_thread` runs its callback under the session's lock,
   and keeps what it changed in the session's `pending`. They are sent with the next event's
   response or fetch (a full page drops them). While the main view's jobs run, the page's
-  `cui-jobs` poller fetches `/_composeui/jobs` again and again, which brings them. The
-  server pushes nothing, so an idle page sends nothing, unless it follows other sessions (below).
+  `cui-jobs` poller fetches `/_composeui/jobs` again and again, which brings them. During a long
+  job, and while the page follows other sessions, a stream tells it when to ask instead (below).
   A response whose event starts jobs swaps the poller in. Once they end, the answer of the next
   poll brings one that asks nothing.
 - **A wait that would never end.** A job in a transaction that hands over a callback waits for the
@@ -280,12 +280,12 @@ a form. `jobs_poll` runs no event: its response sends the changes that the threa
   needs (`Jobs._display_waits`). A running job's wait is its task's `DisplayDelay`, from the start
   of its function: 50 ms, then half of the time since the start, up to 300 ms by default. So a
   result shows late by half of the run's time or 50 ms, whichever is more, and never by more than
-  300 ms, plus the request. A long run costs about 5 polls more than one poll every 300 ms does. A
-  job that the user doesn't start, but the end of another job, a repeating task's timer or another
-  session's write (`_without_the_user`), counts from the last job that the user started. Else runs
-  of 0.1 s that follow each other would each start again from 50 ms: 18 polls per second, not 3. The
-  response to the click that starts a job swaps the poller in, so the page doesn't wait out the
-  delay under way.
+  300 ms, plus the request. A long run costs about 5 polls more than one poll every 300 ms does, and
+  fewer once a stream tells the page when to ask (below). A job that the user doesn't start, but the
+  end of another job, a repeating task's timer or another session's write (`_without_the_user`),
+  counts from the last job that the user started. Else runs of 0.1 s that follow each other would
+  each start again from 50 ms: 18 polls per second, not 3. The response to the click that starts a
+  job swaps the poller in, so the page doesn't wait out the delay under way.
 - **Polls after a Stop.** From a job's cancel, its wait is also at most the time since the cancel,
   between 50 and 300 ms (`_DELAY_AFTER_CANCEL`), whatever its `DisplayDelay`. A process that ends at
   once is most often over before the first of these polls: `Job.run_program` and
@@ -310,8 +310,8 @@ a form. `jobs_poll` runs no event: its response sends the changes that the threa
   shows the other session's rows changes none, nor does a `LabelView`'s text. New `rows` of a
   `TableView`, or new `series` of a chart, do. Qt and Textual do the same on a timer of
   `FOLLOW_SECONDS`. While no job runs and no task repeats, its poller fetches
-  `/_composeui/jobs?follow` every `FOLLOW_POLL_MS` (`follows_only`). This fetch isn't the user's. It
-  takes the session with `SessionStore.peek`, which neither wakes a
+  `/_composeui/jobs?follow` every `FOLLOW_POLL_MS`, or once the stream tells it (`follows_only`).
+  This fetch isn't the user's. It takes the session with `SessionStore.peek`, which neither wakes a
   [session on disk](web-sessions.md#sessions-on-disk) nor counts as a use, and counts a use
   (`visit`) only if `MainView.keeps_live` says so. Without its session in memory, or for a page of
   an older session, the answer replaces the poller with a notice that asks nothing
@@ -320,10 +320,10 @@ a form. `jobs_poll` runs no event: its response sends the changes that the threa
   the session as any other request does. The notice is in the server's language, not the session's:
   no session answers it. These fetches stay out of uvicorn's access log (`_is_logged`), as a
   `--reload` server's pages' asks do.
-- **A poll, not a push.** Server-Sent Events or a websocket would keep a connection open in
-  every tab. Over HTTP/1.1, which uvicorn serves, a browser opens at most 6 connections to a
-  server, for all its tabs together. An open connection would also keep its session from going
-  idle, and need heartbeats through proxies that buffer or close long answers.
+- **A stream that says when to ask.** `GET /_composeui/events` stays open, and says that something
+  changed (`push.py`). It carries no content: the page then asks `/_composeui/jobs` as usual. So the
+  order of the answers, the lost answers and the failed posts need no other rule. See
+  [The stream of an open page](#the-stream-of-an-open-page).
 - **Repeating tasks.** Between two runs of a task with `every`, no job runs. One thread of the
   process (`_Timer` in `core/jobs.py`) keeps the next runs of every session in a heap, by the time
   they are due, and posts each one to its session. The post runs in a short thread of its own, as it
@@ -392,6 +392,58 @@ a form. `jobs_poll` runs no event: its response sends the changes that the threa
   can't move below it, so a press there moves the low one down. A date range is two date
   fields, each posting its end. The end that followed the one set swaps alone, never the field
   typed in.
+
+### The stream of an open page
+
+- **Which pages have one.** The poller asks for a stream (`data-stream`) while other sessions'
+  writes reach the session, or once a job has run for 2 s (`wants_stream`). A shorter job is over
+  after about ten requests. Between two runs of a repeating task, a page that doesn't follow other
+  sessions asks by itself.
+- **What it says.** Three server-sent events: `stream-opened`, `stream-changed`, and `stream-beat`
+  every 15 s, which only says that the stream works. htmx's `hx-sse` extension reads them.
+  `page.js` loads it with the first stream, in a `#cui-push` element after `<body>`.
+- **Who tells it.** A commit on a `shared` database calls `SHARED_WRITES` once, whatever the number
+  of sessions: the event loop then tells the streams, one every 2.5 ms, so that 1,000 pages ask over
+  2.5 s, not together. `call_in_session` tells those of its session after a job's callback
+  (`RenderTarget.watchers`), and so does the end of the session.
+- **How often.** While the writes go on, a page hears of them every 0.5 s. From 50 pages on, the gap
+  grows with their number, for about 100 asks a second in all, up to 2.5 s: a little more than a
+  page without a stream, as a message costs too, so that the streams never cost more than the polls.
+  Without this, 300 pages took a whole processor. A page hears of its jobs as often as it would ask
+  by itself (`Jobs._display_waits`), and of the end of the last one 0.1 s after the message before,
+  at most. The end of another one waits 0.3 s at most, whatever the waits of those left
+  (`Jobs._ended`).
+- **When the page asks.** Once the first message came, the server's pollers wait for the stream
+  instead of their delay. Those that the page makes itself (`data-asks`) still ask. So does any
+  poller while the page has something to ask for: a message came since its last ask left (`isTold`),
+  or a request got no answer, which the stream can't know (`isMissingAnswer`). An answer can bring a
+  server's poller in place of the page's own, which then asks for it. Between two asks, the page
+  waits as long as the last one took, up to 300 ms: a page that takes long to draw doesn't keep the
+  server busy.
+- **When the stream fails.** The page goes on asking by itself until the first message, and again
+  once the stream ends or says nothing for 30 s. A proxy that keeps the messages then only costs
+  their speed. The page opens another stream 30 s later, then less and less often, up to 5 minutes.
+- **The connections of a browser.** Over HTTP/1.1, which uvicorn serves, a browser opens at most 6
+  connections to a server, for all its tabs together. The server gives 3 streams to a browser. It
+  gives 1,000 in all, or half of the files that its process can open if that is less: each takes
+  one, and a server without one left answers nobody. The others get a 204, and their pages ask by
+  themselves. A hidden tab closes its stream: it asks by itself, for the message of a job that ends.
+- **The session isn't kept.** A stream holds its session weakly. At each beat, it counts a use of
+  the session only if the page's own asks would (`WebSession.needs_stream`), and ends if nothing
+  needs it any more. It ends after an hour too: the asks that follow renew the cookie. With a short
+  `session_idle` or cookie, both come sooner (`PageStreams.for_ends`).
+- **The memory.** The stream isn't compressed (`_NOT_COMPRESSED`): the compressor of each open page
+  would take about 80 KiB. An open stream takes about 37 KiB, beside several hundred for its
+  session.
+- **The server's stop.** uvicorn waits for the answers under way, and tells none that it stops.
+  While a stream is open, `PageStreams` handles its signals first, to end the streams.
+
+| The page | Poller with a delay | `stream-changed` | The stream ends, or is silent | The tab is hidden |
+| --- | --- | --- | --- | --- |
+| Asks by itself, no stream | Asks | Cannot happen: no stream | Cannot happen: no stream | Goes on |
+| Opens a stream, no message yet | Asks | Cannot happen: `stream-opened` comes first | Goes on, opens another later | Closes it |
+| Is told by its stream | Waits for it | Asks, after the ask under way if any | Asks at once, then by itself | Closes it, asks at once, then by itself |
+| Is told by its stream, and misses an answer | Asks | Asks | Asks by itself | Closes it, asks by itself |
 
 ## Tables on the web
 

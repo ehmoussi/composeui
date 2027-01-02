@@ -819,9 +819,13 @@ def test_a_server_leaves_the_pages_asks_for_other_sessions_changes_out_of_its_ac
         # as uvicorn logs each request: client, method, path, HTTP version, status
         for path in ["/_composeui/jobs?follow", "/_composeui/jobs"]:
             access.info('%s - "%s %s HTTP/%s" %d', "127.0.0.1:50000", "GET", path, "1.1", 200)
+        for status in [200, 204, 403]:  # opened, for no page, and for another site's
+            path = "/_composeui/events"
+            access.info('%s - "%s %s HTTP/%s" %d', "127.0.0.1:50000", "GET", path, "1.1", status)
 
     assert [record.getMessage() for record in caplog.records] == [
-        '127.0.0.1:50000 - "GET /_composeui/jobs HTTP/1.1" 200'  # while jobs run: logged
+        '127.0.0.1:50000 - "GET /_composeui/jobs HTTP/1.1" 200',  # while jobs run: logged
+        '127.0.0.1:50000 - "GET /_composeui/events HTTP/1.1" 403',
     ]
 
 

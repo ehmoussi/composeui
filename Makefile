@@ -273,6 +273,7 @@ VTKJS_LICENSE_SHA256 := 975132688e5330fc9bef98cf3260af11d74f7ef2ffe8309b5d10bd73
 HTMX_TYPES_SHA256 := e7329086bb7fb273e6e631fb0272285a56bb1a7d6432eef38b5a4a6d06a19916
 UPLOT_TYPES_SHA256 := af44374f6e808be4f7f3fa5888b9c7574dca9f8a15a66d54b6763535802c8080
 HTMX_SHA256 := fd25ba3fe5e44768756f23862a6daa4f928192199a121e825e882e719bc8aabd
+HX_SSE_SHA256 := 650d88a96a017a50ca0e16ffcf8663ca9ebd12a7e2e73ab22086540e5924ce5f
 UPLOT_SHA256 := 19c8d4c6ad88929a79f4ae49d6f7161566dfd0ba3d15cc495e974f787eb78f1f
 UPLOT_CSS_SHA256 := df630c6a8d6f8eeaff264b50f73ce5b114f646ffd9a0bb74f049b0a00135fa04
 CALLY_SHA256 := 4dcba6a3b8ec63b66ff2fbfc6cf47b7dee1eb4896eac89fe7487d82e28e15870
@@ -300,6 +301,7 @@ web-deps:
 			|| { rm -f $(STATIC)/vtk.min.js.tmp; exit 1; }; } \
 		&& mv $(STATIC)/vtk.min.js.tmp $(STATIC)/vtk.min.js
 	$(call fetch,https://unpkg.com/htmx.org@$(HTMX_VERSION)/dist/htmx.min.js,$(STATIC)/htmx.min.js,$(HTMX_SHA256))
+	$(call fetch,https://unpkg.com/htmx.org@$(HTMX_VERSION)/dist/ext/hx-sse.min.js,$(STATIC)/hx-sse.min.js,$(HX_SSE_SHA256))
 	$(call fetch,https://unpkg.com/uplot@$(UPLOT_VERSION)/dist/uPlot.iife.min.js,$(STATIC)/uPlot.iife.min.js,$(UPLOT_SHA256))
 	$(call fetch,https://unpkg.com/uplot@$(UPLOT_VERSION)/LICENSE,$(STATIC)/uPlot.LICENSE,$(UPLOT_LICENSE_SHA256))
 	$(call fetch,https://unpkg.com/uplot@$(UPLOT_VERSION)/dist/uPlot.min.css,css/uPlot.min.css,$(UPLOT_CSS_SHA256))

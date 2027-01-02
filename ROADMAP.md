@@ -120,7 +120,7 @@ sees. `composeui.core` depends on no LLM library: the app connects the model tha
   field to write the next one at the bottom, on the three backends. Its signal gives the text that
   the user sends.
 - **Replies shown as they arrive** (Next). The text of a reply grows in its message while the
-  model writes it, with a Stop button. The web shows the parts sooner than its 2 s poll does.
+  model writes it, with a Stop button.
 - **The app's functions as the LLM's tools** (To research). Functions that the app lists, typed,
   with a schema taken from their signature. A tool runs on the main thread, and its result goes
   back to the job that talks to the model.
@@ -260,12 +260,6 @@ Not on Textual.
 - **A warning when the tab closes** (Next). The browser's "Leave site?" prompt while the study
   has unsaved changes, but not on Save or the app's own reloads, nor when one of two tabs that
   share a session closes. First measure what the flag costs per request.
-- **Push from the server with `hx-sse`** (To research). During a job, the page asks
-  `/_composeui/jobs` again and again. With htmx 4's `hx-sse` extension, the server would send each
-  change as it happens, sooner than a `DisplayDelay` allows (0.02 s at least), or than the 2 s of a
-  page that follows other sessions. First try it on a job's progress, and measure the requests
-  saved, the delay, and the cost of a connection open per tab. The order of the answers, the lost
-  answers and `session_ttl` must work as today, also behind a proxy.
 - **Requests with `fetch`** (Later). The page sends its htmx requests with `XMLHttpRequest`, which
   tells how much of a file has left (see
   [Requests and updates](docs/technical-guide/web-backend.md#requests-and-updates)). Move them to

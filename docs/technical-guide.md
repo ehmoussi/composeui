@@ -35,6 +35,7 @@ This guide explains how ComposeUI works and how to contribute to it. To build an
   - [The web backend](technical-guide/web-backend.md#the-web-backend)
   - [A button click on the web](technical-guide/web-backend.md#a-button-click-on-the-web)
   - [Requests and updates](technical-guide/web-backend.md#requests-and-updates)
+    - [The stream of an open page](technical-guide/web-backend.md#the-stream-of-an-open-page)
   - [Tables on the web](technical-guide/web-backend.md#tables-on-the-web)
   - [Widget ids](technical-guide/web-backend.md#widget-ids)
   - [Testing the web backend](technical-guide/web-backend.md#testing-the-web-backend)

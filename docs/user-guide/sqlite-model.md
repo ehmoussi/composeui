@@ -359,11 +359,14 @@ bob.close()
   writes were made since. What its callbacks change isn't an
   [unsaved change](saving-and-loading-state.md#unsaved-changes) of its user's. On Qt and Textual,
   the app has one session, which follows the writes of other threads made through another model, in
-  the same way. On the web, the session emits them at its next request, such as a click, and the
-  page asks for them every 2 seconds. These asks don't keep the session: after `session_idle` or
-  `session_ttl` without the user's own request, the page stops asking and says so. It shows the
-  changes at the user's next request. To keep the session while its page is open, see
-  `MainView.keeps_live` in
+  the same way. On the web, the session emits them at its next request, such as a click. The server
+  also tells the open page that another session wrote, and the page then asks. It asks most often at
+  once, but no more than twice a second, and less often while more than 50 pages are open: every 2.5
+  seconds at the least. A hidden tab asks by itself every 2 seconds, or less often when the browser
+  slows it. So do the tabs past the third of one browser. An open page doesn't keep its session:
+  after `session_idle` or `session_ttl` without the user's own request, the page stops asking and
+  says so. It shows the changes at the user's next request. To keep the session while its page is
+  open, see `MainView.keeps_live` in
   [Keep sessions on disk](../deploying/serving-the-app.md#keep-sessions-on-disk). A model that no
   app shows, such as in a test, emits them at `Jobs.wait`.
 - **Not a sync of users' edits.** `changed` says that a table changed: the session reads it

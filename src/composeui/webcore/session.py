@@ -84,7 +84,13 @@ from composeui.webcore.changes import collect_dirty
 from composeui.webcore.downloads import downloads_marker
 from composeui.webcore.markup import Html
 from composeui.webcore.order import AnswerOrder, AnswerReport, PostOrder, SentChanges
-from composeui.webcore.page import NO_LINKS, file_progress, jobs_poller, page_marker
+from composeui.webcore.page import (
+    NO_LINKS,
+    file_progress,
+    follows_only,
+    jobs_poller,
+    page_marker,
+)
 from composeui.webcore.rendertarget import (
     FieldIds,
     RenderTarget,
@@ -756,6 +762,7 @@ class WebSession(RenderTarget):
         """
         with self.lock:
             self.has_ended = True
+            self.tell_watchers()
             if self._remove_study is not None:
                 self._remove_study()
             # weak references would free them too, but only once collected
@@ -2273,6 +2280,23 @@ class WebSession(RenderTarget):
         """
         with self.lock:
             return self.poll_jobs(missed), self.main_view.keeps_live()
+
+    def needs_stream(self) -> tuple[bool, bool]:
+        """Tell whether an open page still needs its stream, and whether it uses the session.
+
+        As its asks would: those for the jobs count as the user's, those for the other sessions'
+        changes only if `MainView.keeps_live`. It never waits for the session: one at work needs
+        its stream, and the next look counts the use.
+        """
+        if not self.lock.acquire(blocking=False):
+            return True, False
+        try:
+            jobs = self.main_view.jobs
+            if self.has_ended or not (jobs.is_running or jobs.follows_others):
+                return False, False
+            return True, not follows_only(jobs) or self.main_view.keeps_live()
+        finally:
+            self.lock.release()
 
     @property
     def _downloads(self) -> Downloads:

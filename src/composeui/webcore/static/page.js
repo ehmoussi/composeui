@@ -483,6 +483,21 @@
      (`order.py`). htmx keeps the requests that wait on the element that sends, so each post goes
      from an element of its own, unless its element has an `hx-sync`. First, so that the other
      listeners find `ctx.element` and `ctx.xhr`, also those on the element. */
+  /* The page's stream (`#cui-push`) isn't one of the page's requests: it goes with `fetch`, which
+     alone gives an answer that doesn't end, and none of the listeners below sees it. */
+  ["config:request", "before:request", "before:response", "after:request", "finally:request"]
+    .forEach(function (name) {
+      window.addEventListener("htmx:" + name, function (event) {
+        var ctx = /** @type {CustomEvent} */ (event).detail.ctx;
+        /* not the event's target, which is the document once the element left the page */
+        if (ctx.sourceElement.id !== "cui-push") return;
+        event.stopImmediatePropagation();
+        if (name === "config:request") nameSession(ctx.request.headers);
+        /* htmx has nothing to show of it: `hx-sse` reads the stream, and the page's own asks say
+           better what a refusal or a proxy's page does */
+        if (name === "before:response") event.preventDefault();
+      }, true);
+    });
   document.addEventListener("htmx:config:request", function (event) {
     var ctx = event.detail.ctx;
     /* htmx can put another one in `sourceElement`, once a swap took it away */
@@ -516,10 +531,10 @@
   /* At each swap, htmx puts an element after <body> for a moment, which is then no longer the
      last child: Chromium computes again the style of each field of the page, for the rules with
      a `:last-child`. With this one there for good, <body> never is. */
+  var pageEnd = document.createElement("div");
   document.addEventListener("DOMContentLoaded", function () {
-    var last = document.createElement("div");
-    last.hidden = true;
-    document.body.after(last);
+    pageEnd.hidden = true;
+    document.body.after(pageEnd);
   });
   /* what the markup can't say itself: the page's policy (`headers.py`) runs no inline
      handler, and no code htmx would evaluate (`hx-on`, `js:` values, trigger filters: see
@@ -1114,12 +1129,15 @@
      open on a page of an ended session (e.g. before the server restarted) shares its cookie
      with a newer tab, and the server answers it with a reload rather than a newer session's
      views. */
-  document.addEventListener("htmx:config:request", function (event) {
-    var headers = event.detail.ctx.request.headers;
+  /** @param {Record<string, string>} headers */
+  function nameSession(headers) {
     var tag = document.body.dataset.session;
     if (tag) headers["X-ComposeUI-Session"] = tag;
     var tab = document.body.dataset.sessionTab;
     if (tab) headers["X-ComposeUI-Tab"] = tab;
+  }
+  document.addEventListener("htmx:config:request", function (event) {
+    nameSession(event.detail.ctx.request.headers);
   });
   /* With a session per tab (`TAB_HEADER`), the page's address names its tab's session
      (`?tab=`). Another tab at a copy of the address, such as a duplicated tab, or an
@@ -2070,7 +2088,7 @@
   var nextPoller = null;
   /* asks for what Save's action changed, as the user's own request; the answer brings the poller
      that the jobs need */
-  var POLLER_AT_ONCE = '<div id="cui-jobs" hx-get="/_composeui/jobs" hx-trigger="load"'
+  var POLLER_AT_ONCE = '<div id="cui-jobs" data-asks hx-get="/_composeui/jobs" hx-trigger="load"'
     + ' hx-swap="outerHTML" hidden></div>';
   /* how long the page waits, after a poll or another request that failed, to ask again: as long
      as the page is open, since nothing else says that the network or the server is back */
@@ -2084,10 +2102,11 @@
     var delay = /load delay:(\d+)ms/.exec(poller);
     return delay === null ? 0 : Number(delay[1]);
   }
-  /** @returns {number} what `pollerWait` gives for the page's own poller */
+  /** @returns {number} what `pollerWait` gives for the page's own poller, Infinity if it waits for
+      the stream */
   function shownWait() {
     var shown = document.getElementById("cui-jobs");
-    return shown === null ? Infinity : pollerWait(shown.outerHTML);
+    return shown === null || isHeld() ? Infinity : pollerWait(shown.outerHTML);
   }
   /** @param {string} poller */
   function showPoller(poller) {
@@ -2099,11 +2118,12 @@
   }
   /* A poller that asks for what a lost answer brought. One that only follows other sessions
      (`follows_only`) stays so: its asks don't keep the session alive. */
+  /* `data-asks`: the page's own, which asks even while a stream says when to (`isStreamLive`) */
   /** @param {string} trigger */
   function asker(trigger) {
     var shown = document.getElementById("cui-jobs");
     var url = shown !== null && shown.getAttribute("hx-get") || "/_composeui/jobs";
-    return '<div id="cui-jobs" hx-get="' + url + '" hx-trigger="' + trigger
+    return '<div id="cui-jobs" data-asks hx-get="' + url + '" hx-trigger="' + trigger
       + '" hx-swap="outerHTML" hidden></div>';
   }
   /* how long after a request failed the server can still take it: a post waits for the one
@@ -2111,9 +2131,13 @@
   var SERVED_LATE_MS = 2500;
   /** until when a poll can leave before the server took a request that failed */
   var isUnsureUntil = 0;
+  /** whether an answer is missing: the page then asks without waiting for the stream, which can't
+      know it */
+  var isMissingAnswer = false;
   /* asks in a while, unless the page asks sooner by itself */
   function askLater() {
     isUnsureUntil = performance.now() + SERVED_LATE_MS;
+    isMissingAnswer = true;
     var wait = isPolling ? pollerWait(nextPoller) : shownWait();
     if (wait > POLL_RETRY_MS) showPoller(asker("load delay:" + POLL_RETRY_MS + "ms"));
   }
@@ -2122,14 +2146,20 @@
     if (element.id !== "cui-jobs") return;
     var request = event.detail.ctx.xhr;
     isPolling = true;
-    var isTooSoon = performance.now() < isUnsureUntil;
+    isTold = false;
+    var sentAt = performance.now();
     request.addEventListener("loadend", function () {
       var poller = nextPoller;
+      askedAt = performance.now();
+      restMs = Math.min(Math.round(askedAt - sentAt), MAX_REST_MS);
       isPolling = false;
       nextPoller = null;
       // no answer (0), or an error of the server or of a proxy before it: an element asks
       // once, and the server, which believes that the page still asks, sends no other poller
       var failed = request.status === 0 || request.status >= 400;
+      // or before the server took a request that failed, also while this poll was under way
+      var isTooSoon = sentAt < isUnsureUntil;
+      isMissingAnswer = failed || isMissingAnswer && isTooSoon;
       if (failed && pollerWait(poller) > POLL_RETRY_MS) {
         element.setAttribute("hx-trigger", "load delay:" + POLL_RETRY_MS + "ms");
         poller = element.outerHTML;
@@ -2150,6 +2180,121 @@
     var asksSooner = pollerWait(poller.outerHTML) < wait;
     if (isPolling || !asksSooner) event.preventDefault();
     if (isPolling && asksSooner) nextPoller = poller.outerHTML;
+  });
+  /* The stream of `push.py`: the server says when something changed, and the page asks at once.
+     Its poller says whether to open one (`data-stream`). Once the first message came, the pollers
+     of the server wait for it instead of their delay. They ask again by themselves as soon as the
+     stream ends, or says nothing for a while, such as behind a proxy that keeps the messages.
+     Not in a hidden tab: a browser opens few connections to one server, for all its tabs. */
+  var STREAM_SILENCE_MS = 30000;  /* twice `BEAT_SECONDS` */
+  var STREAM_RETRY_MS = 30000;
+  var MAX_STREAM_RETRY_MS = 300000;
+  /** @type {HTMLElement | null} */
+  var stream = null;
+  var isStreamLive = false;
+  var streamRetryMs = STREAM_RETRY_MS;
+  /** when the page can open a stream again, after one that ended */
+  var streamRetryAt = 0;
+  /** @type {ReturnType<typeof setTimeout> | undefined} */
+  var streamTimer;
+  var sseLoader = newLoader();
+  var hasStreams = false;
+  /** @type {Element | null} the poller that waits for the stream */
+  var heldPoller = null;
+  function isHeld() {
+    return heldPoller !== null && heldPoller === document.getElementById("cui-jobs");
+  }
+  /* A page whose views take long to draw asks less often: it leaves the server as much time
+     between two asks as the last one took, up to the wait of a page without a stream
+     (`DisplayDelay`). */
+  var MAX_REST_MS = 300;
+  var restMs = 0;
+  /** when the last ask ended */
+  var askedAt = 0;
+  /** whether the stream told of a change since the last ask left: the next poller asks then,
+      whichever it is, as a response's can replace the one that `askIn` made */
+  var isTold = false;
+  /** @param {number} wait */
+  function askIn(wait) {
+    var shown = document.getElementById("cui-jobs");
+    /* one that asks nothing: the page left, or says that it no longer follows the others */
+    if (shown === null || !shown.hasAttribute("hx-get")) return;
+    showPoller(asker(wait === 0 ? "load" : "load delay:" + wait + "ms"));
+  }
+  document.addEventListener("htmx:config:request", function (event) {
+    var element = event.detail.ctx.element;
+    if (!isStreamLive || element.id !== "cui-jobs" || element.dataset.asks !== undefined
+      || isTold || isMissingAnswer) return;
+    heldPoller = element;
+    event.preventDefault();
+  });
+  function syncStream() {
+    var poller = document.getElementById("cui-jobs");
+    /* the answer to the page's own ask brings the poller that tells */
+    if (!document.hidden && poller !== null && poller.dataset.asks !== undefined) return;
+    if (document.hidden || poller === null || poller.dataset.stream === undefined) closeStream();
+    else if (stream === null && performance.now() >= streamRetryAt) openStream();
+  }
+  function openStream() {
+    if (!hasStreams) {
+      loadLibrary(sseLoader, /** @type {string} */ (PAGE_SCRIPT.dataset.sse), function () {
+        hasStreams = true;
+        syncStream();
+      });
+      return;
+    }
+    clearTimeout(streamTimer);
+    stream = document.createElement("div");
+    stream.id = "cui-push";
+    stream.setAttribute("hx-sse:connect", "/_composeui/events");
+    /* the page opens another one itself (`streamEnded`) */
+    stream.setAttribute("hx-config", "sse.reconnect:false sse.pauseOnBackground:false");
+    pageEnd.append(stream);
+    streamTimer = setTimeout(streamEnded, STREAM_SILENCE_MS);
+    htmx.process(stream);
+  }
+  function closeStream() {
+    var closed = stream;
+    if (closed === null) return;
+    stream = null;
+    isStreamLive = false;
+    clearTimeout(streamTimer);
+    /* the request still without an answer, as behind a proxy that keeps it, then the one under way:
+       each holds one of the browser's few connections */
+    htmx.trigger(closed, "htmx:abort");
+    htmx.swap({text: "", swap: "delete", target: closed, sourceElement: closed});
+    if (isHeld()) askIn(0);
+  }
+  function streamEnded() {
+    closeStream();
+    streamRetryAt = performance.now() + streamRetryMs;
+    streamTimer = setTimeout(syncStream, streamRetryMs);
+    streamRetryMs = Math.min(streamRetryMs * 2, MAX_STREAM_RETRY_MS);
+  }
+  document.addEventListener("htmx:sse:close", function (event) {
+    if (stream !== null && event.target === stream) streamEnded();
+  });
+  ["stream-opened", "stream-changed", "stream-beat"].forEach(function (name) {
+    document.addEventListener(name, function (event) {
+      if (stream === null || event.target !== stream) return;
+      clearTimeout(streamTimer);
+      streamTimer = setTimeout(streamEnded, STREAM_SILENCE_MS);
+      if (name === "stream-opened") {
+        isStreamLive = true;
+        streamRetryMs = STREAM_RETRY_MS;
+      }
+      /* as it opens too: something can have changed since the page's last ask */
+      if (name !== "stream-beat") {
+        isTold = true;
+        /* the rest of an ask under way starts once it ends */
+        askIn(isPolling ? restMs
+          : Math.max(Math.round(askedAt + restMs - performance.now()), 0));
+      }
+    });
+  });
+  document.addEventListener("visibilitychange", function () {
+    streamRetryAt = 0;
+    syncStream();
   });
   /* a drop-down list swapped while the focus is in it, e.g. a multi-combobox whose choice the
      app changed: it's open only while the focus is in it, and htmx gives the focus back to
@@ -3536,6 +3681,7 @@
     syncMaps();
     syncMeshes();
     syncWidgets();
+    syncStream();
     loadCalendars();
     syncSidebarToggles();
     keepConsoles();
@@ -3560,6 +3706,7 @@
       syncMaps();
       syncMeshes();
       syncWidgets();
+      syncStream();
       loadCalendars();
       keepConsoles();
       keepEditors();

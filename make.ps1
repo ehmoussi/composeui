@@ -146,6 +146,11 @@ $WebDeps = @(
         Sha256 = 'fd25ba3fe5e44768756f23862a6daa4f928192199a121e825e882e719bc8aabd'
     }
     @{
+        Url    = "https://unpkg.com/htmx.org@$HtmxVersion/dist/ext/hx-sse.min.js"
+        Path   = "$Static/hx-sse.min.js"
+        Sha256 = '650d88a96a017a50ca0e16ffcf8663ca9ebd12a7e2e73ab22086540e5924ce5f'
+    }
+    @{
         Url    = "https://unpkg.com/uplot@$UplotVersion/dist/uPlot.iife.min.js"
         Path   = "$Static/uPlot.iife.min.js"
         Sha256 = '19c8d4c6ad88929a79f4ae49d6f7161566dfd0ba3d15cc495e974f787eb78f1f'

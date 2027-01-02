@@ -200,6 +200,7 @@ def test_every_response_carries_the_security_headers(app: _HelloApp, tmp_path: P
             browser.get("/_composeui/reload?instance=any"),  # only a `--reload` server's
             # a page of an older session, which can't follow other sessions: a notice
             browser.get("/_composeui/jobs?follow", headers={SESSION_TAG_HEADER: "older"}),
+            browser.get("/_composeui/events", headers={SESSION_TAG_HEADER: "older"}),  # no stream
             browser.get("/_composeui/download/any"),  # no such file
             browser.get("/_composeui/style/theme.css"),  # no theme
             browser.get("/_composeui/style/files/studio.css"),  # no style folder

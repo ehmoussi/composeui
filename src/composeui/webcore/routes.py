@@ -51,6 +51,7 @@ from composeui.webcore.page import (
     TAB_HEADER,
     ReloadReason,
 )
+from composeui.webcore.push import PageStream, PageStreams
 from composeui.webcore.rendertarget import SESSION_QUERY, TAB_QUERY
 from composeui.webcore.session import AddressChange, SessionEndedError, answering
 from composeui.webcore.stale import (
@@ -1062,6 +1063,36 @@ def jobs_poll(request: Request) -> Response:
         missed = _missed_posts(request, session)
         answer = session.poll_jobs((missed or {}).values())
     return _polled(request, session, answer, missed)
+
+
+def page_events(request: Request) -> Response:
+    """Open the stream that tells a page when to ask `/_composeui/jobs` (`push.py`).
+
+    Only for a page that follows its session in memory, as `_follow_poll`: another one gets
+    nothing, and goes on asking, which tells it where its session went. The stream says nothing
+    of the session, but takes one of the browser's few places: another origin's page gets none.
+    """
+    if not is_same_origin(request.scope):
+        return PlainTextResponse("Forbidden", status_code=403, headers=_NO_STORE)
+    store = _store(request)
+    session_id = _session_id(request)
+    _, user_id, browser = _owner(request)
+    session = store.peek(session_id, user_id, browser)
+    tag = request.headers.get(SESSION_TAG_HEADER)
+    if session is None or (tag is not None and tag != session.page_tag):
+        return _nothing()
+
+    def check() -> bool:
+        session = store.peek(session_id, user_id, browser)
+        goes_on, is_use = (False, False) if session is None else session.needs_stream()
+        if is_use:
+            store.visit(session_id, user_id, browser)
+        return goes_on
+
+    streams: PageStreams = request.app.state.page_streams
+    return PageStream(
+        streams, _cookie_browser_id(request, user_id) or str(session_id), session, check
+    )
 
 
 def _missed_posts(request: Request, session: WebSession) -> dict[int, str] | None:

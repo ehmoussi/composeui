@@ -84,13 +84,14 @@ them can survive a restart of the server.
     study saves neither the attributes of a view that are not fields nor the variables of a
     callback: a session that wakes doesn't have them.
 - **A page that follows the other sessions doesn't keep its session.** A page whose model holds a
-  [shared database](../user-guide/sqlite-model.md#a-database-shared-by-every-session) asks for the
-  other sessions' writes every 2 seconds. These asks don't count as the user's requests: the session
-  goes to disk after `session_idle`, and ends after `session_ttl`, as without them. While a job runs
-  or a task repeats, the page asks as it does without a shared database, and these asks count. Once
-  the session is gone, the page stops asking. It says so in a corner, in the app's language, with a
-  link that reloads the page. To keep the session while its page is open, override
-  `MainView.keeps_live`, for example for a board that the users watch without a click:
+  [shared database](../user-guide/sqlite-model.md#a-database-shared-by-every-session) shows the
+  other sessions' writes: the server tells it of each one, or it asks every 2 seconds. Neither
+  counts as the user's request: the session goes to disk after `session_idle`, and ends after
+  `session_ttl`, as without them. While a job runs or a task repeats, the page asks as it does
+  without a shared database, and this counts. Once the session is gone, the page stops following. It
+  says so in a corner, in the app's language, with a link that reloads the page. To keep the session
+  while its page is open, override `MainView.keeps_live`, for example for a board that the users
+  watch without a click:
 
   ```python
   import composeui as cui

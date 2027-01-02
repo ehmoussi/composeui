@@ -294,6 +294,13 @@ here.
   point more on each shows after 23 ms, not 39 ms, and the answer takes 1 kB, not 120 kB. The app
   sets its `series` as before. The first value of a series with only gaps no longer draws the chart
   again when it has decimals.
+- On the web, the server tells an open page when another session writes to a `shared` database, or
+  when a job that has run for 2 seconds reports something or ends. The write shows after about 0.1
+  s, not up to 2 s, and a page that waits sends almost no request. An app changes nothing. Such a
+  page keeps a connection open, three per browser at most, and a browser opens only six to one
+  address. If several apps share one address, serve it over HTTP/2, or their pages can wait for each
+  other (see
+  [Deploy behind nginx](https://ehmoussi.github.io/composeui/deploying/deploying-behind-a-proxy.html#deploy-behind-nginx)).
 - On the web, the page uses htmx 4, which shows a large change sooner. In a table of 10,000 rows, a
   click on a row shows after about 0.5 s, not 1 s. An app that only uses ComposeUI changes
   nothing.

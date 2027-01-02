@@ -1924,11 +1924,11 @@ class MainView(View):
         """Tell whether the web keeps this session while its page only follows the others.
 
         A page whose session follows other sessions' writes, such as a shared database's,
-        asks for them every 2 seconds. These asks aren't the user's: after `session_idle`
-        without one of the user's, the session goes to disk, after `session_ttl` it ends, and
-        the page stops following. While this returns True, they count as the user's: the
+        shows them without the user. This is no use of the session: after `session_idle`
+        without a request of the user's, the session goes to disk, after `session_ttl` it
+        ends, and the page stops following. While this returns True, it counts as one: the
         session stays while its page is open. E.g. True while a page that users watch is shown.
-        The web calls it at each ask, with the session locked: keep it quick.
+        The web calls it every few seconds, with the session locked: keep it quick.
         """
         return False
 

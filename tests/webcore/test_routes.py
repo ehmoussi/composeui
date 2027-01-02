@@ -486,6 +486,7 @@ _ACTING = [
 _READING = {
     ("/", "GET"): "a page's load: the whole page, once its address set its `address_views`",
     ("/{route:path}", "GET"): "a page's load: as `/`",
+    ("/_composeui/events", "GET"): "when the page should ask, which it does apart",
     ("/_composeui/reload", "GET"): "whether the server restarted, for `--reload`",
     ("/_composeui/widget/{widget_id}/image", "GET"): "a chart's image, for a report",
     ("/_composeui/widget/{widget_id}/picture", "GET"): "an image view's file",

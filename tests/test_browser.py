@@ -17,6 +17,7 @@ import io
 import itertools
 import json
 import math
+import queue
 import re
 import secrets
 import socket
@@ -54,7 +55,7 @@ from composeui.core.application import WebSettings
 from composeui.core.chartcolors import series_color
 from composeui.core.client import ClientCapabilities
 from composeui.core.colorscale import ColorScale
-from composeui.core.jobs import DisplayDelay, Jobs
+from composeui.core.jobs import DisplayDelay, Job, Jobs, Task
 from composeui.core.signal import Signal
 from composeui.core.sqlitemodel import DatabaseModel, SqliteDatabase, SqliteTable, shared, table
 from composeui.core.view import (
@@ -164,10 +165,12 @@ from composeui.core.view import (
 )
 from composeui.core.webstyle import Palette, Theme, WebStyle
 from composeui.core.webwidget import JS_TWO_WAY, PageNeeds, WebCell, WebWidget
-from composeui.webcore import headers, order
+from composeui.webcore import headers, order, push
+from composeui.webcore import page as page_module
 from composeui.webcore.markup import Html
 from composeui.webcore.order import ORDER_TIMEOUT
 from composeui.webcore.page import ANSWER_HEADER, PAGE_VERSION
+from composeui.webcore.session import Answer, WebSession
 from composeui.webcore.webapplication import WebApplication, WebModelApplication
 from tests.addressed import EventsMainView
 from tests.batman import BatmanMainView
@@ -321,6 +324,7 @@ if TYPE_CHECKING:
     from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
     from composeui.core.jobs import Job
+    from composeui.webcore.push import PageStreams
 
 pytestmark = pytest.mark.browser
 
@@ -12057,7 +12061,7 @@ class _GuestbookModel(DatabaseModel):
     book = shared(_GuestBook)
 
 
-def _guestbook_app() -> Starlette:
+def _guestbook_app(settings: WebSettings | None = None) -> Starlette:
     """Serve the hello app, whose name signs the shared guest book that its summary shows."""
 
     def show_signatures(main_view: HelloMainView, model: _GuestbookModel) -> None:
@@ -12067,7 +12071,10 @@ def _guestbook_app() -> Starlette:
         model.book.signatures.changed.connect(show)
 
     app = WebModelApplication(
-        build_main_view=HelloMainView, build_model=_GuestbookModel, setup_model=show_signatures
+        build_main_view=HelloMainView,
+        build_model=_GuestbookModel,
+        setup_model=show_signatures,
+        settings=settings,
     )
     name = app.main_view.form.name
 
@@ -14710,8 +14717,11 @@ def test_a_text_that_the_network_loses_stays_as_its_field_is_drawn_again(
         expect(page.get_by_placeholder("Room")).to_have_value("halls")
 
 
+@pytest.mark.parametrize(
+    ("waits_for_stream", "more_losses"), [(False, 0), (False, 2), (True, 0), (True, 2)]
+)
 def test_a_page_that_only_follows_other_sessions_asks_for_a_lost_answer_as_it_follows_them(
-    browser: Browser, monkeypatch: pytest.MonkeyPatch
+    browser: Browser, monkeypatch: pytest.MonkeyPatch, *, waits_for_stream: bool, more_losses: int
 ) -> None:
     # its asks don't keep the session alive, which one for the user's own jobs does
     monkeypatch.setattr(Jobs, "follows_others", property(lambda _jobs: True))
@@ -14722,10 +14732,20 @@ def test_a_page_that_only_follows_other_sessions_asks_for_a_lost_answer_as_it_fo
         page.on(
             "request", lambda request: polls.append(request.url) if "/jobs" in request.url else None
         )
-        _lose_the_next_answer(page)
+        if waits_for_stream:  # its own ask's time is over: only the stream would make it ask
+            _count_streams(app.state.page_streams, 1)
+            page.clock.run_for(5000)
+        _lose_the_next_answer(page, 1 + more_losses)
         with page.expect_event("requestfailed"):
             page.get_by_role("button", name="Compute").click()
-        expect(page.get_by_text("42 mm", exact=True)).to_be_visible(timeout=15000)
+        for _ in range(more_losses):
+            with page.expect_event("requestfailed"):
+                page.clock.run_for(2000)
+        page.clock.run_for(2000)
+        expect(page.get_by_text("42 mm", exact=True)).to_be_visible()
+        if more_losses == 0:
+            with _received(page):  # once more: the server could still take the click that failed
+                page.clock.run_for(2000)
         assert polls != []
         assert all("follow" in poll for poll in polls)
 
@@ -14783,6 +14803,418 @@ def test_the_end_of_a_run_shows_although_the_answer_that_told_it_came_too_late(
             expect(page.get_by_text("done", exact=True)).to_be_visible()
     finally:
         main_view.goes_on.set()
+
+
+@contextlib.contextmanager
+def _guestbook_pages(
+    browser: Browser,
+    *,
+    readers: int = 1,
+    beat: float = push.BEAT_SECONDS,
+    prepare: Callable[[Page], object] = lambda _page: None,
+) -> Generator[tuple[PageStreams, Callable[[], str], list[Page]]]:
+    """Open `readers` tabs of one browser on the guest book, which another browser signs.
+
+    Gives the server's streams, what signs, with a name of its own that it returns, and the tabs,
+    each made ready by `prepare` first.
+    """
+    # a session per tab: a session tells each change to one of its tabs alone
+    app = _guestbook_app(WebSettings(session_per_tab=True))
+    app.state.page_streams.beat = beat
+    with (
+        _serve(app) as url,
+        browser.new_context(base_url=url) as writing,
+        browser.new_context(base_url=url) as reading,
+    ):
+        writer = writing.new_page()
+        writer.goto("/")
+
+        def sign() -> str:
+            name = f"Ada {secrets.token_hex(4)}"  # the book keeps those of the other tests
+            writer.get_by_label("Name").fill(name)
+            with _posted(writer):
+                writer.get_by_label("Name").press("Tab")
+            return name
+
+        pages = [reading.new_page() for _ in range(readers)]
+        for page in pages:
+            page.clock.install()
+            page.add_init_script(
+                """document.addEventListener("stream-opened", () => {
+                  document.addEventListener("htmx:before:request", event => {
+                    const {element, xhr} = event.detail.ctx;
+                    if (element.id !== "cui-jobs") return;
+                    xhr.addEventListener("loadend", () => { window.isTold = true; });
+                  });
+                });"""
+            )
+            prepare(page)
+            _open_counted(page)
+        yield app.state.page_streams, sign, pages
+
+
+def _opened_streams(page: Page) -> contextlib.AbstractContextManager[object]:
+    """Wait for the page's stream to open, and for what it asks for then."""
+    return page.expect_response(lambda answer: "/_composeui/events" in answer.url)
+
+
+def _set_hidden(page: Page, *, is_hidden: bool) -> None:
+    """Hide the tab, or show it again: headless Chromium shows every tab."""
+    page.evaluate(
+        """isHidden => {
+          Object.defineProperty(document, "hidden", {value: isHidden, configurable: true});
+          document.dispatchEvent(new Event("visibilitychange"));
+        }""",
+        is_hidden,
+    )
+
+
+def _count_streams(streams: PageStreams, count: int) -> None:
+    _eventually(lambda: _assert_equal(len(streams), count))
+
+
+def _wait_told(page: Page) -> None:
+    """Wait until the page heard its stream open, and took what it asked for then."""
+    page.wait_for_function("window.isTold")
+
+
+def _assert_equal(value: object, expected: object) -> None:
+    assert value == expected
+
+
+def test_a_page_told_by_its_stream_shows_another_browser_s_write_before_its_next_ask(
+    browser: Browser, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(page_module, "FOLLOW_POLL_MS", 20000)
+    with _guestbook_pages(browser) as (streams, sign, (page,)):
+        _count_streams(streams, 2)  # the writer's too
+        name = sign()
+        expect(page.get_by_text(name)).to_be_visible()
+        asks: list[PageRequest] = []
+        page.on("request", lambda request: asks.append(request))  # noqa: PLW0108 (Playwright marks it)
+        page.clock.run_for(21000)  # its own ask, whose wait is over, leaves it to the stream
+        name = sign()
+        expect(page.get_by_text(name)).to_be_visible()
+        assert len(asks) == 1
+
+
+def test_a_page_shows_what_changed_as_its_stream_opened(
+    browser: Browser, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(page_module, "FOLLOW_POLL_MS", 60000)
+    held: list[Route] = []
+    with _guestbook_pages(
+        browser,
+        prepare=lambda page: page.route("**/_composeui/events", lambda route: held.append(route)),  # noqa: PLW0108 (Playwright marks it)
+    ) as (streams, sign, (page,)):
+        _eventually(lambda: _assert_equal(len(held), 1))
+        _count_streams(streams, 1)  # the writer's
+        name = sign()
+        held[0].continue_()
+        expect(page.get_by_text(name)).to_be_visible()
+
+
+def test_a_page_asks_again_when_the_ask_that_its_stream_told_fails(browser: Browser) -> None:
+    with _guestbook_pages(browser) as (streams, sign, (page,)):
+        _count_streams(streams, 2)
+        _wait_told(page)
+        page.clock.run_for(5000)  # its own ask waits for the stream
+        page.route("**/_composeui/jobs*", lambda route: route.abort(), times=2)
+        with page.expect_event("requestfailed"):
+            name = sign()
+        expect(page.get_by_text(name)).to_be_visible(timeout=15000)
+
+
+def test_a_page_keeps_a_stream_that_only_says_that_it_works(browser: Browser) -> None:
+    with _guestbook_pages(browser, beat=0.1) as (streams, _, (page,)):
+        _count_streams(streams, 2)
+        _wait_told(page)
+        _pause_clock(page)
+        opened: list[str] = []
+        page.on(
+            "request",
+            lambda request: opened.append(request.url) if "/events" in request.url else None,
+        )
+        for _ in range(3):
+            page.clock.run_for(20000)
+            page.evaluate(
+                """() => new Promise(resolve =>
+                  document.addEventListener("stream-beat", resolve, {once: true}))"""
+            )
+        assert opened == []
+
+
+def test_a_page_asks_by_itself_again_once_its_stream_ends_then_opens_another(
+    browser: Browser,
+) -> None:
+    with _guestbook_pages(browser) as (streams, sign, (page,)):
+        _count_streams(streams, 2)
+        _wait_told(page)
+        _pause_clock(page)
+        page.clock.run_for(3000)  # its own ask waits for the stream
+        with _received(page):  # at once: the stream can have lost a message
+            _end_streams(streams)
+        name = sign()
+        page.clock.run_for(2000)
+        expect(page.get_by_text(name)).to_be_visible()
+        with _opened_streams(page):
+            page.clock.run_for(30000)
+        _count_streams(streams, 1)
+
+
+def test_a_page_leaves_a_stream_that_went_silent_and_asks_by_itself(browser: Browser) -> None:
+    """The network can cut a connection without a word to either end."""
+    with _guestbook_pages(browser, beat=3600.0) as (streams, sign, (page,)):
+        _count_streams(streams, 2)
+        _wait_told(page)
+        _pause_clock(page)
+        page.clock.run_for(3000)
+        with _received(page):
+            page.clock.run_for(30000)
+        _count_streams(streams, 1)
+        name = sign()
+        with _received(page):
+            page.clock.run_for(2000)
+        expect(page.get_by_text(name)).to_be_visible()
+
+
+def _end_streams(streams: PageStreams) -> None:
+    """End the open streams on the server's loop, as its stop does."""
+    loop = streams._loop  # noqa: SLF001 (its loop is in the thread that serves)
+    assert loop is not None
+    loop.call_soon_threadsafe(streams.end_all)
+
+
+def test_a_page_behind_a_proxy_that_keeps_its_stream_asks_by_itself(browser: Browser) -> None:
+    held: list[Route] = []
+
+    def hold(route: Route) -> None:
+        held.append(route)
+
+    def keep(page: Page) -> None:
+        page.route("**/_composeui/events", hold)
+
+    with _guestbook_pages(browser, prepare=keep) as (_, sign, (page,)):
+        _wait_for_held(page, held, 1)
+        name = sign()
+        expect(page.get_by_text(name)).to_be_visible()
+        _pause_clock(page)
+        with page.expect_event("requestfailed"):  # it gives the connection back
+            page.clock.run_for(30000)
+        page.clock.run_for(30000)
+        _wait_for_held(page, held, 2)  # the proxy may have changed
+        page.clock.run_for(75000)
+        with _received(page):  # the requests before this one have left
+            sign()
+            page.clock.run_for(2000)
+        assert len(held) == 2  # less and less often
+
+
+def test_a_hidden_tab_gives_its_connection_back_and_takes_it_again(browser: Browser) -> None:
+    with _guestbook_pages(browser) as (streams, sign, (page,)):
+        _count_streams(streams, 2)
+        _set_hidden(page, is_hidden=True)
+        _count_streams(streams, 1)
+        name = sign()  # its own asks go on, for a job's notification
+        expect(page.get_by_text(name)).to_be_visible()
+        _set_hidden(page, is_hidden=False)
+        _count_streams(streams, 2)
+
+
+def test_every_tab_of_a_browser_follows_the_others_and_answers_a_click(browser: Browser) -> None:
+    """Six tabs, as many as the connections that a browser opens to one server."""
+    with _guestbook_pages(browser, readers=6) as (streams, sign, pages):
+        _count_streams(streams, 4)  # three for these tabs, and the writer's
+        for number, page in enumerate(pages):
+            with _posted(page):
+                page.get_by_label("Age").fill(str(number + 1))
+        name = sign()
+        for page in pages:
+            expect(page.get_by_text(name)).to_be_visible()
+
+
+@define_view
+class _SteppingMainView(MainView):
+    """A long job, which reports when the test says so."""
+
+    run: ButtonView = child(ButtonView, text="Run")
+    sign: ButtonView = child(ButtonView, text="Sign")
+    state: LabelView = child(LabelView, text="idle")
+    signature: LabelView = child(LabelView, text="unsigned")
+
+    @override
+    def __attrs_post_init__(self) -> None:
+        super().__attrs_post_init__()
+        self.steps: queue.Queue[str] = queue.Queue()
+        self.run.clicked.connect(self._run)
+        self.sign.clicked.connect(lambda: setattr(self.signature, "text", "signed"))
+
+    def _run(self) -> None:
+        def work(job: Job[None, None]) -> None:
+            for text in iter(self.steps.get, ""):
+                job.call_on_main_thread(functools.partial(setattr, self.state, "text", text))
+
+        self.jobs.start(work).finished.connect(lambda _ended: setattr(self.state, "text", "done"))
+
+
+def test_a_long_job_shows_what_it_reports_as_it_reports_it(
+    browser: Browser, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(push, "LONG_RUN_SECONDS", 0.0)
+    # no ask of the page's own
+    monkeypatch.setattr(Jobs, "_display_waits", lambda jobs: [60.0] if jobs.is_running else [])
+    main_view = _SteppingMainView()
+    app = WebApplication(build_main_view=lambda: main_view).create_starlette_app()
+    with _serve(app) as url, browser.new_context(base_url=url) as context:
+        page = context.new_page()
+        page.goto("/")
+        try:
+            with _opened_streams(page):
+                page.get_by_role("button", name="Run").click()
+            _count_streams(app.state.page_streams, 1)
+            for text in ("meshing", "solving"):
+                main_view.steps.put(text)
+                expect(page.get_by_text(text, exact=True)).to_be_visible()
+        finally:
+            main_view.steps.put("")
+        expect(page.get_by_text("done", exact=True)).to_be_visible()
+        _count_streams(app.state.page_streams, 0)  # nothing more to hear of
+
+
+def test_the_end_of_a_job_shows_when_it_comes_during_an_ask(
+    browser: Browser, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """That ask's answer was made before the end, and brings a poller that waits for the stream."""
+    monkeypatch.setattr(push, "LONG_RUN_SECONDS", 0.0)
+    waits = [60.0]
+    monkeypatch.setattr(Jobs, "_display_waits", lambda jobs: waits if jobs.is_running else [])
+    main_view = _SteppingMainView()
+    app = WebApplication(build_main_view=lambda: main_view).create_starlette_app()
+    with _serve(app) as url, browser.new_context(base_url=url) as context:
+        page = context.new_page()
+        page.goto("/")
+        try:
+            page.get_by_role("button", name="Run").click()
+            _count_streams(app.state.page_streams, 1)
+            main_view.steps.put("meshing")
+            expect(page.get_by_text("meshing", exact=True)).to_be_visible()
+            waits[:] = [0.001]  # the poller of the answer asks sooner than the page's own
+            page.evaluate(
+                """() => {
+                  window.told = 0;
+                  document.addEventListener("stream-changed", () => window.told++);
+                }"""
+            )
+            held = _hold_next(page, "**/_composeui/jobs*")
+            main_view.steps.put("solving")
+            _eventually(lambda: _assert_equal((page.evaluate("window.told"), len(held)), (1, 1)))
+        finally:
+            main_view.steps.put("")
+        _eventually(lambda: _assert_equal(page.evaluate("window.told"), 2))
+        ((route, answer),) = held
+        assert "solving" in answer.text()
+        assert "done" not in answer.text()
+        route.fulfill(response=answer)
+        expect(page.get_by_text("done", exact=True)).to_be_visible()
+
+
+def test_a_page_asks_for_an_answer_lost_during_an_ask_of_its_stream(
+    browser: Browser, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """That ask's answer doesn't have it, and brings a poller that waits for the stream."""
+    monkeypatch.setattr(push, "LONG_RUN_SECONDS", 0.0)
+    monkeypatch.setattr(Jobs, "_display_waits", lambda jobs: [0.5] if jobs.is_running else [])
+    main_view = _SteppingMainView()
+    app = WebApplication(build_main_view=lambda: main_view).create_starlette_app()
+    with _serve(app) as url, browser.new_context(base_url=url) as context:
+        page = context.new_page()
+        page.goto("/")
+        try:
+            page.get_by_role("button", name="Run").click()
+            _count_streams(app.state.page_streams, 1)
+            main_view.steps.put("meshing")
+            expect(page.get_by_text("meshing", exact=True)).to_be_visible()
+            held = _hold_next(page, "**/_composeui/jobs*")
+            main_view.steps.put("solving")
+            _eventually(lambda: _assert_equal((page.evaluate("1"), len(held)), (1, 1)))
+
+            def lose(route: Route) -> None:
+                route.fetch()
+                route.abort()
+
+            page.route("**/_composeui/widget/**", lose, times=1)
+            with page.expect_event("requestfailed"):
+                page.get_by_role("button", name="Sign").click()
+            ((route, answer),) = held
+            route.fulfill(response=answer)
+            expect(page.get_by_text("signed", exact=True)).to_be_visible()
+        finally:
+            main_view.steps.put("")
+
+
+@define_view
+class _ReportingMainView(MainView):
+    """A run that reports all the time."""
+
+    run: ButtonView = child(ButtonView, text="Run")
+    stop: ButtonView = child(ButtonView, text="Stop")
+    step: LabelView = child(LabelView, text="0")
+
+    @override
+    def __attrs_post_init__(self) -> None:
+        super().__attrs_post_init__()
+        count = self.jobs.task(_report_steps)
+        count.cancel_with(self.stop)
+        count.progress_reported.connect(lambda step: setattr(self.step, "text", str(step)))
+        self.run.clicked.connect(lambda: self._count(count))
+
+    def _count(self, count: Task[None, [], int]) -> None:
+        count.start()
+
+
+def _report_steps(job: Job[None, int]) -> None:
+    for step in itertools.count(1):
+        if not job.sleep(0.02):
+            return
+        job.report_progress(step)
+
+
+_poll_jobs = WebSession.poll_jobs
+
+
+def _poll_slowly(session: WebSession, *args: Any, **kwargs: Any) -> Answer:
+    time.sleep(0.2)
+    return _poll_jobs(session, *args, **kwargs)
+
+
+def test_a_page_that_takes_long_to_draw_leaves_the_server_as_much_time_between_two_asks(
+    browser: Browser, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A job that reports all the time would else keep the server busy with one page."""
+    monkeypatch.setattr(push, "LONG_RUN_SECONDS", 0.0)
+    monkeypatch.setattr(WebSession, "poll_jobs", _poll_slowly)
+    app = WebApplication(build_main_view=_ReportingMainView).create_starlette_app()
+    with _serve(app) as url, browser.new_context(base_url=url) as context:
+        page = context.new_page()
+        page.goto("/")
+        page.get_by_role("button", name="Run").click()
+        try:
+            _count_streams(app.state.page_streams, 1)
+            page.evaluate("performance.clearResourceTimings()")
+            asks: list[tuple[float, float]] = page.wait_for_function(
+                """() => {
+                  const asks = performance.getEntriesByType("resource")
+                    .filter(entry => entry.name.includes("/_composeui/jobs"))
+                    .map(entry => [entry.startTime, entry.responseEnd]);
+                  return asks.length >= 6 && asks;
+                }"""
+            ).json_value()
+        finally:
+            page.get_by_role("button", name="Stop").click()
+
+    # the first one left before the page knew how long an ask takes
+    rests = [start - end for (_, end), (start, _) in zip(asks[1:], asks[2:])]
+    assert min(rests) >= 150
 
 
 @define_view

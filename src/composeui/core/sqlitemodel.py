@@ -54,6 +54,7 @@ from typing_extensions import dataclass_transform, override
 
 from composeui.core._files import go_on, partial_path, scratch_directory
 from composeui.core._json import is_numpy_number_type, plain_number
+from composeui.core._sharedwrites import SHARED_WRITES
 from composeui.core._turns import Turns
 from composeui.core._views.tables import ColumnKind, column_kind, has_range
 from composeui.core.jobs import TURNS, current_job
@@ -2432,6 +2433,7 @@ class _SharedStore:
                 # its session emitted its own: unless another session's write came first
                 if writer.seen.get(index, 0) == before:
                     writer.seen[index] = before + 1
+        SHARED_WRITES.tell()
 
     def changed_since(self, handle: _Handle, generation: _Generation) -> set[int]:
         """Get the tables that other sessions changed since `handle` last asked."""
