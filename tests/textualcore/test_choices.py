@@ -8,7 +8,7 @@ pytest.importorskip("textual")
 pytest.importorskip("textual_fspicker")
 
 import asyncio
-from typing import Optional
+from typing import TYPE_CHECKING, Optional
 
 from attrs import Factory, field
 from rich.color import Color
@@ -23,9 +23,12 @@ from textual.widgets.collapsible import CollapsibleTitle
 from composeui.core.registry import RendererType
 from composeui.core.view import (
     STRETCH,
+    ComboBoxView,
     HorizontalView,
+    InputView,
     LabelView,
     MainView,
+    MultiComboBoxView,
     NodeMark,
     Orientation,
     RadioGroupView,
@@ -59,6 +62,9 @@ from tests.textualcore.support import (
     _widget,
 )
 from tests.translated import TranslatedMainView
+
+if TYPE_CHECKING:
+    from textual.widget import Widget
 
 
 @pytest.mark.asyncio
@@ -723,3 +729,103 @@ async def test_a_tree_shows_the_lines_of_its_max_height() -> None:
         await _wait_until(pilot, lambda: widget.node_tree.region.height == lines)
         view.site.max_height = None
         await _wait_until(pilot, lambda: widget.node_tree.region.height == 20)
+
+
+_STEEL = "Structural steel S355 hot rolled, normalized"
+
+
+@define_view
+class _NarrowListsRow(HorizontalView):
+    material: ComboBoxView[int] = child(ComboBoxView, values={"Copper": 1, _STEEL: 2}, value=2)
+    parts: MultiComboBoxView[int] = child(
+        MultiComboBoxView, values={"Copper": 1, _STEEL: 2}, selected=[2]
+    )
+    note: InputView = field(factory=InputView, metadata={STRETCH: 2})
+
+
+@define_view
+class _NarrowListsMainView(MainView):
+    row: _NarrowListsRow = child(_NarrowListsRow)
+
+
+def _shown_lines(widget: Widget) -> list[str]:
+    """Get the lines of the screen where `widget` is, cut to its columns."""
+    region = widget.region
+    strips = widget.screen._compositor.render_strips()  # noqa: SLF001 (the real screen)
+    return [strip.crop(region.x, region.right).text for strip in strips[region.y : region.bottom]]
+
+
+@pytest.mark.asyncio
+async def test_a_list_narrower_than_its_choice_cuts_it_on_one_line_and_shows_it_whole_open() -> (
+    None
+):
+    view = _NarrowListsMainView()
+    app = _app_of(view)
+    async with app.run_test(size=(80, 24)) as pilot:
+        await pilot.pause()
+        material, parts = _widget(view.row.material), _widget(view.row.parts)
+        await _wait_until(pilot, lambda: "…" in "".join(_shown_lines(material)))
+        assert "Structural" in _shown_lines(material)[1]
+        assert len(_shown_lines(material)) == 3  # its border around one line
+        assert len(_shown_lines(parts)) == 3
+        assert "…" in _shown_lines(parts)[1]
+
+        material.focus()
+        await pilot.press("enter")
+        overlay = material.query_one(SelectOverlay)
+        await _wait_until(pilot, lambda: overlay.region.area > 0)
+        words = " ".join(line.strip("│ ") for line in _shown_lines(overlay)[1:-1])
+        assert _STEEL in words
+        assert len(_shown_lines(material)) == 3
+
+
+@pytest.mark.asyncio
+async def test_a_search_longer_than_its_narrow_list_shows_the_last_keys_typed() -> None:
+    view = _NarrowListsMainView()
+    view.row.material.has_search = True
+    app = _app_of(view)
+    async with app.run_test(size=(80, 24)) as pilot:
+        await pilot.pause()
+        material = _widget(view.row.material)
+        material.focus()
+        await pilot.press("enter", *"structural steel s355")
+        await _wait_until(pilot, lambda: any("s355" in line for line in _shown_lines(material)))
+
+
+@define_view
+class _ListWithoutShareRow(HorizontalView):
+    material: ComboBoxView[int] = field(
+        factory=lambda: ComboBoxView(values={"Copper": 1, "Aluminium": 2}, value=1),
+        metadata={STRETCH: 0},
+    )
+    note: InputView = child(InputView)
+
+
+@define_view
+class _ListWithoutShareMainView(MainView):
+    row: _ListWithoutShareRow = child(_ListWithoutShareRow)
+
+
+@pytest.mark.asyncio
+async def test_a_list_without_a_share_of_its_row_is_as_wide_as_its_longest_choice() -> None:
+    view = _ListWithoutShareMainView()
+    app = _app_of(view)
+    async with app.run_test(size=(80, 24)) as pilot:
+        await pilot.pause()
+        material, note = _widget(view.row.material), _widget(view.row.note)
+        around = 6  # its border, its padding and its arrow
+        await _wait_until(pilot, lambda: material.region.width == len("Aluminium") + around)
+        assert note.region.right == 80
+
+        view.row.material.has_search = True
+        view.row.material.search_text = "Search a material"
+        await _wait_until(
+            pilot, lambda: material.region.width == len("⌕ Search a material") + around
+        )
+
+        view.row.material.values = {"Copper": 1, _STEEL: 2}
+        await _wait_until(pilot, lambda: material.region.width == len(_STEEL) + around)
+        assert note.region.right == 80
+
+        view.row.material.values = {_STEEL * 3: 1}  # longer than the row
+        await _wait_until(pilot, lambda: material.region.width == 80)

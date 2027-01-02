@@ -233,9 +233,15 @@ class ComposeMultiComboBox(ComposeCollapsible):
     DEFAULT_CSS = """
     ComposeMultiComboBox {
         height: auto;
+        max-width: 100%;
     }
     ComposeMultiComboBox.-row-invalid {
         border: round $error 60%;
+    }
+    ComposeMultiComboBox > CollapsibleTitle {
+        max-width: 100%;
+        text-wrap: nowrap;
+        text-overflow: ellipsis;
     }
     """
 

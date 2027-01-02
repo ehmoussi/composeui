@@ -3,6 +3,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Generic, Optional, TypeVar, cast
 
+from rich.cells import cell_len
 from textual import on
 from textual.content import Content
 from textual.message import Message
@@ -17,6 +18,7 @@ from composeui.core.signal import Signal
 if TYPE_CHECKING:
     from textual import events
     from textual.app import ComposeResult
+    from textual.geometry import Size
 
 TValue = TypeVar("TValue")
 
@@ -75,8 +77,16 @@ class _ComposeSelectOverlay(SelectOverlay):
         self.post_message(self.UpdateSelection(index))
 
 
+#: what the closed list shows around its choice, in columns: its border and its padding on each
+#: side, and its arrow after a space. The open list takes as much, with its scrollbar
+_AROUND_CHOICE = 6
+
+
 class ComposeComboBox(Select[TValue], Generic[TValue]):
     """A combobox built from a `{label: value}` mapping.
+
+    Closed, it shows its choice on one line, cut when it's too long: a choice on several lines
+    would move the widgets below at each change. Its open list shows each choice whole.
 
     With a search (`set_has_search`), its list shows the choices of `show_choices`, and the
     keys typed in it edit the search, which the closed list's line shows while it's open
@@ -86,14 +96,28 @@ class ComposeComboBox(Select[TValue], Generic[TValue]):
     # a form row's field while the row is invalid (see `ROW_INVALID_CLASS`): the border
     # is the current option's
     DEFAULT_CSS = """
+    ComposeComboBox {
+        max-width: 100%;
+    }
     ComposeComboBox > SelectCurrent, ComposeComboBox > SelectOverlay {
         border: round $frame;
         background: transparent;
         padding: 0 1;
+        expand: optimal;  /* else a row without shares gives the whole row, not the content's */
     }
     ComposeComboBox > SelectOverlay {
         background: $surface;
         padding: 0;
+    }
+    ComposeComboBox > SelectCurrent Static#label {
+        height: 1;
+        text-wrap: nowrap;
+        text-overflow: ellipsis;
+    }
+    /* the end of a long search shows too: it's what the user types */
+    ComposeComboBox.-expanded.-has-search > SelectCurrent Static#label {
+        height: auto;
+        text-wrap: wrap;
     }
     ComposeComboBox:focus > SelectCurrent, ComposeComboBox > SelectOverlay:focus {
         border: round $foreground;
@@ -109,6 +133,8 @@ class ComposeComboBox(Select[TValue], Generic[TValue]):
 
     def __init__(self, values: dict[str, TValue]) -> None:
         self._values: dict[str, TValue] = dict(values)
+        #: the columns of its longest choice: None until a layout asks for them
+        self._choice_width: Optional[int] = None
         self._has_search = False
         self._search = ""
         self._search_text = ""
@@ -127,9 +153,20 @@ class ComposeComboBox(Select[TValue], Generic[TValue]):
     def set_values(self, values: dict[str, TValue]) -> None:
         """Rebuild the select for a new set of options."""
         self._values = dict(values)
+        self._choice_width = None
         # set in code, not chosen by the user: `value_changed` isn't emitted
         with self.prevent(Select.Changed):
             self.set_options(_options(values))
+
+    @override
+    def get_content_width(self, container: Size, viewport: Size) -> int:
+        """Get the columns that its longest choice needs, whichever one it shows."""
+        if self._choice_width is None:
+            self._choice_width = max(map(cell_len, (self.prompt, *self._values)))
+        width = self._choice_width
+        if self._has_search:  # the text that stands for an empty search too
+            width = max(width, cell_len(f"⌕ {self._search_text}"))
+        return width + _AROUND_CHOICE
 
     def set_value(self, value: TValue | None) -> None:
         with self.prevent(Select.Changed):
@@ -142,6 +179,7 @@ class ComposeComboBox(Select[TValue], Generic[TValue]):
     def set_has_search(self, *, has_search: bool) -> None:
         """Show some of the choices in the list, which the keys typed in it search, or all."""
         self._has_search = has_search
+        self.set_class(has_search, "-has-search")
         self._show_list()
 
     def set_search(self, text: str) -> None:
