@@ -26,9 +26,9 @@ declare module "./htmx" {
 
 declare global {
   const htmx: typeof htmxApi;
-  /* deck.gl's and vtk.js's bundles have no declarations: their classes, unchecked */
+  /* deck.gl's and three.js's bundles have no declarations: their classes, unchecked */
   const deck: any;
-  const vtk: any;
+  const THREE: any;
 
   interface ComposeUI {
     dispatch(target: EventTarget, type: string): void;
@@ -46,6 +46,23 @@ declare global {
     charts?: { sync(): void; redraw(): void; drawn: Map<HTMLElement, uPlot | null> };
     /* added by `maps.js` */
     maps?: { sync(): void };
+    /* added by `scenes.js` */
+    scenes?: {
+      isAvailable(): boolean;
+      create(element: HTMLElement, settings: SceneSettings, events: SceneEvents): Scene3D;
+      newPoints(values: Float32Array): ScenePoints;
+      newValues(values: Float32Array): SceneValues;
+      newTable(colors: number[][]): SceneTable;
+      /* the place of no value, in a shape's values */
+      noValue: number;
+      nearestTriangle(points: Float32Array, triangles: Uint32Array, ray: SceneRay):
+        {index: number; depth: number} | null;
+      nearestSegment(points: Float32Array, segments: Uint32Array, ray: SceneRay, reach: number,
+        farthest: number):
+        {index: number; depth: number; distance: number; toward: SceneVector} | null;
+      pointAt(points: Float32Array, point: number): SceneVector;
+      along(from: SceneVector, share: number, way: SceneVector): SceneVector;
+    };
     /* added by `meshes.js` */
     meshes?: { sync(): void; repaint(): void };
     /* added by `widgets.js` */
@@ -406,17 +423,149 @@ declare global {
     points: number;
     parts: MeshCounts[];
   }
+  /* a 3D scene (`scenes.js`). No name here is three.js's: a script that fills a scene doesn't
+     know what draws it */
+  type SceneVector = [number, number, number];
+  interface SceneCamera {
+    position: SceneVector;
+    focalPoint: SceneVector;
+    viewUp: SceneVector;
+  }
+  /* a line from the camera through a point of the screen. Of `toward`, the part along the
+     sight is 1: a point `depth` times it from `from` stands at this depth */
+  interface SceneRay {
+    from: SceneVector;
+    toward: SceneVector;
+    /* the camera's sight, right and up, of length 1 */
+    sight: SceneVector;
+    right: SceneVector;
+    up: SceneVector;
+    /* the depth that the image starts at, and a pixel's size at the depth 1 */
+    near: number;
+    pixel: number;
+  }
+  interface SceneSettings {
+    /* the share of each color that every face shows, and where the lamp stands from the camera */
+    ambient: number;
+    lamp: SceneVector;
+  }
+  /* what a scene tells the script that fills it */
+  interface SceneEvents {
+    /* the user moves the camera from here on */
+    moveStarted(): void;
+    /* their move ended, or a whole one was made: a key, a turn of the wheel, a click on an axis */
+    moved(): void;
+    /* a click in place, or Enter: at the middle */
+    clicked(clientX: number, clientY: number): void;
+    /* the text of a place where the pointer rests; null for none */
+    textAt(clientX: number, clientY: number, signal: AbortSignal): Promise<string> | null;
+    /* before the draw at a new size */
+    resized(): void;
+  }
+  /* points that shapes share; `set` moves them all */
+  interface ScenePoints {
+    values: Float32Array;
+    attribute: any;
+    /* the lowest and the highest places, once asked for */
+    box: [SceneVector, SceneVector] | null;
+    set(moved: Float32Array): void;
+  }
+  interface SceneTable {
+    dispose(): void;
+  }
+  /* from 0 to 1, or `noValue`. Shapes can share them */
+  interface SceneValues {
+    array: Float32Array;
+  }
+  interface SceneColoring {
+    values: SceneValues;
+    /* one per corner of each triangle or segment, or one per point */
+    isPerCorner: boolean;
+    table: SceneTable;
+  }
+  /* faces or lines of a scene. A change shows at the next draw */
+  interface SceneShape {
+    /* whether other faces lie on these ones, and hide them */
+    isUnder: boolean;
+    /* a line's, in the canvas's pixels at its plain size */
+    width: number;
+    isVisible(): boolean;
+    setVisible(isVisible: boolean): void;
+    setColor(color: number[], opacity: number): void;
+    /* whether the lamp lights it */
+    setLit(isLit: boolean): void;
+    /* hides the lines between two points that don't move */
+    setMovedOnly(displacement: Float32Array): void;
+    /* the values' colors, or its own again (null) */
+    setValues(coloring: SceneColoring | null): void;
+    /* the color of no value */
+    setNoValue(color: number[]): void;
+    remove(): void;
+  }
+  /* what the scene alone knows of a shape */
+  interface SceneDrawn extends SceneShape {
+    points: ScenePoints;
+    isLines: boolean;
+    look: string; // its color and its opacity
+    /* just before a draw: `place` says where a point stands from the camera */
+    prepare(offset: number, place: (point: SceneVector) => SceneVector): void;
+  }
+  /* what the pointers held do */
+  interface SceneDrag {
+    kind: "turn" | "pan" | "zoom" | "roll" | "fingers" | "axes";
+    /* where each pointer is, and where it was at first */
+    spots: Map<number, {x: number; y: number}>;
+    starts: Map<number, {x: number; y: number}>;
+    /* what two fingers do, once they went far enough, and how they stood last */
+    fingers: "zoom" | "roll" | "pan" | null;
+    last: {distance: number; angle: number; x: number; y: number};
+  }
+  /* the axes in the corner, and what ends the press on them, while one lasts */
+  interface SceneAxes {
+    svg: SVGElement;
+    lines: SVGElement[];
+    dots: SVGElement[];
+    release: (() => void) | null;
+  }
+  /* where the pointer rests on a scene, in its container's pixels; or where Enter or a finger
+     aimed, whose text goes with the focus */
+  interface ScenePlace {
+    x: number;
+    y: number;
+    isAimed: boolean;
+  }
+  interface Scene3D {
+    /* holds the canvas, moved into each new element of the widget */
+    container: HTMLElement;
+    addFaces(points: ScenePoints, triangles: Uint32Array): SceneShape;
+    addLines(points: ScenePoints, segments: Uint32Array): SceneShape;
+    draw(): void;
+    /* red, green and blue from 0 to 1 */
+    setBackground(color: number[]): void;
+    camera(): SceneCamera;
+    /* shown at the next draw; the angle is the height's, in degrees */
+    setCamera(camera: SceneCamera, angle: number): void;
+    /* whether a drag of the user's lasts */
+    isMoving(): boolean;
+    isLost(): boolean;
+    rayAt(clientX: number, clientY: number): SceneRay;
+    /* what the text at the mouse says changed: it comes again */
+    restAgain(): void;
+    moveInto(element: HTMLElement): void;
+    showAxes(colors: string[] | null): void;
+    capture(pixels: number, use: (picture: HTMLCanvasElement, smoothing: number) => void): boolean;
+    setEnabled(isEnabled: boolean): void;
+    remove(): void;
+  }
   /* what `meshes.js` keeps of each widget */
   interface MeshPart {
-    faces: any;
-    edges: any | null;
-    lines: any | null;
-    /* the points of its triangles and of its segments, among the geometry's */
+    faces: SceneShape;
+    edges: SceneShape | null;
+    lines: SceneShape | null;
+    /* the points of its triangles, of its edges and of its segments, among the geometry's */
     triangles: Uint32Array;
+    outline: Uint32Array;
     segments: Uint32Array;
-    /* whether its faces and lines have points of their own, a copy per corner, which a field
-       on the cells' corners colors: else they share the geometry's */
-    ownCorners: boolean;
   }
   /* the surfaces, as read from their route's body */
   interface MeshGeometry {
@@ -425,20 +574,6 @@ declare global {
     base: Float32Array;
     parts: {triangles: Uint32Array; edges: Uint32Array; segments: Uint32Array}[];
   }
-  /* a line from the camera through a point of the screen. Of `toward`, the part along the
-     sight is 1: a point `depth` times it from `from` stands at this depth */
-  type MeshVector = [number, number, number];
-  interface MeshRay {
-    from: MeshVector;
-    toward: MeshVector;
-    /* the camera's sight, right and up, of length 1 */
-    sight: MeshVector;
-    right: MeshVector;
-    up: MeshVector;
-    /* the depth that the image starts at, and a pixel's size at the depth 1 */
-    near: number;
-    pixel: number;
-  }
   /* a face or a segment of the image under the pointer: its part's place, its own among the
      part's triangles, then its segments, and the nearest of its points, among the geometry's */
   interface MeshHit {
@@ -446,13 +581,6 @@ declare global {
     face: number;
     point: number;
     depth: number;
-  }
-  /* where the pointer rests on a mesh, in its container's pixels; or where Enter or a finger
-     aimed, whose text goes with the focus */
-  interface MeshPlace {
-    x: number;
-    y: number;
-    isAimed: boolean;
   }
   /* what one of a mesh's routes gives, at the version that the page's JSON names */
   interface MeshLoad<T> {
@@ -471,10 +599,7 @@ declare global {
   interface MeshEntry {
     id: string;
     element: HTMLElement;
-    /* holds vtk.js's canvas, moved into each new element of the widget */
-    container: HTMLElement;
-    window: any;
-    renderer: any;
+    scene: Scene3D;
     spec: MeshSpec;
     /* the JSON that the image shows: an earlier one while what `spec` names is on its way */
     drawn: MeshSpec;
@@ -507,49 +632,29 @@ declare global {
     isFitted: boolean;
     /* whether the next image shows its JSON's camera: not once the user moved theirs */
     isCameraDue: boolean;
-    /* the user's move started, and hasn't ended: a fit keeps their camera */
-    isDragging: boolean;
     /* each part's counts of the geometry shown, from its header */
     counts: MeshCounts[] | null;
     /* the field's positions shown, at their version */
     field: {version: string; positions: Float32Array} | null;
     /* what the parts' field values and table were last set from; null: not set */
     colored: string | null;
+    table: SceneTable | null;
     /* the geometry's points, the points that the parts share, and what they were last moved
        from: null for the geometry's own */
     base: Float32Array | null;
-    points: any | null;
+    points: ScenePoints | null;
     moved: string | null;
     /* the deformation's values shown, at their version */
     deformation: {version: string; displacement: Float32Array} | null;
-    /* the actors of the mesh before its deformation, and what of the parts they show: null
-       while not drawn */
-    undeformed: {shape: "edges" | "surface"; actors: any[]} | null;
-    /* the axes in the corner, while shown: their SVG, what redraws it with the camera, and
-       what ends the user's drag of them, while one lasts */
-    axes: {
-        svg: SVGElement;
-        subscription: {unsubscribe: () => void};
-        endDrag: (() => void) | null;
+    /* the mesh before its deformation, with what it was made of: null while not drawn */
+    undeformed: {
+      kind: "edges" | "surface";
+      /* null until the shapes have it */
+      displacement: Float32Array | null;
+      shapes: SceneShape[];
+      /* those of them, lines, that show only where the deformation moves them */
+      movedOnly: SceneShape[];
     } | null;
-    observer: ResizeObserver;
-    /* the presses that hold the mesh or its axes, by the pointer's id */
-    held: Map<number, PointerEvent>;
-    /* the press that is no drag yet: a click, if its release comes first; and whether vtk.js
-       started a move for it */
-    still: {press: PointerEvent; isTaken: boolean} | null;
-    /* the text of what is under the pointer; where the pointer rests, another object for each
-       rest: null off the mesh or during a press; the wait before the text is asked for, then its
-       request */
-    hover: {
-      element: HTMLElement;
-      place: MeshPlace | null;
-      timer: number | undefined;
-      request: AbortController | null;
-    };
-    /* how many pixels the canvas draws across a pixel of the screen: more than 1 to smooth the
-       mesh at rest without a graphics card, on a screen that isn't HiDPI */
-    scale: number;
     isDeleted: boolean;
   }
 }

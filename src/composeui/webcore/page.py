@@ -62,8 +62,8 @@ _PAGE = Template(
 $style_links<script src="$page_url" data-uplot="$uplot_url" data-cally="$cally_url"
   data-deckgl="$deckgl_url" data-charts="$charts_url" data-maps="$maps_url"
   data-countries="$countries_url"
-  data-vtk="$vtk_url" data-meshes="$meshes_url" data-widgets="$widgets_url"
-  data-sse="$sse_url"></script>
+  data-three="$three_url" data-scenes="$scenes_url" data-meshes="$meshes_url"
+  data-widgets="$widgets_url" data-sse="$sse_url"></script>
 <script src="$tables_url"></script>
 </head>
 
@@ -105,6 +105,8 @@ _STATIC_URLS = {
     # Natural Earth 5.1.2 (https://www.naturalearthdata.com/), in the public domain, made by
     # scripts/countries.py
     "countries_url": _static_url("countries.json"),
+    # the 3D scene that the mesh views draw in
+    "scenes_url": _static_url("scenes.js"),
     "meshes_url": _static_url("meshes.js"),
     # the one that calls the scripts of the app's own widgets, once the page shows one
     "widgets_url": _static_url("widgets.js"),
@@ -117,9 +119,9 @@ _STATIC_URLS = {
     "cally_url": _static_url("cally.js"),
     # deck.gl 9.2.6 (https://github.com/visgl/deck.gl), its license in deckgl.LICENSE
     "deckgl_url": _static_url("deckgl.min.js"),
-    # vtk.js 38.0.9 (https://github.com/Kitware/vtk-js), its license in vtk.LICENSE, without
-    # the style block that starts npm's file (`make web-deps`)
-    "vtk_url": _static_url("vtk.min.js"),
+    # three.js 0.188.0 (https://github.com/mrdoob/three.js), its license in three.LICENSE: the
+    # parts that scenes.js names, bundled by `make web-deps` (js/three.js)
+    "three_url": _static_url("three.min.js"),
 }
 
 

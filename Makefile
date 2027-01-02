@@ -265,11 +265,12 @@ CALLY_VERSION := 0.9.2
 DECKGL_VERSION := 9.2.6
 DECKGL_SHA256 := 234e0af97a691b8e5aea6c6ca9e703a7ba5206fd1f53daa9f670e41db089de2d
 DECKGL_LICENSE_SHA256 := e499a2c2ba3b9faabe91fdfddf43e329439263264b7148e5548d0ec605cce9f2
-VTKJS_VERSION := 38.0.9
-# npm's file, then the file without its style block (see web-deps)
-VTKJS_SHA256 := 090c125d6f6a1a340b42139f32634049ad52fc446fc461e4b58a55480b68c5aa
-VTKJS_STRIPPED_SHA256 := e264a02c45fbca3111214212fa1a0694d59b55bf0e937a5f7a2512f2e070a6ae
-VTKJS_LICENSE_SHA256 := 975132688e5330fc9bef98cf3260af11d74f7ef2ffe8309b5d10bd73e212a5fc
+THREE_VERSION := 0.188.0
+THREE_MODULE_SHA256 := 39285d39d35cc2200d6f702a4ecdd72289ee905fdc47efee823b3b254221e25d
+THREE_CORE_SHA256 := d1b39908842386771ba74ea324af1e0e9778f9c3667a95fb2e4bef07038519a7
+THREE_LICENSE_SHA256 := 8b378ebe60e2fe500158cb0ac71cb5e8b7d92953c2abcc63a0eb90499653b5bc
+# the file that esbuild makes of them (see web-deps)
+THREE_BUNDLE_SHA256 := 818b6dd6c123b0660778358b0904e144a4706b9d759d2023761f5cd75feebf78
 HTMX_TYPES_SHA256 := e7329086bb7fb273e6e631fb0272285a56bb1a7d6432eef38b5a4a6d06a19916
 UPLOT_TYPES_SHA256 := af44374f6e808be4f7f3fa5888b9c7574dca9f8a15a66d54b6763535802c8080
 HTMX_SHA256 := fd25ba3fe5e44768756f23862a6daa4f928192199a121e825e882e719bc8aabd
@@ -283,23 +284,44 @@ UPLOT_LICENSE_SHA256 := 8f989229699b4fe2f1a0432d0e9edc338a8a911e250e2d1b01ecd770
 DAISYUI_LICENSE_SHA256 := 8709e3ac65c84637c422dc8082b893d9997fce093751c77b2f1983bf29dbf9ea
 
 # Cally's file has no license comment: it gets Cally's LICENSE as one; uPlot's has only its
-# address, and its LICENSE goes beside it. vtk.js's file starts with a block (lines 1 to 5)
-# that adds a <style> element, the CSS of vtk.js's own widgets, which the page doesn't use and
-# whose policy refuses it (`style-src 'self'`, headers.py): removed, and the result checked
-# too, so a change of that block upstream fails here. The declarations of htmx and uPlot go to
+# address, and its LICENSE goes beside it. The declarations of htmx and uPlot go to
 # js/, for `make js-check`, not in the package.
+#
+# npm has three.js as modules only, 430 kB compressed: esbuild, a binary without Node, makes one
+# script of the parts that js/three.js names. It is downloaded into js/vendor/, as
+# TypeScript's compiler is, for the same platforms. The result is the same on each of them: its
+# SHA-256 is checked. Change it with js/three.js, js/tsconfig.json, which esbuild reads, or a
+# version: a run that fails gives the new one.
+ESBUILD_VERSION := 0.28.2
+ESBUILD_DIR := $(JS_VENDOR)/esbuild-$(ESBUILD_VERSION)-$(TSC_PLATFORM)
+ESBUILD := $(ESBUILD_DIR)/$(if $(TSC_SUFFIX),esbuild.exe,bin/esbuild)
+# the SHA-256 of each archive of npm's @esbuild/<platform>: change them with the version
+ESBUILD_SHA256_linux-x64 := 9573bb2233aab0f9ea7647d5cca9726113cc1768de61d66b17267f4db84488f6
+ESBUILD_SHA256_linux-arm64 := a96dbfa41d3ef5dbd1ef22b1c10d5187be9267e86093a870f06402a7ec931596
+ESBUILD_SHA256_darwin-x64 := abb6a7a895aaf2cc0df36fecc3bf0042479ffec51a643a056d54e9109f27db55
+ESBUILD_SHA256_darwin-arm64 := 1980cde09749094452b20d36ff267585ccb3f72749c7bc97291cd9996ccf5a2a
+ESBUILD_SHA256_win32-x64 := 7286c3611b6f1f4c4d9ec90adcbc478407ff0d28ead96567f361d53e67613e19
+ESBUILD_SHA256_win32-arm64 := b3cffeaa165134f7da679c8619266953afd5f41641a254615a57e757f67c7336
+
 .PHONY: web-deps
 web-deps:
+	$(if $(ESBUILD_SHA256_$(TSC_PLATFORM)),,\
+		$(error No esbuild binary for '$(TSC_PLATFORM)': pass one of \
+		$(TSC_PLATFORMS) as TSC_PLATFORM))
 	$(call fetch,https://unpkg.com/htmx.org@$(HTMX_VERSION)/dist/htmx.d.ts,js/htmx.d.ts,$(HTMX_TYPES_SHA256))
 	$(call fetch,https://unpkg.com/uplot@$(UPLOT_VERSION)/dist/uPlot.d.ts,js/uPlot.d.ts,$(UPLOT_TYPES_SHA256))
 	$(call fetch,https://unpkg.com/deck.gl@$(DECKGL_VERSION)/dist.min.js,$(STATIC)/deckgl.min.js,$(DECKGL_SHA256))
 	$(call fetch,https://unpkg.com/deck.gl@$(DECKGL_VERSION)/LICENSE,$(STATIC)/deckgl.LICENSE,$(DECKGL_LICENSE_SHA256))
-	$(call fetch,https://unpkg.com/vtk.js@$(VTKJS_VERSION)/vtk.js,$(STATIC)/vtk.dist.js,$(VTKJS_SHA256))
-	$(call fetch,https://unpkg.com/vtk.js@$(VTKJS_VERSION)/LICENSE,$(STATIC)/vtk.LICENSE,$(VTKJS_LICENSE_SHA256))
-	sed 1,5d $(STATIC)/vtk.dist.js > $(STATIC)/vtk.min.js.tmp && rm -f $(STATIC)/vtk.dist.js \
-		&& { echo "$(VTKJS_STRIPPED_SHA256)  $(STATIC)/vtk.min.js.tmp" | $(SHA256SUM) -c \
-			|| { rm -f $(STATIC)/vtk.min.js.tmp; exit 1; }; } \
-		&& mv $(STATIC)/vtk.min.js.tmp $(STATIC)/vtk.min.js
+	$(call fetch,https://unpkg.com/three@$(THREE_VERSION)/build/three.module.js,$(JS_VENDOR)/three/three.module.js,$(THREE_MODULE_SHA256))
+	$(call fetch,https://unpkg.com/three@$(THREE_VERSION)/build/three.core.js,$(JS_VENDOR)/three/three.core.js,$(THREE_CORE_SHA256))
+	$(call fetch,https://unpkg.com/three@$(THREE_VERSION)/LICENSE,$(STATIC)/three.LICENSE,$(THREE_LICENSE_SHA256))
+	$(call fetch,https://registry.npmjs.org/@esbuild/$(TSC_PLATFORM)/-/$(TSC_PLATFORM)-$(ESBUILD_VERSION).tgz,$(ESBUILD_DIR).tgz,$(ESBUILD_SHA256_$(TSC_PLATFORM)))
+	mkdir -p $(ESBUILD_DIR) && tar -xzf $(ESBUILD_DIR).tgz -C $(ESBUILD_DIR) --strip-components=1
+	$(ESBUILD) js/three.js --bundle --minify --format=iife --global-name=THREE --target=es2022 \
+		--legal-comments=inline --log-level=warning --outfile=$(JS_VENDOR)/three.min.js
+	echo "$(THREE_BUNDLE_SHA256)  $(JS_VENDOR)/three.min.js" | $(SHA256SUM) -c \
+		|| { $(SHA256SUM) $(JS_VENDOR)/three.min.js; exit 1; }
+	mv $(JS_VENDOR)/three.min.js $(STATIC)/three.min.js
 	$(call fetch,https://unpkg.com/htmx.org@$(HTMX_VERSION)/dist/htmx.min.js,$(STATIC)/htmx.min.js,$(HTMX_SHA256))
 	$(call fetch,https://unpkg.com/htmx.org@$(HTMX_VERSION)/dist/ext/hx-sse.min.js,$(STATIC)/hx-sse.min.js,$(HX_SSE_SHA256))
 	$(call fetch,https://unpkg.com/uplot@$(UPLOT_VERSION)/dist/uPlot.iife.min.js,$(STATIC)/uPlot.iife.min.js,$(UPLOT_SHA256))

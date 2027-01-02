@@ -41,7 +41,7 @@ make specs  # the TLA+ specs of specs/, and the code's runs against them, in eve
 make check   # lint + mypy + translations + js-check
 make all     # clean + check + test
 make css     # rebuild webcore/static/app.css after changing css/ or classes in webcore (commit it)
-make web-deps  # htmx, uPlot, Cally, deck.gl and vtk.js from npm at pinned versions and SHA-256 (commit them)
+make web-deps  # htmx, uPlot, Cally, deck.gl and three.js from npm at pinned versions and SHA-256 (commit them)
 make docs    # Sphinx + MyST site in docs/_build/html, warnings as errors (needs `--group docs`)
 make screenshots   # docs/images/<example>-<backend>.png for the docs and README (Chromium)
 make widget-screenshots  # docs/images/widgets/<class>-<backend>.png for the widget catalog

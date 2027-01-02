@@ -100,10 +100,11 @@
     document.head.appendChild(script);
   }
   /* charts (`charts.js`, uPlot), maps (`maps.js`, deck.gl) and meshes (`meshes.js`,
-     vtk.js): the page loads the library, then the script, only once it shows the first,
-     from a swap too. One after the other: a failed one loads again on a later change of the
-     page, not as the other arrives. Once both are there, each change of the page goes to the
-     script, before any check that one is shown: it destroys those swapped out. */
+     over `scenes.js`, which draws with three.js): the page loads the library, then its scripts,
+     only once it shows the first, from a swap too. One after the other: a failed one loads again
+     on a later change of the page, not as the next arrives. Once all are there, each
+     change of the page goes to the script, before any check that one is shown: it destroys those
+     swapped out. */
   var uPlotLoader = newLoader();
   var chartsLoader = newLoader();
   function syncCharts() {
@@ -132,15 +133,18 @@
       }
     }
   }
-  var vtkLoader = newLoader();
+  var threeLoader = newLoader();
+  var scenesLoader = newLoader();
   var meshesLoader = newLoader();
   function syncMeshes() {
     var meshes = window.ComposeUI.meshes;
-    if (meshes !== undefined && typeof vtk !== "undefined") {
+    if (meshes !== undefined) {
       meshes.sync();
     } else if (document.querySelector("[data-mesh]") !== null) {
-      if (typeof vtk === "undefined") {
-        loadLibrary(vtkLoader, /** @type {string} */ (PAGE_SCRIPT.dataset.vtk), syncMeshes);
+      if (typeof THREE === "undefined") {
+        loadLibrary(threeLoader, /** @type {string} */ (PAGE_SCRIPT.dataset.three), syncMeshes);
+      } else if (window.ComposeUI.scenes === undefined) {
+        loadLibrary(scenesLoader, /** @type {string} */ (PAGE_SCRIPT.dataset.scenes), syncMeshes);
       } else {
         loadLibrary(meshesLoader, /** @type {string} */ (PAGE_SCRIPT.dataset.meshes), syncMeshes);
       }

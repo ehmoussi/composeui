@@ -127,13 +127,14 @@ Then open http://127.0.0.1:8000 in a browser. For a Qt window, add `--backend qt
   view as wide as high: from the side of the automatic fit, or from the side of `preset`. They
   show the mesh as it is, without the view's deformation. Use them to compute a
   camera, such as one that the app moves from.
-- **The user's camera.** The user rotates the mesh with the left button, pans with the
-  middle button, and zooms with the wheel. On the web, the user can also rotate the mesh with
-  the arrow keys and zoom with + and -, once the view has the focus. When the move ends,
-  `camera` holds the user's camera, a `MeshCamera`, and `camera_changed` emits, with no
-  arguments. From the start of the move, the view stops fitting the cells: a fit that code
-  sets before the move ends gives way to the user's camera. When code sets `camera`, the
-  signal doesn't emit. A disabled view doesn't take the user's moves.
+- **The user's camera.** The user rotates the mesh with the left button, and zooms with the wheel.
+  The left button with Shift pans, and with Ctrl, rolls the mesh. On Qt, the middle button pans too,
+  and the right button zooms. On the web, two fingers zoom, roll or pan, and the user can also
+  rotate the mesh with the arrow keys and zoom with + and -, once the view has the focus. When the
+  move ends, `camera` holds the user's camera, a `MeshCamera`, and `camera_changed` emits, with no
+  arguments. From the start of the move, the view stops fitting the cells: a fit that code sets
+  before the move ends gives way to the user's camera. When code sets `camera`, the signal doesn't
+  emit. A disabled view doesn't take the user's moves.
 - **Light.** The view lights the mesh from a lamp up and to the left of the camera, which
   turns with it. A face that faces the lamp shows its color as it is, and the others darker,
   by as much as they turn away from it: each side of a box shows in its own shade. Every face
@@ -582,8 +583,8 @@ The file is named after the title, such as `Heated beam.png`, or `mesh.png` with
 
 - **Qt** asks where to save the file. VTK draws the mesh again, at twice the size of its
   canvas. Where Qt shows the description instead of the mesh, it shows no button.
-- **The web** downloads the file. vtk.js draws the mesh again in the browser: the server makes
-  no image. In a browser without WebGL, the button doesn't show.
+- **The web** downloads the file. three.js draws the mesh again in the browser: the server makes
+  no image. In a browser without WebGL 2, the button doesn't show.
 
 `save_image_text` sets the button's text, "Save Image" by default, which is translated like
 the other built-in text. A disabled view disables its button too.
@@ -597,11 +598,11 @@ the other built-in text. A disabled view disables its button too.
   widget under the mesh, also under the description. Qt keeps the surface while only the field,
   its range or the deformation changes. It also keeps it for a new mesh with the same points,
   cells and groups, such as the next step of a computation.
-- **The web** shows the same surface, which vtk.js draws in the browser with WebGL. The
-  browser loads vtk.js once the page shows its first mesh. In a browser without WebGL, the
-  view shows its title and its `description`. The legend of a field is HTML under the mesh. When
-  the field, the deformation or the mesh changes, such as at each step of a computation, the page
-  keeps the last image, its title and its legend until the next one is whole.
+- **The web** shows the same surface, which three.js draws in the browser with WebGL 2. The browser
+  loads three.js once the page shows its first mesh. In a browser without WebGL 2, the view shows
+  its title and its `description`. The legend of a field is HTML under the mesh. When the field, the
+  deformation or the mesh changes, such as at each step of a computation, the page keeps the last
+  image, its title and its legend until the next one is whole.
 - **Large meshes on the web.** The server sends the outer surface, not the cells: a block of
   1,000,000 hexahedra sends 3.1 MB, 0.01 MB compressed, which the server makes in about 0.6 s. A
   surface of 1,000,000 triangles, such as a skin mesh, sends 30 MB. Compressed, it takes about

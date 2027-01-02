@@ -50,7 +50,12 @@ from starlette.routing import Route as StarletteRoute
 
 from composeui.core import chartimage
 from composeui.core._views.files import DOWNLOAD_CHUNK_SIZE
-from composeui.core._views.meshes import MESH_REST_DELAY, MeshDisplacements, mesh_fit
+from composeui.core._views.meshes import (
+    MESH_LINE_WIDTH,
+    MESH_REST_DELAY,
+    MeshDisplacements,
+    mesh_fit,
+)
 from composeui.core.application import WebSettings
 from composeui.core.chartcolors import series_color
 from composeui.core.client import ClientCapabilities
@@ -2383,13 +2388,17 @@ def test_a_mesh_draws_its_edges_as_wide_and_in_the_color_it_sets_but_not_its_lin
     image = pytest.importorskip("PIL.Image")
 
     def counts(canvas: Locator) -> tuple[int, int]:
-        """Get the count of the red edges' pixels, and of the blue beam's on the right."""
+        """Get the count of the red edges' pixels, and how much blue the beam on the right gives.
+
+        Not a count for the beam: without a card, a line can fill half of two rows of pixels.
+        """
         pixels = image.open(io.BytesIO(canvas.screenshot())).convert("RGB")
         middle = pixels.width // 2
         edges = beam = 0
         for index, (red, _green, blue) in enumerate(pixels.getdata()):
             edges += red > blue + 60
-            beam += index % pixels.width > middle and blue > red + 60
+            if index % pixels.width > middle:
+                beam += max(0, blue - red - 10)  # the background's own are 0
         return edges, beam
 
     def build() -> _EdgesMainView:
@@ -2506,6 +2515,183 @@ def _fitted_box(
         xs.append(width / 2 + sum(r * a for r, a in zip(ray, right)) / depth * scale)
         ys.append(height / 2 - sum(r * a for r, a in zip(ray, up)) / depth * scale)
     return min(xs), min(ys), max(xs), max(ys)
+
+
+def test_a_mesh_far_from_the_origin_is_drawn_as_at_the_origin(browser: Browser) -> None:
+    """Such as a building in geographic coordinates: the graphics card counts in 32 bits."""
+    image = pytest.importorskip("PIL.Image")
+    image_chops = pytest.importorskip("PIL.ImageChops")
+    pictures: list[Image] = []
+    for offset in (0, 10_000_000):
+
+        def build(offset: int = offset) -> _BoxMainView:
+            main_view = _BoxMainView()
+            main_view.box.mesh = Mesh(_BOX.points + offset, _BOX.cells)
+            return main_view
+
+        app = WebApplication(build_main_view=build).create_starlette_app()
+        with _serve(app) as url, browser.new_context(base_url=url) as context:
+            page = context.new_page()
+            page.goto("/")
+            region = page.get_by_role("region", name="Box")
+            expect(region).to_have_attribute("aria-busy", "false")
+            shot = region.locator("canvas").screenshot()
+            pictures.append(image.open(io.BytesIO(shot)).convert("L"))
+    differences = image_chops.difference(*pictures).getdata()
+    assert sum(difference > 40 for difference in differences) < 20
+
+
+def test_a_see_through_line_is_no_darker_than_a_face_of_its_color(browser: Browser) -> None:
+    """A line wider than a pixel is drawn several times over itself."""
+    pytest.importorskip("numpy")  # the mesh extra's
+    image = pytest.importorskip("PIL.Image")
+
+    def build() -> _BoxMainView:
+        main_view = _BoxMainView()
+        # seen from the front: a small square, a large one on its right, a slanted line on its left
+        points = [[x, 0, z] for x, z in ((0, 0), (0.1, 0), (0.1, 0.1), (0, 0.1))]
+        points += [[x, 0, z] for x, z in ((1, -1), (3, -1), (3, 1), (1, 1), (-3, -1), (-1, 1))]
+        main_view.box.mesh = Mesh(
+            points,
+            {CellType.QUAD: [[0, 1, 2, 3], [4, 5, 6, 7]], CellType.LINE: [[8, 9]]},
+            {"small": [0]},
+        )
+        main_view.box.shown_groups = ["small"]
+        main_view.box.camera = MeshCamera(
+            position=(0, -12, 0), focal_point=(0, 0, 0), view_up=(0, 0, 1)
+        )
+        return main_view
+
+    app = WebApplication(build_main_view=build).create_starlette_app()
+    with _serve(app) as url, browser.new_context(base_url=url) as context:
+        page = context.new_page()
+        page.goto("/")
+        region = page.get_by_role("region", name="Box")
+        expect(region).to_have_attribute("aria-busy", "false")
+        picture = image.open(io.BytesIO(region.locator("canvas").screenshot())).convert("L")
+    width, height = picture.size
+    line = picture.crop((0, 0, width // 2 - 10, height)).getextrema()
+    face = picture.crop((width // 2 + 20, 0, width, height)).getextrema()
+    assert line[0] < line[1] - 10  # the line shows on its background
+    assert line[0] == pytest.approx(face[0], abs=2)
+
+
+def test_see_through_edges_are_no_darker_where_two_groups_meet(browser: Browser) -> None:
+    """Each group has its own edges: they are one where the groups touch."""
+    pytest.importorskip("numpy")  # the mesh extra's
+    image = pytest.importorskip("PIL.Image")
+
+    def build() -> _BoxMainView:
+        main_view = _BoxMainView()
+        # two squares side by side, moved out of sight: their edges before show alone
+        points = [[x, 0, z] for z in (-1, 1) for x in (-2, 0, 2)]
+        main_view.box.mesh = Mesh(
+            points,
+            {CellType.QUAD: [[0, 1, 4, 3], [1, 2, 5, 4]]},
+            {"left": [0], "right": [1]},
+            {"Away": MeshField([[0, 0, 50]] * 6, on=FieldLocation.POINTS)},
+        )
+        main_view.box.shown_groups = ["left", "right"]
+        main_view.box.deformation = "Away"
+        main_view.box.deformation_scale = 1
+        main_view.box.undeformed = UndeformedEdges(opacity=0.4)
+        main_view.box.edge_width = 3
+        main_view.box.camera = MeshCamera(
+            position=(0, -12, 0), focal_point=(0, 0, 0), view_up=(0, 0, 1)
+        )
+        return main_view
+
+    app = WebApplication(build_main_view=build).create_starlette_app()
+    with _serve(app) as url, browser.new_context(base_url=url) as context:
+        page = context.new_page()
+        page.goto("/")
+        region = page.get_by_role("region", name="Box")
+        expect(region).to_have_attribute("aria-busy", "false")
+        picture = image.open(io.BytesIO(region.locator("canvas").screenshot())).convert("L")
+    width, height = picture.size
+    # across the three upright edges: one group's, then the one of both
+    row = height // 2
+    alone = picture.crop((0, row, width // 2 - 20, row + 1)).getextrema()
+    shared = picture.crop((width // 2 - 20, row, width // 2 + 20, row + 1)).getextrema()
+    assert alone[0] < alone[1] - 10  # the edge shows on its background
+    assert shared[0] == pytest.approx(alone[0], abs=2)
+
+
+#: counts the buffers that the page holds on the graphics card
+_COUNT_BUFFERS = """
+window.buffers = 0;
+for (const [name, change] of [["createBuffer", 1], ["deleteBuffer", -1]]) {
+  const call = WebGL2RenderingContext.prototype[name];
+  WebGL2RenderingContext.prototype[name] = function (...values) {
+    window.buffers += change;
+    return call.apply(this, values);
+  };
+}
+"""
+
+
+@define_view
+class _FreedMeshMainView(MainView):
+    mesh: MeshView = child(MeshView, title="Freed beam", description="A beam")
+    color: ButtonView = child(ButtonView, text="Color the beam")
+    plain: ButtonView = child(ButtonView, text="Hide the colors")
+    remove: ButtonView = child(ButtonView, text="Close the study")
+
+
+@pytest.mark.parametrize("edges", [True, False])
+def test_a_mesh_leaves_the_graphics_card_what_it_no_longer_draws(
+    browser: Browser, *, edges: bool
+) -> None:
+    pytest.importorskip("numpy")  # the mesh extra's
+    from tests.beam import beam  # noqa: PLC0415 (NumPy's)
+
+    def build() -> _FreedMeshMainView:
+        main_view = _FreedMeshMainView()
+        main_view.mesh.mesh = beam(4)
+        main_view.mesh.edges = edges
+
+        def color() -> None:
+            main_view.mesh.shown_field = "Stress"
+
+        def hide() -> None:
+            main_view.mesh.shown_field = None
+
+        def remove() -> None:
+            main_view.mesh.mesh = None
+
+        main_view.color.clicked.connect(color)
+        main_view.plain.clicked.connect(hide)
+        main_view.remove.clicked.connect(remove)
+        return main_view
+
+    app = WebApplication(build_main_view=build).create_starlette_app()
+    with _serve(app) as url, browser.new_context(base_url=url) as context:
+        page = context.new_page()
+        page.set_viewport_size({"width": 1280, "height": 1000})  # all in sight: no scroll
+        page.add_init_script(_COUNT_BUFFERS)
+        page.goto("/")
+        region = page.get_by_role("region", name="Freed beam")
+        expect(region).to_have_attribute("aria-busy", "false")
+        canvas = region.locator("canvas")
+        page.mouse.move(0, 0)
+        picture = canvas.screenshot()
+        plain = page.evaluate("window.buffers")
+        assert plain > 0
+
+        def held(button: str, count: int) -> None:
+            with _posted(page):
+                page.get_by_role("button", name=button).click()
+            page.wait_for_function("count => window.buffers === count", arg=count)
+
+        for _ in range(2):
+            # a point and a value at each corner, in place of the faces' numbers of points, and
+            # of the points when no edge uses them
+            held("Color the beam", plain + 1 if edges else plain)
+            held("Hide the colors", plain)
+            # nothing went that is still drawn
+            page.mouse.move(0, 0)
+            assert canvas.screenshot() == picture
+        held("Close the study", 0)
 
 
 @pytest.mark.parametrize("move", ["drag", "key"])
@@ -3107,7 +3293,7 @@ def test_the_text_that_enter_brings_follows_what_its_click_changes(browser: Brow
 
 
 def test_a_click_just_after_the_wheel_keeps_the_user_s_zoom(browser: Browser) -> None:
-    """vtk.js tells the end of a wheel's move 0.2 s later, which can come during the click."""
+    """The page posts the zoom after a pause, which can end during the click."""
     pytest.importorskip("numpy")  # the mesh extra's
     with _serve(_box_app()) as url, browser.new_context(base_url=url) as context:
         page = context.new_page()
@@ -3267,7 +3453,7 @@ def test_a_card_smooths_a_mesh_while_it_turns_too_and_both_turn_and_save_it_alik
                     box = _drawn_box(canvas)
                     assert max(abs(a - b) for a, b in zip(box, at_rest)) > 5
 
-                _eventually(has_turned)  # vtk.js draws a move in a later frame
+                _eventually(has_turned)  # the page draws a move in a later frame
                 if has_card:
                     assert _box_colors(canvas.screenshot()) > 10
                 assert _canvas_scale(canvas) == 1
@@ -3433,7 +3619,7 @@ def test_a_mesh_disabled_while_the_user_turns_it_stops_turning(browser: Browser,
 
 
 def test_a_mesh_disabled_just_after_the_wheel_shows_the_app_s_camera(browser: Browser) -> None:
-    """vtk.js tells the end of a wheel's move 0.2 s later: the page's clock waits before it."""
+    """The page posts the zoom after a pause: its clock waits before it."""
     pytest.importorskip("numpy")  # the mesh extra's
 
     def build() -> _BoxMainView:
@@ -3596,16 +3782,21 @@ class _AxesMeshMainView(MainView):
         MeshView, title="Turned beam", description="A beam", orientation_axes=True
     )
     hide: ButtonView = child(ButtonView, text="Hide the axes")
+    describe: ButtonView = child(ButtonView, text="Describe the beam")
     seen: LabelView = child(LabelView, text="Not turned")
 
     @override
     def __attrs_post_init__(self) -> None:
         super().__attrs_post_init__()
         self.hide.clicked.connect(self._hide)
+        self.describe.clicked.connect(self._describe)
         self.mesh.camera_changed.connect(self._show_camera)
 
     def _hide(self) -> None:
         self.mesh.orientation_axes = False
+
+    def _describe(self) -> None:
+        self.mesh.description = "A beam described again"
 
     def _show_camera(self) -> None:
         camera = self.mesh.camera
@@ -3662,7 +3853,7 @@ def test_a_mesh_that_fills_draws_on_the_window_s_spare_height_past_its_own(
             assert box is not None
             assert box["height"] > 400  # its own: 200 pixels
 
-        # vtk.js draws its canvas at the size of the room the page gives it
+        # the canvas has the size of the room that the page gives it
         _eventually(drawn_past_its_own_height)
         assert page.evaluate("document.documentElement.scrollHeight") == 800
 
@@ -3670,7 +3861,7 @@ def test_a_mesh_that_fills_draws_on_the_window_s_spare_height_past_its_own(
 #: counts the calls that draw with WebGL: a mesh takes the same number of them at each draw
 _COUNT_DRAWS = """
 window.drawCalls = 0;
-for (const name of ["drawArrays", "drawElements"]) {
+for (const name of ["drawArrays", "drawElements", "drawArraysInstanced", "drawElementsInstanced"]) {
   const draw = WebGL2RenderingContext.prototype[name];
   WebGL2RenderingContext.prototype[name] = function (...values) {
     window.drawCalls += 1;
@@ -3748,7 +3939,7 @@ def test_a_mesh_is_drawn_once_per_move_and_not_while_the_mouse_is_still(browser:
             assert page.evaluate("window.drawCalls") > before
 
         _eventually(zoomed)
-        page.clock.run_for(1000)  # past the time that vtk.js still animates after the wheel
+        page.clock.run_for(1000)  # nothing goes on after the wheel
         assert page.evaluate("window.drawCalls") == before + one_draw
 
 
@@ -3789,51 +3980,35 @@ def _mesh_pages_app() -> Starlette:
     return WebApplication(build_main_view=build).create_starlette_app()
 
 
-#: counts the frames that the page's scripts ask for from now on
+#: counts the frames that the page's scripts ask for from now on, and that didn't come yet
 _COUNT_FRAMES = """() => {
   const ask = window.requestAnimationFrame;
-  window.framesAsked = 0;
-  window.requestAnimationFrame = (callback) => { window.framesAsked += 1; return ask(callback); };
+  const cancel = window.cancelAnimationFrame;
+  const waiting = new Set();
+  Object.defineProperty(window, "framesWaiting", {get: () => waiting.size});
+  window.requestAnimationFrame = (callback) => {
+    const frame = ask((time) => { waiting.delete(frame); callback(time); });
+    waiting.add(frame);
+    return frame;
+  };
+  window.cancelAnimationFrame = (frame) => { waiting.delete(frame); cancel(frame); };
 }"""
 
 
-@pytest.mark.parametrize("gesture", ["held", "wheel"])
-def test_a_mesh_left_while_vtk_js_asks_for_frames_asks_for_no_more(
-    browser: Browser, gesture: str
-) -> None:
+def test_a_mesh_left_before_the_frame_of_its_last_move_draws_no_more(browser: Browser) -> None:
     with _serve(_mesh_pages_app()) as url, browser.new_context(base_url=url) as context:
         page = context.new_page()
-        errors: list[str] = []  # vtk.js logs a call of what it deleted, and throws nothing
-        page.on(
-            "console",
-            lambda message: errors.append(message.text) if message.type == "error" else None,
-        )
         page.clock.install()
         page.goto("/mesh")
         region = page.get_by_role("region", name="Left beam")
         expect(region).to_have_attribute("aria-busy", "false")
         _pause_clock(page)
         page.evaluate(_COUNT_FRAMES)
-
-        def asked(duration: int) -> int:
-            before = int(page.evaluate("window.framesAsked"))
-            page.clock.run_for(duration)
-            return int(page.evaluate("window.framesAsked")) - before
-
-        def is_asking() -> None:
-            assert asked(50) > 0
-
-        region.locator("canvas").hover()
-        if gesture == "held":
-            page.mouse.down()
-        else:
-            page.mouse.wheel(0, 100)
-        _eventually(is_asking)  # the wheel's event comes after the call that turns it
-        # past the 0.2 s that vtk.js waits for another turn: its last frames, which end alone
-        page.clock.run_for(300)
-        is_asking()
-        if gesture == "held":
-            page.mouse.move(300, 300)  # a change whose draw waits for a frame
+        x, y = _center(region)
+        page.mouse.move(x, y)
+        page.mouse.down()
+        page.mouse.move(x + 40, y)
+        assert page.evaluate("window.framesWaiting") == 1  # the move's draw
         page.get_by_role("link", name="Text").press("Enter")
 
         def left() -> None:
@@ -3841,8 +4016,283 @@ def test_a_mesh_left_while_vtk_js_asks_for_frames_asks_for_no_more(
             assert region.count() == 0
 
         _eventually(left)
-        assert asked(500) == 0
-        assert errors == []
+        assert page.evaluate("window.framesWaiting") == 0
+        page.mouse.up()
+        page.clock.run_for(500)
+        assert page.evaluate("window.framesWaiting") == 0  # nor one asked for since
+
+
+@define_view
+class _GesturesMainView(MainView):
+    mesh: MeshView = child(MeshView, title="Moved box", description="A box", hover_texts={})
+
+
+def _moved_box_app(cameras: list[MeshCamera]) -> Starlette:
+    """Get an app of a box seen from the front, which notes each camera of the user's."""
+    pytest.importorskip("numpy")  # the mesh extra's
+
+    def build() -> _GesturesMainView:
+        main_view = _GesturesMainView()
+        main_view.mesh.mesh = _BOX
+        # a pixel at the middle is as long across as up
+        main_view.mesh.camera = MeshCamera(
+            position=(2, -12, 0.5), focal_point=(2, 0.5, 0.5), view_up=(0, 0, 1)
+        )
+
+        def moved() -> None:
+            camera = main_view.mesh.camera
+            assert isinstance(camera, MeshCamera)
+            cameras.append(camera)
+
+        main_view.mesh.camera_changed.connect(moved)
+        return main_view
+
+    return WebApplication(build_main_view=build).create_starlette_app()
+
+
+def _cross(a: Sequence[float], b: Sequence[float]) -> list[float]:
+    return [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]
+
+
+def _seen_by(
+    camera: MeshCamera, point: Sequence[float], height: float
+) -> tuple[float, float, float]:
+    """Get where a camera shows a point, in pixels right of and above the middle, and how far."""
+    sight = [f - p for f, p in zip(camera.focal_point, camera.position)]
+    sight = [value / math.hypot(*sight) for value in sight]
+    right = _cross(sight, camera.view_up)
+    right = [value / math.hypot(*right) for value in right]
+    up = _cross(right, sight)
+    way = [a - b for a, b in zip(point, camera.position)]
+    across, above, depth = (sum(a * b for a, b in zip(way, axis)) for axis in (right, up, sight))
+    scale = height / 2 / math.tan(math.radians(15))  # VTK's 30 degrees, top to bottom
+    return across / depth * scale, above / depth * scale, depth
+
+
+#: each gesture, and where the camera then shows three places of the scene that it first shows
+#: at the middle, 100 pixels right of it, and 100 pixels above it
+_GESTURES = {
+    "pan": ((60, -30), (160, -30), (60, 70)),
+    "roll": ((0, 0), (0, 100), (-100, 0)),
+    "zoom": ((0, 0), (200, 0), (0, 200)),
+}
+
+
+@pytest.mark.parametrize("by", ["ctrl", "alt", "fingers", "fingers from the right"])
+@pytest.mark.parametrize("gesture", ["pan", "roll", "zoom"])
+def test_a_gesture_moves_the_mesh_with_the_pointer(browser: Browser, gesture: str, by: str) -> None:
+    with_fingers = by.startswith("fingers")
+    cameras: list[MeshCamera] = []
+    app = _moved_box_app(cameras)
+    with (
+        _serve(app) as url,
+        browser.new_context(base_url=url, has_touch=with_fingers) as context,
+    ):
+        page = context.new_page()
+        page.goto("/")
+        region = page.get_by_role("region", name="Moved box")
+        expect(region).to_have_attribute("aria-busy", "false")
+        canvas = region.locator("canvas")
+        bounds = canvas.bounding_box()
+        assert bounds is not None
+        height = bounds["height"]
+        x, y = _center(canvas)
+        if with_fingers:
+            # two fingers, 100 pixels apart, which Playwright has no call for
+            ends = {
+                "pan": [(x + 10, y + 30), (x + 110, y + 30)],
+                "roll": [(x, y + 50), (x, y - 50)],
+                "zoom": [(x - 100, y), (x + 100, y)],
+            }[gesture]
+            touch = context.new_cdp_session(page)
+            starts = [(x - 50, y), (x + 50, y)]
+            for kind, share in [("touchStart", 0.0)] + [
+                ("touchMove", step / 20) for step in range(1, 21)
+            ]:
+                points = []
+                for finger, (start, end) in enumerate(zip(starts, ends)):
+                    place = (
+                        start[0] + share * (end[0] - start[0]),
+                        start[1] + share * (end[1] - start[1]),
+                    )
+                    if gesture == "roll":  # each around the middle
+                        turn = math.pi * finger - math.pi + share * math.pi / 2
+                        place = (x + 50 * math.cos(turn), y - 50 * math.sin(turn))
+                    points.append({"x": place[0], "y": place[1], "id": finger})
+                if by == "fingers from the right":  # the first finger down is the right one
+                    points = [{**point, "id": 1 - point["id"]} for point in reversed(points)]
+                touch.send("Input.dispatchTouchEvent", {"type": kind, "touchPoints": points})
+            with _posted(page):
+                touch.send("Input.dispatchTouchEvent", {"type": "touchEnd", "touchPoints": []})
+        else:
+            other = "Control" if by == "ctrl" else "Alt"
+            keys = {"pan": ["Shift"], "roll": [other], "zoom": ["Shift", other]}[gesture]
+            # a drag up by a twentieth of the height zooms by 1.1
+            path = {
+                "pan": [(x, y), (x + 60, y + 30)],
+                "roll": [(x + 80, y), (x + 80, y - 80), (x, y - 80)],
+                "zoom": [(x, y + 80), (x, y + 80 - height / 20 * math.log(2) / math.log(1.1))],
+            }[gesture]
+            page.mouse.move(*path[0])
+            for key in keys:
+                page.keyboard.down(key)
+            page.mouse.down()
+            for place in path[1:]:
+                page.mouse.move(*place, steps=5)
+            with _posted(page):
+                page.mouse.up()
+        (camera,) = cameras
+        # a pixel of the page, where the camera looks
+        pixel = 12.5 * math.tan(math.radians(15)) * 2 / height
+        places = [(2, 0.5, 0.5), (2 + 100 * pixel, 0.5, 0.5), (2, 0.5, 0.5 + 100 * pixel)]
+        seen = [_seen_by(camera, place, height)[:2] for place in places]
+        for shown, expected in zip(seen, _GESTURES[gesture]):
+            assert shown == pytest.approx(expected, abs=0.5)
+
+
+def test_a_drag_turns_the_mesh_with_the_left_button_alone(browser: Browser) -> None:
+    cameras: list[MeshCamera] = []
+    app = _moved_box_app(cameras)
+    with _serve(app) as url, browser.new_context(base_url=url) as context:
+        page = context.new_page()
+        page.goto("/")
+        region = page.get_by_role("region", name="Moved box")
+        expect(region).to_have_attribute("aria-busy", "false")
+        bounds = region.locator("canvas").bounding_box()
+        assert bounds is not None
+        x, y = _center(region.locator("canvas"))
+        for button in ("middle", "right"):
+            page.mouse.move(x, y)
+            page.mouse.down(button=button)
+            page.mouse.move(x + 60, y + 30, steps=5)
+            page.mouse.up(button=button)
+        # as VTK: 200 degrees across the canvas, and down it. What is in front follows the pointer
+        page.mouse.move(x, y)
+        page.mouse.down()
+        page.mouse.move(x + bounds["width"] * 0.1, y, steps=5)
+        page.mouse.move(x + bounds["width"] * 0.1, y + bounds["height"] * 0.15, steps=5)
+        with _posted(page):
+            page.mouse.up()
+        (camera,) = cameras
+        assert camera.focal_point == pytest.approx((2, 0.5, 0.5))
+        around, above = math.radians(20), math.radians(30)
+        way = [p - f for p, f in zip(camera.position, camera.focal_point)]
+        assert way == pytest.approx(
+            [
+                -12.5 * math.sin(around) * math.cos(above),
+                -12.5 * math.cos(around) * math.cos(above),
+                12.5 * math.sin(above),
+            ]
+        )
+
+
+def test_the_left_button_turns_the_mesh_while_another_is_held(browser: Browser) -> None:
+    cameras: list[MeshCamera] = []
+    app = _moved_box_app(cameras)
+    with _serve(app) as url, browser.new_context(base_url=url) as context:
+        page = context.new_page()
+        page.add_init_script(_NAME_A_CARD)  # drawn alike at rest and during a drag
+        page.goto("/")
+        region = page.get_by_role("region", name="Moved box")
+        expect(region).to_have_attribute("aria-busy", "false")
+        x, y = _center(region.locator("canvas"))
+        page.mouse.move(x, y)
+        page.mouse.down(button="right")
+        page.mouse.down()
+        page.mouse.move(x + 60, y, steps=5)
+        with _posted(page):
+            page.mouse.up()
+        assert len(cameras) == 1
+        turned = region.locator("canvas").screenshot()
+        page.mouse.move(x + 120, y, steps=5)  # the right button alone
+        page.mouse.up(button="right")
+        assert region.locator("canvas").screenshot() == turned
+
+
+def test_one_finger_turns_the_mesh_also_once_a_second_one_left(browser: Browser) -> None:
+    cameras: list[MeshCamera] = []
+    app = _moved_box_app(cameras)
+    with _serve(app) as url, browser.new_context(base_url=url, has_touch=True) as context:
+        page = context.new_page()
+        page.goto("/")
+        region = page.get_by_role("region", name="Moved box")
+        expect(region).to_have_attribute("aria-busy", "false")
+        bounds = region.locator("canvas").bounding_box()
+        assert bounds is not None
+        x, y = _center(region.locator("canvas"))
+        page.evaluate(
+            "document.addEventListener('pointerdown', (event) => { window.down = event; }, true)"
+        )
+        touch = context.new_cdp_session(page)
+
+        def send(kind: str, *places: float) -> None:
+            points = [{"x": place, "y": y, "id": finger} for finger, place in enumerate(places)]
+            touch.send("Input.dispatchTouchEvent", {"type": kind, "touchPoints": points})
+
+        tenth = bounds["width"] / 10  # 20 degrees
+        send("touchStart", x)
+        send("touchMove", x + tenth / 2)
+        send("touchMove", x + tenth)
+        send("touchStart", x + tenth, x + 2 * tenth)
+        # the browser takes the second finger alone, which the protocol has no call for
+        page.evaluate(
+            """() => window.down.target.dispatchEvent(new PointerEvent("pointercancel", {
+              pointerId: window.down.pointerId, pointerType: "touch", bubbles: true
+            }))"""
+        )
+        send("touchMove", x + 1.5 * tenth, x + 2 * tenth)
+        send("touchMove", x + 2 * tenth, x + 2 * tenth)
+        with _posted(page):
+            send("touchEnd")
+        camera = cameras[-1]
+        way = [p - f for p, f in zip(camera.position, camera.focal_point)]
+        around = math.radians(40)
+        assert way == pytest.approx(
+            [-12.5 * math.sin(around), -12.5 * math.cos(around), 0], abs=1e-4
+        )
+
+
+#: where each key puts the camera, from 12.5 before the box: 10 degrees around it, or nearer
+_KEYS = {
+    "ArrowLeft": (12.5 * math.sin(math.radians(10)), -12.5 * math.cos(math.radians(10)), 0),
+    "ArrowRight": (-12.5 * math.sin(math.radians(10)), -12.5 * math.cos(math.radians(10)), 0),
+    "ArrowUp": (0, -12.5 * math.cos(math.radians(10)), -12.5 * math.sin(math.radians(10))),
+    "ArrowDown": (0, -12.5 * math.cos(math.radians(10)), 12.5 * math.sin(math.radians(10))),
+    "+": (0, -12.5 / 1.25, 0),
+    "-": (0, -12.5 * 1.25, 0),
+}
+
+
+def test_each_key_and_the_wheel_move_the_camera_and_not_the_page(browser: Browser) -> None:
+    cameras: list[MeshCamera] = []
+    app = _moved_box_app(cameras)
+    notch = math.exp(0.1)  # vtk.js's: about 10 %
+    with _serve(app) as url:
+        for move, expected in {
+            **_KEYS,
+            "wheel up": (0, -12.5 / notch, 0),
+            "wheel down": (0, -12.5 * notch, 0),
+        }.items():
+            with browser.new_context(
+                base_url=url, viewport={"width": 1280, "height": 400}
+            ) as context:
+                page = context.new_page()
+                page.goto("/")
+                region = page.get_by_role("region", name="Moved box")
+                expect(region).to_have_attribute("aria-busy", "false")
+                region.focus()
+                scrolled = page.evaluate("window.scrollY")
+                if move in _KEYS:
+                    with _posted(page):
+                        region.press(move)
+                else:
+                    page.mouse.move(640, 200)
+                    with _posted(page):
+                        page.mouse.wheel(0, -100 if move == "wheel up" else 100)
+                camera = cameras[-1]
+                way = [p - f for p, f in zip(camera.position, camera.focal_point)]
+                assert way == pytest.approx(expected, abs=1e-6), move
+                assert page.evaluate("window.scrollY") == scrolled, move
 
 
 def test_a_user_who_clicks_an_axis_in_the_corner_looks_along_it(browser: Browser) -> None:
@@ -3890,6 +4340,36 @@ def test_a_user_who_clicks_an_axis_in_the_corner_looks_along_it(browser: Browser
         assert _canvas_scale(region.locator("canvas")) == 1  # the button is still down
         page.mouse.up()
         assert _canvas_scale(region.locator("canvas")) == 2
+
+
+def test_the_axes_dragged_during_a_swap_turn_no_more_once_released(browser: Browser) -> None:
+    """The swap takes the pointer from the axes, which then don't hear its release."""
+    with _serve(_axes_mesh_app()) as url, browser.new_context(base_url=url) as context:
+        page = context.new_page()
+        page.goto("/")
+        region = page.get_by_role("region", name="Turned beam")
+        expect(region).to_have_attribute("aria-busy", "false")
+        x, y = _center(region.locator('[data-axis="2"][data-sign="1"]'))
+        page.mouse.move(x, y)
+        page.mouse.down()
+        page.mouse.move(x + 30, y, steps=10)
+        page.get_by_role("button", name="Describe the beam").focus()
+        page.keyboard.press("Enter")
+        expect(region).to_have_accessible_description("A beam described again")
+        page.mouse.move(*_center(region), steps=5)
+        with _posted(page):
+            page.mouse.up()
+        with _posted(page):
+            region.locator('[data-axis="0"][data-sign="-1"]').click()
+        seen = page.get_by_text(re.compile("^Seen from"))
+        expect(seen).to_have_text("Seen from -1.00, 0.00, 0.00 up 0, 0, 1")
+        # the mouse over the axes, no button pressed
+        end = region.locator('[data-axis="1"][data-sign="1"]')
+        place = end.get_attribute("transform")
+        x, y = _center(region.locator("svg"))
+        page.mouse.move(x - 30, y - 30)
+        page.mouse.move(x + 30, y + 30, steps=5)
+        assert end.get_attribute("transform") == place
 
 
 def test_without_a_card_a_click_on_an_axis_draws_a_mesh_once(browser: Browser) -> None:
@@ -4027,7 +4507,7 @@ def test_a_mesh_shows_as_before_once_the_browser_gives_back_the_context_that_it_
             assert drawn() != before
 
         _eventually(lost)
-        # what asks for a draw meanwhile: vtk.js would throw, and draw no more
+        # what asks for a draw meanwhile, without what it would draw with
         page.get_by_role("button", name="Save Image").click()
         for scheme in ("dark", "light"):
             page.emulate_media(color_scheme=scheme)
@@ -4085,10 +4565,10 @@ def test_a_mesh_that_comes_while_the_context_is_lost_shows_once_it_is_back(
 
 
 @pytest.mark.parametrize("drawn_at", ["frame", "release"])
-def test_a_mesh_changed_just_before_its_context_goes_shows_again_after(
+def test_a_mesh_held_or_released_as_its_context_goes_shows_again_after(
     browser: Browser, drawn_at: str
 ) -> None:
-    """While the user holds the mesh, the page's clock at rest, a change waits for its draw."""
+    """The draw that the loss skips: the frame of the last move, or the release's at rest."""
     image = pytest.importorskip("PIL.Image")
     with (
         _serve(_grouped_mesh_app(has_field=True)) as url,
@@ -4108,16 +4588,19 @@ def test_a_mesh_changed_just_before_its_context_goes_shows_again_after(
 
         before = drawn()
         page.evaluate(_HEAR_FRAMES)
-        canvas.hover()
+        x, y = _center(canvas)
+        page.mouse.move(x, y)
         page.mouse.down()
         page.clock.run_for(100)
-        if drawn_at == "frame":  # still held once restored: with steps, without a card
-            before = drawn()
-        with _posted(page):
-            page.get_by_role("button", name="Describe the mesh").press("Enter")
-        expect(region).to_have_accessible_description("A beam described again")
-        if drawn_at == "frame":  # what would draw the change, without the context
+        if drawn_at == "frame":  # what would draw the move, without the context
+            page.mouse.move(x + 40, y)
+            page.clock.run_for(100)
+            before = drawn()  # still held once restored: with steps, without a card
+            page.mouse.move(x, y)
+            page.clock.run_for(100)
+            assert drawn() != before
             extension = canvas.evaluate_handle(_LOSE_CONTEXT_AT_FRAME)
+            page.mouse.move(x + 40, y)
             page.clock.run_for(100)
         else:
             extension = canvas.evaluate_handle(_LOSE_CONTEXT)
@@ -4315,11 +4798,11 @@ def test_a_field_colors_the_mesh_by_its_scale_with_a_legend_and_without_new_surf
         ]
         # a swap of the view that changes none of its colors: the field's values aren't sent
         # to the GPU again, which takes a while for a large mesh
-        page.evaluate(_COUNT_FIELD_ARRAYS)
+        page.evaluate(_COUNT_SENDS)
         with _posted(page):
             page.get_by_role("button", name="Rename the beam").click()
         expect(page.get_by_text("A beam renamed")).to_be_attached()
-        assert page.evaluate("() => window.fieldArrays") == 0
+        assert page.evaluate("() => window.sends") == 0
         # other colors at the same positions: drawn again, without a fetch
         with _posted(page):
             page.get_by_role("button", name="Blue to red").click()
@@ -4328,8 +4811,8 @@ def test_a_field_colors_the_mesh_by_its_scale_with_a_legend_and_without_new_surf
             assert _hues(region) == {"blue", "red"}
 
         _eventually(by_the_new_scale)
-        # the counter counts: the new table's values were set
-        assert page.evaluate("() => window.fieldArrays") > 0
+        # the counter counts: the new colors were sent
+        assert page.evaluate("() => window.sends") > 0
         assert len(fetched) == 2
         with _posted(page):
             page.get_by_role("button", name="Hide the temperature").click()
@@ -4389,13 +4872,13 @@ def test_a_field_s_bands_have_their_sharp_edges_where_the_legend_says(
         assert bands(legend) == thirds
 
 
-#: notes the hues of each image that vtk.js draws: what a screenshot could miss
+#: notes the hues of each image that the canvas shows: what a screenshot could miss
 _RECORD_IMAGES = """
 window.images = [];
 let isNoted = false;
 const small = document.createElement("canvas");
 const pen = small.getContext("2d", {willReadFrequently: true});
-for (const name of ["drawElements", "drawArrays"]) {
+for (const name of ["drawElements", "drawArrays", "drawArraysInstanced", "drawElementsInstanced"]) {
   const draw = WebGL2RenderingContext.prototype[name];
   WebGL2RenderingContext.prototype[name] = function (...values) {
     draw.apply(this, values);
@@ -4924,7 +5407,7 @@ def test_a_mesh_s_image_shows_it_light_and_twice_as_large_under_a_dark_page(
 def test_a_mesh_s_image_is_light_despite_a_repaint_in_its_click(
     browser: Browser, *, is_held: bool
 ) -> None:
-    """While the user holds the mesh, vtk.js draws at the next frame: after the repaint."""
+    """The image is the canvas's own, drawn for a moment in other colors."""
     image = pytest.importorskip("PIL.Image")
     with (
         _serve(_field_mesh_app()) as url,
@@ -5052,12 +5535,16 @@ def test_a_large_mesh_view_without_a_card_is_smoothed_within_the_limit_of_its_pi
         _eventually(limited)
 
 
-#: counts the arrays of values that `meshes.js` gives vtk.js, once vtk.js is loaded
-_COUNT_FIELD_ARRAYS = """() => {
-  const arrays = vtk.Common.Core.vtkDataArray;
-  const make = arrays.newInstance;
-  window.fieldArrays = 0;
-  arrays.newInstance = (...values) => { window.fieldArrays += 1; return make(...values); };
+#: counts what the page sends to the graphics card from now on: points, values and colors
+_COUNT_SENDS = """() => {
+  window.sends = 0;
+  for (const name of ["bufferData", "bufferSubData", "texImage2D", "texSubImage2D"]) {
+    const send = WebGL2RenderingContext.prototype[name];
+    WebGL2RenderingContext.prototype[name] = function (...values) {
+      window.sends += 1;
+      return send.apply(this, values);
+    };
+  }
 }"""
 
 
@@ -5189,6 +5676,152 @@ def test_a_field_on_the_cells_corners_gives_each_cell_its_own_values_at_its_shar
             assert hues.count("mixed") > 20, hues
 
         _eventually(blended)
+
+
+@pytest.mark.parametrize("on", [FieldLocation.CELLS, FieldLocation.CORNERS])
+def test_each_group_shows_its_own_cells_values_and_grey_for_none(
+    browser: Browser, on: FieldLocation
+) -> None:
+    """Three squares side by side, a group each: a value of 0, of 1, and none."""
+    pytest.importorskip("numpy")  # the mesh extra's
+    image = pytest.importorskip("PIL.Image")
+
+    def build() -> _BoxMainView:
+        main_view = _BoxMainView()
+        points = [[x, 0, z] for z in (-1, 1) for x in (-3, -1, 1, 3)]
+        each = 4 if on is FieldLocation.CORNERS else 1
+        main_view.box.mesh = Mesh(
+            points,
+            {CellType.QUAD: [[x, x + 1, x + 5, x + 4] for x in range(3)]},
+            {"left": [0], "middle": [1], "right": [2]},
+            {"Stress": MeshField([0.0] * each + [1.0] * each + [math.nan] * each, on=on)},
+        )
+        main_view.box.shown_groups = ["left", "middle", "right"]
+        main_view.box.shown_field = "Stress"
+        main_view.box.color_scale = ColorScale(["#ff0000", "#00ff00"])
+        main_view.box.camera = MeshCamera(
+            position=(0, -12, 0), focal_point=(0, 0, 0), view_up=(0, 0, 1)
+        )
+        return main_view
+
+    app = WebApplication(build_main_view=build).create_starlette_app()
+    with _serve(app) as url, browser.new_context(base_url=url) as context:
+        page = context.new_page()
+        page.goto("/")
+        region = page.get_by_role("region", name="Box")
+        expect(region).to_have_attribute("aria-busy", "false")
+        picture = image.open(io.BytesIO(region.locator("canvas").screenshot())).convert("RGB")
+    square = 2 * picture.height / 2 / 12 / math.tan(math.radians(15))  # 2 units, in pixels
+    left, middle, right = (
+        picture.getpixel((int(picture.width / 2 + place * square), picture.height // 2))
+        for place in (-1, 0, 1)
+    )
+    assert left[0] > max(left[1:]) + 60
+    assert middle[1] > max(middle[0], middle[2]) + 60
+    assert max(right) - min(right) < 5
+    assert 60 < max(right) < 200  # neither black nor the background
+
+
+@define_view
+class _LineWidthsMainView(MainView):
+    mesh: MeshView = child(
+        MeshView,
+        title="Lines",
+        hover_texts={},
+        edge_color="#ff0000",
+        camera=MeshCamera(position=(0, -12, 0), focal_point=(0, 0, 0), view_up=(0, 0, 1)),
+    )
+    near: ButtonView = child(ButtonView, text="Bring nearer")
+
+
+def _widths_app(edge_width: int) -> Starlette:
+    """Get an app of a square with edges, left, and of an upright line cell, right."""
+    pytest.importorskip("numpy")  # the mesh extra's
+
+    def build() -> _LineWidthsMainView:
+        main_view = _LineWidthsMainView()
+        points = [
+            [-2.0, 0.0, -1.0],
+            [-1.0, 0.0, -1.0],
+            [-1.0, 0.0, 1.0],
+            [-2.0, 0.0, 1.0],
+            [1.5, 0.0, -1.0],
+            [1.5, 0.0, 1.0],
+        ]
+        main_view.mesh.mesh = Mesh(
+            points,
+            {CellType.QUAD: [[0, 1, 2, 3]], CellType.LINE: [[4, 5]]},
+            fields={"Nearer": MeshField([[0.0, -8, 0]] * 6, on=FieldLocation.POINTS)},
+        )
+        main_view.mesh.edge_width = edge_width
+
+        def bring() -> None:
+            main_view.mesh.deformation_scale = 1
+            main_view.mesh.deformation = "Nearer"
+
+        main_view.near.clicked.connect(bring)
+        return main_view
+
+    return WebApplication(build_main_view=build).create_starlette_app()
+
+
+def _inks(picture: bytes) -> tuple[float, float]:
+    """Count the red edges' pixels of a picture, and the line's blue on its right, per column."""
+    image = pytest.importorskip("PIL.Image")
+    pixels = image.open(io.BytesIO(picture)).convert("RGB")
+    edges = lines = 0
+    for index, (red, _green, blue) in enumerate(pixels.getdata()):
+        edges += red > blue + 60
+        lines += blue > red + 40 and index % pixels.width > pixels.width // 2
+    return edges / pixels.width, lines / pixels.width
+
+
+def test_the_edges_and_the_line_cells_are_as_wide_as_set_in_the_page_and_its_image(
+    browser: Browser,
+) -> None:
+    drawn: dict[int, list[tuple[float, float]]] = {}
+    for edge_width in (2, 8):
+        app = _widths_app(edge_width)
+        with _serve(app) as url, browser.new_context(base_url=url) as context:
+            context.add_init_script(_NAME_A_CARD)  # its canvas has the pixels of the page
+            page = context.new_page()
+            page.goto("/")
+            region = page.get_by_role("region", name="Lines")
+            expect(region).to_have_attribute("aria-busy", "false")
+            canvas = region.locator("canvas")
+            bounds = canvas.bounding_box()
+            assert bounds is not None
+            before = canvas.screenshot()
+            with page.expect_download() as download_info:
+                page.get_by_role("button", name="Save Image").click()
+            page.mouse.move(0, 0)
+            assert canvas.screenshot() == before  # the page draws at its own size again
+            drawn[edge_width] = [_inks(before), _inks(download_info.value.path().read_bytes())]
+        # the line, 2 units high seen from 12: the image has twice the pixels both ways
+        high = bounds["height"] / 12 / math.tan(math.radians(15))
+        line = MESH_LINE_WIDTH * high / bounds["width"]
+        assert [ink[1] for ink in drawn[edge_width]] == pytest.approx([line, 2 * line], rel=0.1)
+    for thin, wide in zip(drawn[2], drawn[8]):  # the page's, then the image's
+        assert wide[0] > 2.5 * thin[0] > 0
+    for page_ink, image_ink in drawn.values():
+        assert image_ink[0] == pytest.approx(2 * page_ink[0], rel=0.2)
+
+
+def test_a_mesh_that_a_deformation_brings_near_the_camera_still_shows(browser: Browser) -> None:
+    with _serve(_widths_app(1)) as url, browser.new_context(base_url=url) as context:
+        page = context.new_page()
+        page.goto("/")
+        region = page.get_by_role("region", name="Lines")
+        expect(region).to_have_attribute("aria-busy", "false")
+        before = _drawn_pixels(region)
+        with _posted(page):
+            page.get_by_role("button", name="Bring nearer").click()
+        expect(region).to_have_attribute("aria-busy", "false")
+
+        def nearer() -> None:  # from 12 before the camera to 4: cut by the sides of the canvas
+            assert _drawn_pixels(region) > 2 * before > 0
+
+        _eventually(nearer)
 
 
 @define_view
@@ -5381,6 +6014,71 @@ def _shows_grey_surface(region: Locator, straight: tuple[int, int]) -> None:
     column, row = straight
     block = itertools.product(range(column - 30, column - 10), range(row + 8, row + 20))
     assert set(block) <= set(grey)
+
+
+@pytest.mark.parametrize("before", [UndeformedEdges(), UndeformedSurface(opacity=1)])
+def test_the_mesh_before_its_deformation_stays_under_what_did_not_move(
+    browser: Browser, before: Union[UndeformedEdges, UndeformedSurface]
+) -> None:
+    """Two squares side by side, apart: the right one goes up, then the left one instead."""
+    pytest.importorskip("numpy")  # the mesh extra's
+
+    def build() -> _BoxMainView:
+        main_view = _BoxMainView()
+        points = [[x, 0.0, z] for x in (-3.0, -1.0, 1.0, 3.0) for z in (-1.0, 1.0)]
+        still, up = [[0.0, 0.0, 0.0]] * 4, [[0.0, 0.0, 1.0]] * 4
+        main_view.box.mesh = mesh = Mesh(
+            points,
+            {CellType.QUAD: [[0, 2, 3, 1], [4, 6, 7, 5]]},
+            fields={"Up": MeshField(still + up, on=FieldLocation.POINTS)},
+        )
+
+        def move_the_left() -> None:  # a computation's next step
+            fields = {"Up": MeshField(up + still, on=FieldLocation.POINTS)}
+            main_view.box.mesh = mesh.with_fields(fields)
+
+        main_view.top.clicked.connect(move_the_left)
+        main_view.box.deformation = "Up"
+        main_view.box.deformation_scale = 1
+        main_view.box.undeformed = before
+        main_view.box.edge_width = 3
+        # from the side and above, where the depths of one place differ from face to face
+        main_view.box.camera = MeshCamera(
+            position=(3, -11, 4), focal_point=(0, 0, 0), view_up=(0, 0, 1)
+        )
+        return main_view
+
+    app = WebApplication(build_main_view=build).create_starlette_app()
+    with _serve(app) as url, browser.new_context(base_url=url) as context:
+        context.add_init_script(_NAME_A_CARD)  # no blend of two pixels into one
+        page = context.new_page()
+        page.goto("/")
+        region = page.get_by_role("region", name="Box")
+        expect(region).to_have_attribute("aria-busy", "false")
+        middle = region.locator("canvas").evaluate("canvas => canvas.clientWidth") / 2
+
+        def greys() -> tuple[int, int]:
+            """Count the grey pixels on the left, and on the right."""
+            _blue, grey = _blue_and_grey(region)
+            left = sum(column < middle - 20 for column, _row in grey)
+            return left, sum(column > middle + 20 for column, _row in grey)
+
+        left, right = greys()
+        assert left == 0
+        assert right > 100
+        page.evaluate(_COUNT_SENDS)
+        with _posted(page):
+            page.get_by_role("button", name="Top").click()
+        page.mouse.move(0, 0)
+
+        def moved() -> None:
+            left, right = greys()
+            assert left > 100
+            assert right == 0
+
+        _eventually(moved)
+        # the points moved and, for the edges, which ones did: not the points before again
+        assert page.evaluate("window.sends") == (2 if isinstance(before, UndeformedEdges) else 1)
 
 
 def test_the_mesh_before_its_deformation_shows_in_grey_where_it_was_without_a_fetch(
@@ -13321,7 +14019,8 @@ class _SwappingDateMainView(_SwappingMainView):
         (_SwappingChartMainView, "charts.js", "ComposeUI.charts !== undefined"),
         (_SwappingMapMainView, "deckgl.min.js", "typeof deck !== 'undefined'"),
         (_SwappingMapMainView, "maps.js", "ComposeUI.maps !== undefined"),
-        (_SwappingMeshMainView, "vtk.min.js", "typeof vtk !== 'undefined'"),
+        (_SwappingMeshMainView, "three.min.js", "typeof THREE !== 'undefined'"),
+        (_SwappingMeshMainView, "scenes.js", "ComposeUI.scenes !== undefined"),
         (_SwappingMeshMainView, "meshes.js", "ComposeUI.meshes !== undefined"),
         (_SwappingDateMainView, "cally.js", "customElements.get('calendar-date') !== undefined"),
     ],

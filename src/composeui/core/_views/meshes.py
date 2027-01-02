@@ -2727,10 +2727,10 @@ MESH_LIGHT_POSITION: Final = (-0.4, 0.6, 1.0)
 #: VTK's black letters
 MESH_AXIS_COLORS: Final = ("#f87171", "#4ade80", "#60a5fa")
 #: how far the pointer goes, in pixels, before a press on the mesh is a drag, which moves the
-#: camera: below, a hand's tremble in a click (`DRAG_DISTANCE` in `meshes.js`)
+#: camera: below, a hand's tremble in a click (`DRAG_DISTANCE` in `scenes.js`)
 MESH_DRAG_DISTANCE: Final = 3
 #: how long the pointer rests on the mesh before the text of the place shows, in seconds, and how
-#: far from the pointer the text is, in pixels (`REST_DELAY` and `HOVER_GAP` in `meshes.js`)
+#: far from the pointer the text is, in pixels (`REST_DELAY` and `HOVER_GAP` in `scenes.js`)
 MESH_REST_DELAY: Final = 0.15
 MESH_HOVER_GAP: Final = 12
 #: how far from a line cell the pointer still picks it, in pixels (`LINE_REACH` in `meshes.js`)
@@ -2999,23 +2999,23 @@ class UndeformedSurface:
 class MeshView(EnlargeMixin, View):
     """An interactive 3D view of a mesh, its groups shown in their own colors, or a field.
 
-    Qt draws it with VTK, which the `vtk` extra installs, and the web with vtk.js: the user rotates
-    the mesh with the left button, pans with the middle one, and zooms with the wheel. Textual
-    doesn't render this view. Qt shows the `description` instead, without VTK or on a platform
-    without OpenGL windows, such as Qt's ``offscreen`` one for tests, and the web in a browser
-    without WebGL. With ``camera=None``, a `CameraPreset` or a `CameraSide`, the view fits the
-    cells that it draws at its size. A user's move sets `camera`, and `fit_camera` fits the cells
-    again from its side. With `orientation_axes`, axes in a corner turn the camera too: a click on
-    the end of an axis looks from it, and a drag turns it. `clicked` emits the cell, the point and
-    the groups that the user clicks. Once the mouse rests on the mesh, a text shows the numbers of
-    the cell and of the nearest point, and the exact value of the field shown. With `shown_field`,
-    the view colors the cells, of the shown groups only if any, by one of the mesh's fields, through
-    `color_scale`, and shows the scale's legend. With `deformation`, the view moves each point by a
-    field on the points, such as a displacement, times `deformation_scale`: the deformed shape
-    shows, magnified, and the view fits it. `undeformed` draws the mesh before its deformation
-    too, in grey, and the view then fits both. A button saves the view's image as a PNG file: the
-    title, the mesh as shown, twice its size on the screen, and the legend, on a light background
-    whatever the theme.
+    Qt draws it with VTK, which the `vtk` extra installs, and the web with three.js. The user
+    rotates the mesh with the left button, pans with Shift and the left button, and zooms with the
+    wheel. Textual doesn't render this view. Qt shows the `description` instead, without VTK or on a
+    platform without OpenGL windows, such as Qt's ``offscreen`` one for tests, and the web in a
+    browser without WebGL 2. With ``camera=None``, a `CameraPreset` or a `CameraSide`, the view fits
+    the cells that it draws at its size. A user's move sets `camera`, and `fit_camera` fits the
+    cells again from its side. With `orientation_axes`, axes in a corner turn the camera too: a
+    click on the end of an axis looks from it, and a drag turns it. `clicked` emits the cell, the
+    point and the groups that the user clicks. Once the mouse rests on the mesh, a text shows the
+    numbers of the cell and of the nearest point, and the exact value of the field shown. With
+    `shown_field`, the view colors the cells, of the shown groups only if any, by one of the mesh's
+    fields, through `color_scale`, and shows the scale's legend. With `deformation`, the view moves
+    each point by a field on the points, such as a displacement, times `deformation_scale`: the
+    deformed shape shows, magnified, and the view fits it. `undeformed` draws the mesh before its
+    deformation too, in grey, and the view then fits both. A button saves the view's image as a PNG
+    file: the title, the mesh as shown, twice its size on the screen, and the legend, on a light
+    background whatever the theme.
     A study saves `camera`, `shown_groups`, `other_cells`, `shown_field`, `shown_component`,
     `deformation` and `deformation_scale`, but not the mesh, nor the scale and its range.
     """

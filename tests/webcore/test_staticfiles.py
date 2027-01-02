@@ -34,7 +34,7 @@ def _stylesheet_address(client: TestClient) -> str:
 def test_a_static_file_is_compressed_once_for_all_its_requests(
     client: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Compressing a script again at each download held every session: 150 ms for vtk.js."""
+    """Compressing a script again at each download held every session: 50 ms for deck.gl."""
     compressed: list[int] = []
     compress = gzip.compress
 

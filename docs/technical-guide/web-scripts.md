@@ -15,16 +15,16 @@ swaps that the scripts handle.
     script's work after a change of the page.
   - `tables.js` runs once after `page.js`, before the body: row activation, cell editing, the
     check-all box, a large table's scroll windows, and its clipboard.
-  - `charts.js` loads with uPlot, `maps.js` with deck.gl, and `meshes.js` with vtk.js, once
-    the page shows the first chart, map or mesh. `widgets.js` loads once the page shows the first
-    view or cell that a script of the app or of a package draws, or the first widget whose renderer
-    names `page_files`.
+  - `charts.js` loads with uPlot, `maps.js` with deck.gl, and `meshes.js` with three.js
+    and `scenes.js`, once the page shows the first chart, map or mesh. `widgets.js` loads once the
+    page shows the first view or cell that a script of the app or of a package draws, or the first
+    widget whose renderer names `page_files`.
   - `hx-sse.min.js`, an extension of htmx, loads once the page opens
     [its first stream](web-backend.md#the-stream-of-an-open-page).
 - **Compressed once, kept by the browser.** `CompressedStaticFiles` (`staticfiles.py`) reads and
   compresses each file at gzip level 9 at its first request, in a thread, and keeps both forms in
-  memory: about 6 MB for all of them. `GZipMiddleware` would compress a file again at each
-  download: 150 ms for vtk.js. Requests that come
+  memory: about 4 MB for all of them. `GZipMiddleware` would compress a file again at each
+  download: 50 ms for deck.gl. Requests that come
   while a first one compresses compress too, without a lock: the first file kept is the one that
   every later request gets. An address whose `?v=` names the content served gets
   `Cache-Control: public, max-age=31536000, immutable`, so the browser doesn't ask again. Any
@@ -35,12 +35,12 @@ swaps that the scripts handle.
   others use, under `window.ComposeUI`: `dispatch`, `fetch`, `saveFile`, `onceReleased` and the
   names of the `ANSWER_SHOWN` and `BEFORE_PART` events from `page.js`, and the `sync` functions of
   `charts.js`, `maps.js`, `meshes.js` and `widgets.js`, which they add once loaded. `page.js` calls
-  them from its observer.
+  them from its observer. `scenes.js` adds `scenes`, which `meshes.js` draws with.
 - **The library, then the script.** `page.js` loads uPlot, then `charts.js` (deck.gl, then
-  `maps.js`; vtk.js, then `meshes.js`), one after the other. A failed load is forgotten, and asked
-  again on a later change of the page, up to five times: never as the other file arrives. Once both
-  are there, each change of the page goes to the script before any check that a chart is shown, so a
-  chart or a map swapped out is moved into its new element, or destroyed.
+  `maps.js`; three.js, then `scenes.js`, then `meshes.js`), one after the other. A failed load is
+  forgotten, and asked again on a later change of the page, up to five times: never as the other
+  file arrives. Once all are there, each change of the page goes to the script before any check that
+  a chart is shown, so a chart or a map swapped out is moved into its new element, or destroyed.
 
 ## Charts
 
@@ -592,6 +592,6 @@ swaps that the scripts handle.
   from an array or a map may be missing (`js/tsconfig.json`). `js/composeui.d.ts` declares the
   globals, the JSON of a chart and of a map, what `page.js` adds to a request of htmx, and the
   page's own events; `make web-deps` downloads the declarations of htmx and uPlot beside it. The
-  bundles of deck.gl and vtk.js have none: their classes are unchecked. A JSDoc cast, such as of
+  bundles of deck.gl and three.js have none: their classes are unchecked. A JSDoc cast, such as of
   `event.target`, is not checked: it says what the page holds. The command also checks
   `docs/_static/images.js`, the script of the docs' images.
