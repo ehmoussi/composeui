@@ -103,6 +103,21 @@ address names.
   delay hides the requests that fail as the user leaves the page. A post without an answer that the
   browser doesn't report as failed shows no toast: the page can't tell a silent network from a slow
   callback.
+- **What a page that nobody acts on says.** `page.js` counts the polls in a row that got no answer,
+  or a proxy's error. A stream that ends makes the page poll at once, so they count there too. After
+  `MAX_FAILED_ASKS` (5), the same toast says that the page may be out of date. So does a poll that
+  gets nothing for `SILENT_ASK_MS` (30 s), as a silent network fails no request for minutes: a slow
+  callback looks the same, and the text is true then too. Any other answer starts the count again.
+  A toast about a post says more, as an action can be lost: it stays, and a post that fails later
+  replaces this one. Once the user closes either toast, this one waits for the next cut
+  (`isCutKnown`).
+- **An answer of the app, or of a proxy.** A status above 500 is a proxy's, and 500 is an error of
+  the app. A 404 can be either: Traefik answers it once the app's container stopped. So the app
+  marks its own (`NOT_FOUND_HEADER`), and `isUnanswered` takes one without the mark for a server
+  that doesn't answer, for a click as for a poll. A proxy that replaces the app's error pages
+  removes the mark (see
+  [Deploy behind nginx](../deploying/deploying-behind-a-proxy.md#deploy-behind-nginx)).
+  A 401 or a 403 never counts: a login proxy sends them, and the server can be well.
 - **A small change shows at once.** A click must not wait for the thousands of rows of the click
   before it. So the page also shows an answer of at most `EARLY_LENGTH` (20,000 characters) as it
   comes, then again in its turn, over the earlier ones. It does so only when each part replaces a

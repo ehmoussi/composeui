@@ -173,6 +173,7 @@
   "Allow cookies for this site, then reload the page. If they are already allowed, a proxy between your browser and the app may remove them.": "Autorisez les cookies pour ce site, puis rechargez la page. S'ils sont déjà autorisés, un proxy entre votre navigateur et l'application les supprime peut-être.",
   "This page is out of date": "Cette page n'est plus à jour",
   "The server doesn't answer. Your last action may not have been done.": "Le serveur ne répond pas. Votre dernière action n'a peut-être pas été faite.",
+  "No answer from the server for a while. What you see may be out of date.": "Pas de réponse du serveur depuis un moment. Ce que vous voyez n'est peut-être plus à jour.",
   "Your last action wasn't done: do it again.": "Votre dernière action n'a pas été faite : refaites-la.",
   "One of your actions didn't reach the server: check, then do it again if needed.": "Une de vos actions n'est pas arrivée au serveur : vérifiez, puis refaites-la si besoin.",
   "Breadcrumb": "Fil d'Ariane",

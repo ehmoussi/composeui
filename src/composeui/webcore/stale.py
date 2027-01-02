@@ -13,7 +13,8 @@ or of a study that can't be saved.
 A reload says why (`RELOADED_HEADER`), and the reloaded page says so (`reloaded_notice`), with
 whether its last action was lost: the server did nothing of a post that it answered this way.
 
-A page whose post got no answer says so too, without a reload (`connection_notice`).
+A page whose post, or whose own asks, got no answer says so too, without a reload
+(`connection_notice`).
 """
 
 from __future__ import annotations
@@ -79,6 +80,10 @@ ACTION_MISSED_MESSAGE = T(
 )
 #: the network or the server failed: the page can't tell whether the server got the post
 NO_ANSWER_MESSAGE = T("The server doesn't answer. Your last action may not have been done.")
+#: the page's own asks failed for a while: the user did nothing that can be lost
+NOT_UP_TO_DATE_MESSAGE = T(
+    "No answer from the server for a while. What you see may be out of date."
+)
 CLOSE_TEXT = T("Close")
 
 
@@ -142,23 +147,25 @@ def reloaded_notice(translate: Translate) -> Markup:
 
 
 def connection_notice(translate: Translate, *, oob: bool = False) -> Markup:
-    """Get what the page says, in a toast, of a post that got no answer.
+    """Get what the page says, in a toast, of a server that doesn't answer.
 
-    `page.js` shows a copy with one of the two messages: the first while the server doesn't
-    answer, the second once the server says that a post never came. With `oob`, swapped in,
-    as the language changes.
+    `page.js` shows a copy with one of the three messages: the first while a post gets no
+    answer, the second while the page's own asks get none, the third once the server says that
+    a post never came. With `oob`, swapped in, as the language changes.
     """
     return Html(
         '<div id="cui-connection" hidden{swap}>'
         '<div class="toast toast-end z-50" data-cui="connection">'
         '<div role="status" class="alert alert-warning alert-soft text-sm">'
         '<span data-notice="no-answer">{no_answer}</span>'
+        '<span data-notice="not-up-to-date">{not_up_to_date}</span>'
         '<span data-notice="missed">{missed}</span>'
         '<button type="button" class="btn btn-ghost btn-xs" data-close-connection>{close}</button>'
         "</div></div></div>"
     ).format(
         swap=Markup(' hx-swap-oob="true"') if oob else "",
         no_answer=translate(NO_ANSWER_MESSAGE),
+        not_up_to_date=translate(NOT_UP_TO_DATE_MESSAGE),
         missed=translate(ACTION_MISSED_MESSAGE),
         close=translate(CLOSE_TEXT),
     )

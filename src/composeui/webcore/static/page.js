@@ -698,9 +698,11 @@
      the app work, and the page freeze, at each of them. */
   var SLOW_ANSWER_MS = 100;
   /** @param {XMLHttpRequest} request @returns {boolean} whether the server may not have got it:
-      no answer, or a proxy's error, such as 502 or 504. 500 is an error of the app's code */
+      no answer, or a proxy's error, such as 502 or 504. 500 is an error of the app's code. A
+      404 is the proxy's without the app's mark (`NOT_FOUND_HEADER`) */
   function isUnanswered(request) {
-    return request.status === 0 || request.status > 500;
+    return request.status === 0 || request.status > 500
+      || request.status === 404 && request.getResponseHeader("X-ComposeUI-Not-Found") === null;
   }
   /** @typedef {{sent: string, known: string, posts: XMLHttpRequest[], hasFailed: boolean,
    *   finishPost: XMLHttpRequest | null,
@@ -1692,7 +1694,7 @@
       if (request.status === 0) tellShown();
       /* the network or a proxy failed: the server may have handled the request, which the number
          of the next answer tells. The poller asks again by itself */
-      var hasFailed = request.status === 0 || request.status >= 500;
+      var hasFailed = isUnanswered(request) || request.status === 500;
       if (hasFailed) leavesAfterFailure(request);
       if (hasFailed && element.id !== "cui-jobs") askLater();
       if (!isUnanswered(request)) noteAnswer(request.composeuiPost || 0);
@@ -1776,6 +1778,39 @@
   /** @type {{toast: Element, message: string, post: number} | null} the toast shown, and the
       last post as it showed */
   var connection = null;
+  /* A page that nobody acts on says so too, such as one that shows a job: its own asks failed this
+     many times in a row, about 8 s (`POLL_RETRY_MS`). A change of network or a quick restart of the
+     server is most often shorter. */
+  var MAX_FAILED_ASKS = 5;
+  var failedAsks = 0;
+  /** whether the user closed the toast since the last answer: they know of this cut */
+  var isCutKnown = false;
+  function noteFailedAsk() {
+    failedAsks += 1;
+    if (failedAsks >= MAX_FAILED_ASKS) tellOutOfDate();
+  }
+  /* an ask that waits this long says so too: a network that stops without a word fails no request
+     for minutes. A callback that holds the session for as long looks the same, and what the page
+     shows can be out of date then too. */
+  var SILENT_ASK_MS = 30000;
+  /** @param {XMLHttpRequest} request an ask of the page's own, about to leave */
+  function watchAsk(request) {
+    /** @type {number | undefined} */
+    var timer;
+    function wait() {
+      window.clearTimeout(timer);
+      timer = window.setTimeout(tellOutOfDate, SILENT_ASK_MS);
+    }
+    wait();
+    /* a large answer on its way is no silence */
+    request.addEventListener("progress", wait);
+    request.addEventListener("loadend", function () { window.clearTimeout(timer); });
+  }
+  function tellOutOfDate() {
+    /* a toast shown, or about to (`tellSoon`), says more: an action can be lost */
+    var isToldOfPost = connection !== null || noAnswerTimer !== undefined;
+    if (!isToldOfPost && !isCutKnown) showConnection("not-up-to-date");
+  }
   function tellSoon() {
     if (noAnswerTimer !== undefined) return;
     noAnswerTimer = window.setTimeout(function () {
@@ -1802,7 +1837,10 @@
       if (/** @type {HTMLElement} */ (text).dataset.notice !== message) text.remove();
     });
     /** @type {Element} */ (toast.querySelector("[data-close-connection]"))
-      .addEventListener("click", closeConnection);
+      .addEventListener("click", function () {
+        isCutKnown = message !== "missed";
+        closeConnection();
+      });
     connection = {toast: toast, message: message, post: postNumber};
     placeConnection();
   }
@@ -1819,7 +1857,9 @@
   /** An answer came: the server is back. Once it handled a later post, the user went on.
       @param {number} post its number; 0 for none */
   function noteAnswer(post) {
-    if (connection === null || connection.message === "no-answer" || post > connection.post) {
+    failedAsks = 0;
+    isCutKnown = false;
+    if (connection === null || connection.message !== "missed" || post > connection.post) {
       hideConnection();
     }
   }
@@ -2151,6 +2191,7 @@
     var request = event.detail.ctx.xhr;
     isPolling = true;
     isTold = false;
+    watchAsk(request);
     var sentAt = performance.now();
     request.addEventListener("loadend", function () {
       var poller = nextPoller;
@@ -2164,6 +2205,7 @@
       // or before the server took a request that failed, also while this poll was under way
       var isTooSoon = sentAt < isUnsureUntil;
       isMissingAnswer = failed || isMissingAnswer && isTooSoon;
+      if (isUnanswered(request)) noteFailedAsk();
       if (failed && pollerWait(poller) > POLL_RETRY_MS) {
         element.setAttribute("hx-trigger", "load delay:" + POLL_RETRY_MS + "ms");
         poller = element.outerHTML;

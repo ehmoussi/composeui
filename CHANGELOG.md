@@ -300,6 +300,11 @@ here.
   point more on each shows after 23 ms, not 39 ms, and the answer takes 1 kB, not 120 kB. The app
   sets its `series` as before. The first value of a series with only gaps no longer draws the chart
   again when it has decimals.
+- On the web, a page that updates by itself, such as during a job, says when it may be out of date:
+  after 5 requests in a row without an answer, about 8 seconds, or once one waits 30 seconds. The
+  notice goes once the server answers. Before, only an action of the user without an answer showed a
+  notice. A 404 of a proxy whose server is gone, such as Traefik's, now counts as no answer, for an
+  action too.
 - On the web, the server tells an open page when another session writes to a `shared` database, or
   when a job that has run for 2 seconds reports something or ends. The write shows after about 0.1
   s, not up to 2 s, and a page that waits sends almost no request. An app changes nothing. Such a

@@ -30,7 +30,7 @@ import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Union, cast
-from urllib.parse import parse_qs, urlsplit
+from urllib.parse import parse_qs, urljoin, urlsplit
 
 import attrs
 import pytest
@@ -14621,8 +14621,8 @@ def test_an_answer_lost_on_its_way_holds_no_later_one(browser: Browser) -> None:
         expect(page.locator("[data-cui=console]")).to_contain_text("two")
 
 
-def _start_slow_answer(page: Page, parts: threading.Semaphore, name: str) -> None:
-    """Click on `name`, answered by `_SlowBody`: the page got the first part (`window.heard`)."""
+def _count_parts(page: Page) -> None:
+    """Count in `window.heard` the parts of the answer to the page's next request, as they come."""
     page.evaluate(
         """() => {
           window.heard = 0;
@@ -14631,6 +14631,11 @@ def _start_slow_answer(page: Page, parts: threading.Semaphore, name: str) -> Non
           }, {once: true});
         }"""
     )
+
+
+def _start_slow_answer(page: Page, parts: threading.Semaphore, name: str) -> None:
+    """Click on `name`, answered by `_SlowBody`: the page got the first part (`window.heard`)."""
+    _count_parts(page)
     page.set_extra_http_headers({_SlowBody.SLOW: "1"})
     page.get_by_role("button", name=name).click()
     parts.release()
@@ -15064,6 +15069,7 @@ class _DeleteMainView(MainView):
 
 
 _NO_ANSWER = "The server doesn't answer. Your last action may not have been done."
+_OUT_OF_DATE = "No answer from the server for a while. What you see may be out of date."
 _NOT_DONE = "One of your actions didn't reach the server: check, then do it again if needed."
 
 
@@ -15323,7 +15329,7 @@ def test_a_change_that_comes_ahead_of_a_slow_answer_shows_after_a_lost_click(
         assert main_view.done == ["started"]
 
 
-@pytest.mark.parametrize("status", [None, 502])
+@pytest.mark.parametrize("status", [None, 502, 404])
 def test_a_text_typed_during_a_cut_stays_in_its_form_and_reaches_the_server(
     browser: Browser, status: int | None
 ) -> None:
@@ -15501,6 +15507,21 @@ def test_an_error_of_the_app_is_not_said_to_be_a_server_that_doesn_t_answer(
     with _page_of(browser, _FailingMainView()) as page:
         _pause_clock(page)
         with page.expect_response(lambda answer: answer.status == 500), _received(page):
+            page.get_by_role("button", name="Start").click()
+        page.clock.run_for(1000)
+        expect(_said(page, _NO_ANSWER)).to_have_count(0)
+
+
+def test_a_click_that_the_app_doesn_t_find_is_not_said_to_be_a_server_that_doesn_t_answer(
+    browser: Browser,
+) -> None:
+    with _page_of(browser, _FailingMainView()) as page:
+        _pause_clock(page)
+        page.route(
+            "**/_composeui/widget/**",
+            lambda route: route.continue_(url=urljoin(page.url, "/_composeui/widget/unknown")),
+        )
+        with page.expect_response(lambda answer: answer.status == 404), _received(page):
             page.get_by_role("button", name="Start").click()
         page.clock.run_for(1000)
         expect(_said(page, _NO_ANSWER)).to_have_count(0)
@@ -15794,6 +15815,169 @@ def test_a_page_asks_by_itself_again_once_its_stream_ends_then_opens_another(
         with _opened_streams(page):
             page.clock.run_for(30000)
         _count_streams(streams, 1)
+
+
+def _fail_asks(page: Page, count: int) -> None:
+    """Let the page ask `count` more times, in vain: each 2 s after the one before."""
+    for _ in range(count):
+        with _received(page):
+            page.clock.run_for(2000)
+
+
+@contextlib.contextmanager
+def _watched_page(browser: Browser) -> Generator[tuple[Page, Callable[[], None]]]:
+    """Open a page that its stream tells of changes, its clock stopped, and what ends the stream.
+
+    The page then asks at once, as when the server stops.
+    """
+    with _guestbook_pages(browser) as (streams, _, (page,)):
+        _count_streams(streams, 2)
+        _wait_told(page)
+        _pause_clock(page)
+        page.clock.run_for(3000)  # its own ask waits for the stream
+
+        def end_stream() -> None:
+            with _received(page):
+                _end_streams(streams)
+
+        yield page, end_stream
+
+
+@pytest.mark.parametrize("status", [None, 502, 404])  # Traefik's, once the container stopped
+def test_a_page_that_nobody_acts_on_says_that_the_server_has_not_answered_for_a_while(
+    browser: Browser, status: int | None
+) -> None:
+    with _watched_page(browser) as (page, end_stream):
+        message = _said(page, _OUT_OF_DATE)
+        with _cut(page, status=status):
+            end_stream()
+            _fail_asks(page, 3)
+            expect(message).to_have_count(0)  # a short cut
+            _fail_asks(page, 1)
+            expect(message).to_be_visible()
+        with _received(page):
+            page.clock.run_for(2000)
+        expect(message).to_have_count(0)
+        with _cut(page, status=status):
+            _fail_asks(page, 4)
+            expect(message).to_have_count(0)  # counted from the last answer
+
+
+def test_the_notice_of_a_silent_server_once_closed_comes_back_at_the_next_cut_only(
+    browser: Browser,
+) -> None:
+    with _watched_page(browser) as (page, end_stream):
+        message = _said(page, _OUT_OF_DATE)
+        with _cut(page):
+            end_stream()
+            _fail_asks(page, 4)
+            expect(message).to_be_visible()
+            page.get_by_role("button", name="Close").click()
+            _fail_asks(page, 2)
+            expect(message).to_have_count(0)
+        with _received(page):
+            page.clock.run_for(2000)
+        with _cut(page):
+            _fail_asks(page, 5)
+            expect(message).to_be_visible()
+
+
+def test_an_ask_that_waits_for_long_says_that_the_page_may_be_out_of_date(
+    browser: Browser,
+) -> None:
+    """A network that stops without a word fails no request for minutes."""
+    with _watched_page(browser) as (page, end_stream):
+        message = _said(page, _OUT_OF_DATE)
+        end_stream()
+        held: list[Route] = []
+        page.route("**/_composeui/jobs*", lambda route: held.append(route), times=1)  # noqa: PLW0108 (Playwright marks it)
+        page.clock.run_for(2000)
+        _wait_for_held(page, held, 1)
+        page.clock.run_for(28500)  # more than 30 s after the ask before, which was answered
+        expect(message).to_have_count(0)
+        page.clock.run_for(3000)
+        expect(message).to_be_visible()
+        with _received(page):
+            held[0].continue_()
+        expect(message).to_have_count(0)
+
+
+def test_an_answer_that_comes_slowly_is_no_silence(browser: Browser) -> None:
+    app = _guestbook_app()
+    parts = threading.Semaphore(0)
+    app.add_middleware(_SlowBody, parts=parts)
+    with _serve(app) as url, browser.new_context(base_url=url) as context:
+        context.route("**/_composeui/events", lambda route: route.abort())
+        page = _clocked_page(context)
+        _pause_clock(page)
+        message = _said(page, _OUT_OF_DATE)
+        try:
+            _count_parts(page)
+            page.set_extra_http_headers({_SlowBody.SLOW: "1"})
+            page.clock.run_for(2000)
+            for _ in range(2):
+                heard = page.evaluate("window.heard")
+                parts.release()
+                page.wait_for_function("heard => window.heard > heard", arg=heard)
+                page.clock.run_for(20000)
+                expect(message).to_have_count(0)
+            page.clock.run_for(10000)
+            expect(message).to_be_visible()  # nothing more came
+        finally:
+            parts.release(3)
+
+
+def _lose_an_age(page: Page) -> None:
+    """Type in a field, whose post fails."""
+    with _received(page):
+        page.get_by_label("Age").fill("36")
+        page.get_by_label("Age").press("Tab")  # sent at once, not after a pause in the typing
+
+
+@pytest.mark.parametrize("is_shown", [True, False])
+def test_an_action_without_an_answer_is_said_rather_than_a_page_out_of_date(
+    browser: Browser, *, is_shown: bool
+) -> None:
+    with _watched_page(browser) as (page, end_stream), _cut(page):
+        end_stream()
+        if is_shown:
+            _fail_asks(page, 4)
+            expect(_said(page, _OUT_OF_DATE)).to_be_visible()
+        else:
+            _fail_asks(page, 3)
+            page.clock.run_for(1500)
+        _lose_an_age(page)
+        with _received(page):  # the next ask fails within the second before that message
+            page.clock.run_for(600 if not is_shown else 2000)
+        page.clock.run_for(1000)
+        expect(_said(page, _NO_ANSWER)).to_be_visible()
+        expect(_said(page, _OUT_OF_DATE)).to_have_count(0)
+
+
+def test_a_cut_that_the_user_knows_from_a_lost_action_is_not_said_again(browser: Browser) -> None:
+    with _watched_page(browser) as (page, end_stream), _cut(page):
+        end_stream()
+        _lose_an_age(page)
+        page.clock.run_for(1000)
+        expect(_said(page, _NO_ANSWER)).to_be_visible()
+        page.get_by_role("button", name="Close").click()
+        _fail_asks(page, 5)
+        expect(_said(page, _OUT_OF_DATE)).to_have_count(0)
+
+
+def test_an_error_of_the_app_starts_the_count_of_a_silent_server_again(browser: Browser) -> None:
+    with _watched_page(browser) as (page, end_stream):
+        message = _said(page, _OUT_OF_DATE)
+        with _cut(page):
+            end_stream()
+            _fail_asks(page, 3)
+        with _cut(page, status=500):
+            _fail_asks(page, 1)
+        with _cut(page):
+            _fail_asks(page, 4)
+            expect(message).to_have_count(0)
+            _fail_asks(page, 1)
+            expect(message).to_be_visible()
 
 
 def test_a_page_leaves_a_stream_that_went_silent_and_asks_by_itself(browser: Browser) -> None:
