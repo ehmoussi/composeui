@@ -97,8 +97,9 @@ here.
 - A form, content or blank dialog can give its content more room, such as for a table of many
   columns or a chart: `qt=QtDialog(size=(900, 600))` is the size that it opens at on Qt,
   `textual=TextualDialog(width=140)` its columns on Textual, and
-  `web=WebDialog(width=PageWidth.WIDE)`, or `FULL`, its width on the web. Before, it was at most
-  100 columns wide on Textual and 32rem on the web. See
+  `web=WebDialog(width=PageWidth.WIDE)`, or `FULL`, its width on the web. On Qt,
+  `size=(900, None)` sets the width only: the dialog is as high as its content. Before, it was at
+  most 100 columns wide on Textual and 32rem on the web. See
   [Dialog width](https://ehmoussi.github.io/composeui/widgets/dialogs.html#dialog-width).
 - On Qt, an app sets the size that its window opens at:
   `qt = QtWindow(size=(1200, 800))` in its `MainView` subclass. The user can still make the window

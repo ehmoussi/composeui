@@ -619,7 +619,8 @@ See https://ehmoussi.github.io/composeui/user-guide/building-views.html#structur
   closes it with `forget()`. See
   https://ehmoussi.github.io/composeui/widgets/dialogs.html#blank-dialog
 - **Widen a form, content or blank dialog** for each backend that the app runs on, such as for a
-  table of many columns or a chart: `qt=cui.QtDialog(size=(900, 600))` in pixels,
+  table of many columns or a chart: `qt=cui.QtDialog(size=(900, 600))` in pixels
+  (`size=(900, None)` sets the width only: the height follows the content),
   `textual=cui.TextualDialog(width=140)` in columns, and
   `web=cui.WebDialog(width=cui.PageWidth.WIDE)` (or `FULL`). A subclass writes the type:
   `qt: cui.QtDialog = cui.QtDialog(size=(900, 600))`. See

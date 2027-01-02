@@ -1914,8 +1914,8 @@ def test_a_window_refuses_to_open_below_its_least_size(size: tuple[int, int]) ->
         QtWindow(size=size)
 
 
-@pytest.mark.parametrize("size", [(0, 400), (900, -1)])
-def test_a_dialog_refuses_a_size_that_is_not_positive(size: tuple[int, int]) -> None:
+@pytest.mark.parametrize("size", [(0, 400), (900, -1), (0, None)])
+def test_a_dialog_refuses_a_size_that_is_not_positive(size: tuple[int, Optional[int]]) -> None:
     with pytest.raises(ValueError, match="must be a positive width and height"):
         QtDialog(size=size)
 

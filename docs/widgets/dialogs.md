@@ -323,7 +323,10 @@ dialog = cui.ContentDialogView(
 
 - **`qt`,** a `QtDialog`, gives the width and the height that the dialog opens at, in pixels. The
   user can then resize the dialog, which opens again at that size until the app closes. Without a
-  `size`, the dialog opens at the size that its content asks for.
+  `size`, the dialog opens at the size that its content asks for. To set only the width, give
+  `None` for the height: `qt=cui.QtDialog(size=(900, None))`. The dialog is then as high as its
+  content at this width, until the user resizes it. It grows with its content while it is open, and
+  gets lower again only at its next opening.
 - **`textual`,** a `TextualDialog`, gives the width of the dialog in columns, its border included.
   Its height follows its content. Without a `width`, the dialog takes 70% of the terminal, and at
   most 100 columns.
