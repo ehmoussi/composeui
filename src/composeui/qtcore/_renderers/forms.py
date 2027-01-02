@@ -19,6 +19,7 @@ from composeui.core.view import (
 )
 from composeui.qtcore.qtrenderer import QtWidgetRenderer
 from composeui.qtcore.widgets.qformlabel import QFormLabel
+from composeui.qtcore.widgets.qleastformlayout import QLeastFormLayout
 from composeui.qtcore.widgets.qplaintext import plain_title
 
 
@@ -99,7 +100,7 @@ class QtFormRenderer(QtWidgetRenderer[FormView, QWidget]):
                 self._rendered_object = QGroupBox()
             else:
                 self._rendered_object = QWidget()
-            layout = QFormLayout()
+            layout = QLeastFormLayout()
             self._rendered_object.setLayout(layout)
             for view in self._view.content_views:
                 if isinstance(view, FormRowView) and isinstance(view.renderer, RendererContainer):
@@ -188,7 +189,7 @@ def _widget_of(view: View) -> QWidget | None:
         widget = _ROW_WIDGETS.get(renderer)
         if widget is None:
             widget = QWidget()
-            layout = QFormLayout(widget)
+            layout = QLeastFormLayout(widget)
             # the layout holding the row already insets it
             layout.setContentsMargins(0, 0, 0, 0)
             QtFormRenderer.add_row(layout, view, renderer)

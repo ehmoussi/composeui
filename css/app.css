@@ -151,6 +151,44 @@
 .modal[open] > .modal-box {
   transition: none;
 }
+/* a dialog that holds a view: its box scrolls, its title and the part below the view, its checks'
+   message and its buttons, stay shown. They cover the box's own padding, where the view would
+   show as it scrolls. A list or a menu opened in the view goes over them
+   (`z-30`). */
+.cui-dialog-head,
+.cui-dialog-foot {
+  position: sticky;
+  z-index: 25;
+  margin-inline: -1.5rem;
+  padding-inline: 1.5rem;
+  background-color: var(--color-base-100);
+}
+.cui-dialog-head {
+  top: -1.5rem;  /* from inside the box's padding */
+  margin-block: -1.5rem -0.5rem;
+  padding-block: 1.5rem 0.5rem;
+}
+.cui-dialog-foot {
+  bottom: -1.5rem;
+  margin-block: -0.5rem -1.5rem;
+  padding-block: 0.5rem 1.5rem;
+}
+/* nothing in it: no gap above it */
+.cui-dialog-foot:not(:has(> :not([hidden]))) {
+  display: none;
+}
+/* a long message scrolls, rather than cover the view */
+.cui-dialog-foot > [data-cui="log"] {
+  max-height: 30vh;
+  overflow-y: auto;
+}
+/* a field that takes the focus scrolls to where neither covers it */
+.modal-box:has(> .cui-dialog-foot) {
+  scroll-padding-block: 4.5rem 6.5rem;
+}
+.modal-box:has(> .cui-dialog-foot > [data-cui="log"]:not([hidden])) {
+  scroll-padding-bottom: calc(6.5rem + 30vh);
+}
 /* figures of one width: a column of numbers lines up, and a value changing doesn't move
    what follows it */
 html {

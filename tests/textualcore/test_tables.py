@@ -63,6 +63,7 @@ from composeui.textualcore.widgets.composefiltertable import (
     ComposeFilterChip,
     ComposeFilterTable,
 )
+from composeui.textualcore.widgets.composeformdialog import ComposeFormDialog
 from composeui.textualcore.widgets.composemenubutton import ComposeMenuPopup
 from composeui.textualcore.widgets.composesourcetable import (
     ComposeDataFilterTable,
@@ -2099,9 +2100,16 @@ async def test_a_long_table_and_its_filter_bar_fit_their_dialog(
     async with app.run_test(size=(80, 30)) as pilot:
         view.dialog.open()
         await _wait_until(pilot, lambda: widget.region.height > 0)
-        box = app.screen.query_one(VerticalScroll)
+        screen = app.screen
+        assert isinstance(screen, ComposeFormDialog)
+        # all the room above the buttons, which stay shown: nothing is left to scroll
         await _wait_until(
-            pilot, lambda: widget.region.height == box.scrollable_content_region.height
+            pilot,
+            lambda: (
+                widget.region.bottom == screen.foot.region.y
+                and widget.region.y == screen.box.content_region.y
+                and screen.box.max_scroll_y == 0
+            ),
         )
 
 
