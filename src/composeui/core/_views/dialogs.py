@@ -347,7 +347,7 @@ class HoldingDialogView(DialogView):
         validator=attrs.validators.instance_of(TextualDialog),
         metadata={OMIT: True},
     )
-    #: the width of the dialog on the web: ``web=WebDialog(width=PageWidth.WIDE)``
+    #: the width of the dialog on the web: ``web=WebDialog(width=PageWidth.WIDE)``, or in pixels
     web: WebDialog = attrs.field(
         default=WebDialog(),
         validator=attrs.validators.instance_of(WebDialog),

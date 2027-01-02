@@ -91,6 +91,7 @@ from composeui.core.view import (
     TypedFormDialogView,
     UploadedFile,
     View,
+    WebDialog,
     child,
     define_view,
     find_in_lines,
@@ -1924,6 +1925,11 @@ def test_a_dialog_refuses_a_size_that_is_not_positive(size: tuple[int, Optional[
 def test_a_dialog_refuses_a_number_of_columns_that_is_not_positive() -> None:
     with pytest.raises(ValueError, match="must be a positive number of columns"):
         TextualDialog(width=0)
+
+
+def test_a_dialog_refuses_a_number_of_pixels_that_is_not_positive() -> None:
+    with pytest.raises(ValueError, match="must be a PageWidth or a positive number of pixels"):
+        WebDialog(width=0)
 
 
 @pytest.mark.parametrize(

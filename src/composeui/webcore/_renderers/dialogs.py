@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import enum
-from typing import TYPE_CHECKING, Any, Optional
+from typing import TYPE_CHECKING, Any, Optional, Union
 
 from markupsafe import Markup
 from typing_extensions import assert_never, override
@@ -37,8 +37,10 @@ class _Swap(enum.Enum):
     DELETE = enum.auto()
 
 
-def _box_width(width: PageWidth) -> str:
+def _box_width(width: Union[PageWidth, int]) -> str:
     """Get the classes of a dialog's box as wide as `width` lets it grow, within the window."""
+    if not isinstance(width, PageWidth):
+        return ""  # a style's (`_box_style`)
     if width is PageWidth.NARROW:
         return ""  # daisyUI's own, 32rem
     if width is PageWidth.WIDE:
@@ -48,14 +50,17 @@ def _box_width(width: PageWidth) -> str:
     assert_never(width)
 
 
-def _box_style(max_height: Optional[int]) -> Markup:
-    """Get the style of a dialog's box at most `max_height` pixels high, within the window.
+def _box_style(width: Union[PageWidth, int], max_height: Optional[int]) -> Markup:
+    """Get the style of a dialog's box as large as these pixels let it grow, within the window.
 
     And at least a few lines high, between its title and its buttons.
     """
-    if max_height is None:
-        return Markup("")
-    return Html(' style="max-height: clamp(14rem, {}px, 100vh)"').format(int(max_height))
+    rules = []
+    if not isinstance(width, PageWidth):
+        rules.append(f"max-width: {int(width)}px")
+    if max_height is not None:
+        rules.append(f"max-height: clamp(14rem, {int(max_height)}px, 100vh)")
+    return Html(' style="{}"').format("; ".join(rules)) if rules else Markup("")
 
 
 class WebDialogRenderer(WebRenderer[DialogView]):
@@ -346,7 +351,7 @@ class WebBlankDialogRenderer(WebDialogRenderer):
         ).format(
             root_attributes=self._root_attributes(oob=oob),
             box_width=_box_width(view.web.width),
-            box_style=_box_style(view.max_height),
+            box_style=_box_style(view.web.width, view.max_height),
             # its box takes the focus, not a button: the user may be typing
             box_attributes=(
                 Markup(' tabindex="-1" autofocus')

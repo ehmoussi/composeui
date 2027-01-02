@@ -28,6 +28,7 @@ from composeui.core.view import (
     TabView,
     VerticalView,
     View,
+    WebDialog,
     child,
     define_view,
 )
@@ -1128,6 +1129,7 @@ def test_a_dialog_s_box_has_the_pixels_that_the_app_gives_it_then_changes() -> N
     def build() -> LongDialogMainView:
         view = LongDialogMainView()
         view.settings.max_height = 400
+        view.settings.web = WebDialog(width=700)
         view.settings.open()
         views.append(view)
         return view
@@ -1135,7 +1137,7 @@ def test_a_dialog_s_box_has_the_pixels_that_the_app_gives_it_then_changes() -> N
     with _Browser(WebApplication(build_main_view=build).create_starlette_app()) as client:
         page = client.get("/").text
         view = views[-1]
-        assert 'style="max-height: clamp(14rem, 400px, 100vh)"' in page
+        assert 'style="max-width: 700px; max-height: clamp(14rem, 400px, 100vh)"' in page
 
         name = view.settings.content.first.a
 

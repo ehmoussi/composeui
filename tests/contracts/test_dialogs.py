@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import threading
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Union
 
 import pytest
 from attrs import Factory
@@ -135,9 +135,9 @@ async def test_a_dialog_of_a_hidden_container_takes_the_user_s_text(driver: Driv
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("width", [PageWidth.WIDE, PageWidth.FULL])
+@pytest.mark.parametrize("width", [PageWidth.WIDE, PageWidth.FULL, 700])
 async def test_a_dialog_widened_while_open_stays_open_and_takes_the_user_s_text(
-    driver: Driver, width: PageWidth
+    driver: Driver, width: Union[PageWidth, int]
 ) -> None:
     view = _PanelMainView()
     dialog = view.panel.rename

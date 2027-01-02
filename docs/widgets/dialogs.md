@@ -333,6 +333,7 @@ dialog = cui.ContentDialogView(
   - **`NARROW`,** the default, keeps the dialog at most 32rem wide.
   - **`WIDE`** lets it grow to 56rem.
   - **`FULL`** takes almost the whole width of the window.
+  - **A number of pixels,** such as `cui.WebDialog(width=700)`, is the most width of the dialog.
 
 Each setting changes nothing on the other backends. A size larger than the screen, the terminal or
 the browser's window is cut to it. A table wider than its dialog scrolls sideways; on Qt, its

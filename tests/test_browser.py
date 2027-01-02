@@ -3000,7 +3000,8 @@ class _WidthsMainView(MainView):
         super().__attrs_post_init__()
         self.show.clicked.connect(self.dialog.open)
         self.dialog.content.clicked.connect(self._widen)
-        self._widths = iter([PageWidth.WIDE, PageWidth.FULL])
+        widths: list[Union[PageWidth, int]] = [700, PageWidth.WIDE, PageWidth.FULL]
+        self._widths = iter(widths)
 
     def _widen(self) -> None:
         self.dialog.web = WebDialog(width=next(self._widths))
@@ -3021,6 +3022,8 @@ def test_a_dialog_takes_the_width_that_the_app_gives_it_within_the_window(
         box = page.get_by_role("heading", name="Results").locator("..")
         widen = page.get_by_role("button", name="Widen")
         expect(box).to_have_css("width", "512px")  # 32rem
+        widen.click()
+        expect(box).to_have_css("width", "700px")
         widen.click()
         expect(box).to_have_css("width", "896px")  # 56rem
         widen.click()
