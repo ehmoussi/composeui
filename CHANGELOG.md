@@ -319,6 +319,11 @@ here.
   Before, a dialog with a file field closed, and lost what the user had typed.
 - File's Open tells the user of a file that it can't read, such as one without the permission,
   instead of raising an error.
+- On Textual, a closed `ComboBoxView` narrower than its choice stays on one line, and cuts the
+  choice with "…". Its open list shows it whole. Before, it took several lines, and moved what was
+  below it. A `MultiComboBoxView` shows the "…" too.
+- On Textual, a `ComboBoxView` with `stretch=0` in a row is as wide as its longest choice, at most
+  as its row. Before, it always took the whole row, and hid the views after it.
 - On Textual in a dark theme, the label of a chart's reference line no longer shows on a
   white block, where a line without a color had a white label.
 - A study saves a view that a class makes itself, in a field with `init=False`. Before, Save left it

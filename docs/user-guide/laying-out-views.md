@@ -12,11 +12,12 @@ room they take. To split the window into pages, see
 - **A `HorizontalView` puts its view fields side by side.** Each field takes a share of the width,
   from its `stretch`: `cui.field(cui.TableView, stretch=3)` (see
   [Child views](building-views.md#child-views)). A button keeps the
-  width of its text (`default_stretch = 0`). When no view takes a share, `align` packs them at the
-  start, the middle (`Align.CENTER`), or the end of the row, and the views that don't fit the row
-  go on the next line, for example a row of buttons on a phone. When a view takes a share, a row
-  narrower than 42rem stacks its views on the web, unless it holds only
-  [form fields](#form-fields-in-a-narrow-panel).
+  width of its text (`default_stretch = 0`). In a terminal, a `ComboBoxView` with `stretch=0` is as
+  wide as its longest choice, and one narrower than its choice cuts it with "…". When no view takes
+  a share, `align` packs them at the start, the middle (`Align.CENTER`), or the end of the row, and
+  the views that don't fit the row go on the next line, for example a row of buttons on a phone.
+  When a view takes a share, a row narrower than 42rem stacks its views on the web, unless it holds
+  only [form fields](#form-fields-in-a-narrow-panel).
 - **A view shorter than its row sits at the row's top.** Set
   `vertical_align = Align.CENTER` to put it in the middle of the row's height, for example a
   line of text beside a button, or `Align.END` to put it at the bottom. On the web, the

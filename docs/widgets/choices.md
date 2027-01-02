@@ -165,7 +165,8 @@ Each has its row view: `FormCheckListView` and `FormMultiComboBoxView`.
 - **Qt** shows a check list as `QCheckBox`es, under a search field and a check-all box. Past ten
   choices, the list scrolls. A multi-combobox is a button with the list in its menu.
 - **Textual** shows a `SelectionList`, or `Checkbox`es side by side. The check-all box shows a
-  dash while partly checked. A multi-combobox is a collapsible, titled with its summary.
+  dash while partly checked. A multi-combobox is a collapsible, titled with its summary,
+  which ends with "…" when it is cut.
 - **The web** shows daisyUI check boxes. A multi-combobox is a daisyUI dropdown, which stays open
   while the focus is in it, also when the app changes the choice as the user checks a box.
   Escape closes it.
