@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import itertools
+
 import pytest
 
 pytest.importorskip("textual")
@@ -59,6 +61,7 @@ from tests.filling import (
 )
 from tests.frames import FramedMainView, ToneColumn, TonedFramesMainView
 from tests.grid import GridMainView
+from tests.growth import growth
 from tests.horizontal import (
     AlignedMainView,
     ButtonsMainView,
@@ -74,6 +77,8 @@ from tests.tabs import TabsDialogMainView, TabsMainView
 from tests.vertical import VerticalMainView
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
+
     from composeui.core.view import ConsoleView
 
 from tests.textualcore.support import (
@@ -584,6 +589,33 @@ async def test_a_record_after_one_that_textual_does_not_show_mounts_as_its_own_v
         await pilot.pause()
 
         assert len(_widget(notes).query(MarkdownH1)) == 1
+
+
+@define_view
+class _TwoListsMainView(MainView):
+    few: ListView[View] = Factory(ListView)
+    many: ListView[View] = Factory(ListView)
+
+
+@pytest.mark.asyncio
+async def test_a_record_moved_in_a_long_list_leaves_the_others_alone() -> None:
+    view = _TwoListsMainView()
+    lists = iter([view.few, view.many])
+
+    def move_last(count: int) -> Callable[[], object]:
+        shown = next(lists)
+        parts: list[View] = [LabelView(text=f"Part {index}") for index in range(count)]
+        orders = itertools.cycle([[*parts[:-2], parts[-1], parts[-2]], parts])
+        shown.item_views = parts
+
+        def move() -> None:
+            shown.item_views = order = next(orders)
+            assert list(_widget(shown).children[-2:]) == [_widget(part) for part in order[-2:]]
+
+        return move
+
+    async with _app_of(view).run_test():
+        assert growth(move_last, 500) < 6
 
 
 @pytest.mark.asyncio
