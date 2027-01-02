@@ -14,6 +14,7 @@ from typing_extensions import override
 
 from composeui.core.backend import SignalNoArgs
 from composeui.core.signal import Signal
+from composeui.textualcore.widgets.composeflow import at_most
 
 if TYPE_CHECKING:
     from textual import events
@@ -97,7 +98,9 @@ class ComposeComboBox(Select[TValue], Generic[TValue]):
     # is the current option's
     DEFAULT_CSS = """
     ComposeComboBox {
-        max-width: 100%;
+        /* fills its column, which measures it as wide as its content */
+        width: 1fr;
+        expand: optimal;
     }
     ComposeComboBox > SelectCurrent, ComposeComboBox > SelectOverlay {
         border: round $frame;
@@ -160,13 +163,13 @@ class ComposeComboBox(Select[TValue], Generic[TValue]):
 
     @override
     def get_content_width(self, container: Size, viewport: Size) -> int:
-        """Get the columns that its longest choice needs, whichever one it shows."""
+        """Get the columns that its longest choice needs, whichever one it shows, or its room."""
         if self._choice_width is None:
             self._choice_width = max(map(cell_len, (self.prompt, *self._values)))
         width = self._choice_width
         if self._has_search:  # the text that stands for an empty search too
             width = max(width, cell_len(f"⌕ {self._search_text}"))
-        return width + _AROUND_CHOICE
+        return at_most(width + _AROUND_CHOICE, container)
 
     def set_value(self, value: TValue | None) -> None:
         with self.prevent(Select.Changed):

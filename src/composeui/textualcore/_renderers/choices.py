@@ -30,7 +30,7 @@ if TYPE_CHECKING:
 
     from composeui.core.backend import ChoicesShown, OptionsShown
     from composeui.core.signal import Signal
-    from composeui.core.view import TreeNode, TreePath, View
+    from composeui.core.view import MultiComboBoxMixin, TreeNode, TreePath, View
 
 
 TValue = TypeVar("TValue")
@@ -243,6 +243,8 @@ class _TextualChoicesRenderer(
                 self._check_list(widget).set_search(value)
             elif name == "check_all_text":
                 self._check_list(widget).check_all.label = Content(value)
+            elif name == "values":
+                self._check_list(widget).set_labels(value)
             self._show(widget, view.shown_once(name, value))
 
         return refresh
@@ -260,7 +262,7 @@ class _TextualChoicesRenderer(
     def _refresh_search_text(
         self, _view: ChoicesViewLike, widget: TChoicesWidget, value: str
     ) -> None:
-        self._check_list(widget).search_input.placeholder = value
+        self._check_list(widget).set_search_text(value)
 
 
 class TextualCheckListRenderer(_TextualChoicesRenderer[ComposeCheckList]):
@@ -285,6 +287,32 @@ class TextualMultiComboBoxRenderer(_TextualChoicesRenderer[ComposeMultiComboBox]
         "empty_text",
         "count_text",
     )
+
+    @override
+    def _shown_refresher(
+        self, name: str
+    ) -> Callable[[ChoicesViewLike, ComposeMultiComboBox, Any], None]:
+        show = super()._shown_refresher(name)
+
+        def refresh(view: ChoicesViewLike, widget: ComposeMultiComboBox, value: Any) -> None:
+            if name not in ("selected", "search"):
+                multi = cast("MultiComboBoxMixin[Any]", view)
+                texts = {
+                    "values": multi.values,
+                    "empty_text": multi.empty_text,
+                    "check_all_text": multi.check_all_text,
+                    "count_text": multi.count_text,
+                    name: value,
+                }
+                most = cast("str", texts["count_text"]).format(count=len(texts["values"]))
+                empty, every = (
+                    cast("str", texts["empty_text"]),
+                    cast("str", texts["check_all_text"]),
+                )
+                widget.set_title_texts([empty, every, most])
+            show(view, widget, value)
+
+        return refresh
 
     @override
     @staticmethod

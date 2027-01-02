@@ -47,6 +47,7 @@ class ComposeRadioSet(RadioSet, Generic[TValue]):
     ComposeRadioSet {
         border: round $frame;
         background: transparent;
+        expand: optimal;  /* else a column without a share takes its whole row */
         &:focus {
             border: round $foreground;
             background-tint: transparent;

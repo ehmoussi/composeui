@@ -8,7 +8,7 @@ pytest.importorskip("textual")
 pytest.importorskip("textual_fspicker")
 
 import asyncio
-from typing import TYPE_CHECKING, Optional
+from typing import TYPE_CHECKING, Optional, cast
 
 from attrs import Factory, field
 from rich.color import Color
@@ -19,14 +19,17 @@ from textual.widgets import (
 )
 from textual.widgets._select import SelectCurrent, SelectOverlay
 from textual.widgets.collapsible import CollapsibleTitle
+from typing_extensions import override
 
 from composeui.core.registry import RendererType
 from composeui.core.view import (
     STRETCH,
+    CheckListView,
     ComboBoxView,
     HorizontalView,
     InputView,
     LabelView,
+    ListView,
     MainView,
     MultiComboBoxView,
     NodeMark,
@@ -34,8 +37,12 @@ from composeui.core.view import (
     RadioGroupView,
     TreeNode,
     TreeView,
+    VerticalView,
     child,
     define_view,
+)
+from composeui.core.view import (
+    field as view_field,
 )
 from composeui.textualcore._renderers.navigation import TextualMainRenderer
 from composeui.textualcore.textualrenderer import PIXELS_PER_ROW, TextualWidgetRenderer
@@ -829,3 +836,237 @@ async def test_a_list_without_a_share_of_its_row_is_as_wide_as_its_longest_choic
 
         view.row.material.values = {_STEEL * 3: 1}  # longer than the row
         await _wait_until(pilot, lambda: material.region.width == 80)
+
+
+_PARTS = {"Copper": 1, "Aluminium": 2, _STEEL: 3}
+
+
+@define_view
+class _PartsWithoutShareRow(HorizontalView):
+    parts: MultiComboBoxView[int] = view_field(child(MultiComboBoxView, values=_PARTS), stretch=0)
+    note: InputView = child(InputView)
+
+
+@define_view
+class _PartsWithoutShareMainView(MainView):
+    row: _PartsWithoutShareRow = child(_PartsWithoutShareRow)
+
+
+@pytest.mark.asyncio
+async def test_a_multi_combobox_without_a_share_keeps_the_width_that_its_open_list_needs() -> None:
+    view = _PartsWithoutShareMainView()
+    parts_view = view.row.parts
+    parts_view.has_search = True
+    app = _app_of(view)
+    async with app.run_test(size=(80, 30)) as pilot:
+        await pilot.pause()
+        parts, note = _widget(parts_view), _widget(view.row.note)
+        assert isinstance(parts, ComposeMultiComboBox)
+        closed = parts.region.width
+        assert note.region.right == 80
+
+        parts.query_one(CollapsibleTitle).focus()
+        await pilot.press("enter")
+        await _wait_until(pilot, lambda: any(_STEEL in line for line in _shown_lines(parts)))
+        assert "Aluminium" in "".join(_shown_lines(parts))
+        assert parts.region.width == closed
+
+        # the longest choice hidden by the search
+        parts.check_list.search_input.focus()
+        await pilot.press(*"copper")
+        await _wait_until(pilot, lambda: not any(_STEEL in line for line in _shown_lines(parts)))
+        assert parts.region.width == closed
+
+
+@pytest.mark.asyncio
+async def test_a_closed_multi_combobox_without_a_share_has_room_for_all_that_it_can_show() -> None:
+    view = _PartsWithoutShareMainView()
+    parts_view = view.row.parts
+    app = _app_of(view)
+    async with app.run_test(size=(80, 30)) as pilot:
+        await pilot.pause()
+        parts, note = _widget(parts_view), _widget(view.row.note)
+
+        async def has_width(width: int) -> None:
+            await _wait_until(pilot, lambda: parts.region.width == width)
+            assert note.region.right == 80
+
+        async def has_title(title: str) -> None:
+            await _wait_until(pilot, lambda: title in _shown_lines(parts)[1])
+
+        # its frame, its list's indent and frame, a choice's box and the scroll bar
+        around_choice = 4 + 3 + 4 + 4 + 1
+        await has_width(len(_STEEL) + around_choice)
+        parts_view.search = "copper"
+        parts_view.values = {"Copper": 1, _STEEL + " bars": 2}  # the search hides the longest
+        await has_width(len(_STEEL + " bars") + around_choice)
+
+        parts_view.values = {"A": 1, "B": 2, "C": 3}
+        parts_view.has_search = True
+        for text in ("Search one of the parts", "Search one of the parts here"):
+            parts_view.search_text = text
+            await has_width(len(text) + 4 + 3 + 4)  # the frames and the indent
+        parts_view.has_search = False
+
+        # the title's texts, each with the frame, the arrow and its padding, before they show
+        parts_view.selected = [1]
+        for name, text, selected, shown in (
+            ("empty_text", "No part of this building", [], "No part of this building"),
+            ("count_text", "{count} parts of this building", [1, 2], "2 parts of this building"),
+            ("check_all_text", "Every part of this whole building", [1, 2, 3], None),
+        ):
+            parts_view.has_check_all = False  # its box is wider than the title
+            setattr(parts_view, name, text)
+            title = text.replace("{count}", "3") if shown is None else shown
+            await has_width(len(title) + 4 + 4)
+            parts_view.selected = selected
+            await has_title(title)
+        parts_view.has_check_all = True
+        box = 3 + 2 + 2 + 2  # the mark, the spaces around the text, the padding and the border
+        await has_width(len("Every part of this whole building") + box + 3 + 4)
+
+        parts_view.values = {_STEEL * 4: 1}  # longer than the row
+        await _wait_until(pilot, lambda: parts.region.width == 80)
+
+
+@define_view
+class _Column(VerticalView):
+    material: ComboBoxView[int] = child(ComboBoxView, values={"Copper": 1, "Aluminium": 2})
+
+
+@define_view
+class _ColumnsRow(HorizontalView):
+    left: _Column = view_field(_Column, stretch=0)
+    right: _Column = child(_Column)
+
+
+@define_view
+class _ColumnsMainView(MainView):
+    row: _ColumnsRow = child(_ColumnsRow)
+
+
+@pytest.mark.asyncio
+async def test_a_list_is_as_wide_as_its_choices_in_a_column_without_a_share_else_fills_it() -> None:
+    view = _ColumnsMainView()
+    app = _app_of(view)
+    async with app.run_test(size=(80, 24)) as pilot:
+        await pilot.pause()
+        left, right = _widget(view.row.left.material), _widget(view.row.right.material)
+        around = 6  # its border, its padding and its arrow
+        await _wait_until(pilot, lambda: left.region.width == len("Aluminium") + around)
+        assert (right.region.x, right.region.right) == (left.region.right, 80)
+
+        view.row.left.material.values = {"Copper": 1, _STEEL: 2}
+        await _wait_until(pilot, lambda: left.region.width == len(_STEEL) + around)
+        assert (right.region.x, right.region.right) == (left.region.right, 80)
+
+
+@define_view
+class _ChoicesColumn(VerticalView):
+    checks: CheckListView[int] = child(CheckListView, values=_PARTS)
+    radios: RadioGroupView[int] = child(RadioGroupView, values=_PARTS)
+    parts: MultiComboBoxView[int] = child(MultiComboBoxView, values=_PARTS)
+
+
+@define_view
+class _ChoicesRow(HorizontalView):
+    column: _ChoicesColumn = view_field(_ChoicesColumn, stretch=0)
+    note: InputView = child(InputView)
+
+
+@define_view
+class _ChoicesRowMainView(MainView):
+    row: _ChoicesRow = child(_ChoicesRow)
+
+
+@pytest.mark.parametrize(
+    ("name", "orientation"),
+    [
+        ("checks", Orientation.VERTICAL),
+        ("checks", Orientation.HORIZONTAL),
+        ("radios", Orientation.VERTICAL),
+        ("radios", Orientation.HORIZONTAL),
+        ("parts", Orientation.VERTICAL),
+    ],
+)
+@pytest.mark.asyncio
+async def test_a_choice_in_a_column_without_a_share_shows_whole_and_leaves_the_rest_of_the_row(
+    name: str, orientation: Orientation
+) -> None:
+    view = _ChoicesRowMainView()
+    column = view.row.column
+    column.checks.orientation = column.radios.orientation = orientation
+    for other in column.children_views:
+        other.is_visible = other is getattr(column, name)
+    app = _app_of(view)
+    async with app.run_test(size=(120, 40)) as pilot:
+        await pilot.pause()
+        widget, note = _widget(getattr(column, name)), _widget(view.row.note)
+        await _wait_until(pilot, lambda: note.region.width > 0)
+        assert (note.region.x, note.region.right) == (widget.region.right, 120)
+        if name == "parts":
+            widget.query_one(CollapsibleTitle).focus()
+            await pilot.press("enter")
+        await _wait_until(pilot, lambda: any(_STEEL in line for line in _shown_lines(widget)))
+        if orientation is Orientation.HORIZONTAL:  # on one line, as there is room
+            assert any(all(label in line for label in _PARTS) for line in _shown_lines(widget))
+
+
+@define_view
+class _ChecksRow(HorizontalView):
+    checks: CheckListView[int] = view_field(
+        child(CheckListView, values={_STEEL: 0, **{f"Part {n}": n for n in range(1, 15)}}),
+        stretch=0,
+    )
+    note: InputView = child(InputView)
+
+
+@define_view
+class _ChecksRowMainView(MainView):
+    row: _ChecksRow = child(_ChecksRow)
+
+
+@pytest.mark.asyncio
+async def test_a_long_check_list_without_a_share_shows_its_choices_beside_its_scroll_bar() -> None:
+    view = _ChecksRowMainView()
+    app = _app_of(view)
+    async with app.run_test(size=(80, 30)) as pilot:
+        await pilot.pause()
+        checks, note = _widget(view.row.checks), _widget(view.row.note)
+        assert isinstance(checks, ComposeCheckList)
+        await _wait_until(pilot, lambda: any(_STEEL in line for line in _shown_lines(checks)))
+        assert checks.choices.show_vertical_scrollbar
+        assert (note.region.x, note.region.right) == (checks.region.right, 80)
+
+
+@define_view
+class _PartsRecord(HorizontalView):
+    checks: CheckListView[int] = view_field(child(CheckListView, values=_PARTS), stretch=0)
+    parts: MultiComboBoxView[int] = view_field(child(MultiComboBoxView, values=_PARTS), stretch=0)
+
+
+@define_view
+class _PartsRecords(ListView[int]):
+    @override
+    def build_item(self, item: int) -> _PartsRecord:
+        return _PartsRecord()
+
+
+@define_view
+class _PartsRecordsMainView(MainView):
+    records: _PartsRecords = child(_PartsRecords)
+
+
+@pytest.mark.asyncio
+async def test_a_record_with_lists_without_a_share_shows_added_after_the_render() -> None:
+    view = _PartsRecordsMainView()
+    app = _app_of(view)
+    view.records.items = [1, 2]  # Textual measures their lists before they have their boxes
+    async with app.run_test(size=(120, 30)) as pilot:
+        records = [cast("_PartsRecord", record) for record in view.records.item_views]
+        checks = [_widget(record.checks) for record in records]
+        parts = [_widget(record.parts) for record in records]
+        # its frame, a choice's box and the scroll bar: a list gets its choices once mounted
+        width = len(_STEEL) + 4 + 4 + 1
+        await _wait_until(pilot, lambda: [each.region.width for each in checks] == [width] * 2)
+        await _wait_until(pilot, lambda: [each.region.x for each in parts] == [width] * 2)

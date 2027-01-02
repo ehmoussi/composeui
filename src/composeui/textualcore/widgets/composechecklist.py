@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Optional
 
+from rich.cells import cell_len
 from textual.containers import Vertical
 from textual.content import Content
 from textual.widgets import Checkbox, Input, SelectionList
@@ -12,14 +13,34 @@ from typing_extensions import override
 
 from composeui.core.signal import Signal
 from composeui.textualcore.widgets.composecollapsible import ComposeCollapsible
-from composeui.textualcore.widgets.composeflow import ComposeFlow
+from composeui.textualcore.widgets.composeflow import ComposeFlow, at_most
 from composeui.textualcore.widgets.composeinput import FramedInput
 from composeui.textualcore.widgets.togglebuttons import WholeCheckbox
 
 if TYPE_CHECKING:
+    from collections.abc import Iterable
+
     from textual.app import ComposeResult
+    from textual.geometry import Size
 
     from composeui.core.backend import ChoicesShown
+
+
+#: what a choice shows around its label in the list, in columns: its box and a space after it,
+#: then the list's border and padding on each side. The scroll bar takes more
+_AROUND_LISTED = 8
+#: what it shows around its label in the row: its box, a space on each side of the label, and
+#: the margin after it
+_AROUND_IN_ROW = 7
+#: the border and the padding of the row, and those of the search field
+_FRAME = 4
+#: what the check-all box shows around its label: its mark, a space on each side of the label,
+#: then its padding and its border
+_AROUND_CHECK_ALL = 9
+#: the indent of a drop-down list's choices
+_INDENT = 3
+#: what a drop-down list's title shows around its text: its arrow, a space, and its padding
+_AROUND_TITLE = 4
 
 
 class ComposeCheckAll(WholeCheckbox):
@@ -77,6 +98,10 @@ class ComposeCheckList(Vertical):
     DEFAULT_CSS = """
     ComposeCheckList {
         height: auto;
+        /* else a row or a column without a share takes all its room, not the content's */
+        &, & > * {
+            expand: optimal;
+        }
     }
     ComposeCheckList > SelectionList {
         height: auto;
@@ -129,6 +154,9 @@ class ComposeCheckList(Vertical):
         self.toggled: Signal[str, bool] = Signal()
         self.searched: Signal[str] = Signal()
         self.all_clicked = self.check_all.clicked
+        #: the columns of its labels, those that the search hides too: the longest, and all
+        self._longest_label = 0
+        self._all_labels = 0
         self._rows: list[tuple[str, str]] = []
         self._row_keys: list[tuple[str, str]] = []
         #: the boxes of the row, in order: not a query, which finds those being removed too
@@ -154,6 +182,32 @@ class ComposeCheckList(Vertical):
         # its renderer shows the choices first: `values` comes before `orientation`
         assert self._shown is not None
         self.show(self._shown)  # in the other widget, which still shows older choices
+
+    def set_labels(self, labels: Iterable[str]) -> None:
+        """Count the columns of all the choices' labels, whichever ones the search shows."""
+        lengths = [cell_len(label) for label in labels]
+        self._longest_label = max(lengths, default=0)
+        self._all_labels = sum(length + _AROUND_IN_ROW for length in lengths)
+        self.refresh(layout=True)
+
+    @override
+    def get_content_width(self, container: Size, viewport: Size) -> int:
+        """Get the columns that all it can show needs, or its room.
+
+        Not those of what it shows: its width would change at each key typed in the search.
+        Nor those that its children measure: a list just added to a page has none yet.
+        """
+        if self.is_vertical:
+            # room for the scroll bar, which the search can hide
+            scroll_bar = self.choices.styles.scrollbar_size_vertical
+            width = self._longest_label + _AROUND_LISTED + scroll_bar
+        else:
+            width = self._all_labels + _FRAME
+        if self.search_input.display:
+            width = max(width, cell_len(self.search_input.placeholder) + _FRAME)
+        if self.check_all.display:
+            width = max(width, cell_len(self.check_all.label.plain) + _AROUND_CHECK_ALL)
+        return at_most(width, container)
 
     def show(self, shown: ChoicesShown) -> None:
         """Show the choices that the search shows, and which are checked."""
@@ -204,6 +258,11 @@ class ComposeCheckList(Vertical):
             with self.prevent(Input.Changed):
                 self.search_input.value = text
 
+    def set_search_text(self, text: str) -> None:
+        """Show `text` while the search is empty."""
+        self.search_input.placeholder = text
+        self.refresh(layout=True)  # its width counts it
+
     def on_selection_list_selection_toggled(
         self, event: SelectionList.SelectionToggled[str]
     ) -> None:
@@ -233,7 +292,10 @@ class ComposeMultiComboBox(ComposeCollapsible):
     DEFAULT_CSS = """
     ComposeMultiComboBox {
         height: auto;
-        max-width: 100%;
+        /* else a row or a column without a share takes all its room, not the content's */
+        &, & > Contents {
+            expand: optimal;
+        }
     }
     ComposeMultiComboBox.-row-invalid {
         border: round $error 60%;
@@ -247,4 +309,21 @@ class ComposeMultiComboBox(ComposeCollapsible):
 
     def __init__(self) -> None:
         self.check_list = ComposeCheckList()
+        #: the texts that its title can show, other than a choice's label
+        self._title_texts: list[str] = []
         super().__init__(self.check_list)
+
+    def set_title_texts(self, texts: list[str]) -> None:
+        """Keep room for the texts that the title can show, other than a choice's label."""
+        self._title_texts = texts
+        self.refresh(layout=True)
+
+    @override
+    def get_content_width(self, container: Size, viewport: Size) -> int:
+        """Get the columns that it needs open, also while it's closed, or its room.
+
+        Else it would move the widgets next to it each time it opens, or its choice changes.
+        """
+        listed = self.check_list.get_content_width(container - (_INDENT, 0), viewport) + _INDENT
+        titles = max(map(cell_len, (self.title, *self._title_texts)))
+        return at_most(max(listed, titles + _AROUND_TITLE), container)

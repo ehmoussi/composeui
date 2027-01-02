@@ -341,6 +341,12 @@ here.
   below it. A `MultiComboBoxView` shows the "…" too.
 - On Textual, a `ComboBoxView` with `stretch=0` in a row is as wide as its longest choice, at most
   as its row. Before, it always took the whole row, and hid the views after it.
+- On Textual, a `MultiComboBoxView` with `stretch=0` in a row is as wide as its open list, also
+  while it is closed, at most as its row. Before, its open list was as narrow as its title, and hid
+  its choices.
+- On Textual, a drop-down list, a `CheckListView` or a `RadioGroupView` directly in a column with
+  `stretch=0` no longer widens the column to the whole row, which hid the views after it. Nor does a
+  `CheckListView` with `stretch=0` in the row itself.
 - On Textual in a dark theme, the label of a chart's reference line no longer shows on a
   white block, where a line without a color had a white label.
 - A study saves a view that a class makes itself, in a field with `init=False`. Before, Save left it
